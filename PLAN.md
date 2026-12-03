@@ -21,7 +21,7 @@ Notes from review: Deterministic-gates-first moved to Harness invariant. Assume-
 ## Immediate next steps (from external review, adopted)
 
 1. [x] Lock the Ledger & State-of-Union Card Schema — ledger/schema.json, schemas/state_of_union_card.json, schemas/compact_ledger_delta.json created. Structural validator still to be wired.
-2. [ ] Build the Dry-Run Harness Loop (Zero-Model Vertical Slice) — 6-step harness with a no-op model stub, Negative-Framing Detector, and structural schema validator. Deterministic Gate.
+2. [x] Build the Dry-Run Harness Loop (Zero-Model Vertical Slice) — harness/harness.py, harness/gates.py, harness/handlers/init.py created. 6-step loop with no-op model stub, Negative-Framing Detector, and structural schema validator.
 3. [ ] Wire CI to Run Deterministic Gates on Every Commit — minimal CI that executes the gate suite against source-of-truth files before merge. Deterministic Gate. Includes anti-drift tools from the Tools catalog. Baseline pyproject.toml and .pre-commit-config.yaml created.
 4. [ ] Introduce a Model Capability Catalog & First Live Model Adapter — declarative catalog entry (model_id, context_tier, supported output_format) then one live adapter. Catalog Entry. Deferred until steps 1–3 are done.
 
@@ -134,7 +134,7 @@ These lists capture what we have gathered so far so they survive the conversatio
 - [ ] (Later) Record the multi-user agnostic requirement in concrete form: core code and defaults contain no personal model, tool, or preference choices; each user has an isolated **User configuration**
 - [ ] Design output-format selection rules (deterministic first) that choose structure according to recipient (human vs model) and model constraints (context size). Include a state-of-union card for human conversation turns. Hard-bind only two formats in the catalog until second model exists.
 - [x] Lock Ledger & state-of-union card schema (step 1 of immediate next steps) — schemas created
-- [ ] Build dry-run harness loop with zero-model vertical slice (step 2)
+- [x] Build dry-run harness loop with zero-model vertical slice (step 2) — harness files created
 - [ ] Wire CI for deterministic gates including anti-drift tools (step 3) — baseline configs created
 - [x] Add baseline pyproject.toml and .pre-commit-config.yaml that runs the anti-drift suite
 
@@ -144,8 +144,8 @@ Goal: a pure synchronous loop can walk a dummy state from INIT to COMPLETE with 
 
 Files to create (in order):
 1. `ledger/schema.json` — canonical state schema (created)
-2. `harness/harness.py` — microstep harness that reads state, calls a handler, runs **Deterministic gates**, validates delta, commits
-3. `harness/handlers/init.py` — dummy handler
+2. `harness/harness.py` — microstep harness that reads state, calls a handler, runs **Deterministic gates**, validates delta, commits (created)
+3. `harness/handlers/init.py` — dummy handler (created)
 4. `tests/test_replay.py` — crash-recovery test
 
 Exit condition: harness can be killed at any point and resume from the last committed **Ledger** state. All **Deterministic gates** run before any model is involved.
@@ -194,4 +194,4 @@ This file becomes a short pointer. CI enforces that architecture changes update 
 - Model capability catalog and first live model adapter (step 4, after gates exist)
 - Full anti-drift suite (vulture, deptry, import-linter, pyright, ruff, radon, pre-commit) running in CI
 
-All future files must be listed here before they are created (until Milestone 4). Any new domain term must land in **GLOSSARY.md** in the same PR. The **Harness** may later be realized as either a pure deterministic loop or a tightly-scoped agent whose only job is to drive the next micro-step; the choice is recorded in an ADR when it is made. **Harness** is preferred; runner is acceptable when the context is clearly the loop. **Dev harness** works on the system; **Prod harness** works in the system. Core skills inherited by all; orchestrator skills at root; subagent skills in `skills/` catalog. A skill-writing harness returns text; a later harness performs the repository write. The revised Core skills list is the current proposal. Deterministic-gates-first is a Harness invariant. Secrets catalogs are user-specific and outside public repositories. Catalogs currently live as prose; future catalogs are YAML data files. Principles live in a catalog and are not agent state. Output format is selected dynamically by recipient and model constraints; for now only state_of_union_card and compact_ledger_delta are hard-bound in the catalog. Immediate next steps are the four listed above. Anti-drift tools live in the Tools catalog and run as Deterministic gates. Ledger and output schemas plus baseline tool configs now exist.
+All future files must be listed here before they are created (until Milestone 4). Any new domain term must land in **GLOSSARY.md** in the same PR. The **Harness** may later be realized as either a pure deterministic loop or a tightly-scoped agent whose only job is to drive the next micro-step; the choice is recorded in an ADR when it is made. **Harness** is preferred; runner is acceptable when the context is clearly the loop. **Dev harness** works on the system; **Prod harness** works in the system. Core skills inherited by all; orchestrator skills at root; subagent skills in `skills/` catalog. A skill-writing harness returns text; a later harness performs the repository write. The revised Core skills list is the current proposal. Deterministic-gates-first is a Harness invariant. Secrets catalogs are user-specific and outside public repositories. Catalogs currently live as prose; future catalogs are YAML data files. Principles live in a catalog and are not agent state. Output format is selected dynamically by recipient and model constraints; for now only state_of_union_card and compact_ledger_delta are hard-bound in the catalog. Immediate next steps are the four listed above. Anti-drift tools live in the Tools catalog and run as Deterministic gates. Ledger and output schemas, dry-run harness loop, and baseline tool configs now exist.
