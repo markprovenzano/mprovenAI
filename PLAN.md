@@ -4,6 +4,18 @@ Single source of truth for what we build and in what order. Files and directorie
 
 Every layer (deterministic gates, models, humans) is assumed fallible. The system must contain mechanisms that actively look for disagreement rather than assume agreement. The system is multi-user and agnostic from the start: personal settings belong only to the user who owns them. Selections (output format, model, harness, skill, coordination layer, etc.) are drawn from a **Choice catalog**. Deterministic rules decide first; when they do not, the decision is recorded so future rules can use it. One harness produces one primary output; multiple required actions are routed to distinct downstream harnesses. A skill-writing step returns the skill text; a later step performs any repository write after review gates pass. Every harness inherits **Core skills** (starting with positive framing and handoff). Negative constraints live in deterministic gates. The harness loop is dynamic in step sequence (driven by Ledger state, rules, and the **Failure catalog**) while remaining bounded: agents stay stateless and the harness remains the single driver. A wider card covering more than one step is allowed when explicitly chosen. Every agent produces a **Handoff**.
 
+## Proposed Core skills (starter list for iteration)
+
+Every harness and agent inherits these by default. The list is open for refinement until locked.
+
+1. Positive framing — outputs describe what to do; negative constraints live in deterministic gates.
+2. Handoff — every agent produces a compact handoff so a fresh agent can continue without conversation history.
+3. Source-of-truth update — any change to domain language, architecture, or planned files updates PLAN.md / GLOSSARY.md (or successor) in the same turn.
+4. Assume fallible layers — treat deterministic gates, models, and humans as capable of being wrong; surface disagreement rather than assume agreement.
+5. One primary output — default is one primary output per harness; wider cards only when explicitly chosen.
+6. Deterministic gates first — all zero-token checks run before any model is invoked.
+7. Glossary compliance — new domain terms are defined in GLOSSARY.md before or in the same turn they appear.
+
 ## Starter catalogs (human-readable for now)
 
 These lists capture what we have gathered so far so they survive the conversation context. They are not yet separate data files. Future catalogs prefer YAML for human readability with machine parseability. Stable identifiers and optional weights come later.
@@ -11,7 +23,7 @@ These lists capture what we have gathered so far so they survive the conversatio
 ### Choice catalog (starter)
 - Models: local (GPU), Grok, Gemini, Antigravity, others via coordination layer
 - Harnesses: Dev harness, Prod harness
-- Skills: Core (positive framing, handoff), orchestrator (root), subagent (skills/ catalog)
+- Skills: Core (positive framing, handoff, source-of-truth update, assume fallible, one primary output, deterministic gates first, glossary compliance), orchestrator (root), subagent (skills/ catalog)
 - Output formats: structured card, human-readable summary, code-only, button-to-run, copy, hide
 - Environments: local, cloud computer, GitHub
 - Coordination layers: LiteLLM, LangGraph, CrewAI (optional)
@@ -60,7 +72,7 @@ These lists capture what we have gathered so far so they survive the conversatio
 - [ ] Design a **Principles catalog** for durable design principles consulted as data (not agent state).
 - [ ] Design a **Catalog meta-description** that defines the required fields for any catalog (now: list of entries; later: stable identifiers, local weights, type-specific fields). Different catalog types may have their own meta-entries.
 - [ ] Design the multi-source pipeline: work done outside the trusted harness (Gemini + Google Docs, NotebookLM, GitHub, etc.) can be injected back into the single source of truth once a trusted harness is available, under deterministic checks
-- [ ] Begin codifying **Core skills** that every harness inherits (starting with positive framing and handoff). Orchestrator skills at root inherit core; subagent-specific skills in a `skills/` catalog
+- [ ] Begin codifying **Core skills** that every harness inherits (starting with the proposed list above). Orchestrator skills at root inherit core; subagent-specific skills in a `skills/` catalog
 - [ ] Add the negative-framing detector as a deterministic gate that runs on projected context and on any proposed skill or output text before commit
 - [ ] Add safeguards for common failure modes: model unavailable, max-iteration / infinite-loop protection, and explicit handoff limits
 - [ ] Record that a **Coordination layer** (LiteLLM, LangGraph, CrewAI, or equivalent) is an optional catalog entry preferred long-term for usage tracking and routing, not a required dependency
