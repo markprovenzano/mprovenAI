@@ -21,8 +21,6 @@ HARNESS_FILES = [
     Path("harness/harness.py"),
 ]
 
-# Patterns that indicate a hardcoded dummy or a fixed milestone assumption.
-# Built as fragments so this file does not contain the literal phrases it searches for.
 DUMMY_FRAGMENTS = [
     r"sample_delta\s*=",
     r"handoff_summary\"\s*,\s*\"sample\"",
@@ -49,6 +47,29 @@ def anti_hardcoding_gate(paths: list[Path]) -> list[str]:
     return hits
 
 
+def domain_term_check(paths: list[Path], glossary_path: Path) -> list[str]:
+    """Flag domain-term candidates that lack a definition in GLOSSARY.md.
+
+    Domain terms are bolded headers (**Term**) or backticked identifiers.
+    Ordinary English words are left undefined.
+    """
+    if not glossary_path.exists():
+        return ["GLOSSARY.md missing"]
+    glossary = glossary_path.read_text()
+    defined = set(re.findall(r"\*\*([^*]+)\*\*", glossary))
+    hits = []
+    for path in paths:
+        if not path.exists() or path == glossary_path:
+            continue
+        text = path.read_text()
+        candidates = set(re.findall(r"\*\*([^*]+)\*\*", text))
+        candidates |= set(re.findall(r"`([a-zA-Z_][a-zA-Z0-9_]*)`", text))
+        for term in candidates:
+            if term not in defined and len(term.split()) <= 4:
+                hits.append(f"{path}: {term}")
+    return hits
+
+
 def main() -> int:
     """Run detectors on source-of-truth files and real deltas. Return 0 on pass, 1 on hit."""
     hits_found = False
@@ -64,7 +85,6 @@ def main() -> int:
         else:
             print(f"PASS {path}")
 
-    # Run a real step and check the produced delta.
     result = run_step()
     delta = result.get("delta", {})
     if handoff_presence_gate(delta):
@@ -73,7 +93,6 @@ def main() -> int:
         print(f"HIT handoff_presence_gate: delta={delta}")
         hits_found = True
 
-    # Reject an empty handoff.
     empty_delta = {"handoff_summary": ""}
     if handoff_presence_gate(empty_delta):
         print("HIT handoff_presence_gate: empty summary accepted")
@@ -81,13 +100,19 @@ def main() -> int:
     else:
         print("PASS handoff_presence_gate (rejects empty)")
 
-    # Anti-hardcoding.
     hardcode_hits = anti_hardcoding_gate(HARNESS_FILES)
     if hardcode_hits:
         print(f"HIT anti_hardcoding_gate: {hardcode_hits}")
         hits_found = True
     else:
         print("PASS anti_hardcoding_gate")
+
+    domain_hits = domain_term_check(SOURCE_FILES, Path("GLOSSARY.md"))
+    if domain_hits:
+        print(f"HIT domain_term_check: {domain_hits}")
+        hits_found = True
+    else:
+        print("PASS domain_term_check")
 
     return 1 if hits_found else 0
 
