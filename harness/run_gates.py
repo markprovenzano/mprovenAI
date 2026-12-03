@@ -14,6 +14,12 @@ SOURCE_FILES = [
 ] + list(Path("skills/core").glob("*.md"))
 
 
+def handoff_presence_gate(delta: dict) -> bool:
+    """Return True if the delta contains a non-empty handoff_summary."""
+    summary = delta.get("handoff_summary", "")
+    return bool(summary and summary.strip())
+
+
 def main() -> int:
     """Run detectors on source-of-truth files. Return 0 on pass, 1 on hit."""
     hits_found = False
@@ -28,6 +34,16 @@ def main() -> int:
             hits_found = True
         else:
             print(f"PASS {path}")
+
+    # Handoff presence is enforced on deltas produced by the main loop.
+    # This entry point confirms the gate function exists and is importable.
+    sample_delta = {"handoff_summary": "sample"}
+    if not handoff_presence_gate(sample_delta):
+        print("HIT handoff_presence_gate: sample delta failed")
+        hits_found = True
+    else:
+        print("PASS handoff_presence_gate")
+
     return 1 if hits_found else 0
 
 
