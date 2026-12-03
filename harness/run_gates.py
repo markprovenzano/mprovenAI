@@ -44,6 +44,8 @@ SKIP_TERMS = {
     "Catalog meta-description",
 }
 
+MAX_DOMAIN_TERM_WORDS = 4
+
 
 def handoff_presence_gate(delta: dict) -> bool:
     """Return True if the delta contains a non-empty handoff_summary."""
@@ -83,7 +85,7 @@ def domain_term_check(paths: list[Path], glossary_path: Path) -> list[str]:
         for term in candidates:
             if term in SKIP_TERMS:
                 continue
-            if term not in defined and len(term.split()) <= 4:
+            if term not in defined and len(term.split()) <= MAX_DOMAIN_TERM_WORDS:
                 hits.append(f"{path}: {term}")
     return hits
 
