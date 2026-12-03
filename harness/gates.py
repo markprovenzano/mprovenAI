@@ -6,7 +6,6 @@ Negative-framing detector and structural schema check.
 import re
 from typing import Any
 
-
 NEGATIVE_TERMS = {"do not", "never", "avoid", "don't", "stop", "forbid", "prohibit"}
 
 
