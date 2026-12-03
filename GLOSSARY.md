@@ -26,10 +26,13 @@ A harness variant that end users interact with. It operates strictly *in* the sy
 Per-user settings (preferred models, tools, password stores, coordination layers, weights, budgets, output format preferences, etc.) that are completely isolated. The system ships with no hardcoded personal choices; each end user supplies or selects their own.
 
 **Core skill**:
-A skill that every harness and agent inherits by default. Examples include positive framing (outputs describe what to do; deterministic gates describe what not to do). Core skills live at the repository root or in a clearly marked core location so they are always available without selective loading.
+A skill that every harness and agent inherits by default. Examples include positive framing (outputs describe what to do; deterministic gates describe what not to do) and a handoff skill that ensures every agent produces a handoff. Core skills live at the repository root or in a clearly marked core location so they are always available without selective loading.
 
 **Skill**:
 A versioned, isolated contract (usually markdown) that tells an **Agent** how to perform one kind of step, plus its exit conditions. Core skills are inherited by all. Orchestrator skills live at the repository root and inherit core skills. Subagent-specific skills live in a `skills/` directory that functions as a catalog; a harness loads only the additional skills relevant to its current role.
+
+**Handoff**:
+A compact, self-contained document or structured card that an agent produces so a fresh agent can continue the work without conversation history. Every agent produces a handoff as part of its exit conditions. Specific handoff procedures (format, required fields, next skills) live in a catalog and are selected according to the current inputs, outputs, and harness.
 
 **Context projection**:
 A pure function that, given the **Ledger** and the name of the current microstep, builds the exact minimal prompt the **Agent** is allowed to see. No conversation history is ever passed.
@@ -41,13 +44,16 @@ A zero-token check (schema validator, linter, type checker, unit test, AST rule,
 A schema-validated, minimal payload (JSON or equivalent) presented to a model or human instead of a long open prompt. Used when a deterministic rule or user preference selects it. Output format is chosen from a configurable list rather than a fixed preference.
 
 **Choice catalog**:
-The set of selectable options the system knows about (models, harnesses, skills, output formats, environments, UI elements, password stores, coordination layers, etc.). Stored as data so new options can be added without code changes. Deterministic rules consult the catalog first; when the rules do not decide, a model or human selects and the choice is recorded. Currently described in prose in this glossary and PLAN.md; future entries will carry stable identifiers and optional weights.
+The set of selectable options the system knows about (models, harnesses, skills, output formats, environments, UI elements, password stores, coordination layers, handoff procedures, etc.). Stored as data so new options can be added without code changes. Deterministic rules consult the catalog first; when the rules do not decide, a model or human selects and the choice is recorded. Currently described in prose in this glossary and PLAN.md; future entries will carry stable identifiers and optional weights. Preferred format is YAML for human readability with machine parseability.
 
 **Failure catalog**:
 A growing list of known failure conditions (drift, hallucination, bloat, model unavailable, infinite loop, etc.) that deterministic gates consult. New failure patterns can be added as data. Currently not yet a separate file; the concept is recorded here so gates can reference it.
 
 **Catalog meta-description**:
-The description of how catalogs themselves are structured (required fields now, optional identifiers and weights later). Lives alongside the catalogs so the design of the catalog can evolve without changing code.
+The description of how catalogs themselves are structured (required fields now, optional identifiers and weights later). Lives alongside the catalogs so the design of the catalog can evolve without changing code. Different catalog types (skills, models, handoffs, principles) may have their own meta-entries.
+
+**Principles catalog**:
+A growing list of durable design principles (positive framing, one-output-per-harness, deterministic-gates-first, etc.) that can be consulted like other catalogs. Principles are data, not agent state. Updates to the principles catalog follow the same review loop as other source-of-truth changes.
 
 **Coordination layer**:
 An optional external system (for example LiteLLM, LangGraph, or CrewAI) that the **Harness** may call for model routing, usage tracking, budget enforcement, or multi-step graphs. It is an entry in the **Choice catalog**, not a hardcoded dependency. The core system remains usable without any particular coordination layer; long-term preference is to run one when available for observability.
@@ -67,9 +73,9 @@ A background or on-change process that continuously looks for inconsistencies be
 ## Relationships
 
 - A **Harness** owns the step-by-step advance of the **Ledger** and invokes **Stateless agents** only when a gap cannot be crossed by existing **Deterministic gates**.
-- Every harness inherits **Core skills** (starting with positive framing). Orchestrator skills inherit core skills; subagent skills are loaded selectively from the catalog.
+- Every harness inherits **Core skills** (starting with positive framing and handoff). Orchestrator skills inherit core skills; subagent skills are loaded selectively from the catalog.
 - Output format and other selections are drawn from the **Choice catalog**. Deterministic rules decide first; when they do not, the system records the decision so future rules can use it.
-- Every **Agent** invocation is driven by a **Skill** and receives only the output of a **Context projection**.
+- Every **Agent** invocation is driven by a **Skill** and receives only the output of a **Context projection**. Every agent produces a **Handoff**.
 - All **Deterministic gates** run before any model-based review. If a **Deterministic gate** becomes a true blocker, a human gate is required. Negative constraints belong in gates, not in prompts. The negative-framing detector applies to projected context and to any proposed skill or output before commit. Gates consult the **Failure catalog**.
 - When a model is used to cross a gap, a subsequent review step may propose that the successful path become a new **Deterministic gate** (the rule ratchet).
 - A **Council** is used only for high-leverage steps after deterministic gates have already passed.
@@ -79,6 +85,7 @@ A background or on-change process that continuously looks for inconsistencies be
 - One harness produces one primary output. When multiple actions are required, the harness emits separate structured results that are routed to distinct downstream harnesses after deterministic checks. A skill-writing harness returns the skill text; it does not also commit to GitHub. A later harness (or deterministic step) performs the commit after review gates pass. A wider card covering multiple steps is allowed when explicitly chosen.
 - A **Coordination layer** (LiteLLM, LangGraph, CrewAI, etc.) is selected from the **Choice catalog** and is never required for the core loop.
 - The harness loop is dynamic in the sequence of steps (driven by Ledger state, rules, and the **Failure catalog**) while remaining bounded: agents stay stateless, the harness remains the single driver, and no principle is added that requires a new layer.
+- Principles live in a **Principles catalog** and are consulted as data; they are not agent state.
 
 ## Flagged ambiguities
 
@@ -91,4 +98,5 @@ A background or on-change process that continuously looks for inconsistencies be
 - Skill files: Core skills inherited by all; orchestrator skills at root; subagent skills in `skills/` catalog. Avoid a flat root full of individual skill files.
 - Positive framing is a core skill. Negative constraints are expressed as deterministic gates.
 - Negative-framing detector runs on projected context during a micro-step and on proposed skill or output text before commit.
-- Catalogs currently live as prose in this file and PLAN.md. Future catalogs will be data files with stable identifiers; a meta-description will define the required fields.
+- Catalogs currently live as prose in this file and PLAN.md. Future catalogs will be data files (prefer YAML) with stable identifiers; a meta-description will define the required fields.
+- Handoff is a core skill and a catalog entry. Specific procedures vary by context.
