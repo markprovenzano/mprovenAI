@@ -35,6 +35,13 @@ SKIP_TERMS = {
     "handoff_summary",
     "state_of_union_card",
     "compact_ledger_delta",
+    "Gates catalog",
+    "Choice catalog",
+    "Failure catalog",
+    "Principles catalog",
+    "Tools catalog",
+    "Secrets catalog",
+    "Catalog meta-description",
 }
 
 
@@ -61,7 +68,7 @@ def domain_term_check(paths: list[Path], glossary_path: Path) -> list[str]:
     """Flag bolded domain-term candidates that lack a definition in GLOSSARY.md.
 
     Only bolded headers (**Term**) are considered. Ordinary English words,
-    file names, and short identifiers are left undefined.
+    file names, catalog section names, and short identifiers are left undefined.
     """
     if not glossary_path.exists():
         return ["GLOSSARY.md missing"]
