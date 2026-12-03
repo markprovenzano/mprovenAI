@@ -40,6 +40,9 @@ A deterministic check in `harness/run_gates.py` verifying that every primary-out
 **README reflection loop**:
 A dedicated entry point or scheduled/on-merge routine outside the main 6-step loop that reads milestone status from `PLAN.md` and writes a concise summary into `README.md` as a derived view of the source of truth. No agent in the main loop updates `README.md`.
 
+**Domain-term check**:
+A deterministic check in `harness/run_gates.py` verifying that newly introduced domain terms (bolded headers or backticked identifiers) in target files have a matching definition in `GLOSSARY.md`. Ordinary English words are left undefined. Terms defined in the same change count as defined.
+
 **Context projection**:
 A pure function that, given the **Ledger** and the name of the current microstep, builds the exact minimal prompt the **Agent** is allowed to see. Conversation history stays outside the projected prompt.
 
@@ -135,6 +138,7 @@ A background or on-change process that continuously looks for inconsistencies be
 - An **ADR** is created when the **ADR trigger criteria** are met. A harness or agent may draft the text; the **ADR human gate** requires explicit human approval before acceptance. Creating docs/adr/ stays in Milestone 2; CI enforcement stays in Milestone 4.
 - The **README reflection loop** runs outside the main 6-step loop and is the only writer of `README.md`. `README.md` is a derived summary of `PLAN.md`.
 - The **Handoff presence gate** runs inside the main loop via `harness/run_gates.py`.
+- The **Domain-term check** runs inside `harness/run_gates.py` and flags bolded or backticked domain terms that lack a matching definition in `GLOSSARY.md`. Ordinary English words stay undefined.
 
 ## Flagged ambiguities
 
@@ -144,3 +148,4 @@ A background or on-change process that continuously looks for inconsistencies be
 - Positive framing is a core skill. Negative constraints are expressed as deterministic gates.
 - Catalogs currently live as prose in this file and PLAN.md. Future catalogs will be data files (prefer YAML) with stable identifiers.
 - README reflection loop and Handoff presence gate are defined here and recorded as plan entries in PLAN.md. README.md is a derived view; PLAN.md remains the source of truth.
+- Domain-term check is defined here and runs in harness/run_gates.py.
