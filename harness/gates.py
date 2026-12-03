@@ -37,7 +37,7 @@ def negative_framing_detector(text: str) -> list[str]:
 def stateful_drift_detector(text: str) -> list[str]:
     """Return matched phrases that imply persistent agent memory or hard-coded model identity.
 
-    Empty list means pass. Model names are allowed only when they appear as selectable catalog entries.
+    Empty list means pass. Model names appear only as selectable catalog entries.
     """
     hits = []
     for pattern in STATEFUL_DRIFT_PATTERNS:
