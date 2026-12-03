@@ -2,31 +2,39 @@
 
 Runs outside the main 6-step loop. Triggered on schedule or before merge to main.
 README.md stays a derived summary; PLAN.md remains the single source of truth.
+Milestone names are read from PLAN.md; none are hardcoded.
 """
 
 from pathlib import Path
+import re
 
 PLAN = Path("PLAN.md")
 README = Path("README.md")
 
 
 def extract_current_status(plan_text: str) -> str:
-    """Pull a short summary of the current milestone from PLAN.md."""
+    """Pull a short summary of the first incomplete milestone from PLAN.md."""
     lines = plan_text.splitlines()
-    summary_lines = []
-    in_milestone_0 = False
+    current_milestone = None
+    completed = 0
+    open_items = 0
     for line in lines:
-        if line.startswith("## Milestone 0"):
-            in_milestone_0 = True
+        m = re.match(r"^## (Milestone .+)$", line)
+        if m:
+            if current_milestone is None or open_items == 0:
+                current_milestone = m.group(1)
+                completed = 0
+                open_items = 0
             continue
-        if in_milestone_0 and line.startswith("## "):
+        if current_milestone and line.strip().startswith("- [x]"):
+            completed += 1
+        elif current_milestone and line.strip().startswith("- [ ]"):
+            open_items += 1
+        if current_milestone and line.startswith("## ") and not line.startswith("## Milestone"):
             break
-        if in_milestone_0 and line.strip().startswith("- [x]"):
-            summary_lines.append(line.strip())
-    if not summary_lines:
-        return "Milestone 0 in progress."
-    completed = len(summary_lines)
-    return f"Milestone 0: {completed} items complete."
+    if current_milestone is None:
+        return "Plan status available in PLAN.md."
+    return f"{current_milestone}: {completed} items complete, {open_items} open."
 
 
 def write_readme(summary: str) -> None:
