@@ -16,8 +16,14 @@ The single source of truth (database or versioned file) that records current pha
 **Harness**:
 The software layer around the model that drives one micro-step: loads the current **Ledger** state, projects a minimal context, invokes at most one **Agent** (or a pure handler), runs all **Deterministic gates**, validates the proposed delta, and commits. Preferred industry-standard term (Agent = Model + Harness). Runner is acceptable when the context is clearly the loop itself. It may be implemented as pure deterministic code or as a tightly-scoped agent whose only job is this drive loop; the choice is recorded in an ADR.
 
+**Dev harness**:
+A harness variant used by developers and trusted models to work *on* the system itself (updating the plan, gates, skills, source of truth). Distinct from the **Prod harness** that end users interact with.
+
+**Prod harness**:
+A harness variant that end users interact with. It operates strictly *in* the system under the rules and gates established by the **Dev harness**. Non-technical users do not see or choose between them.
+
 **User configuration**:
-Per-user settings (preferred models, tools, password stores, coordination layers, weights, budgets, etc.) that are completely isolated. The system ships with no hardcoded personal choices; each end user supplies or selects their own.
+Per-user settings (preferred models, tools, password stores, coordination layers, weights, budgets, output format preferences, etc.) that are completely isolated. The system ships with no hardcoded personal choices; each end user supplies or selects their own.
 
 **Skill**:
 A versioned, isolated contract (usually markdown) that tells an **Agent** how to perform one kind of step, plus its exit conditions.
@@ -27,6 +33,9 @@ A pure function that, given the **Ledger** and the name of the current microstep
 
 **Deterministic gate**:
 A zero-token check (schema validator, linter, type checker, unit test, AST rule, glossary-compliance check, etc.) that runs on every candidate output before any model gate and before the result can affect the **Ledger**. Gates are themselves assumed fallible and are kept in sync with the source of truth; stale or disagreeing gates are surfaced for review.
+
+**Structured card**:
+A schema-validated, minimal payload (JSON or equivalent) presented to a model or human instead of a long open prompt. Preferred over free-form text for efficiency and validation. Output format (verbosity, human-readable summary, code-only, button-to-run, etc.) is determined by deterministic rules first, then by user configuration or explicit request when the rules do not decide.
 
 **Council**:
 Running the same projected context against N models in parallel, then reducing their outputs with a deterministic rule. Used only after **Deterministic gates** have passed and only for high-leverage steps. Council members are assumed fallible; disagreement is expected and resolved by the reduction rule or escalated.
@@ -43,12 +52,14 @@ A background or on-change process that continuously looks for inconsistencies be
 ## Relationships
 
 - A **Harness** owns the step-by-step advance of the **Ledger** and invokes **Stateless agents** only when a gap cannot be crossed by existing **Deterministic gates**.
+- Prefer a **Deterministic gate** or a **Structured card** over a long open prompt. Output format is discovered deterministically first; when unclear, the system codifies the decision for future use.
 - Every **Agent** invocation is driven by a **Skill** and receives only the output of a **Context projection**.
-- All **Deterministic gates** run before any model-based review. If a **Deterministic gate** becomes a true blocker, a human gate is required.
+- All **Deterministic gates** run before any model-based review. If a **Deterministic gate** becomes a true blocker, a human gate is required (with human-readable formatting controlled by user preference or verbosity setting).
 - When a model is used to cross a gap, a subsequent review step may propose that the successful path become a new **Deterministic gate** (the rule ratchet).
 - A **Council** is used only for high-leverage steps after deterministic gates have already passed.
 - **Crawling review** watches for stale gates, glossary drift, and ADR/code divergence and escalates rather than silently fixing.
 - **User configuration** is isolated per user; the core system remains agnostic to any individual's model, tool, or preference choices.
+- **Dev harness** works on the system; **Prod harness** works in the system for end users.
 
 ## Flagged ambiguities
 
@@ -57,3 +68,4 @@ A background or on-change process that continuously looks for inconsistencies be
 - Model selection is a concern of the **Harness**; skill selection is a user-facing catalog concern.
 - All layers (gates, models, humans) are fallible by design. The system does not assume any single gate is permanently correct.
 - Glossary compliance checks only domain terms that are being introduced as project-specific concepts; ordinary English words are not required to be defined.
+- Output format for humans is controlled by preference (verbosity, code-only, summary, button-to-run, etc.) after deterministic gates have run.
