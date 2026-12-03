@@ -1,0 +1,21 @@
+[project]
+name = "mprovenAI"
+version = "0.1.0"
+requires-python = ">=3.11"
+
+[tool.ruff]
+line-length = 100
+select = ["E", "F", "I", "N", "UP", "B", "C4", "SIM", "ARG", "PL"]
+
+[tool.ruff.lint.mccabe]
+max-complexity = 10
+
+[tool.pyright]
+typeCheckingMode = "strict"
+reportMissingImports = true
+
+[tool.vulture]
+min_confidence = 80
+
+[tool.deptry]
+known_first_party = ["mprovenAI"]
