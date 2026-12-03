@@ -1,0 +1,14 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "mprovenAI Ledger",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["phase", "open_questions", "artifacts", "attempt_counts", "audit_log"],
+  "properties": {
+    "phase": {"type": "string"},
+    "open_questions": {"type": "array", "items": {"type": "string"}},
+    "artifacts": {"type": "array", "items": {"type": "string"}},
+    "attempt_counts": {"type": "object"},
+    "audit_log": {"type": "array", "items": {"type": "object"}}
+  }
+}
