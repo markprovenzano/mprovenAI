@@ -16,7 +16,7 @@ Every harness and agent inherits these by default. They are living markdown file
 6. Surface disagreement — `skills/core/surface-disagreement.md`
 7. Compact handoff — `skills/core/compact-handoff.md`
 
-Notes from review: Deterministic-gates-first is a Harness invariant. Core skills live as files under skills/core/ so any harness can load them the same way as subagent skills. Negative-framing detector runs on both projected context and handler output (handoff_summary) before commit. The detector uses word-boundary matching so substrings such as "whenever" do not match "never".
+Notes from review: Deterministic-gates-first is a Harness invariant. Core skills live as files under skills/core/ so any harness can load them the same way as subagent skills. Negative-framing detector runs on both projected context and handler output (handoff_summary) before commit. The detector uses word-boundary matching so substrings such as "whenever" do not match "never". A shared entry point (`harness/run_gates.py`) runs the same detector against source-of-truth files for local and CI use.
 
 ## External review notes (2026-12-03)
 
@@ -24,13 +24,13 @@ Notes from review: Deterministic-gates-first is a Harness invariant. Core skills
 - Next ordered steps:
   1. [x] Persist Ledger commit to disk (ledger/current.json + load_state()).
   2. [x] Materialize the 7 Core skills as living markdown files under skills/core/.
-  3. [ ] Wire minimal CI workflow (harness/gates.py + .pre-commit-config.yaml) on push/PR.
+  3. [x] Wire minimal CI workflow. Shared entry point `harness/run_gates.py` + `.github/workflows/gates.yml` (runs detector + pre-commit hooks) added on branch ci-gates.
 - Handlers stay on a narrow contract (projected_slice → validated_output_schema).
 - Single 6-step loop only. PR reviews, WebUI turns, and future external inputs all enter at the start of a normal micro-step.
 - GitHub MCP requires no special Harness plumbing; the repository on disk is already the single source of truth.
 - Future external injection adapter implements the untrusted-payload contract and writes only through the normal commit path.
 - Load state remains strictly bound to local ledger/ files.
-- Negative-framing detector runs on projected context and on handler output before disk commit. It uses word boundaries.
+- Negative-framing detector runs on projected context and on handler output before disk commit. It uses word boundaries. The same detector is also invoked by the shared entry point in CI.
 - A future **stateful_drift_detector** will flag language or assumptions that imply persistent agent state or hard-coded model identities. It will live in the Gates catalog so any harness can run it.
 
 ## Immediate next steps (confirmed)
@@ -39,7 +39,7 @@ Notes from review: Deterministic-gates-first is a Harness invariant. Core skills
 2. [x] Build the Dry-Run Harness Loop (Zero-Model Vertical Slice) — harness files created.
 3. [x] Persist Ledger commit to disk so a fresh harness reloads from the file alone. ledger/current.json is the file; load_state() reads it. Negative-framing detector also runs on handler output before commit.
 4. [x] Materialize the 7 Core skills as living skill files under skills/core/.
-5. [ ] Wire minimal CI workflow (harness/gates.py + pre-commit) on push/PR.
+5. [x] Wire minimal CI workflow. Shared entry point + GitHub Actions workflow added (branch ci-gates).
 6. [ ] Introduce a Model Capability Catalog & First Live Model Adapter — deferred until the above exist.
 7. [ ] Add stateful_drift_detector as a catalog entry and implement it as a deterministic gate (flags language that implies persistent agent memory or hard-coded model identities).
 
@@ -53,8 +53,8 @@ Tools and gates live in catalogs and run as Deterministic gates on every commit 
 - Strict module boundaries: import-linter or tach contracts.
 - Contract & schema enforcement: pyright (strict) + Pydantic (extra="forbid").
 - Complexity & bloat: ruff + radon / xenon.
-- Automated integration: pyproject.toml + .pre-commit-config.yaml.
-- Negative-framing detector (word-boundary) and future stateful_drift_detector live in the Gates catalog.
+- Automated integration: pyproject.toml + .pre-commit-config.yaml + .github/workflows/gates.yml.
+- Negative-framing detector (word-boundary) and future stateful_drift_detector live in the Gates catalog. Shared entry point runs the detector on source-of-truth files.
 
 Recommended layered structure (enforce from Day 1):
 - core/ (Ledger, Harness, Deterministic gates)
@@ -81,7 +81,7 @@ These lists capture what we have gathered so far so they survive the conversatio
 - External injection adapters (future): any read-only source that implements the untrusted-payload contract
 
 ### Gates catalog (starter)
-- negative_framing_detector (word-boundary match on projected context and handler output)
+- negative_framing_detector (word-boundary match on projected context and handler output; also runnable via harness/run_gates.py)
 - structural_validator
 - stateful_drift_detector (future: flags language that implies persistent agent state or hard-coded model identities)
 
@@ -172,7 +172,7 @@ These lists capture what we have gathered so far so they survive the conversatio
 - [x] Build dry-run harness loop with zero-model vertical slice
 - [x] Persist Ledger commit to disk — ledger/current.json + load_state()
 - [x] Materialize Core skills as living files under skills/core/
-- [ ] Wire CI for deterministic gates including anti-drift tools
+- [x] Wire CI for deterministic gates including anti-drift tools — shared entry point + .github/workflows/gates.yml
 - [x] Add baseline pyproject.toml and .pre-commit-config.yaml
 
 ## Milestone 1 — Deterministic Ledger + Harness (no LLM)
@@ -232,4 +232,4 @@ This file becomes a short pointer. CI enforces that architecture changes update 
 - Full anti-drift suite running in CI
 - stateful_drift_detector implemented and selectable from the Gates catalog
 
-All future files must be listed here before they are created (until Milestone 4). Any new domain term must land in **GLOSSARY.md** in the same PR. The **Harness** may later be realized as either a pure deterministic loop or a tightly-scoped agent whose only job is to drive the next micro-step; the choice is recorded in an ADR when it is made. **Harness** is preferred; runner is acceptable when the context is clearly the loop. **Dev harness** works on the system; **Prod harness** works in the system. Core skills inherited by all and live as files under skills/core/; orchestrator skills at root inherit core; subagent skills in `skills/` catalog. A skill-writing harness returns text; a later harness performs the repository write. The seven Core skills are now living files under skills/core/. Deterministic-gates-first is a Harness invariant. Secrets catalogs are user-specific and outside public repositories. Catalogs currently live as prose; future catalogs are YAML data files. Principles live in a catalog and are not agent state. Output format is selected dynamically by recipient and model constraints; for now only state_of_union_card and compact_ledger_delta are hard-bound in the catalog. Agents are stateless; the Ledger on disk is the only durable state. Disk persist is done: ledger/current.json + load_state() in harness/harness.py. Negative-framing detector runs on projected context and on handler output before commit and uses word boundaries. Single 6-step loop covers all input channels. Immediate next step is minimal CI. Gates and tools live in catalogs so any harness can select them. Language stays agnostic and stateless. Future stateful_drift_detector will flag language that implies persistent agent state or hard-coded model identities.
+All future files must be listed here before they are created (until Milestone 4). Any new domain term must land in **GLOSSARY.md** in the same PR. The **Harness** may later be realized as either a pure deterministic loop or a tightly-scoped agent whose only job is to drive the next micro-step; the choice is recorded in an ADR when it is made. **Harness** is preferred; runner is acceptable when the context is clearly the loop. **Dev harness** works on the system; **Prod harness** works in the system. Core skills inherited by all and live as files under skills/core/; orchestrator skills at root inherit core; subagent skills in `skills/` catalog. A skill-writing harness returns text; a later harness performs the repository write. The seven Core skills are now living files under skills/core/. Deterministic-gates-first is a Harness invariant. Secrets catalogs are user-specific and outside public repositories. Catalogs currently live as prose; future catalogs are YAML data files. Principles live in a catalog and are not agent state. Output format is selected dynamically by recipient and model constraints; for now only state_of_union_card and compact_ledger_delta are hard-bound in the catalog. Agents are stateless; the Ledger on disk is the only durable state. Disk persist is done: ledger/current.json + load_state() in harness/harness.py. Negative-framing detector runs on projected context and on handler output before commit and uses word boundaries. Shared entry point harness/run_gates.py and GitHub Actions workflow .github/workflows/gates.yml run the detector and pre-commit hooks on source-of-truth files. Single 6-step loop covers all input channels. Immediate next steps are stateful_drift_detector and a live model adapter. Gates and tools live in catalogs so any harness can select them. Language stays agnostic and stateless. Future stateful_drift_detector will flag language that implies persistent agent state or hard-coded model identities.
