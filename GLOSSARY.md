@@ -25,14 +25,17 @@ A harness variant that end users interact with. It operates strictly *in* the sy
 **User configuration**:
 Per-user settings (preferred models, tools, password stores, coordination layers, weights, budgets, output format preferences, etc.) that are completely isolated. The system ships with no hardcoded personal choices; each end user supplies or selects their own.
 
+**Core skill**:
+A skill that every harness and agent inherits by default. Examples include positive framing (outputs describe what to do; deterministic gates describe what not to do). Core skills live at the repository root or in a clearly marked core location so they are always available without selective loading.
+
 **Skill**:
-A versioned, isolated contract (usually markdown) that tells an **Agent** how to perform one kind of step, plus its exit conditions. Global / orchestrator skills live at the repository root so high-level harnesses can load them without descending. Subagent-specific skills live in a `skills/` directory that functions as a catalog; a harness loads only the skills relevant to its current role.
+A versioned, isolated contract (usually markdown) that tells an **Agent** how to perform one kind of step, plus its exit conditions. Core skills are inherited by all. Orchestrator skills live at the repository root and inherit core skills. Subagent-specific skills live in a `skills/` directory that functions as a catalog; a harness loads only the additional skills relevant to its current role.
 
 **Context projection**:
 A pure function that, given the **Ledger** and the name of the current microstep, builds the exact minimal prompt the **Agent** is allowed to see. No conversation history is ever passed.
 
 **Deterministic gate**:
-A zero-token check (schema validator, linter, type checker, unit test, AST rule, glossary-compliance check, source-of-truth drift check, etc.) that runs on every candidate output before any model gate and before the result can affect the **Ledger**. Gates are themselves assumed fallible and are kept in sync with the source of truth; stale or disagreeing gates are surfaced for review.
+A zero-token check (schema validator, linter, type checker, unit test, AST rule, glossary-compliance check, source-of-truth drift check, etc.) that runs on every candidate output before any model gate and before the result can affect the **Ledger**. Gates are themselves assumed fallible and are kept in sync with the source of truth; stale or disagreeing gates are surfaced for review. Negative constraints live here rather than in prompts.
 
 **Structured card**:
 A schema-validated, minimal payload (JSON or equivalent) presented to a model or human instead of a long open prompt. Used when a deterministic rule or user preference selects it. Output format is chosen from a configurable list rather than a fixed preference.
@@ -41,7 +44,7 @@ A schema-validated, minimal payload (JSON or equivalent) presented to a model or
 The set of selectable options the system knows about (models, harnesses, skills, output formats, environments, UI elements, password stores, coordination layers, etc.). Stored as data so new options can be added without code changes. Deterministic rules consult the catalog first; when the rules do not decide, a model or human selects and the choice is recorded.
 
 **Coordination layer**:
-An optional external system (for example LiteLLM or LangGraph) that the **Harness** may call for model routing, budget enforcement, or multi-step graphs. It is an entry in the **Choice catalog**, not a hardcoded dependency. The core system remains usable without any particular coordination layer.
+An optional external system (for example LiteLLM, LangGraph, or CrewAI) that the **Harness** may call for model routing, usage tracking, budget enforcement, or multi-step graphs. It is an entry in the **Choice catalog**, not a hardcoded dependency. The core system remains usable without any particular coordination layer; long-term preference is to run one when available for observability.
 
 **Council**:
 Running the same projected context against N models in parallel, then reducing their outputs with a deterministic rule. Used only after **Deterministic gates** have passed and only for high-leverage steps. Council members are assumed fallible; disagreement is expected and resolved by the reduction rule or escalated.
@@ -58,16 +61,17 @@ A background or on-change process that continuously looks for inconsistencies be
 ## Relationships
 
 - A **Harness** owns the step-by-step advance of the **Ledger** and invokes **Stateless agents** only when a gap cannot be crossed by existing **Deterministic gates**.
+- Every harness inherits **Core skills** (starting with positive framing). Orchestrator skills inherit core skills; subagent skills are loaded selectively from the catalog.
 - Output format and other selections are drawn from the **Choice catalog**. Deterministic rules decide first; when they do not, the system records the decision so future rules can use it.
 - Every **Agent** invocation is driven by a **Skill** and receives only the output of a **Context projection**.
-- All **Deterministic gates** run before any model-based review. If a **Deterministic gate** becomes a true blocker, a human gate is required.
+- All **Deterministic gates** run before any model-based review. If a **Deterministic gate** becomes a true blocker, a human gate is required. Negative constraints belong in gates, not in prompts.
 - When a model is used to cross a gap, a subsequent review step may propose that the successful path become a new **Deterministic gate** (the rule ratchet).
 - A **Council** is used only for high-leverage steps after deterministic gates have already passed.
 - **Crawling review** watches for stale gates, glossary drift, and ADR/code divergence and escalates rather than silently fixing.
 - **User configuration** is isolated per user; the core system remains agnostic to any individual's model, tool, or preference choices.
 - **Dev harness** works on the system; **Prod harness** works in the system for end users.
 - One harness produces one primary output. When multiple actions are required, the harness emits separate structured results that are routed to distinct downstream harnesses after deterministic checks. A skill-writing harness returns the skill text; it does not also commit to GitHub. A later harness (or deterministic step) performs the commit after review gates pass.
-- A **Coordination layer** (LiteLLM, LangGraph, etc.) is selected from the **Choice catalog** and is never required for the core loop.
+- A **Coordination layer** (LiteLLM, LangGraph, CrewAI, etc.) is selected from the **Choice catalog** and is never required for the core loop.
 
 ## Flagged ambiguities
 
@@ -77,4 +81,5 @@ A background or on-change process that continuously looks for inconsistencies be
 - All layers (gates, models, humans) are fallible by design. The system does not assume any single gate is permanently correct.
 - Glossary compliance checks only domain terms that are being introduced as project-specific concepts; ordinary English words are not required to be defined.
 - Output format is selected from the **Choice catalog** according to deterministic rules and user preference, not a fixed default.
-- Skill files: global skills at root for orchestrators; subagent skills in `skills/` catalog. Avoid a flat root full of individual skill files.
+- Skill files: Core skills inherited by all; orchestrator skills at root; subagent skills in `skills/` catalog. Avoid a flat root full of individual skill files.
+- Positive framing is a core skill. Negative constraints are expressed as deterministic gates.
