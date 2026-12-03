@@ -52,9 +52,7 @@ def run_step(state: dict[str, Any] | None = None, step_name: str = "init") -> di
     delta = init_handler({"phase": state.get("phase")})
 
     # Structural validation against compact_ledger_delta
-    missing = structural_validator(
-        delta, ["phase_delta", "artifacts_added", "handoff_summary"]
-    )
+    missing = structural_validator(delta, ["phase_delta", "artifacts_added", "handoff_summary"])
     if missing:
         return {"status": "blocked", "reason": f"missing fields: {missing}"}
 
