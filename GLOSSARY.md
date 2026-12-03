@@ -40,6 +40,15 @@ A pure function that, given the **Ledger** and the name of the current microstep
 **Deterministic gate**:
 A zero-token check (schema validator, linter, type checker, unit test, AST rule, glossary-compliance check, source-of-truth drift check, negative-framing detector, etc.) that runs on every candidate output before any model gate and before the result can affect the **Ledger**. Gates are themselves assumed fallible and are kept in sync with the source of truth; stale or disagreeing gates are surfaced for review. Negative constraints live here rather than in prompts. The negative-framing detector runs on both projected context and any proposed skill or output text before a commit. Gates consult the **Failure catalog** for known failure patterns. Deterministic-gates-first is a Harness runtime invariant, not an agent skill. Anti-drift tools (vulture, deptry, import-linter, pyright, ruff, etc.) are Deterministic gates.
 
+**ADR (Architecture Decision Record)**:
+A short, dated document capturing one hard-to-reverse decision, the alternatives considered, and the reason for the choice. A harness or agent may draft candidate ADR text. Explicit human approval is required before a proposed ADR becomes accepted. Creating the docs/adr/ directory stays in Milestone 2. Automated CI enforcement that an ADR exists when the criteria are met stays in Milestone 4. ADRs themselves can be superseded when later evidence shows they were wrong.
+
+**ADR trigger criteria**:
+The three-part condition that identifies a decision requiring an ADR: hard-to-reverse impact across modules or workflows, surprising behavior or scope, and a real trade-off across alternatives.
+
+**ADR human gate**:
+The requirement that a human approve a proposed ADR before it becomes accepted. A harness or agent may draft the candidate text; acceptance requires explicit human approval.
+
 **Lockfile check**:
 A deterministic verification step confirming declared dependencies match locked dependency versions.
 
@@ -97,9 +106,6 @@ An optional external system (for example LiteLLM, LangGraph, or CrewAI) that the
 **Council**:
 Running the same projected context against N models in parallel, then reducing their outputs with a deterministic rule. Used only after **Deterministic gates** have passed and only for high-leverage steps. Council members are assumed fallible; disagreement is expected and resolved by the reduction rule or escalated.
 
-**ADR (Architecture Decision Record)**:
-A short, dated document capturing one hard-to-reverse decision, the alternatives considered, and the reason for the choice. Creation of a new ADR requires a human gate; CI enforces that the ADR exists when the identification rule triggers. ADRs themselves can be superseded when later evidence shows they were wrong.
-
 **High-stakes domain**:
 A task the system has marked (via keyword list, skill, or user label) as requiring extra confirmation or heavier compute.
 
@@ -119,7 +125,8 @@ A background or on-change process that continuously looks for inconsistencies be
 - A **Coordination layer** is selected from the **Choice catalog** and remains optional for the core loop.
 - Principles live in a **Principles catalog** and are consulted as data.
 - Secrets and API keys live only in a user-specific **Secrets catalog** outside any public repository.
-- Anti-drift and governance checks (lockfile, vulnerability/license, secret scan, coverage threshold, etc.) are recorded as catalog entries and become required Deterministic gates when a later milestone activates them.
+- Anti-drift and governance checks are recorded as catalog entries and become required Deterministic gates when a later milestone activates them.
+- An **ADR** is created when the **ADR trigger criteria** are met. A harness or agent may draft the text; the **ADR human gate** requires explicit human approval before acceptance. Creating docs/adr/ stays in Milestone 2; CI enforcement stays in Milestone 4.
 
 ## Flagged ambiguities
 
@@ -128,4 +135,4 @@ A background or on-change process that continuously looks for inconsistencies be
 - Glossary compliance checks only domain terms that are being introduced as project-specific concepts; ordinary English words are left undefined.
 - Positive framing is a core skill. Negative constraints are expressed as deterministic gates.
 - Catalogs currently live as prose in this file and PLAN.md. Future catalogs will be data files (prefer YAML) with stable identifiers.
-- Governance and quality-gate terms (lockfile check, secret scan, test coverage threshold, etc.) are defined here and recorded as planned catalog entries in PLAN.md.
+- ADR trigger criteria and ADR human gate are defined here and recorded as plan entries in PLAN.md. docs/adr/ creation and CI enforcement remain in their existing milestones.
