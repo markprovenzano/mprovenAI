@@ -26,7 +26,7 @@ A harness variant that end users interact with. It operates strictly *in* the sy
 Per-user settings (preferred models, tools, password stores, coordination layers, weights, budgets, output format preferences, etc.) that are completely isolated. The system ships with no hardcoded personal choices; each end user supplies or selects their own.
 
 **Skill**:
-A versioned, isolated contract (usually markdown) that tells an **Agent** how to perform one kind of step, plus its exit conditions. Skills live at the top level or one directory deep so they remain easy to discover and load.
+A versioned, isolated contract (usually markdown) that tells an **Agent** how to perform one kind of step, plus its exit conditions. Global / orchestrator skills live at the repository root so high-level harnesses can load them without descending. Subagent-specific skills live in a `skills/` directory that functions as a catalog; a harness loads only the skills relevant to its current role.
 
 **Context projection**:
 A pure function that, given the **Ledger** and the name of the current microstep, builds the exact minimal prompt the **Agent** is allowed to see. No conversation history is ever passed.
@@ -39,6 +39,9 @@ A schema-validated, minimal payload (JSON or equivalent) presented to a model or
 
 **Choice catalog**:
 The set of selectable options the system knows about (models, harnesses, skills, output formats, environments, UI elements, password stores, coordination layers, etc.). Stored as data so new options can be added without code changes. Deterministic rules consult the catalog first; when the rules do not decide, a model or human selects and the choice is recorded.
+
+**Coordination layer**:
+An optional external system (for example LiteLLM or LangGraph) that the **Harness** may call for model routing, budget enforcement, or multi-step graphs. It is an entry in the **Choice catalog**, not a hardcoded dependency. The core system remains usable without any particular coordination layer.
 
 **Council**:
 Running the same projected context against N models in parallel, then reducing their outputs with a deterministic rule. Used only after **Deterministic gates** have passed and only for high-leverage steps. Council members are assumed fallible; disagreement is expected and resolved by the reduction rule or escalated.
@@ -63,7 +66,8 @@ A background or on-change process that continuously looks for inconsistencies be
 - **Crawling review** watches for stale gates, glossary drift, and ADR/code divergence and escalates rather than silently fixing.
 - **User configuration** is isolated per user; the core system remains agnostic to any individual's model, tool, or preference choices.
 - **Dev harness** works on the system; **Prod harness** works in the system for end users.
-- One harness produces one primary output. When multiple actions are required, the harness emits separate structured results that are routed to distinct downstream harnesses after deterministic checks.
+- One harness produces one primary output. When multiple actions are required, the harness emits separate structured results that are routed to distinct downstream harnesses after deterministic checks. A skill-writing harness returns the skill text; it does not also commit to GitHub. A later harness (or deterministic step) performs the commit after review gates pass.
+- A **Coordination layer** (LiteLLM, LangGraph, etc.) is selected from the **Choice catalog** and is never required for the core loop.
 
 ## Flagged ambiguities
 
@@ -73,3 +77,4 @@ A background or on-change process that continuously looks for inconsistencies be
 - All layers (gates, models, humans) are fallible by design. The system does not assume any single gate is permanently correct.
 - Glossary compliance checks only domain terms that are being introduced as project-specific concepts; ordinary English words are not required to be defined.
 - Output format is selected from the **Choice catalog** according to deterministic rules and user preference, not a fixed default.
+- Skill files: global skills at root for orchestrators; subagent skills in `skills/` catalog. Avoid a flat root full of individual skill files.
