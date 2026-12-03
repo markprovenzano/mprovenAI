@@ -2,7 +2,7 @@
 
 Single source of truth for what we build and in what order. Files and directories are created only when a milestone requires them. The **GLOSSARY.md** must be updated in the same commit whenever a new term is introduced or an existing term changes. Architecture changes must be reflected here (or in the successor source of truth) in the same PR.
 
-Every layer (deterministic gates, models, humans) is assumed fallible. The system must contain mechanisms that actively look for disagreement rather than assume agreement. The system is multi-user and agnostic from the start: personal settings belong only to the user who owns them. Selections (output format, model, harness, skill, coordination layer, etc.) are drawn from a **Choice catalog**. Deterministic rules decide first; when they do not, the decision is recorded so future rules can use it. One harness produces one primary output; multiple required actions are routed to distinct downstream harnesses. A skill-writing step returns the skill text; a later step performs any repository write after review gates pass.
+Every layer (deterministic gates, models, humans) is assumed fallible. The system must contain mechanisms that actively look for disagreement rather than assume agreement. The system is multi-user and agnostic from the start: personal settings belong only to the user who owns them. Selections (output format, model, harness, skill, coordination layer, etc.) are drawn from a **Choice catalog**. Deterministic rules decide first; when they do not, the decision is recorded so future rules can use it. One harness produces one primary output; multiple required actions are routed to distinct downstream harnesses. A skill-writing step returns the skill text; a later step performs any repository write after review gates pass. Every harness inherits **Core skills** (starting with positive framing). Negative constraints live in deterministic gates.
 
 ## Milestone 0 — Foundations (current)
 
@@ -18,9 +18,10 @@ Every layer (deterministic gates, models, humans) is assumed fallible. The syste
 - [ ] Discuss and design the disagreeable crawl (a crawling review process that surfaces potential drift or disagreement even when no single gate has failed)
 - [ ] Design the **Choice catalog** (models, harnesses, skills, output formats, environments, UI elements, coordination layers, etc.) as data so preferences are not hardcoded
 - [ ] Design the multi-source pipeline: work done outside the trusted harness (Gemini + Google Docs, NotebookLM, GitHub, etc.) can be injected back into the single source of truth once a trusted harness is available, under deterministic checks
-- [ ] Begin codifying reusable skills: global skills at repository root for orchestrators; subagent-specific skills in a `skills/` catalog. Start with glossary, source-of-truth enforcement, and pushback / assume-wrong
+- [ ] Begin codifying **Core skills** that every harness inherits (starting with positive framing). Orchestrator skills at root inherit core; subagent-specific skills in a `skills/` catalog
 - [ ] Add safeguards for common failure modes: model unavailable, max-iteration / infinite-loop protection, and explicit handoff limits
-- [ ] Record that a **Coordination layer** (LiteLLM, LangGraph, or equivalent) is an optional catalog entry, not a required dependency
+- [ ] Record that a **Coordination layer** (LiteLLM, LangGraph, CrewAI, or equivalent) is an optional catalog entry preferred long-term for usage tracking and routing, not a required dependency
+- [ ] Plan agnostic versions of common tooling (local models, GitHub, docs injection, optional coordination layers) so the system can be tested on one user's setup and later run for end users without personal hardcoding
 - [ ] (Later) Record the multi-user agnostic requirement in concrete form: core code and defaults contain no personal model, tool, or preference choices; each user has an isolated **User configuration**
 
 ## Milestone 1 — Deterministic Ledger + Harness (no LLM)
@@ -71,6 +72,7 @@ This file becomes a short pointer. CI enforces that architecture changes update 
 - Explicit support for multiple model families so disagreement among them can be used as a signal
 - Self-building loop that can propose next concrete changes against the locked rules
 - Injection adapters for external sources (Google Docs, NotebookLM, etc.) that pass deterministic checks before updating the source of truth
-- Optional **Coordination layer** adapters (LiteLLM, LangGraph, etc.) selected from the catalog
+- Optional **Coordination layer** adapters (LiteLLM, LangGraph, CrewAI, etc.) selected from the catalog
+- Agnostic local-model and cloud-tooling paths so the system can be exercised on one developer's hardware and later packaged for end users
 
-All future files must be listed here before they are created (until Milestone 4). Any new domain term must land in **GLOSSARY.md** in the same PR. The **Harness** may later be realized as either a pure deterministic loop or a tightly-scoped agent whose only job is to drive the next micro-step; the choice is recorded in an ADR when it is made. **Harness** is preferred; runner is acceptable when the context is clearly the loop. **Dev harness** works on the system; **Prod harness** works in the system. Global skills at root; subagent skills in `skills/` catalog. A skill-writing harness returns text; a later harness performs the repository write.
+All future files must be listed here before they are created (until Milestone 4). Any new domain term must land in **GLOSSARY.md** in the same PR. The **Harness** may later be realized as either a pure deterministic loop or a tightly-scoped agent whose only job is to drive the next micro-step; the choice is recorded in an ADR when it is made. **Harness** is preferred; runner is acceptable when the context is clearly the loop. **Dev harness** works on the system; **Prod harness** works in the system. Core skills inherited by all; orchestrator skills at root; subagent skills in `skills/` catalog. A skill-writing harness returns text; a later harness performs the repository write. Positive framing is a core skill; negative constraints are deterministic gates.
