@@ -2,7 +2,7 @@
 
 Single source of truth for what we build and in what order. Files and directories are created only when a milestone requires them. The **GLOSSARY.md** must be updated in the same commit whenever a new term is introduced or an existing term changes. Architecture changes must be reflected here (or in the successor source of truth) in the same PR.
 
-Every layer (deterministic gates, models, humans) is assumed fallible. The system must contain mechanisms that actively look for disagreement rather than assume agreement. The system is multi-user and agnostic from the start: personal settings belong only to the user who owns them. Selections (output format, model, harness, skill, coordination layer, etc.) are drawn from a **Choice catalog**. Deterministic rules decide first; when they do not, the decision is recorded so future rules can use it. One harness produces one primary output; multiple required actions are routed to distinct downstream harnesses. A skill-writing step returns the skill text; a later step performs any repository write after review gates pass. Every harness inherits **Core skills**. Negative constraints live in deterministic gates. The harness loop is dynamic in step sequence (driven by Ledger state, rules, and the **Failure catalog**) while remaining bounded: agents stay stateless and the harness remains the single driver. A wider card covering more than one step is allowed when explicitly chosen. Every agent produces a **Handoff**. Deterministic-gates-first is a Harness runtime invariant. Output format is selected dynamically from the Choice catalog according to recipient (human vs model) and model constraints (context size, preferred structure). For Milestone 0 the only hard-bound formats in the catalog are `state_of_union_card` (human turns) and `compact_ledger_delta` (machine/handoff turns); context-tier branching is deferred until a second model exists. Anti-drift enforcement is a set of Deterministic gates drawn from the **Tools catalog**. Agents remain stateless; the Ledger on disk is the only durable state. External reviewers may use GitHub MCP to read/write the repository; future external sources (Docs/NotebookLM) enter only as untrusted payloads that pass deterministic gates. The single 6-step loop covers PR reviews, WebUI turns, and future external inputs.
+Every layer (deterministic gates, models, humans) is assumed fallible. The system must contain mechanisms that actively look for disagreement rather than assume agreement. The system is multi-user and agnostic from the start: personal settings belong only to the user who owns them. Selections (output format, model, harness, skill, coordination layer, etc.) are drawn from a **Choice catalog**. Deterministic rules decide first; when they do not, the decision is recorded so future rules can use it. One harness produces one primary output; multiple required actions are routed to distinct downstream harnesses. A skill-writing step returns the skill text; a later step performs any repository write after review gates pass. Every harness inherits **Core skills**. Negative constraints live in deterministic gates. The harness loop is dynamic in step sequence (driven by Ledger state, rules, and the **Failure catalog**) while remaining bounded: agents stay stateless and the harness remains the single driver. A wider card covering more than one step is allowed when explicitly chosen. Every agent produces a **Handoff**. Deterministic-gates-first is a Harness runtime invariant. Output format is selected dynamically from the Choice catalog according to recipient (human vs model) and model constraints (context size, preferred structure). For Milestone 0 the only hard-bound formats in the catalog are `state_of_union_card` (human turns) and `compact_ledger_delta` (machine/handoff turns); context-tier branching is deferred until a second model exists. Anti-drift enforcement is a set of Deterministic gates drawn from the **Tools catalog** and the **Gates catalog**. Agents remain stateless; the Ledger on disk is the only durable state. External reviewers may use GitHub MCP to read/write the repository; future external sources enter only as untrusted payloads that pass deterministic gates. The single 6-step loop covers PR reviews, WebUI turns, and future external inputs. Language in skills, gates, and handoffs stays agnostic and stateless; model names appear only as selectable catalog entries, not as hardcoded assumptions.
 
 ## Revised Core skills (materialized as living files)
 
@@ -16,9 +16,9 @@ Every harness and agent inherits these by default. They are living markdown file
 6. Surface disagreement — `skills/core/surface-disagreement.md`
 7. Compact handoff — `skills/core/compact-handoff.md`
 
-Notes from review: Deterministic-gates-first is a Harness invariant. Core skills live as files under skills/core/ so any harness can load them the same way as subagent skills. Negative-framing detector runs on both projected context and handler output (handoff_summary) before commit.
+Notes from review: Deterministic-gates-first is a Harness invariant. Core skills live as files under skills/core/ so any harness can load them the same way as subagent skills. Negative-framing detector runs on both projected context and handler output (handoff_summary) before commit. The detector uses word-boundary matching so substrings such as "whenever" do not match "never".
 
-## External review notes (2026-12-03, confirmed after GitHub MCP access)
+## External review notes (2026-12-03)
 
 - Dry-run harness is the correct vertical slice.
 - Next ordered steps:
@@ -26,11 +26,12 @@ Notes from review: Deterministic-gates-first is a Harness invariant. Core skills
   2. [x] Materialize the 7 Core skills as living markdown files under skills/core/.
   3. [ ] Wire minimal CI workflow (harness/gates.py + .pre-commit-config.yaml) on push/PR.
 - Handlers stay on a narrow contract (projected_slice → validated_output_schema).
-- Single 6-step loop only. No dedicated PR harness. PR reviews, WebUI turns, and future external inputs all enter at the start of a normal micro-step.
+- Single 6-step loop only. PR reviews, WebUI turns, and future external inputs all enter at the start of a normal micro-step.
 - GitHub MCP requires no special Harness plumbing; the repository on disk is already the single source of truth.
-- Future external injection adapter must implement the untrusted-payload contract and never write directly to ledger/.
+- Future external injection adapter implements the untrusted-payload contract and writes only through the normal commit path.
 - Load state remains strictly bound to local ledger/ files.
-- Negative-framing detector runs on projected context and on handler output before disk commit.
+- Negative-framing detector runs on projected context and on handler output before disk commit. It uses word boundaries.
+- A future **stateful_drift_detector** will flag language or assumptions that imply persistent agent state or hard-coded model identities. It will live in the Gates catalog so any harness can run it.
 
 ## Immediate next steps (confirmed)
 
@@ -40,18 +41,20 @@ Notes from review: Deterministic-gates-first is a Harness invariant. Core skills
 4. [x] Materialize the 7 Core skills as living skill files under skills/core/.
 5. [ ] Wire minimal CI workflow (harness/gates.py + pre-commit) on push/PR.
 6. [ ] Introduce a Model Capability Catalog & First Live Model Adapter — deferred until the above exist.
+7. [ ] Add stateful_drift_detector as a catalog entry and implement it as a deterministic gate (flags language that implies persistent agent memory or hard-coded model identities).
 
 Safe boundary: hard-bind only `state_of_union_card` and `compact_ledger_delta` in the Choice catalog for now. Defer context-tier branching until a second model with different limits is actually added.
 
 ## Anti-drift enforcement strategy (Day 1)
 
-Tools live in the **Tools catalog** and run as Deterministic gates on every commit / PR.
+Tools and gates live in catalogs and run as Deterministic gates on every commit / PR.
 
-- Dead code & orphaned files: vulture + deptry (block unused functions, leftover scaffolding, unused dependencies).
-- Strict module boundaries: import-linter or tach contracts (no cross-imports between independent systems, no circular dependencies, no bypass of core orchestrators).
-- Contract & schema enforcement: pyright (strict) + Pydantic (extra="forbid") so unapproved or legacy fields fail fast.
-- Complexity & bloat: ruff (unused args, McCabe) + radon / xenon thresholds so files and functions stay modular.
-- Automated integration: pyproject.toml + .pre-commit-config.yaml baseline that runs the suite before code hits main.
+- Dead code & orphaned files: vulture + deptry.
+- Strict module boundaries: import-linter or tach contracts.
+- Contract & schema enforcement: pyright (strict) + Pydantic (extra="forbid").
+- Complexity & bloat: ruff + radon / xenon.
+- Automated integration: pyproject.toml + .pre-commit-config.yaml.
+- Negative-framing detector (word-boundary) and future stateful_drift_detector live in the Gates catalog.
 
 Recommended layered structure (enforce from Day 1):
 - core/ (Ledger, Harness, Deterministic gates)
@@ -65,17 +68,22 @@ Recommended layered structure (enforce from Day 1):
 These lists capture what we have gathered so far so they survive the conversation context. They are not yet separate data files. Future catalogs prefer YAML for human readability with machine parseability. Stable identifiers and optional weights come later.
 
 ### Choice catalog (starter)
-- Models: local (GPU), Grok, Gemini, Antigravity, others via coordination layer
+- Models: local (GPU), and any selectable model via coordination layer (names appear only as catalog entries)
 - Harnesses: Dev harness, Prod harness
-- Skills: Core (the seven above, living files under skills/core/), orchestrator (root), subagent (skills/ catalog)
-- Output formats (hard-bound for Milestone 0): state_of_union_card (human turns), compact_ledger_delta (machine/handoff turns). Deferred: minimal card (small-context), full structured payload (large-context), structured card, human-readable summary, code-only, button-to-run, copy, hide
+- Skills: Core (the seven above, living files under skills/core/), orchestrator, subagent (skills/ catalog)
+- Output formats (hard-bound for Milestone 0): state_of_union_card (human turns), compact_ledger_delta (machine/handoff turns). Deferred: minimal card, full structured payload, structured card, human-readable summary, code-only, button-to-run, copy, hide
 - Environments: local, cloud computer, GitHub
 - Coordination layers: LiteLLM, LangGraph, CrewAI (optional)
 - Password stores / secrets adapters: Bitwarden, OS keyring, others (user-specific, outside public repo)
 - UI elements: button-to-run, verbosity control
 - Handoff procedures: default compact card, skill-specific, multi-step wider card
 - Tools: vulture, deptry, import-linter / tach, pyright, Pydantic, ruff, radon / xenon, pre-commit
-- External injection adapters (future): Google Docs, NotebookLM (read-only, untrusted payload contract)
+- External injection adapters (future): any read-only source that implements the untrusted-payload contract
+
+### Gates catalog (starter)
+- negative_framing_detector (word-boundary match on projected context and handler output)
+- structural_validator
+- stateful_drift_detector (future: flags language that implies persistent agent state or hard-coded model identities)
 
 ### Failure catalog (starter)
 - Drift
@@ -93,6 +101,7 @@ These lists capture what we have gathered so far so they survive the conversatio
 - Schema extra field
 - Complexity threshold exceeded
 - External payload bypassed gates
+- Stateful assumption or hard-coded model identity in language
 
 ### Principles catalog (starter)
 - Positive framing in outputs; negative constraints in gates
@@ -102,14 +111,15 @@ These lists capture what we have gathered so far so they survive the conversatio
 - Source of truth updated in the same turn as the decision
 - Fallible layers; surface disagreement rather than assume agreement
 - Output format selected dynamically by recipient and model constraints (hard-bind only two formats in the catalog until second model exists)
-- Anti-drift tools run as Deterministic gates on every commit
+- Anti-drift tools and gates run as Deterministic gates on every commit
 - Handlers use a narrow contract (projected_slice → validated_output_schema)
 - Load state reads only from local ledger/ files; external sources are untrusted inputs
 - Single 6-step loop covers all input channels
+- Language stays agnostic and stateless; model names appear only as catalog entries
 
 ### Secrets catalog (note)
-- User-specific only. Never stored in a public repository.
-- Adapters (Bitwarden, OS keyring, etc.) are selectable from the Choice catalog; the secrets themselves stay outside source control.
+- User-specific only. Lives outside any public repository.
+- Adapters are selectable from the Choice catalog; the secrets themselves stay outside source control.
 
 ### Tools catalog (starter)
 - vulture (dead code)
@@ -122,11 +132,12 @@ These lists capture what we have gathered so far so they survive the conversatio
 
 ### Catalog meta-description (starter)
 - Required now: list of entries
-- Later: stable global identifier, optional local weights, model-to-task affinity, human-readable label, type-specific fields (skills vs models vs handoffs vs principles vs secrets vs tools vs output formats)
+- Later: stable global identifier, optional local weights, model-to-task affinity, human-readable label, type-specific fields
 - Preferred file format: YAML
 - Secrets catalogs are always user-local and excluded from public repositories
-- Output-format entries carry recipient type (human / model) and constraint tags. For Milestone 0 only two formats are hard-bound in the catalog.
+- Output-format entries carry recipient type and constraint tags. For Milestone 0 only two formats are hard-bound in the catalog.
 - Tools catalog entries carry the gate they implement and the CI hook that runs them.
+- Gates catalog entries are selectable so any harness can run them without hardcoding.
 - External injection adapters implement (source_ref, cursor_or_hash) → normalized_untrusted_payload.
 
 ## Milestone 0 — Foundations (current)
@@ -141,26 +152,28 @@ These lists capture what we have gathered so far so they survive the conversatio
 - [ ] Document the mechanism for identifying future ADRs (hard-to-reverse + surprising + real trade-off) and requiring a human gate before they are accepted; enforce via CI that an ADR exists when the rule triggers
 - [ ] Discuss and design the disagreeable harness (a harness variant or mode whose job is to actively look for problems with the current plan, code, or gates)
 - [ ] Discuss and design the disagreeable crawl (a crawling review process that surfaces potential drift or disagreement even when no single gate has failed)
-- [ ] Design the **Choice catalog** (models, harnesses, skills, output formats, environments, UI elements, coordination layers, handoff procedures, tools, etc.) as data so preferences are not hardcoded. Currently described in prose; future entries will carry stable identifiers and optional weights. Prefer YAML. Output-format entries include recipient type and constraint tags. Hard-bind only state_of_union_card and compact_ledger_delta in the catalog for now.
-- [ ] Design a **Failure catalog** (drift, hallucination, bloat, model unavailable, infinite loop, missing handoff, output format mismatch, dead code, import violation, schema extra field, complexity exceeded, external payload bypassed gates, and others) as data that deterministic gates consult. The catalog can grow without code changes.
+- [ ] Design the **Choice catalog** as data so preferences are not hardcoded. Currently described in prose; future entries will carry stable identifiers and optional weights. Prefer YAML. Hard-bind only state_of_union_card and compact_ledger_delta in the catalog for now.
+- [ ] Design a **Failure catalog** as data that deterministic gates consult. The catalog can grow without code changes.
 - [ ] Design a **Principles catalog** for durable design principles consulted as data (not agent state).
-- [ ] Design a **Secrets catalog** concept: user-specific credential stores and adapters (Bitwarden, OS keyring, etc.) that live entirely outside any public repository. The core system only knows that a secrets adapter may be selected.
+- [ ] Design a **Secrets catalog** concept: user-specific credential stores and adapters that live entirely outside any public repository.
 - [ ] Design a **Tools catalog** for anti-drift and quality tools that run as Deterministic gates.
-- [ ] Design a **Catalog meta-description** that defines the required fields for any catalog (now: list of entries; later: stable identifiers, local weights, type-specific fields). Different catalog types may have their own meta-entries.
-- [ ] Design the multi-source pipeline: work done outside the trusted harness (Gemini + Google Docs, NotebookLM, GitHub, etc.) can be injected back into the single source of truth once a trusted harness is available, under deterministic checks. GitHub MCP is already available to external reviewers and requires no special plumbing. Future Docs/NotebookLM adapters use the untrusted-payload contract.
+- [ ] Design a **Gates catalog** that lists selectable deterministic gates (negative_framing_detector, structural_validator, future stateful_drift_detector, etc.) so any harness can run them.
+- [ ] Design a **Catalog meta-description** that defines the required fields for any catalog.
+- [ ] Design the multi-source pipeline: work done outside the trusted harness can be injected back into the single source of truth once a trusted harness is available, under deterministic checks. Future adapters use the untrusted-payload contract.
 - [x] Begin codifying **Core skills** that every harness inherits. Materialized as living files in skills/core/.
-- [x] Add the negative-framing detector as a deterministic gate that runs on projected context and on handler output before commit
+- [x] Add the negative-framing detector as a deterministic gate that runs on projected context and on handler output before commit (word-boundary matching)
+- [ ] Add stateful_drift_detector as a catalog entry and implement it as a deterministic gate
 - [ ] Add safeguards for common failure modes: model unavailable, max-iteration / infinite-loop protection, and explicit handoff limits
-- [ ] Record that a **Coordination layer** (LiteLLM, LangGraph, CrewAI, or equivalent) is an optional catalog entry preferred long-term for usage tracking and routing, not a required dependency
-- [ ] Plan agnostic versions of common tooling (local models, GitHub, docs injection, optional coordination layers) so the system can be tested on one user's setup and later run for end users without personal hardcoding
+- [ ] Record that a **Coordination layer** is an optional catalog entry preferred long-term for usage tracking and routing, not a required dependency
+- [ ] Plan agnostic versions of common tooling so the system can be tested on one user's setup and later run for end users without personal hardcoding
 - [ ] (Later) Record the multi-user agnostic requirement in concrete form: core code and defaults contain no personal model, tool, or preference choices; each user has an isolated **User configuration**
-- [ ] Design output-format selection rules (deterministic first) that choose structure according to recipient (human vs model) and model constraints (context size). Include a state-of-union card for human conversation turns. Hard-bind only two formats in the catalog until second model exists.
-- [x] Lock Ledger & state-of-union card schema (step 1 of immediate next steps) — schemas created
-- [x] Build dry-run harness loop with zero-model vertical slice (step 2) — harness files created
-- [x] Persist Ledger commit to disk — ledger/current.json + load_state() in harness/harness.py; negative-framing detector also runs on handler output
+- [ ] Design output-format selection rules (deterministic first) that choose structure according to recipient and model constraints. Hard-bind only two formats in the catalog until second model exists.
+- [x] Lock Ledger & state-of-union card schema
+- [x] Build dry-run harness loop with zero-model vertical slice
+- [x] Persist Ledger commit to disk — ledger/current.json + load_state()
 - [x] Materialize Core skills as living files under skills/core/
-- [ ] Wire CI for deterministic gates including anti-drift tools (step 3) — baseline configs created
-- [x] Add baseline pyproject.toml and .pre-commit-config.yaml that runs the anti-drift suite
+- [ ] Wire CI for deterministic gates including anti-drift tools
+- [x] Add baseline pyproject.toml and .pre-commit-config.yaml
 
 ## Milestone 1 — Deterministic Ledger + Harness (no LLM)
 
@@ -202,20 +215,21 @@ This file becomes a short pointer. CI enforces that architecture changes update 
 
 - Multi-model **Council** for high-leverage steps (only after deterministic gates)
 - Human escalation when a **Deterministic gate** becomes a true blocker or consensus fails
-- Stale-gate detection and **Crawling review**: checks that surface **Deterministic gates**, glossary entries, or ADRs that no longer match observed behavior or the source of truth; escalation rather than auto-fix
+- Stale-gate detection and **Crawling review**
 - Personal vs end-user product split (core remains fully agnostic; user configurations are isolated)
 - Live cost/time estimates
 - Skill catalog with ranking and suggestion
 - Continual growth of **Deterministic gates** so models only make tiny decisions not yet covered by a gate
 - Explicit support for multiple model families so disagreement among them can be used as a signal
 - Self-building loop that can propose next concrete changes against the locked rules
-- Injection adapters for external sources (Google Docs, NotebookLM, etc.) that implement the untrusted-payload contract and pass deterministic checks before any commit. GitHub MCP is already in use by external reviewers and requires no special adapter.
-- Optional **Coordination layer** adapters (LiteLLM, LangGraph, CrewAI, etc.) selected from the catalog
-- Agnostic local-model and cloud-tooling paths so the system can be exercised on one developer's hardware and later packaged for end users
-- Data files for the Choice catalog, Failure catalog, Principles catalog, Tools catalog, and Catalog meta-description with stable identifiers (prefer YAML)
-- User-local Secrets catalog adapters (never in public repos)
-- Dynamic output-format selection with deterministic gates and a state-of-union card for human turns (context-tier branching after second model)
-- Model capability catalog and first live model adapter (after gates and living skills exist)
-- Full anti-drift suite (vulture, deptry, import-linter, pyright, ruff, radon, pre-commit) running in CI
+- Injection adapters for external sources that implement the untrusted-payload contract
+- Optional **Coordination layer** adapters selected from the catalog
+- Agnostic local-model and cloud-tooling paths
+- Data files for the Choice catalog, Failure catalog, Principles catalog, Tools catalog, Gates catalog, and Catalog meta-description with stable identifiers (prefer YAML)
+- User-local Secrets catalog adapters
+- Dynamic output-format selection with deterministic gates
+- Model capability catalog and first live model adapter
+- Full anti-drift suite running in CI
+- stateful_drift_detector implemented and selectable from the Gates catalog
 
-All future files must be listed here before they are created (until Milestone 4). Any new domain term must land in **GLOSSARY.md** in the same PR. The **Harness** may later be realized as either a pure deterministic loop or a tightly-scoped agent whose only job is to drive the next micro-step; the choice is recorded in an ADR when it is made. **Harness** is preferred; runner is acceptable when the context is clearly the loop. **Dev harness** works on the system; **Prod harness** works in the system. Core skills inherited by all and live as files under skills/core/; orchestrator skills at root inherit core; subagent skills in `skills/` catalog. A skill-writing harness returns text; a later harness performs the repository write. The seven Core skills are now living files under skills/core/. Deterministic-gates-first is a Harness invariant. Secrets catalogs are user-specific and outside public repositories. Catalogs currently live as prose; future catalogs are YAML data files. Principles live in a catalog and are not agent state. Output format is selected dynamically by recipient and model constraints; for now only state_of_union_card and compact_ledger_delta are hard-bound in the catalog. Agents are stateless; the Ledger on disk is the only durable state. Disk persist is done: ledger/current.json + load_state() in harness/harness.py. Negative-framing detector runs on projected context and on handler output before commit. Single 6-step loop covers all input channels. Immediate next step is minimal CI. Anti-drift tools live in the Tools catalog and run as Deterministic gates. Ledger and output schemas, dry-run harness loop with disk persist, living Core skills, and baseline tool configs now exist. GitHub MCP is available to external reviewers and requires no special plumbing. Future external sources use the untrusted-payload contract and never write directly to ledger/.
+All future files must be listed here before they are created (until Milestone 4). Any new domain term must land in **GLOSSARY.md** in the same PR. The **Harness** may later be realized as either a pure deterministic loop or a tightly-scoped agent whose only job is to drive the next micro-step; the choice is recorded in an ADR when it is made. **Harness** is preferred; runner is acceptable when the context is clearly the loop. **Dev harness** works on the system; **Prod harness** works in the system. Core skills inherited by all and live as files under skills/core/; orchestrator skills at root inherit core; subagent skills in `skills/` catalog. A skill-writing harness returns text; a later harness performs the repository write. The seven Core skills are now living files under skills/core/. Deterministic-gates-first is a Harness invariant. Secrets catalogs are user-specific and outside public repositories. Catalogs currently live as prose; future catalogs are YAML data files. Principles live in a catalog and are not agent state. Output format is selected dynamically by recipient and model constraints; for now only state_of_union_card and compact_ledger_delta are hard-bound in the catalog. Agents are stateless; the Ledger on disk is the only durable state. Disk persist is done: ledger/current.json + load_state() in harness/harness.py. Negative-framing detector runs on projected context and on handler output before commit and uses word boundaries. Single 6-step loop covers all input channels. Immediate next step is minimal CI. Gates and tools live in catalogs so any harness can select them. Language stays agnostic and stateless. Future stateful_drift_detector will flag language that implies persistent agent state or hard-coded model identities.
