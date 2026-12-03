@@ -5,8 +5,8 @@ README.md stays a derived summary; PLAN.md remains the single source of truth.
 Milestone names are read from PLAN.md; none are hardcoded.
 """
 
-from pathlib import Path
 import re
+from pathlib import Path
 
 PLAN = Path("PLAN.md")
 README = Path("README.md")
