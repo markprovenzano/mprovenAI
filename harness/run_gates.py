@@ -3,25 +3,51 @@
 Used by local runs and by GitHub Actions so the same checks run in both places.
 """
 
+import re
 import sys
 from pathlib import Path
 
 from harness.gates import negative_framing_detector, stateful_drift_detector
+from harness.harness import run_step
 
 SOURCE_FILES = [
     Path("PLAN.md"),
     Path("GLOSSARY.md"),
 ] + list(Path("skills/core").glob("*.md"))
 
+HARNESS_FILES = [
+    Path("harness/reflect_readme.py"),
+    Path("harness/run_gates.py"),
+    Path("harness/harness.py"),
+]
+
 
 def handoff_presence_gate(delta: dict) -> bool:
     """Return True if the delta contains a non-empty handoff_summary."""
     summary = delta.get("handoff_summary", "")
-    return bool(summary and summary.strip())
+    return bool(summary and str(summary).strip())
+
+
+def anti_hardcoding_gate(paths: list[Path]) -> list[str]:
+    """Flag hardcoded dummy deltas or hardcoded milestone names in harness files."""
+    hits = []
+    dummy_patterns = [
+        r"sample_delta\s*=",
+        r"handoff_summary\":\s*\"sample\"",
+        r"Milestone 0 in progress",
+    ]
+    for path in paths:
+        if not path.exists():
+            continue
+        text = path.read_text()
+        for pat in dummy_patterns:
+            if re.search(pat, text):
+                hits.append(f"{path}: {pat}")
+    return hits
 
 
 def main() -> int:
-    """Run detectors on source-of-truth files. Return 0 on pass, 1 on hit."""
+    """Run detectors on source-of-truth files and real deltas. Return 0 on pass, 1 on hit."""
     hits_found = False
     for path in SOURCE_FILES:
         if not path.exists():
@@ -35,14 +61,30 @@ def main() -> int:
         else:
             print(f"PASS {path}")
 
-    # Handoff presence is enforced on deltas produced by the main loop.
-    # This entry point confirms the gate function exists and is importable.
-    sample_delta = {"handoff_summary": "sample"}
-    if not handoff_presence_gate(sample_delta):
-        print("HIT handoff_presence_gate: sample delta failed")
+    # Run a real step and check the produced delta.
+    result = run_step()
+    delta = result.get("delta", {})
+    if handoff_presence_gate(delta):
+        print("PASS handoff_presence_gate (real delta)")
+    else:
+        print(f"HIT handoff_presence_gate: delta={delta}")
+        hits_found = True
+
+    # Reject an empty handoff.
+    empty_delta = {"handoff_summary": ""}
+    if handoff_presence_gate(empty_delta):
+        print("HIT handoff_presence_gate: empty summary accepted")
         hits_found = True
     else:
-        print("PASS handoff_presence_gate")
+        print("PASS handoff_presence_gate (rejects empty)")
+
+    # Anti-hardcoding.
+    hardcode_hits = anti_hardcoding_gate(HARNESS_FILES)
+    if hardcode_hits:
+        print(f"HIT anti_hardcoding_gate: {hardcode_hits}")
+        hits_found = True
+    else:
+        print("PASS anti_hardcoding_gate")
 
     return 1 if hits_found else 0
 
