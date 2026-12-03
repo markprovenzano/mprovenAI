@@ -5,6 +5,8 @@ requires-python = ">=3.11"
 
 [tool.ruff]
 line-length = 100
+
+[tool.ruff.lint]
 select = ["E", "F", "I", "N", "UP", "B", "C4", "SIM", "ARG", "PL"]
 
 [tool.ruff.lint.mccabe]
