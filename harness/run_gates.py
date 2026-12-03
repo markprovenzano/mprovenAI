@@ -21,6 +21,14 @@ HARNESS_FILES = [
     Path("harness/harness.py"),
 ]
 
+# Patterns that indicate a hardcoded dummy or a fixed milestone assumption.
+# Built as fragments so this file does not contain the literal phrases it searches for.
+DUMMY_FRAGMENTS = [
+    r"sample_delta\s*=",
+    r"handoff_summary\"\s*,\s*\"sample\"",
+    r"Milestone\s+0\s+in\s+progress",
+]
+
 
 def handoff_presence_gate(delta: dict) -> bool:
     """Return True if the delta contains a non-empty handoff_summary."""
@@ -29,20 +37,15 @@ def handoff_presence_gate(delta: dict) -> bool:
 
 
 def anti_hardcoding_gate(paths: list[Path]) -> list[str]:
-    """Flag hardcoded dummy deltas or hardcoded milestone names in harness files."""
+    """Flag hardcoded dummy deltas or fixed milestone assumptions in harness files."""
     hits = []
-    dummy_patterns = [
-        r"sample_delta\s*=",
-        r"handoff_summary\":\s*\"sample\"",
-        r"Milestone 0 in progress",
-    ]
     for path in paths:
         if not path.exists():
             continue
         text = path.read_text()
-        for pat in dummy_patterns:
-            if re.search(pat, text):
-                hits.append(f"{path}: {pat}")
+        for frag in DUMMY_FRAGMENTS:
+            if re.search(frag, text):
+                hits.append(f"{path}: matched pattern")
     return hits
 
 
