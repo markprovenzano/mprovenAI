@@ -1,6 +1,6 @@
 # mprovenAI Plan
 
-Single source of truth for what we build and in what order. Files and directories are created only when a milestone requires them. The **GLOSSARY.md** must be updated in the same commit whenever a new term is introduced or an existing term changes.
+Single source of truth for what we build and in what order. Files and directories are created only when a milestone requires them. The **GLOSSARY.md** must be updated in the same commit whenever a new term is introduced or an existing term changes. Architecture changes must be reflected here (or in the successor source of truth) in the same PR.
 
 ## Milestone 0 — Foundations (current)
 
@@ -9,38 +9,53 @@ Single source of truth for what we build and in what order. Files and directorie
 - [x] Write this plan
 - [ ] Add CI that fails if a new term appears in code or docs that is not defined in **GLOSSARY.md**
 - [ ] Add CI that fails if any **Agent** prompt contains raw conversation history
+- [ ] Add a skill (or CI check) that enforces the single-source-of-truth rule: any change that introduces or alters domain language, architecture, or planned files must update **PLAN.md** / **GLOSSARY.md** (later **docs/architecture.md** + ADRs) in the same commit
+- [ ] Document the mechanism for identifying future ADRs (hard-to-reverse + surprising + real trade-off) and requiring a human gate before they are accepted; enforce via CI that an ADR exists when the rule triggers
 
-## Milestone 1 — Deterministic Ledger + Harness (no LLM)
+## Milestone 1 — Deterministic Ledger + Runner (no LLM)
 
-Goal: a pure synchronous loop can walk a dummy state from INIT to COMPLETE with full crash-recovery replayability.
+Goal: a pure synchronous loop can walk a dummy state from INIT to COMPLETE with full crash-recovery replayability. The **Runner** stays deterministic for this milestone.
 
 Files to create (in order):
 1. `ledger/schema.json` — canonical state schema
-2. `harness/runner.py` — microstep runner that reads state, calls a handler, validates delta, commits
-3. `harness/handlers/init.py` — dummy handler
+2. `runner/runner.py` — microstep runner that reads state, calls a handler, runs **Deterministic gates**, validates delta, commits
+3. `runner/handlers/init.py` — dummy handler
 4. `tests/test_replay.py` — crash-recovery test
 
-Exit condition: runner can be killed at any point and resume from the last committed **Ledger** state.
+Exit condition: runner can be killed at any point and resume from the last committed **Ledger** state. All **Deterministic gates** run before any model is involved.
 
-## Milestone 2 — Context Projection + Schema Validation
+## Milestone 2 — Context Projection + Schema Validation + Docs Foundation
 
-Goal: every **Agent** call receives only a projected context and must return a schema-valid payload.
+Goal: every **Agent** call receives only a projected context and must return a schema-valid payload. Stand up the documentation structure that will eventually retire this plan.
 
 Files to create:
 1. `projection/project.py` — pure `project_context(state, step_name)` function
 2. `schemas/step_decision.json` — first typed output schema
-3. `harness/validate.py` — rejects non-schema-compliant responses
+3. `runner/validate.py` — rejects non-schema-compliant responses
+4. `docs/architecture.md` — high-level module/seam description (starts as a short pointer back to this plan)
+5. `docs/adr/` directory + `docs/adr/0001-runner-deterministic-first.md` (first ADR if the runner decision qualifies)
 
-## Milestone 3 — First Skill + Single-Model Loop
+## Milestone 3 — First Skill + Single-Model Loop + Gate Ratchet Seed
 
-Goal: one real **Skill** (grill-me style) drives a single model through a complete microstep under the **Harness**.
+Goal: one real **Skill** drives a single model through a complete microstep under the **Runner**. When a model is required to cross a gap that no **Deterministic gate** can handle, a second harness/agent reviews the choice and proposes whether it should become a new **Deterministic gate**.
+
+## Milestone 4 — PLAN.md Retirement + Common Implementation Methods
+
+At this point the chronological content of this file moves into:
+- `docs/architecture.md` (living architecture overview)
+- `docs/adr/` (hard decisions)
+- GitHub Issues (or equivalent issue tracker) for remaining work slices
+
+This file becomes a short pointer. CI enforces that architecture changes update the new source of truth. Human gate required for any new ADR.
 
 ## Later milestones
 
-- Multi-model **Council** for high-leverage steps
-- Human escalation + rule ratchet
+- Multi-model **Council** for high-leverage steps (only after deterministic gates)
+- Human escalation when a **Deterministic gate** becomes a true blocker or consensus fails
+- Stale-gate detection: checks that surface **Deterministic gates** that no longer match the source of truth
 - Personal harness vs end-user product split
 - Live cost/time estimates
 - Skill catalog with ranking and suggestion
+- Continual growth of **Deterministic gates** so models only make tiny decisions not yet covered by a gate
 
-All future files must be listed here before they are created. Any new domain term must land in **GLOSSARY.md** in the same PR.
+All future files must be listed here before they are created (until Milestone 4). Any new domain term must land in **GLOSSARY.md** in the same PR. The **Runner** may later be realized as either a pure deterministic loop or a tightly-scoped agent whose only job is to drive the next micro-step; the choice is recorded in an ADR when it is made.
