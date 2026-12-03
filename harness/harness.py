@@ -43,10 +43,10 @@ def run_step(state: dict[str, Any] | None = None, step_name: str = "init") -> di
 
     context = project_context(state, step_name)
 
-    # Deterministic gates first
+    # Deterministic gates first (on projected context)
     framing_hits = negative_framing_detector(context)
     if framing_hits:
-        return {"status": "blocked", "reason": f"negative framing: {framing_hits}"}
+        return {"status": "blocked", "reason": f"negative framing in context: {framing_hits}"}
 
     # No-op model stub (narrow contract: projected slice only)
     delta = init_handler({"phase": state.get("phase")})
@@ -57,6 +57,12 @@ def run_step(state: dict[str, Any] | None = None, step_name: str = "init") -> di
     )
     if missing:
         return {"status": "blocked", "reason": f"missing fields: {missing}"}
+
+    # Negative-framing detector also runs on handler output before commit
+    output_text = delta.get("handoff_summary", "")
+    output_hits = negative_framing_detector(output_text)
+    if output_hits:
+        return {"status": "blocked", "reason": f"negative framing in output: {output_hits}"}
 
     # Commit to disk
     new_state = {
