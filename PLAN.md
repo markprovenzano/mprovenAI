@@ -2,7 +2,7 @@
 
 Single source of truth for what we build and in what order. Files and directories are created only when a milestone requires them. The **GLOSSARY.md** must be updated in the same commit whenever a new term is introduced or an existing term changes. Architecture changes must be reflected here (or in the successor source of truth) in the same PR.
 
-Every layer (deterministic gates, models, humans) is assumed fallible. The system must contain mechanisms that actively look for disagreement rather than assume agreement. The system is multi-user and agnostic from the start: personal settings belong only to the user who owns them. Selections (output format, model, harness, skill, coordination layer, etc.) are drawn from a **Choice catalog**. Deterministic rules decide first; when they do not, the decision is recorded so future rules can use it. One harness produces one primary output; multiple required actions are routed to distinct downstream harnesses. A skill-writing step returns the skill text; a later step performs any repository write after review gates pass. Every harness inherits **Core skills**. Negative constraints live in deterministic gates. The harness loop is dynamic in step sequence (driven by Ledger state, rules, and the **Failure catalog**) while remaining bounded: agents stay stateless and the harness remains the single driver. A wider card covering more than one step is allowed when explicitly chosen. Every agent produces a **Handoff**. Deterministic-gates-first is a Harness runtime invariant. Output format is selected dynamically from the Choice catalog according to recipient (human vs model) and model constraints (context size, preferred structure).
+Every layer (deterministic gates, models, humans) is assumed fallible. The system must contain mechanisms that actively look for disagreement rather than assume agreement. The system is multi-user and agnostic from the start: personal settings belong only to the user who owns them. Selections (output format, model, harness, skill, coordination layer, etc.) are drawn from a **Choice catalog**. Deterministic rules decide first; when they do not, the decision is recorded so future rules can use it. One harness produces one primary output; multiple required actions are routed to distinct downstream harnesses. A skill-writing step returns the skill text; a later step performs any repository write after review gates pass. Every harness inherits **Core skills**. Negative constraints live in deterministic gates. The harness loop is dynamic in step sequence (driven by Ledger state, rules, and the **Failure catalog**) while remaining bounded: agents stay stateless and the harness remains the single driver. A wider card covering more than one step is allowed when explicitly chosen. Every agent produces a **Handoff**. Deterministic-gates-first is a Harness runtime invariant. Output format is selected dynamically from the Choice catalog according to recipient (human vs model) and model constraints (context size, preferred structure). For Milestone 0 the only hard-bound formats are `state_of_union_card` (human turns) and `compact_ledger_delta` (machine/handoff turns); context-tier branching is deferred until a second model exists.
 
 ## Revised Core skills (current proposed list)
 
@@ -18,6 +18,15 @@ Every harness and agent inherits these by default. Open for further refinement u
 
 Notes from review: Deterministic-gates-first moved to Harness invariant. Assume-fallible reframed as Surface disagreement. Scope-to-projected-slice added.
 
+## Immediate next steps (from external review, adopted)
+
+1. Lock the Ledger & State-of-Union Card Schema — exact file schema for PLAN.md / GLOSSARY.md / active micro-step and the state-of-union card contract. Structural validator is a Deterministic Gate.
+2. Build the Dry-Run Harness Loop (Zero-Model Vertical Slice) — 6-step harness with a no-op model stub, Negative-Framing Detector, and structural schema validator. Deterministic Gate.
+3. Wire CI to Run Deterministic Gates on Every Commit — minimal CI that executes the gate suite against source-of-truth files before merge. Deterministic Gate.
+4. Introduce a Model Capability Catalog & First Live Model Adapter — declarative catalog entry (model_id, context_tier, supported output_format) then one live adapter. Catalog Entry. Deferred until steps 1–3 are done.
+
+Safe boundary: hard-bind only `state_of_union_card` and `compact_ledger_delta` for now. Defer context-tier branching until a second model with different limits is actually added.
+
 ## Starter catalogs (human-readable for now)
 
 These lists capture what we have gathered so far so they survive the conversation context. They are not yet separate data files. Future catalogs prefer YAML for human readability with machine parseability. Stable identifiers and optional weights come later.
@@ -26,7 +35,7 @@ These lists capture what we have gathered so far so they survive the conversatio
 - Models: local (GPU), Grok, Gemini, Antigravity, others via coordination layer
 - Harnesses: Dev harness, Prod harness
 - Skills: Core (the seven above), orchestrator (root), subagent (skills/ catalog)
-- Output formats: structured card, human-readable summary, code-only, button-to-run, copy, hide, state-of-union card (for human conversation turns), minimal card (for small-context models), full structured payload (for large-context models)
+- Output formats: state_of_union_card (human turns, hard-bound for now), compact_ledger_delta (machine/handoff turns, hard-bound for now), structured card, human-readable summary, code-only, button-to-run, copy, hide, minimal card (small-context, deferred), full structured payload (large-context, deferred)
 - Environments: local, cloud computer, GitHub
 - Coordination layers: LiteLLM, LangGraph, CrewAI (optional)
 - Password stores / secrets adapters: Bitwarden, OS keyring, others (user-specific, outside public repo)
@@ -52,7 +61,7 @@ These lists capture what we have gathered so far so they survive the conversatio
 - Stateless agents; state only in Ledger
 - Source of truth updated in the same turn as the decision
 - Fallible layers; surface disagreement rather than assume agreement
-- Output format selected dynamically by recipient and model constraints
+- Output format selected dynamically by recipient and model constraints (hard-bind only two formats until second model exists)
 
 ### Secrets catalog (note)
 - User-specific only. Never stored in a public repository.
@@ -63,7 +72,7 @@ These lists capture what we have gathered so far so they survive the conversatio
 - Later: stable global identifier, optional local weights, model-to-task affinity, human-readable label, type-specific fields (skills vs models vs handoffs vs principles vs secrets vs output formats)
 - Preferred file format: YAML
 - Secrets catalogs are always user-local and excluded from public repositories
-- Output-format entries carry recipient type (human / model) and constraint tags (small-context, large-context, etc.)
+- Output-format entries carry recipient type (human / model) and constraint tags (small-context, large-context, etc.). Context-tier tags deferred until second model.
 
 ## Milestone 0 — Foundations (current)
 
@@ -77,7 +86,7 @@ These lists capture what we have gathered so far so they survive the conversatio
 - [ ] Document the mechanism for identifying future ADRs (hard-to-reverse + surprising + real trade-off) and requiring a human gate before they are accepted; enforce via CI that an ADR exists when the rule triggers
 - [ ] Discuss and design the disagreeable harness (a harness variant or mode whose job is to actively look for problems with the current plan, code, or gates)
 - [ ] Discuss and design the disagreeable crawl (a crawling review process that surfaces potential drift or disagreement even when no single gate has failed)
-- [ ] Design the **Choice catalog** (models, harnesses, skills, output formats, environments, UI elements, coordination layers, handoff procedures, etc.) as data so preferences are not hardcoded. Currently described in prose; future entries will carry stable identifiers and optional weights. Prefer YAML. Output-format entries include recipient type and constraint tags.
+- [ ] Design the **Choice catalog** (models, harnesses, skills, output formats, environments, UI elements, coordination layers, handoff procedures, etc.) as data so preferences are not hardcoded. Currently described in prose; future entries will carry stable identifiers and optional weights. Prefer YAML. Output-format entries include recipient type and constraint tags. Hard-bind only state_of_union_card and compact_ledger_delta for now.
 - [ ] Design a **Failure catalog** (drift, hallucination, bloat, model unavailable, infinite loop, missing handoff, output format mismatch, and others) as data that deterministic gates consult. The catalog can grow without code changes.
 - [ ] Design a **Principles catalog** for durable design principles consulted as data (not agent state).
 - [ ] Design a **Secrets catalog** concept: user-specific credential stores and adapters (Bitwarden, OS keyring, etc.) that live entirely outside any public repository. The core system only knows that a secrets adapter may be selected.
@@ -89,7 +98,10 @@ These lists capture what we have gathered so far so they survive the conversatio
 - [ ] Record that a **Coordination layer** (LiteLLM, LangGraph, CrewAI, or equivalent) is an optional catalog entry preferred long-term for usage tracking and routing, not a required dependency
 - [ ] Plan agnostic versions of common tooling (local models, GitHub, docs injection, optional coordination layers) so the system can be tested on one user's setup and later run for end users without personal hardcoding
 - [ ] (Later) Record the multi-user agnostic requirement in concrete form: core code and defaults contain no personal model, tool, or preference choices; each user has an isolated **User configuration**
-- [ ] Design output-format selection rules (deterministic first) that choose structure according to recipient (human vs model) and model constraints (context size). Include a state-of-union card for human conversation turns.
+- [ ] Design output-format selection rules (deterministic first) that choose structure according to recipient (human vs model) and model constraints (context size). Include a state-of-union card for human conversation turns. Hard-bind only two formats until second model exists.
+- [ ] Lock Ledger & state-of-union card schema (step 1 of immediate next steps)
+- [ ] Build dry-run harness loop with zero-model vertical slice (step 2)
+- [ ] Wire CI for deterministic gates (step 3)
 
 ## Milestone 1 — Deterministic Ledger + Harness (no LLM)
 
@@ -143,6 +155,7 @@ This file becomes a short pointer. CI enforces that architecture changes update 
 - Agnostic local-model and cloud-tooling paths so the system can be exercised on one developer's hardware and later packaged for end users
 - Data files for the Choice catalog, Failure catalog, Principles catalog, and Catalog meta-description with stable identifiers (prefer YAML)
 - User-local Secrets catalog adapters (never in public repos)
-- Dynamic output-format selection with deterministic gates and a state-of-union card for human turns
+- Dynamic output-format selection with deterministic gates and a state-of-union card for human turns (context-tier branching after second model)
+- Model capability catalog and first live model adapter (step 4, after gates exist)
 
-All future files must be listed here before they are created (until Milestone 4). Any new domain term must land in **GLOSSARY.md** in the same PR. The **Harness** may later be realized as either a pure deterministic loop or a tightly-scoped agent whose only job is to drive the next micro-step; the choice is recorded in an ADR when it is made. **Harness** is preferred; runner is acceptable when the context is clearly the loop. **Dev harness** works on the system; **Prod harness** works in the system. Core skills inherited by all; orchestrator skills at root; subagent skills in `skills/` catalog. A skill-writing harness returns text; a later harness performs the repository write. The revised Core skills list is the current proposal. Deterministic-gates-first is a Harness invariant. Secrets catalogs are user-specific and outside public repositories. Catalogs currently live as prose; future catalogs are YAML data files. Principles live in a catalog and are not agent state. Output format is selected dynamically by recipient and model constraints; a state-of-union card is the preferred human conversation format.
+All future files must be listed here before they are created (until Milestone 4). Any new domain term must land in **GLOSSARY.md** in the same PR. The **Harness** may later be realized as either a pure deterministic loop or a tightly-scoped agent whose only job is to drive the next micro-step; the choice is recorded in an ADR when it is made. **Harness** is preferred; runner is acceptable when the context is clearly the loop. **Dev harness** works on the system; **Prod harness** works in the system. Core skills inherited by all; orchestrator skills at root; subagent skills in `skills/` catalog. A skill-writing harness returns text; a later harness performs the repository write. The revised Core skills list is the current proposal. Deterministic-gates-first is a Harness invariant. Secrets catalogs are user-specific and outside public repositories. Catalogs currently live as prose; future catalogs are YAML data files. Principles live in a catalog and are not agent state. Output format is selected dynamically by recipient and model constraints; for now only state_of_union_card and compact_ledger_delta are hard-bound. Immediate next steps are the four listed above.
