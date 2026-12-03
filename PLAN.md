@@ -2,7 +2,7 @@
 
 Single source of truth for what we build and in what order. Files and directories are created only when a milestone requires them. The **GLOSSARY.md** must be updated in the same commit whenever a new term is introduced or an existing term changes. Architecture changes must be reflected here (or in the successor source of truth) in the same PR.
 
-Every layer (deterministic gates, models, humans) is assumed fallible. The system must contain mechanisms that actively look for disagreement rather than assume agreement. The system is multi-user and agnostic from the start: personal settings belong only to the user who owns them.
+Every layer (deterministic gates, models, humans) is assumed fallible. The system must contain mechanisms that actively look for disagreement rather than assume agreement. The system is multi-user and agnostic from the start: personal settings belong only to the user who owns them. Prefer a **Deterministic gate** or a **Structured card** over a long open prompt. Output format is discovered deterministically first; when unclear, codify the decision.
 
 ## Milestone 0 — Foundations (current)
 
@@ -15,11 +15,14 @@ Every layer (deterministic gates, models, humans) is assumed fallible. The syste
 - [ ] Document the mechanism for identifying future ADRs (hard-to-reverse + surprising + real trade-off) and requiring a human gate before they are accepted; enforce via CI that an ADR exists when the rule triggers
 - [ ] Discuss and design the disagreeable harness (a harness variant or mode whose job is to actively look for problems with the current plan, code, or gates)
 - [ ] Discuss and design the disagreeable crawl (a crawling review process that surfaces potential drift or disagreement even when no single gate has failed)
+- [ ] Codify output-format rules: human gates receive human-readable form (verbosity / format preference from user configuration or explicit request); models receive **Structured cards**; CLI actions offer button-to-run / copy / hide options
+- [ ] Design the multi-source pipeline: work done outside the trusted harness (Gemini + Google Docs, NotebookLM, GitHub, etc.) can be injected back into the single source of truth once a trusted harness is available, under deterministic checks
+- [ ] Begin codifying reusable skills in the repo (starting with glossary-compliance and single-source-of-truth enforcement) so a new conversation can be pointed at them
 - [ ] (Later) Record the multi-user agnostic requirement in concrete form: core code and defaults contain no personal model, tool, or preference choices; each user has an isolated **User configuration**
 
 ## Milestone 1 — Deterministic Ledger + Harness (no LLM)
 
-Goal: a pure synchronous loop can walk a dummy state from INIT to COMPLETE with full crash-recovery replayability. The **Harness** stays deterministic for this milestone.
+Goal: a pure synchronous loop can walk a dummy state from INIT to COMPLETE with full crash-recovery replayability. The **Harness** stays deterministic for this milestone. Distinguish **Dev harness** (works on the system) from **Prod harness** (works in the system for end users) in the design even if only the deterministic core is implemented first.
 
 Files to create (in order):
 1. `ledger/schema.json` — canonical state schema
@@ -63,5 +66,7 @@ This file becomes a short pointer. CI enforces that architecture changes update 
 - Skill catalog with ranking and suggestion
 - Continual growth of **Deterministic gates** so models only make tiny decisions not yet covered by a gate
 - Explicit support for multiple model families so disagreement among them can be used as a signal
+- Self-building loop that can propose next concrete changes against the locked rules
+- Injection adapters for external sources (Google Docs, NotebookLM, etc.) that pass deterministic checks before updating the source of truth
 
-All future files must be listed here before they are created (until Milestone 4). Any new domain term must land in **GLOSSARY.md** in the same PR. The **Harness** may later be realized as either a pure deterministic loop or a tightly-scoped agent whose only job is to drive the next micro-step; the choice is recorded in an ADR when it is made. **Harness** is preferred; runner is acceptable when the context is clearly the loop.
+All future files must be listed here before they are created (until Milestone 4). Any new domain term must land in **GLOSSARY.md** in the same PR. The **Harness** may later be realized as either a pure deterministic loop or a tightly-scoped agent whose only job is to drive the next micro-step; the choice is recorded in an ADR when it is made. **Harness** is preferred; runner is acceptable when the context is clearly the loop. **Dev harness** works on the system; **Prod harness** works in the system.
