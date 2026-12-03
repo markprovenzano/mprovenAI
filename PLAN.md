@@ -8,6 +8,15 @@ Every layer (deterministic gates, models, humans) is assumed fallible. The syste
 
 Every new deterministic gate starts scoped to the files and inputs on which it has been tested. Existing source-of-truth files are updated to pass the gate before that gate becomes a required check in CI. Any exception entry requires an exact target identifier, a documented reason explaining why rewording is insufficient, and a matching note recorded in the same change.
 
+## Governance & Quality-Gate Catalog Additions (planned / catalog entries only)
+
+These items are recorded as catalog and plan entries. Full enforcement is deferred until a later milestone requires it. Existing tools (vulture, deptry, ruff) already appear in the Tools catalog and pre-commit configuration; the entries below extend those baselines.
+
+- Supply chain and dependency hygiene: keep deptry in the Tools catalog and record lockfile verification plus dependency vulnerability and license checks as planned catalog entries.
+- Code bloat, drift, and complexity gates: keep vulture and ruff in the Tools catalog and record cyclomatic complexity caps, module boundary checks, and strict type checks as planned catalog entries.
+- Security and secret scanning: record secret scanning with push protection and static security analysis as planned catalog and gate entries for future CI stages.
+- Test integrity and anti-cheating checks: record test coverage thresholds on changed code, protected path review rules for workflows and configurations, and secondary automated review checks as planned catalog entries.
+
 ## Revised Core skills (materialized as living files)
 
 Every harness and agent inherits these by default. They are living markdown files under `skills/core/` and are enforced through repository files and deterministic gates rather than hardcoded in Python.
@@ -29,13 +38,14 @@ Notes from review: Deterministic-gates-first is a Harness invariant. Core skills
   1. [x] Persist Ledger commit to disk (ledger/current.json + load_state()).
   2. [x] Materialize the 7 Core skills as living markdown files under skills/core/.
   3. [x] Wire minimal CI workflow. Shared entry point `harness/run_gates.py` + `.github/workflows/gates.yml`.
-  4. [x] Add stateful_drift_detector as a selectable deterministic gate. Scoped initially to PLAN.md, GLOSSARY.md, and skills/core/*.md. Implemented in harness/gates.py and invoked by harness/run_gates.py.
+  4. [x] Add stateful_drift_detector as a selectable deterministic gate. Scoped initially to PLAN.md, GLOSSARY.md, and skills/core/*.md.
+  5. [x] Record governance and quality-gate catalog additions as plan/catalog entries only (implementation deferred).
 - Handlers stay on a narrow contract (projected_slice → validated_output_schema).
 - Single 6-step loop only. PR reviews, WebUI turns, and future external inputs all enter at the start of a normal micro-step.
 - GitHub MCP requires no special Harness plumbing; the repository on disk is already the single source of truth.
 - Future external injection adapter implements the untrusted-payload contract and writes only through the normal commit path.
 - Load state remains strictly bound to local ledger/ files.
-- Negative-framing detector and stateful_drift_detector both run via the shared entry point. stateful_drift_detector flags phrases that imply persistent agent memory or hard-coded model identities outside catalog entries.
+- Negative-framing detector and stateful_drift_detector both run via the shared entry point.
 
 ## Immediate next steps (confirmed)
 
@@ -46,6 +56,7 @@ Notes from review: Deterministic-gates-first is a Harness invariant. Core skills
 5. [x] Wire minimal CI workflow.
 6. [ ] Introduce a Model Capability Catalog & First Live Model Adapter — deferred until the above exist.
 7. [x] Add stateful_drift_detector as a catalog entry and implement it as a deterministic gate. Scoped to source-of-truth files; existing files pass with zero exceptions.
+8. [x] Record governance and quality-gate catalog additions as plan/catalog entries (implementation deferred).
 
 Safe boundary: hard-bind only `state_of_union_card` and `compact_ledger_delta` in the Choice catalog for now. Defer context-tier branching until a second model with different limits is actually added.
 
@@ -54,11 +65,12 @@ Safe boundary: hard-bind only `state_of_union_card` and `compact_ledger_delta` i
 Tools and gates live in catalogs and run as Deterministic gates on every commit / PR.
 
 - Dead code & orphaned files: vulture + deptry.
-- Strict module boundaries: import-linter or tach contracts.
+- Strict module boundaries: import-linter or tach contracts (planned).
 - Contract & schema enforcement: pyright (strict) + Pydantic (extra set to reject unknown fields).
-- Complexity & bloat: ruff + radon / xenon.
+- Complexity & bloat: ruff + radon / xenon (planned).
 - Automated integration: pyproject.toml + .pre-commit-config.yaml + .github/workflows/gates.yml.
 - Negative-framing detector and stateful_drift_detector live in the Gates catalog. Shared entry point runs both on source-of-truth files.
+- Supply chain, security/secret, and test-integrity checks are recorded as planned catalog entries.
 
 Recommended layered structure (enforce from Day 1):
 - core/ (Ledger, Harness, Deterministic gates)
@@ -88,6 +100,16 @@ These lists capture what we have gathered so far so they survive the conversatio
 - negative_framing_detector (word-boundary match on projected context and handler output; also runnable via harness/run_gates.py)
 - structural_validator
 - stateful_drift_detector (flags phrases that imply persistent agent memory or hard-coded model identities outside catalog entries; runnable via harness/run_gates.py; scoped initially to PLAN.md, GLOSSARY.md, and skills/core/*.md)
+- lockfile check (planned)
+- vulnerability and license check (planned)
+- complexity cap (planned)
+- module boundary check (planned)
+- strict type check (planned)
+- secret scan (planned)
+- static security scan (planned)
+- test coverage threshold (planned)
+- protected path review rule (planned)
+- secondary automated review (planned)
 
 ### Failure catalog (starter)
 - Drift
@@ -106,6 +128,9 @@ These lists capture what we have gathered so far so they survive the conversatio
 - Complexity threshold exceeded
 - External payload bypassed gates
 - Stateful assumption or hard-coded model identity in language
+- Secret detected in source
+- Dependency vulnerability or license mismatch
+- Test coverage below threshold on changed code
 
 ### Principles catalog (starter)
 - Positive framing in outputs; negative constraints in gates
@@ -120,6 +145,7 @@ These lists capture what we have gathered so far so they survive the conversatio
 - Load state reads only from local ledger/ files; external sources are untrusted inputs
 - Single 6-step loop covers all input channels
 - Language stays agnostic and stateless; model names appear only as catalog entries
+- Gate rollout rule: new gates start scoped to tested files; existing source-of-truth files pass before the gate is required in CI
 
 ### Secrets catalog (note)
 - User-specific only. Lives outside any public repository.
@@ -128,11 +154,16 @@ These lists capture what we have gathered so far so they survive the conversatio
 ### Tools catalog (starter)
 - vulture (dead code)
 - deptry (unused dependencies)
-- import-linter or tach (module boundaries)
+- import-linter or tach (module boundaries) — planned
 - pyright strict + Pydantic (extra set to reject unknown fields) (schema enforcement)
 - ruff (unused args, McCabe complexity)
-- radon / xenon (complexity thresholds)
+- radon / xenon (complexity thresholds) — planned
 - pre-commit (integration)
+- lockfile verification — planned
+- vulnerability and license auditing — planned
+- secret scanning with push protection — planned
+- static security analysis — planned
+- test coverage threshold on changed code — planned
 
 ### Catalog meta-description (starter)
 - Required now: list of entries
@@ -161,12 +192,13 @@ These lists capture what we have gathered so far so they survive the conversatio
 - [ ] Design a **Principles catalog** for durable design principles consulted as data (not agent state).
 - [ ] Design a **Secrets catalog** concept: user-specific credential stores and adapters that live entirely outside any public repository.
 - [ ] Design a **Tools catalog** for anti-drift and quality tools that run as Deterministic gates.
-- [x] Design a **Gates catalog** that lists selectable deterministic gates (negative_framing_detector, structural_validator, stateful_drift_detector) so any harness can run them.
+- [x] Design a **Gates catalog** that lists selectable deterministic gates so any harness can run them.
 - [ ] Design a **Catalog meta-description** that defines the required fields for any catalog.
 - [ ] Design the multi-source pipeline: work done outside the trusted harness can be injected back into the single source of truth once a trusted harness is available, under deterministic checks. Future adapters use the untrusted-payload contract.
 - [x] Begin codifying **Core skills** that every harness inherits. Materialized as living files in skills/core/.
 - [x] Add the negative-framing detector as a deterministic gate that runs on projected context and on handler output before commit (word-boundary matching)
 - [x] Add stateful_drift_detector as a catalog entry and implement it as a deterministic gate (scoped to source-of-truth files)
+- [x] Record governance and quality-gate catalog additions as plan/catalog entries (implementation deferred)
 - [ ] Add safeguards for common failure modes: model unavailable, max-iteration / infinite-loop protection, and explicit handoff limits
 - [ ] Record that a **Coordination layer** is an optional catalog entry preferred long-term for usage tracking and routing, not a required dependency
 - [ ] Plan agnostic versions of common tooling so the system can be tested on one user's setup and later run for end users without personal hardcoding
@@ -233,6 +265,6 @@ This file becomes a short pointer. CI enforces that architecture changes update 
 - User-local Secrets catalog adapters
 - Dynamic output-format selection with deterministic gates
 - Model capability catalog and first live model adapter
-- Full anti-drift suite running in CI
+- Full anti-drift and governance suite running in CI (lockfile checks, vulnerability/license auditing, secret scanning, coverage thresholds, protected path review rules, secondary automated review)
 
-All future files must be listed here before they are created (until Milestone 4). Any new domain term must land in **GLOSSARY.md** in the same PR. The **Harness** may later be realized as either a pure deterministic loop or a tightly-scoped agent whose only job is to drive the next micro-step; the choice is recorded in an ADR when it is made. **Harness** is preferred; runner is acceptable when the context is clearly the loop. **Dev harness** works on the system; **Prod harness** works in the system. Core skills inherited by all and live as files under skills/core/; orchestrator skills at root inherit core; subagent skills in `skills/` catalog. A skill-writing harness returns text; a later harness performs the repository write. The seven Core skills are now living files under skills/core/. Deterministic-gates-first is a Harness invariant. Secrets catalogs are user-specific and outside public repositories. Catalogs currently live as prose; future catalogs are YAML data files. Principles live in a catalog and are not agent state. Output format is selected dynamically by recipient and model constraints; for now only state_of_union_card and compact_ledger_delta are hard-bound in the catalog. Agents are stateless; the Ledger on disk is the only durable state. Disk persist is done: ledger/current.json + load_state() in harness/harness.py. Negative-framing detector and stateful_drift_detector both run via the shared entry point on source-of-truth files. Single 6-step loop covers all input channels. Immediate next steps are a live model adapter and continued growth of deterministic gates. Gates and tools live in catalogs so any harness can select them. Language stays agnostic and stateless. stateful_drift_detector is implemented and scoped; existing source-of-truth files pass with zero exceptions. Gate rollout rule remains in force.
+All future files must be listed here before they are created (until Milestone 4). Any new domain term must land in **GLOSSARY.md** in the same PR. The **Harness** may later be realized as either a pure deterministic loop or a tightly-scoped agent whose only job is to drive the next micro-step; the choice is recorded in an ADR when it is made. **Harness** is preferred; runner is acceptable when the context is clearly the loop. **Dev harness** works on the system; **Prod harness** works in the system. Core skills inherited by all and live as files under skills/core/; orchestrator skills at root inherit core; subagent skills in `skills/` catalog. A skill-writing harness returns text; a later harness performs the repository write. The seven Core skills are now living files under skills/core/. Deterministic-gates-first is a Harness invariant. Secrets catalogs are user-specific and outside public repositories. Catalogs currently live as prose; future catalogs are YAML data files. Principles live in a catalog and are not agent state. Output format is selected dynamically by recipient and model constraints; for now only state_of_union_card and compact_ledger_delta are hard-bound in the catalog. Agents are stateless; the Ledger on disk is the only durable state. Disk persist is done: ledger/current.json + load_state() in harness/harness.py. Negative-framing detector and stateful_drift_detector both run via the shared entry point on source-of-truth files. Single 6-step loop covers all input channels. Governance and quality-gate items are recorded as catalog entries; full enforcement is deferred. Gate rollout rule remains in force.
