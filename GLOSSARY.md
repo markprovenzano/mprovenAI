@@ -38,13 +38,13 @@ A compact, self-contained document or structured card that an agent produces so 
 A pure function that, given the **Ledger** and the name of the current microstep, builds the exact minimal prompt the **Agent** is allowed to see. No conversation history is ever passed.
 
 **Deterministic gate**:
-A zero-token check (schema validator, linter, type checker, unit test, AST rule, glossary-compliance check, source-of-truth drift check, negative-framing detector, etc.) that runs on every candidate output before any model gate and before the result can affect the **Ledger**. Gates are themselves assumed fallible and are kept in sync with the source of truth; stale or disagreeing gates are surfaced for review. Negative constraints live here rather than in prompts. The negative-framing detector runs on both projected context and any proposed skill or output text before a commit. Gates consult the **Failure catalog** for known failure patterns. Deterministic-gates-first is a Harness runtime invariant, not an agent skill.
+A zero-token check (schema validator, linter, type checker, unit test, AST rule, glossary-compliance check, source-of-truth drift check, negative-framing detector, etc.) that runs on every candidate output before any model gate and before the result can affect the **Ledger**. Gates are themselves assumed fallible and are kept in sync with the source of truth; stale or disagreeing gates are surfaced for review. Negative constraints live here rather than in prompts. The negative-framing detector runs on both projected context and any proposed skill or output text before a commit. Gates consult the **Failure catalog** for known failure patterns. Deterministic-gates-first is a Harness runtime invariant, not an agent skill. Anti-drift tools (vulture, deptry, import-linter, pyright, ruff, etc.) are Deterministic gates.
 
 **Structured card**:
 A schema-validated, minimal payload (JSON or equivalent) presented to a model or human instead of a long open prompt. Used when a deterministic rule or user preference selects it. Output format is chosen from a configurable list rather than a fixed preference.
 
 **Choice catalog**:
-The set of selectable options the system knows about (models, harnesses, skills, output formats, environments, UI elements, password stores, coordination layers, handoff procedures, etc.). Stored as data so new options can be added without code changes. Deterministic rules consult the catalog first; when the rules do not decide, a model or human selects and the choice is recorded. Currently described in prose in this glossary and PLAN.md; future entries will carry stable identifiers and optional weights. Preferred format is YAML for human readability with machine parseability.
+The set of selectable options the system knows about (models, harnesses, skills, output formats, environments, UI elements, password stores, coordination layers, handoff procedures, tools, etc.). Stored as data so new options can be added without code changes. Deterministic rules consult the catalog first; when the rules do not decide, a model or human selects and the choice is recorded. Currently described in prose in this glossary and PLAN.md; future entries will carry stable identifiers and optional weights. Preferred format is YAML for human readability with machine parseability. For Milestone 0 the only hard-bound output formats are state_of_union_card and compact_ledger_delta.
 
 **Failure catalog**:
 A growing list of known failure conditions (drift, hallucination, bloat, model unavailable, infinite loop, etc.) that deterministic gates consult. New failure patterns can be added as data. Currently not yet a separate file; the concept is recorded here so gates can reference it.
@@ -52,8 +52,11 @@ A growing list of known failure conditions (drift, hallucination, bloat, model u
 **Secrets catalog**:
 A user-specific catalog of credential stores and secret references (Bitwarden, OS keyring, and others). Lives entirely outside any public repository. The core system knows only that a secrets adapter may be selected from the Choice catalog; the actual secrets never appear in source of truth files.
 
+**Tools catalog**:
+The set of deterministic anti-drift and quality tools (vulture, deptry, import-linter / tach, pyright, Pydantic, ruff, radon / xenon, pre-commit, etc.) that run as Deterministic gates. Stored as data so new tools can be added without code changes.
+
 **Catalog meta-description**:
-The description of how catalogs themselves are structured (required fields now, optional identifiers and weights later). Lives alongside the catalogs so the design of the catalog can evolve without changing code. Different catalog types (skills, models, handoffs, principles, secrets) may have their own meta-entries.
+The description of how catalogs themselves are structured (required fields now, optional identifiers and weights later). Lives alongside the catalogs so the design of the catalog can evolve without changing code. Different catalog types (skills, models, handoffs, principles, secrets, tools, output formats) may have their own meta-entries.
 
 **Principles catalog**:
 A growing list of durable design principles (positive framing, one-output-per-harness, deterministic-gates-first, etc.) that can be consulted like other catalogs. Principles are data, not agent state. Updates to the principles catalog follow the same review loop as other source-of-truth changes.
@@ -77,9 +80,9 @@ A background or on-change process that continuously looks for inconsistencies be
 
 - A **Harness** owns the step-by-step advance of the **Ledger** and invokes **Stateless agents** only when a gap cannot be crossed by existing **Deterministic gates**.
 - Every harness inherits **Core skills** (current proposed list: Positive framing, Scope to projected slice, One primary output, Glossary compliance, Source-of-truth alignment, Surface disagreement, Compact handoff). Orchestrator skills inherit core skills; subagent skills are loaded selectively from the catalog.
-- Output format and other selections are drawn from the **Choice catalog**. Deterministic rules decide first; when they do not, the system records the decision so future rules can use it.
+- Output format and other selections are drawn from the **Choice catalog**. Deterministic rules decide first; when they do not, the system records the decision so future rules can use it. For Milestone 0 only state_of_union_card and compact_ledger_delta are hard-bound.
 - Every **Agent** invocation is driven by a **Skill** and receives only the output of a **Context projection**. Every agent produces a **Handoff**.
-- All **Deterministic gates** run before any model-based review. If a **Deterministic gate** becomes a true blocker, a human gate is required. Negative constraints belong in gates, not in prompts. The negative-framing detector applies to projected context and to any proposed skill or output before commit. Gates consult the **Failure catalog**. Deterministic-gates-first is a Harness invariant.
+- All **Deterministic gates** run before any model-based review. If a **Deterministic gate** becomes a true blocker, a human gate is required. Negative constraints belong in gates, not in prompts. The negative-framing detector applies to projected context and to any proposed skill or output before commit. Gates consult the **Failure catalog**. Deterministic-gates-first is a Harness invariant. Anti-drift tools are Deterministic gates drawn from the **Tools catalog**.
 - When a model is used to cross a gap, a subsequent review step may propose that the successful path become a new **Deterministic gate** (the rule ratchet).
 - A **Council** is used only for high-leverage steps after deterministic gates have already passed.
 - **Crawling review** watches for stale gates, glossary drift, and ADR/code divergence and escalates rather than silently fixing.
@@ -90,6 +93,7 @@ A background or on-change process that continuously looks for inconsistencies be
 - The harness loop is dynamic in the sequence of steps (driven by Ledger state, rules, and the **Failure catalog**) while remaining bounded: agents stay stateless, the harness remains the single driver, and no principle is added that requires a new layer.
 - Principles live in a **Principles catalog** and are consulted as data; they are not agent state.
 - Secrets and API keys live only in a user-specific **Secrets catalog** outside any public repository.
+- Anti-drift enforcement (dead code, unused dependencies, import boundaries, schema strictness, complexity limits) is a set of Deterministic gates selected from the **Tools catalog** and runs on every commit.
 
 ## Flagged ambiguities
 
@@ -98,7 +102,7 @@ A background or on-change process that continuously looks for inconsistencies be
 - Model selection is a concern of the **Harness**; skill selection is a user-facing catalog concern.
 - All layers (gates, models, humans) are fallible by design. The system does not assume any single gate is permanently correct.
 - Glossary compliance checks only domain terms that are being introduced as project-specific concepts; ordinary English words are not required to be defined.
-- Output format is selected from the **Choice catalog** according to deterministic rules and user preference, not a fixed default.
+- Output format is selected from the **Choice catalog** according to deterministic rules and user preference, not a fixed default. For Milestone 0 only two formats are hard-bound.
 - Skill files: Core skills inherited by all; orchestrator skills at root; subagent skills in `skills/` catalog. Avoid a flat root full of individual skill files.
 - Positive framing is a core skill. Negative constraints are expressed as deterministic gates.
 - Negative-framing detector runs on projected context during a micro-step and on proposed skill or output text before commit.
@@ -106,3 +110,4 @@ A background or on-change process that continuously looks for inconsistencies be
 - Handoff is a core skill and a catalog entry. Specific procedures vary by context.
 - Deterministic-gates-first is a Harness runtime invariant, not a Core skill.
 - Secrets catalog is user-specific and never stored in a public repository.
+- Tools catalog holds anti-drift and quality tools that run as Deterministic gates.
