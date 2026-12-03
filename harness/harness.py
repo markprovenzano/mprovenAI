@@ -56,9 +56,13 @@ def run_step(state: dict[str, Any] | None = None, step_name: str = "init") -> di
     if missing:
         return {"status": "blocked", "reason": f"missing fields: {missing}"}
 
+    # Handoff presence
+    summary = delta.get("handoff_summary", "")
+    if not summary or not str(summary).strip():
+        return {"status": "blocked", "reason": "missing or empty handoff_summary"}
+
     # Negative-framing detector also runs on handler output before commit
-    output_text = delta.get("handoff_summary", "")
-    output_hits = negative_framing_detector(output_text)
+    output_hits = negative_framing_detector(summary)
     if output_hits:
         return {"status": "blocked", "reason": f"negative framing in output: {output_hits}"}
 

@@ -34,6 +34,12 @@ A versioned, isolated contract (usually markdown) that tells an **Agent** how to
 **Handoff**:
 A compact, self-contained document or structured card that an agent produces so a fresh agent can continue the work without conversation history. Every agent produces a handoff as part of its exit conditions. Specific handoff procedures (format, required fields, next skills) live in a catalog and are selected according to the current inputs, outputs, and harness.
 
+**Handoff presence gate**:
+A deterministic check in `harness/run_gates.py` verifying that every primary-output delta carries a non-empty `handoff_summary`.
+
+**README reflection loop**:
+A dedicated entry point or scheduled/on-merge routine outside the main 6-step loop that reads milestone status from `PLAN.md` and writes a concise summary into `README.md` as a derived view of the source of truth. No agent in the main loop updates `README.md`.
+
 **Context projection**:
 A pure function that, given the **Ledger** and the name of the current microstep, builds the exact minimal prompt the **Agent** is allowed to see. Conversation history stays outside the projected prompt.
 
@@ -127,6 +133,8 @@ A background or on-change process that continuously looks for inconsistencies be
 - Secrets and API keys live only in a user-specific **Secrets catalog** outside any public repository.
 - Anti-drift and governance checks are recorded as catalog entries and become required Deterministic gates when a later milestone activates them.
 - An **ADR** is created when the **ADR trigger criteria** are met. A harness or agent may draft the text; the **ADR human gate** requires explicit human approval before acceptance. Creating docs/adr/ stays in Milestone 2; CI enforcement stays in Milestone 4.
+- The **README reflection loop** runs outside the main 6-step loop and is the only writer of `README.md`. `README.md` is a derived summary of `PLAN.md`.
+- The **Handoff presence gate** runs inside the main loop via `harness/run_gates.py`.
 
 ## Flagged ambiguities
 
@@ -135,4 +143,4 @@ A background or on-change process that continuously looks for inconsistencies be
 - Glossary compliance checks only domain terms that are being introduced as project-specific concepts; ordinary English words are left undefined.
 - Positive framing is a core skill. Negative constraints are expressed as deterministic gates.
 - Catalogs currently live as prose in this file and PLAN.md. Future catalogs will be data files (prefer YAML) with stable identifiers.
-- ADR trigger criteria and ADR human gate are defined here and recorded as plan entries in PLAN.md. docs/adr/ creation and CI enforcement remain in their existing milestones.
+- README reflection loop and Handoff presence gate are defined here and recorded as plan entries in PLAN.md. README.md is a derived view; PLAN.md remains the source of truth.
