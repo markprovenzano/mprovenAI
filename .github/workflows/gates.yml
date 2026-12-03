@@ -1,0 +1,31 @@
+name: Gates
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+jobs:
+  negative-framing:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Run negative-framing detector
+        run: python -m harness.run_gates
+
+  pre-commit:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Install pre-commit and tools
+        run: |
+          pip install pre-commit ruff vulture deptry
+      - name: Run pre-commit hooks
+        run: pre-commit run --all-files
