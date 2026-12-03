@@ -4,6 +4,34 @@ Single source of truth for what we build and in what order. Files and directorie
 
 Every layer (deterministic gates, models, humans) is assumed fallible. The system must contain mechanisms that actively look for disagreement rather than assume agreement. The system is multi-user and agnostic from the start: personal settings belong only to the user who owns them. Selections (output format, model, harness, skill, coordination layer, etc.) are drawn from a **Choice catalog**. Deterministic rules decide first; when they do not, the decision is recorded so future rules can use it. One harness produces one primary output; multiple required actions are routed to distinct downstream harnesses. A skill-writing step returns the skill text; a later step performs any repository write after review gates pass. Every harness inherits **Core skills** (starting with positive framing). Negative constraints live in deterministic gates. The harness loop is dynamic in step sequence (driven by Ledger state, rules, and the **Failure catalog**) while remaining bounded: agents stay stateless and the harness remains the single driver. A wider card covering more than one step is allowed when explicitly chosen.
 
+## Starter catalogs (human-readable for now)
+
+These lists capture what we have gathered so far so they survive the conversation context. They are not yet separate data files. Future catalogs will be parseable (YAML or equivalent) with stable identifiers and optional weights.
+
+### Choice catalog (starter)
+- Models: local (GPU), Grok, Gemini, Antigravity, others via coordination layer
+- Harnesses: Dev harness, Prod harness
+- Skills: Core (positive framing), orchestrator (root), subagent (skills/ catalog)
+- Output formats: structured card, human-readable summary, code-only, button-to-run, copy, hide
+- Environments: local, cloud computer, GitHub
+- Coordination layers: LiteLLM, LangGraph, CrewAI (optional)
+- Password stores: Bitwarden (user-specific)
+- UI elements: button-to-run, verbosity control
+
+### Failure catalog (starter)
+- Drift
+- Hallucination
+- Bloat
+- Model unavailable
+- Infinite loop / max iterations exceeded
+- Negative framing in prompt or output
+- Source-of-truth mismatch
+- Glossary term missing
+
+### Catalog meta-description (starter)
+- Required now: list of entries
+- Later: stable global identifier, optional local weights, model-to-task affinity, human-readable label
+
 ## Milestone 0 — Foundations (current)
 
 - [x] Create repository
