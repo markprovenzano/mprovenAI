@@ -2,30 +2,31 @@
 
 Single source of truth for what we build and in what order. Files and directories are created only when a milestone requires them. The **GLOSSARY.md** must be updated in the same commit whenever a new term is introduced or an existing term changes. Architecture changes must be reflected here (or in the successor source of truth) in the same PR.
 
-Every layer (deterministic gates, models, humans) is assumed fallible. The system must contain mechanisms that actively look for disagreement rather than assume agreement.
+Every layer (deterministic gates, models, humans) is assumed fallible. The system must contain mechanisms that actively look for disagreement rather than assume agreement. The system is multi-user and agnostic from the start: personal settings belong only to the user who owns them.
 
 ## Milestone 0 — Foundations (current)
 
 - [x] Create repository
 - [x] Write teaching **GLOSSARY.md**
 - [x] Write this plan
-- [ ] Add CI that fails if a new term appears in code or docs that is not defined in **GLOSSARY.md**
+- [ ] Add CI that fails if a new *domain* term appears in code or docs that is not defined in **GLOSSARY.md** (ordinary English words are ignored; the check is not a general spellchecker)
 - [ ] Add CI that fails if any **Agent** prompt contains raw conversation history
 - [ ] Add a skill (or CI check) that enforces the single-source-of-truth rule: any change that introduces or alters domain language, architecture, or planned files must update **PLAN.md** / **GLOSSARY.md** (later **docs/architecture.md** + ADRs) in the same commit
 - [ ] Document the mechanism for identifying future ADRs (hard-to-reverse + surprising + real trade-off) and requiring a human gate before they are accepted; enforce via CI that an ADR exists when the rule triggers
 - [ ] Add the first "disagreeable" check: a crawling or on-PR process that surfaces potential glossary/plan/code drift even when no single gate has failed (the system does not assume any gate is permanently correct)
+- [ ] Record the multi-user agnostic requirement: core code and defaults contain no personal model, tool, or preference choices; each user has an isolated **User configuration**
 
-## Milestone 1 — Deterministic Ledger + Runner (no LLM)
+## Milestone 1 — Deterministic Ledger + Harness (no LLM)
 
-Goal: a pure synchronous loop can walk a dummy state from INIT to COMPLETE with full crash-recovery replayability. The **Runner** stays deterministic for this milestone.
+Goal: a pure synchronous loop can walk a dummy state from INIT to COMPLETE with full crash-recovery replayability. The **Harness** stays deterministic for this milestone.
 
 Files to create (in order):
 1. `ledger/schema.json` — canonical state schema
-2. `runner/runner.py` — microstep runner that reads state, calls a handler, runs **Deterministic gates**, validates delta, commits
-3. `runner/handlers/init.py` — dummy handler
+2. `harness/harness.py` — microstep harness that reads state, calls a handler, runs **Deterministic gates**, validates delta, commits
+3. `harness/handlers/init.py` — dummy handler
 4. `tests/test_replay.py` — crash-recovery test
 
-Exit condition: runner can be killed at any point and resume from the last committed **Ledger** state. All **Deterministic gates** run before any model is involved.
+Exit condition: harness can be killed at any point and resume from the last committed **Ledger** state. All **Deterministic gates** run before any model is involved.
 
 ## Milestone 2 — Context Projection + Schema Validation + Docs Foundation
 
@@ -34,13 +35,13 @@ Goal: every **Agent** call receives only a projected context and must return a s
 Files to create:
 1. `projection/project.py` — pure `project_context(state, step_name)` function
 2. `schemas/step_decision.json` — first typed output schema
-3. `runner/validate.py` — rejects non-schema-compliant responses
+3. `harness/validate.py` — rejects non-schema-compliant responses
 4. `docs/architecture.md` — high-level module/seam description (starts as a short pointer back to this plan)
-5. `docs/adr/` directory + `docs/adr/0001-runner-deterministic-first.md` (first ADR if the runner decision qualifies)
+5. `docs/adr/` directory + `docs/adr/0001-harness-deterministic-first.md` (first ADR if the harness decision qualifies)
 
 ## Milestone 3 — First Skill + Single-Model Loop + Gate Ratchet Seed
 
-Goal: one real **Skill** drives a single model through a complete microstep under the **Runner**. When a model is required to cross a gap that no **Deterministic gate** can handle, a second review step (another model family or human) decides whether the choice was correct and whether it should become a new **Deterministic gate**.
+Goal: one real **Skill** drives a single model through a complete microstep under the **Harness**. When a model is required to cross a gap that no **Deterministic gate** can handle, a second review step (another model family or human) decides whether the choice was correct and whether it should become a new **Deterministic gate**.
 
 ## Milestone 4 — PLAN.md Retirement + Common Implementation Methods
 
@@ -56,10 +57,10 @@ This file becomes a short pointer. CI enforces that architecture changes update 
 - Multi-model **Council** for high-leverage steps (only after deterministic gates)
 - Human escalation when a **Deterministic gate** becomes a true blocker or consensus fails
 - Stale-gate detection and **Crawling review**: checks that surface **Deterministic gates**, glossary entries, or ADRs that no longer match observed behavior or the source of truth; escalation rather than auto-fix
-- Personal harness vs end-user product split
+- Personal vs end-user product split (core remains fully agnostic; user configurations are isolated)
 - Live cost/time estimates
 - Skill catalog with ranking and suggestion
 - Continual growth of **Deterministic gates** so models only make tiny decisions not yet covered by a gate
 - Explicit support for multiple model families so disagreement among them can be used as a signal
 
-All future files must be listed here before they are created (until Milestone 4). Any new domain term must land in **GLOSSARY.md** in the same PR. The **Runner** may later be realized as either a pure deterministic loop or a tightly-scoped agent whose only job is to drive the next micro-step; the choice is recorded in an ADR when it is made. Prefer the term **Runner** over **Harness** in all new documents.
+All future files must be listed here before they are created (until Milestone 4). Any new domain term must land in **GLOSSARY.md** in the same PR. The **Harness** may later be realized as either a pure deterministic loop or a tightly-scoped agent whose only job is to drive the next micro-step; the choice is recorded in an ADR when it is made. Prefer the industry-standard term **Harness**.
