@@ -13,8 +13,9 @@ Every layer (deterministic gates, models, humans) is assumed fallible. The syste
 - [ ] Add CI that fails if any **Agent** prompt contains raw conversation history
 - [ ] Add a skill (or CI check) that enforces the single-source-of-truth rule: any change that introduces or alters domain language, architecture, or planned files must update **PLAN.md** / **GLOSSARY.md** (later **docs/architecture.md** + ADRs) in the same commit
 - [ ] Document the mechanism for identifying future ADRs (hard-to-reverse + surprising + real trade-off) and requiring a human gate before they are accepted; enforce via CI that an ADR exists when the rule triggers
-- [ ] Add the first "disagreeable" check: a crawling or on-PR process that surfaces potential glossary/plan/code drift even when no single gate has failed (the system does not assume any gate is permanently correct)
-- [ ] Record the multi-user agnostic requirement: core code and defaults contain no personal model, tool, or preference choices; each user has an isolated **User configuration**
+- [ ] Discuss and design the disagreeable harness (a harness variant or mode whose job is to actively look for problems with the current plan, code, or gates)
+- [ ] Discuss and design the disagreeable crawl (a crawling review process that surfaces potential drift or disagreement even when no single gate has failed)
+- [ ] (Later) Record the multi-user agnostic requirement in concrete form: core code and defaults contain no personal model, tool, or preference choices; each user has an isolated **User configuration**
 
 ## Milestone 1 — Deterministic Ledger + Harness (no LLM)
 
@@ -63,4 +64,4 @@ This file becomes a short pointer. CI enforces that architecture changes update 
 - Continual growth of **Deterministic gates** so models only make tiny decisions not yet covered by a gate
 - Explicit support for multiple model families so disagreement among them can be used as a signal
 
-All future files must be listed here before they are created (until Milestone 4). Any new domain term must land in **GLOSSARY.md** in the same PR. The **Harness** may later be realized as either a pure deterministic loop or a tightly-scoped agent whose only job is to drive the next micro-step; the choice is recorded in an ADR when it is made. Prefer the industry-standard term **Harness**.
+All future files must be listed here before they are created (until Milestone 4). Any new domain term must land in **GLOSSARY.md** in the same PR. The **Harness** may later be realized as either a pure deterministic loop or a tightly-scoped agent whose only job is to drive the next micro-step; the choice is recorded in an ADR when it is made. **Harness** is preferred; runner is acceptable when the context is clearly the loop.
