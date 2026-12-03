@@ -2,6 +2,8 @@
 
 Single source of truth for what we build and in what order. Files and directories are created only when a milestone requires them. The **GLOSSARY.md** must be updated in the same commit whenever a new term is introduced or an existing term changes. Architecture changes must be reflected here (or in the successor source of truth) in the same PR.
 
+Every layer (deterministic gates, models, humans) is assumed fallible. The system must contain mechanisms that actively look for disagreement rather than assume agreement.
+
 ## Milestone 0 — Foundations (current)
 
 - [x] Create repository
@@ -11,6 +13,7 @@ Single source of truth for what we build and in what order. Files and directorie
 - [ ] Add CI that fails if any **Agent** prompt contains raw conversation history
 - [ ] Add a skill (or CI check) that enforces the single-source-of-truth rule: any change that introduces or alters domain language, architecture, or planned files must update **PLAN.md** / **GLOSSARY.md** (later **docs/architecture.md** + ADRs) in the same commit
 - [ ] Document the mechanism for identifying future ADRs (hard-to-reverse + surprising + real trade-off) and requiring a human gate before they are accepted; enforce via CI that an ADR exists when the rule triggers
+- [ ] Add the first "disagreeable" check: a crawling or on-PR process that surfaces potential glossary/plan/code drift even when no single gate has failed (the system does not assume any gate is permanently correct)
 
 ## Milestone 1 — Deterministic Ledger + Runner (no LLM)
 
@@ -37,7 +40,7 @@ Files to create:
 
 ## Milestone 3 — First Skill + Single-Model Loop + Gate Ratchet Seed
 
-Goal: one real **Skill** drives a single model through a complete microstep under the **Runner**. When a model is required to cross a gap that no **Deterministic gate** can handle, a second harness/agent reviews the choice and proposes whether it should become a new **Deterministic gate**.
+Goal: one real **Skill** drives a single model through a complete microstep under the **Runner**. When a model is required to cross a gap that no **Deterministic gate** can handle, a second review step (another model family or human) decides whether the choice was correct and whether it should become a new **Deterministic gate**.
 
 ## Milestone 4 — PLAN.md Retirement + Common Implementation Methods
 
@@ -52,10 +55,11 @@ This file becomes a short pointer. CI enforces that architecture changes update 
 
 - Multi-model **Council** for high-leverage steps (only after deterministic gates)
 - Human escalation when a **Deterministic gate** becomes a true blocker or consensus fails
-- Stale-gate detection: checks that surface **Deterministic gates** that no longer match the source of truth
+- Stale-gate detection and **Crawling review**: checks that surface **Deterministic gates**, glossary entries, or ADRs that no longer match observed behavior or the source of truth; escalation rather than auto-fix
 - Personal harness vs end-user product split
 - Live cost/time estimates
 - Skill catalog with ranking and suggestion
 - Continual growth of **Deterministic gates** so models only make tiny decisions not yet covered by a gate
+- Explicit support for multiple model families so disagreement among them can be used as a signal
 
-All future files must be listed here before they are created (until Milestone 4). Any new domain term must land in **GLOSSARY.md** in the same PR. The **Runner** may later be realized as either a pure deterministic loop or a tightly-scoped agent whose only job is to drive the next micro-step; the choice is recorded in an ADR when it is made.
+All future files must be listed here before they are created (until Milestone 4). Any new domain term must land in **GLOSSARY.md** in the same PR. The **Runner** may later be realized as either a pure deterministic loop or a tightly-scoped agent whose only job is to drive the next micro-step; the choice is recorded in an ADR when it is made. Prefer the term **Runner** over **Harness** in all new documents.
