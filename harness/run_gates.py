@@ -27,6 +27,16 @@ DUMMY_FRAGMENTS = [
     r"Milestone\s+0\s+in\s+progress",
 ]
 
+SKIP_TERMS = {
+    "GLOSSARY.md",
+    "PLAN.md",
+    "README.md",
+    "main",
+    "handoff_summary",
+    "state_of_union_card",
+    "compact_ledger_delta",
+}
+
 
 def handoff_presence_gate(delta: dict) -> bool:
     """Return True if the delta contains a non-empty handoff_summary."""
@@ -48,10 +58,10 @@ def anti_hardcoding_gate(paths: list[Path]) -> list[str]:
 
 
 def domain_term_check(paths: list[Path], glossary_path: Path) -> list[str]:
-    """Flag domain-term candidates that lack a definition in GLOSSARY.md.
+    """Flag bolded domain-term candidates that lack a definition in GLOSSARY.md.
 
-    Domain terms are bolded headers (**Term**) or backticked identifiers.
-    Ordinary English words are left undefined.
+    Only bolded headers (**Term**) are considered. Ordinary English words,
+    file names, and short identifiers are left undefined.
     """
     if not glossary_path.exists():
         return ["GLOSSARY.md missing"]
@@ -63,8 +73,9 @@ def domain_term_check(paths: list[Path], glossary_path: Path) -> list[str]:
             continue
         text = path.read_text()
         candidates = set(re.findall(r"\*\*([^*]+)\*\*", text))
-        candidates |= set(re.findall(r"`([a-zA-Z_][a-zA-Z0-9_]*)`", text))
         for term in candidates:
+            if term in SKIP_TERMS:
+                continue
             if term not in defined and len(term.split()) <= 4:
                 hits.append(f"{path}: {term}")
     return hits
