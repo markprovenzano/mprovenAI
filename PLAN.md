@@ -10,11 +10,17 @@ Every new deterministic gate starts scoped to the files and inputs on which it h
 
 ## README Reflection Loop and Handoff Presence Gate
 
-README reflection loop: a dedicated entry point outside the main 6-step loop reads current milestone status from `PLAN.md` and writes a concise summary into `README.md` on schedule or before merge to `main`. `README.md` stays a derived summary of `PLAN.md`, while `PLAN.md` remains the single source of truth. No agent in the main loop updates `README.md`.
+README reflection loop: a dedicated entry point outside the main 6-step loop reads current milestone status from `PLAN.md` and writes a concise summary into `README.md` on schedule or before merge to `main`. Milestone names are parsed dynamically from `PLAN.md`; none are hardcoded. `README.md` stays a derived summary of `PLAN.md`, while `PLAN.md` remains the single source of truth. No agent in the main loop updates `README.md`.
 
-Handoff presence gate: a deterministic check in `harness/run_gates.py` verifies that every primary-output delta includes a non-empty `handoff_summary` during main-loop gate runs.
+Handoff presence gate: a deterministic check in `harness/run_gates.py` and in the commit path of `harness/harness.py` verifies that every primary-output delta includes a non-empty `handoff_summary`. The check runs against real deltas produced by the harness and rejects empty or missing summaries. Dummy sample deltas are not used.
 
-Scope boundary: general multi-file reflection routing stays deferred. The single 6-step main loop remains unchanged. `docs/adr/` stays in Milestone 2. Automated ADR CI enforcement stays in Milestone 4.
+Anti-hardcoding gate: a deterministic check flags hardcoded dummy delta literals and hardcoded milestone names in harness files.
+
+## File-relationship catalog (planned)
+
+A catalog of files and their related files. When a file changes, a loop looks up its related files and runs the appropriate reflection or review checks on them. The README/PLAN relationship is one entry in this catalog, not a hardcoded link in code. Implementation of the full catalog is deferred; the concept is recorded so future reflection targets can be added as data. vulture, deptry, and similar tools catch unused code and dependencies; this catalog catches “this file changed but its related files were not reviewed.”
+
+Scope boundary: general multi-file reflection routing stays deferred until the catalog exists as data. The single 6-step main loop remains unchanged. `docs/adr/` stays in Milestone 2. Automated ADR CI enforcement stays in Milestone 4.
 
 ## ADR identification criteria and human-gate rule
 
@@ -46,7 +52,7 @@ Every harness and agent inherits these by default. They are living markdown file
 6. Surface disagreement — `skills/core/surface-disagreement.md`
 7. Compact handoff — `skills/core/compact-handoff.md`
 
-Notes from review: Deterministic-gates-first is a Harness invariant. Core skills live as files under skills/core/ so any harness can load them the same way as subagent skills. Negative-framing detector runs on both projected context and handler output (handoff_summary) before commit. The detector uses word-boundary matching so substrings such as "whenever" stay distinct from the listed term. A shared entry point (`harness/run_gates.py`) runs the negative-framing detector, the stateful_drift_detector, and the handoff presence gate against source-of-truth files and deltas for local and CI use.
+Notes from review: Deterministic-gates-first is a Harness invariant. Core skills live as files under skills/core/ so any harness can load them the same way as subagent skills. Negative-framing detector runs on both projected context and handler output (handoff_summary) before commit. The detector uses word-boundary matching so substrings such as "whenever" stay distinct from the listed term. A shared entry point (`harness/run_gates.py`) runs the negative-framing detector, the stateful_drift_detector, the handoff presence gate, and the anti-hardcoding gate against source-of-truth files and real deltas for local and CI use.
 
 ## External review notes (2026-12-03)
 
@@ -58,7 +64,8 @@ Notes from review: Deterministic-gates-first is a Harness invariant. Core skills
   4. [x] Add stateful_drift_detector as a selectable deterministic gate.
   5. [x] Record governance and quality-gate catalog additions as plan/catalog entries only.
   6. [x] Record ADR identification criteria and human-gate rule as plan/catalog entries.
-  7. [x] Add README reflection loop (dedicated entry point) and handoff presence gate.
+  7. [x] Add README reflection loop (dedicated entry point, dynamic milestone parsing) and handoff presence gate (real deltas).
+  8. [x] Record file-relationship catalog as a planned entry.
 - Handlers stay on a narrow contract (projected_slice → validated_output_schema).
 - Single 6-step loop only. README reflection runs outside that loop.
 - Load state remains strictly bound to local ledger/ files.
@@ -74,7 +81,8 @@ Notes from review: Deterministic-gates-first is a Harness invariant. Core skills
 7. [x] Add stateful_drift_detector as a catalog entry and implement it as a deterministic gate.
 8. [x] Record governance and quality-gate catalog additions as plan/catalog entries.
 9. [x] Record ADR identification criteria and human-gate rule as plan/catalog entries.
-10. [x] Add README reflection loop and handoff presence gate.
+10. [x] Add README reflection loop (dynamic) and handoff presence gate (real deltas).
+11. [x] Record file-relationship catalog as a planned entry.
 
 Safe boundary: hard-bind only `state_of_union_card` and `compact_ledger_delta` in the Choice catalog for now.
 
@@ -87,8 +95,9 @@ Tools and gates live in catalogs and run as Deterministic gates on every commit 
 - Contract & schema enforcement: pyright (strict) + Pydantic (extra set to reject unknown fields).
 - Complexity & bloat: ruff + radon / xenon (planned).
 - Automated integration: pyproject.toml + .pre-commit-config.yaml + .github/workflows/gates.yml.
-- Negative-framing detector, stateful_drift_detector, and handoff presence gate live in the Gates catalog.
-- README reflection runs as a dedicated entry point outside the main loop.
+- Negative-framing detector, stateful_drift_detector, handoff presence gate, and anti-hardcoding gate live in the Gates catalog.
+- README reflection runs as a dedicated entry point outside the main loop and parses milestone status dynamically.
+- File-relationship catalog is recorded as a planned entry so future reflection targets are data, not code.
 - Supply chain, security/secret, and test-integrity checks are recorded as planned catalog entries.
 
 Recommended layered structure (enforce from Day 1):
@@ -115,6 +124,7 @@ Recommended layered structure (enforce from Day 1):
 - structural_validator
 - stateful_drift_detector
 - handoff presence gate
+- anti-hardcoding gate
 - lockfile check (planned)
 - vulnerability and license check (planned)
 - complexity cap (planned)
@@ -148,6 +158,8 @@ Recommended layered structure (enforce from Day 1):
 - Dependency vulnerability or license mismatch
 - Test coverage below threshold on changed code
 - ADR criteria met without a corresponding ADR
+- Hardcoded dummy delta or milestone name in harness code
+- Related file not reviewed after a change
 
 ### Principles catalog (starter)
 - Positive framing in outputs; negative constraints in gates
@@ -160,6 +172,7 @@ Recommended layered structure (enforce from Day 1):
 - Gate rollout rule: new gates start scoped to tested files; existing source-of-truth files pass before the gate is required in CI
 - ADR human gate: explicit human approval is required before a proposed ADR becomes accepted
 - README.md is a derived summary of PLAN.md; the dedicated reflection loop is the only writer
+- File relationships live in a catalog so reflection targets are data, not hardcoded links
 
 ### Tools catalog (starter)
 - vulture (dead code)
@@ -181,6 +194,7 @@ Recommended layered structure (enforce from Day 1):
 - Preferred file format: YAML
 - Secrets catalogs are always user-local and excluded from public repositories
 - Gates catalog entries are selectable so any harness can run them without hardcoding
+- File-relationship catalog entries list a file and the related files that must be re-checked when it changes
 
 ## Milestone 0 — Foundations (current)
 
@@ -207,7 +221,9 @@ Recommended layered structure (enforce from Day 1):
 - [x] Add stateful_drift_detector as a catalog entry and implement it as a deterministic gate (scoped to source-of-truth files)
 - [x] Record governance and quality-gate catalog additions as plan/catalog entries (implementation deferred)
 - [x] Record ADR identification criteria and human-gate rule as plan/catalog entries
-- [x] Add README reflection loop (dedicated entry point) and handoff presence gate
+- [x] Add README reflection loop (dynamic milestone parsing) and handoff presence gate (real deltas)
+- [x] Record file-relationship catalog as a planned entry
+- [ ] Implement the file-relationship catalog as data and wire the reflection loop to consult it
 - [ ] Add safeguards for common failure modes: model unavailable, max-iteration / infinite-loop protection, and explicit handoff limits
 - [ ] Record that a **Coordination layer** is an optional catalog entry preferred long-term for usage tracking and routing, not a required dependency
 - [ ] Plan agnostic versions of common tooling so the system can be tested on one user's setup and later run for end users without personal hardcoding
@@ -226,7 +242,7 @@ Goal: a pure synchronous loop can walk a dummy state from INIT to COMPLETE with 
 
 Files to create (in order):
 1. `ledger/schema.json` — canonical state schema (created)
-2. `harness/harness.py` — microstep harness that reads state, calls a handler, runs **Deterministic gates**, validates delta, commits (created; disk persist done via ledger/current.json; negative-framing detector runs on context and output)
+2. `harness/harness.py` — microstep harness that reads state, calls a handler, runs **Deterministic gates**, validates delta, commits (created; disk persist done via ledger/current.json; negative-framing detector runs on context and output; handoff presence checked before commit)
 3. `harness/handlers/init.py` — dummy handler (created)
 4. `tests/test_replay.py` — crash-recovery test
 
@@ -270,10 +286,10 @@ This file becomes a short pointer. CI enforces that architecture changes update 
 - Injection adapters for external sources that implement the untrusted-payload contract
 - Optional **Coordination layer** adapters selected from the catalog
 - Agnostic local-model and cloud-tooling paths
-- Data files for the Choice catalog, Failure catalog, Principles catalog, Tools catalog, Gates catalog, and Catalog meta-description with stable identifiers (prefer YAML)
+- Data files for the Choice catalog, Failure catalog, Principles catalog, Tools catalog, Gates catalog, File-relationship catalog, and Catalog meta-description with stable identifiers (prefer YAML)
 - User-local Secrets catalog adapters
 - Dynamic output-format selection with deterministic gates
 - Model capability catalog and first live model adapter
 - Full anti-drift and governance suite running in CI
 
-All future files must be listed here before they are created (until Milestone 4). Any new domain term must land in **GLOSSARY.md** in the same PR. Agents are stateless; the Ledger on disk is the only durable state. Language stays agnostic and stateless. README reflection is a dedicated entry point outside the main loop; README.md is a derived summary of PLAN.md. Handoff presence is enforced in the main loop via harness/run_gates.py. docs/adr/ stays in Milestone 2; ADR CI enforcement stays in Milestone 4. Gate rollout rule remains in force.
+All future files must be listed here before they are created (until Milestone 4). Any new domain term must land in **GLOSSARY.md** in the same PR. Agents are stateless; the Ledger on disk is the only durable state. Language stays agnostic and stateless. README reflection is a dedicated entry point outside the main loop that parses milestone status dynamically; README.md is a derived summary of PLAN.md. Handoff presence is enforced on real deltas in the main loop. File relationships will live in a catalog so reflection targets stay data. docs/adr/ stays in Milestone 2; ADR CI enforcement stays in Milestone 4. Gate rollout rule remains in force.
