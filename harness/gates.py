@@ -3,6 +3,7 @@
 Negative-framing detector and structural schema check.
 """
 
+import re
 from typing import Any
 
 
@@ -10,9 +11,17 @@ NEGATIVE_TERMS = {"do not", "never", "avoid", "don't", "stop", "forbid", "prohib
 
 
 def negative_framing_detector(text: str) -> list[str]:
-    """Return matched negative-framing spans. Empty list means pass."""
+    """Return matched negative-framing terms. Empty list means pass.
+
+    Uses word boundaries so substrings such as 'whenever' do not match 'never'.
+    """
     lower = text.lower()
-    return [term for term in NEGATIVE_TERMS if term in lower]
+    hits = []
+    for term in NEGATIVE_TERMS:
+        pattern = r"\b" + re.escape(term) + r"\b"
+        if re.search(pattern, lower):
+            hits.append(term)
+    return hits
 
 
 def structural_validator(payload: dict[str, Any], required: list[str]) -> list[str]:
