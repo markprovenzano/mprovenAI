@@ -2,19 +2,21 @@
 
 Single source of truth for what we build and in what order. Files and directories are created only when a milestone requires them. The **GLOSSARY.md** must be updated in the same commit whenever a new term is introduced or an existing term changes. Architecture changes must be reflected here (or in the successor source of truth) in the same PR.
 
-Every layer (deterministic gates, models, humans) is assumed fallible. The system must contain mechanisms that actively look for disagreement rather than assume agreement. The system is multi-user and agnostic from the start: personal settings belong only to the user who owns them. Selections (output format, model, harness, skill, coordination layer, etc.) are drawn from a **Choice catalog**. Deterministic rules decide first; when they do not, the decision is recorded so future rules can use it. One harness produces one primary output; multiple required actions are routed to distinct downstream harnesses. A skill-writing step returns the skill text; a later step performs any repository write after review gates pass. Every harness inherits **Core skills** (starting with positive framing and handoff). Negative constraints live in deterministic gates. The harness loop is dynamic in step sequence (driven by Ledger state, rules, and the **Failure catalog**) while remaining bounded: agents stay stateless and the harness remains the single driver. A wider card covering more than one step is allowed when explicitly chosen. Every agent produces a **Handoff**.
+Every layer (deterministic gates, models, humans) is assumed fallible. The system must contain mechanisms that actively look for disagreement rather than assume agreement. The system is multi-user and agnostic from the start: personal settings belong only to the user who owns them. Selections (output format, model, harness, skill, coordination layer, etc.) are drawn from a **Choice catalog**. Deterministic rules decide first; when they do not, the decision is recorded so future rules can use it. One harness produces one primary output; multiple required actions are routed to distinct downstream harnesses. A skill-writing step returns the skill text; a later step performs any repository write after review gates pass. Every harness inherits **Core skills**. Negative constraints live in deterministic gates. The harness loop is dynamic in step sequence (driven by Ledger state, rules, and the **Failure catalog**) while remaining bounded: agents stay stateless and the harness remains the single driver. A wider card covering more than one step is allowed when explicitly chosen. Every agent produces a **Handoff**. Deterministic-gates-first is a Harness runtime invariant.
 
-## Proposed Core skills (starter list for iteration)
+## Revised Core skills (current proposed list)
 
-Every harness and agent inherits these by default. The list is open for refinement until locked.
+Every harness and agent inherits these by default. Open for further refinement until locked.
 
-1. Positive framing — outputs describe what to do; negative constraints live in deterministic gates.
-2. Handoff — every agent produces a compact handoff so a fresh agent can continue without conversation history.
-3. Source-of-truth update — any change to domain language, architecture, or planned files updates PLAN.md / GLOSSARY.md (or successor) in the same turn.
-4. Assume fallible layers — treat deterministic gates, models, and humans as capable of being wrong; surface disagreement rather than assume agreement.
-5. One primary output — default is one primary output per harness; wider cards only when explicitly chosen.
-6. Deterministic gates first — all zero-token checks run before any model is invoked.
-7. Glossary compliance — new domain terms are defined in GLOSSARY.md before or in the same turn they appear.
+1. Positive framing — Describe target states and required actions in affirmative language so instructions stay free of negative constraints.
+2. Scope to projected slice — Operate strictly on the minimal Ledger slice and acceptance criteria projected for the current micro-step without inventing unrequested work.
+3. One primary output — Produce a single primary deliverable matching the step's target schema, expanding scope only when explicitly instructed by the Ledger slice.
+4. Glossary compliance — Use established repository terms consistently and define any newly introduced domain term in the same turn.
+5. Source-of-truth alignment — Emit explicit state updates whenever a micro-step changes domain language, architecture, or planned files so the Ledger remains authoritative.
+6. Surface disagreement — Flag conflicts, missing prerequisites, or suspected errors across gates, models, or inputs rather than silently guessing or overriding them.
+7. Compact handoff — Conclude every micro-step with a structured, self-contained summary of outcome, artifacts, and next state so a fresh stateless agent can resume without chat history.
+
+Notes from review: Deterministic-gates-first moved to Harness invariant. Assume-fallible reframed as Surface disagreement. Scope-to-projected-slice added.
 
 ## Starter catalogs (human-readable for now)
 
@@ -23,11 +25,11 @@ These lists capture what we have gathered so far so they survive the conversatio
 ### Choice catalog (starter)
 - Models: local (GPU), Grok, Gemini, Antigravity, others via coordination layer
 - Harnesses: Dev harness, Prod harness
-- Skills: Core (positive framing, handoff, source-of-truth update, assume fallible, one primary output, deterministic gates first, glossary compliance), orchestrator (root), subagent (skills/ catalog)
+- Skills: Core (the seven above), orchestrator (root), subagent (skills/ catalog)
 - Output formats: structured card, human-readable summary, code-only, button-to-run, copy, hide
 - Environments: local, cloud computer, GitHub
 - Coordination layers: LiteLLM, LangGraph, CrewAI (optional)
-- Password stores: Bitwarden (user-specific)
+- Password stores / secrets adapters: Bitwarden, OS keyring, others (user-specific, outside public repo)
 - UI elements: button-to-run, verbosity control
 - Handoff procedures: default compact card, skill-specific, multi-step wider card
 
@@ -44,16 +46,21 @@ These lists capture what we have gathered so far so they survive the conversatio
 
 ### Principles catalog (starter)
 - Positive framing in outputs; negative constraints in gates
-- Deterministic gates before any model
+- Deterministic gates before any model (Harness invariant)
 - One primary output per harness (wider card only when explicitly chosen)
 - Stateless agents; state only in Ledger
 - Source of truth updated in the same turn as the decision
-- Fallible layers; crawling review for disagreement
+- Fallible layers; surface disagreement rather than assume agreement
+
+### Secrets catalog (note)
+- User-specific only. Never stored in a public repository.
+- Adapters (Bitwarden, OS keyring, etc.) are selectable from the Choice catalog; the secrets themselves stay outside source control.
 
 ### Catalog meta-description (starter)
 - Required now: list of entries
-- Later: stable global identifier, optional local weights, model-to-task affinity, human-readable label, type-specific fields (skills vs models vs handoffs vs principles)
+- Later: stable global identifier, optional local weights, model-to-task affinity, human-readable label, type-specific fields (skills vs models vs handoffs vs principles vs secrets)
 - Preferred file format: YAML
+- Secrets catalogs are always user-local and excluded from public repositories
 
 ## Milestone 0 — Foundations (current)
 
@@ -70,9 +77,10 @@ These lists capture what we have gathered so far so they survive the conversatio
 - [ ] Design the **Choice catalog** (models, harnesses, skills, output formats, environments, UI elements, coordination layers, handoff procedures, etc.) as data so preferences are not hardcoded. Currently described in prose; future entries will carry stable identifiers and optional weights. Prefer YAML.
 - [ ] Design a **Failure catalog** (drift, hallucination, bloat, model unavailable, infinite loop, missing handoff, and others) as data that deterministic gates consult. The catalog can grow without code changes.
 - [ ] Design a **Principles catalog** for durable design principles consulted as data (not agent state).
+- [ ] Design a **Secrets catalog** concept: user-specific credential stores and adapters (Bitwarden, OS keyring, etc.) that live entirely outside any public repository. The core system only knows that a secrets adapter may be selected.
 - [ ] Design a **Catalog meta-description** that defines the required fields for any catalog (now: list of entries; later: stable identifiers, local weights, type-specific fields). Different catalog types may have their own meta-entries.
 - [ ] Design the multi-source pipeline: work done outside the trusted harness (Gemini + Google Docs, NotebookLM, GitHub, etc.) can be injected back into the single source of truth once a trusted harness is available, under deterministic checks
-- [ ] Begin codifying **Core skills** that every harness inherits (starting with the proposed list above). Orchestrator skills at root inherit core; subagent-specific skills in a `skills/` catalog
+- [ ] Begin codifying **Core skills** that every harness inherits (current proposed list above). Orchestrator skills at root inherit core; subagent-specific skills in a `skills/` catalog
 - [ ] Add the negative-framing detector as a deterministic gate that runs on projected context and on any proposed skill or output text before commit
 - [ ] Add safeguards for common failure modes: model unavailable, max-iteration / infinite-loop protection, and explicit handoff limits
 - [ ] Record that a **Coordination layer** (LiteLLM, LangGraph, CrewAI, or equivalent) is an optional catalog entry preferred long-term for usage tracking and routing, not a required dependency
@@ -130,5 +138,6 @@ This file becomes a short pointer. CI enforces that architecture changes update 
 - Optional **Coordination layer** adapters (LiteLLM, LangGraph, CrewAI, etc.) selected from the catalog
 - Agnostic local-model and cloud-tooling paths so the system can be exercised on one developer's hardware and later packaged for end users
 - Data files for the Choice catalog, Failure catalog, Principles catalog, and Catalog meta-description with stable identifiers (prefer YAML)
+- User-local Secrets catalog adapters (never in public repos)
 
-All future files must be listed here before they are created (until Milestone 4). Any new domain term must land in **GLOSSARY.md** in the same PR. The **Harness** may later be realized as either a pure deterministic loop or a tightly-scoped agent whose only job is to drive the next micro-step; the choice is recorded in an ADR when it is made. **Harness** is preferred; runner is acceptable when the context is clearly the loop. **Dev harness** works on the system; **Prod harness** works in the system. Core skills inherited by all; orchestrator skills at root; subagent skills in `skills/` catalog. A skill-writing harness returns text; a later harness performs the repository write. Positive framing and handoff are core skills; negative constraints are deterministic gates. The negative-framing detector runs on projected context and on proposed skill or output text before commit. Catalogs currently live as prose; future catalogs are YAML data files. Principles live in a catalog and are not agent state.
+All future files must be listed here before they are created (until Milestone 4). Any new domain term must land in **GLOSSARY.md** in the same PR. The **Harness** may later be realized as either a pure deterministic loop or a tightly-scoped agent whose only job is to drive the next micro-step; the choice is recorded in an ADR when it is made. **Harness** is preferred; runner is acceptable when the context is clearly the loop. **Dev harness** works on the system; **Prod harness** works in the system. Core skills inherited by all; orchestrator skills at root; subagent skills in `skills/` catalog. A skill-writing harness returns text; a later harness performs the repository write. The revised Core skills list is the current proposal. Deterministic-gates-first is a Harness invariant. Secrets catalogs are user-specific and outside public repositories. Catalogs currently live as prose; future catalogs are YAML data files. Principles live in a catalog and are not agent state.
