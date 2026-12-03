@@ -26,16 +26,19 @@ A harness variant that end users interact with. It operates strictly *in* the sy
 Per-user settings (preferred models, tools, password stores, coordination layers, weights, budgets, output format preferences, etc.) that are completely isolated. The system ships with no hardcoded personal choices; each end user supplies or selects their own.
 
 **Skill**:
-A versioned, isolated contract (usually markdown) that tells an **Agent** how to perform one kind of step, plus its exit conditions.
+A versioned, isolated contract (usually markdown) that tells an **Agent** how to perform one kind of step, plus its exit conditions. Skills live at the top level or one directory deep so they remain easy to discover and load.
 
 **Context projection**:
 A pure function that, given the **Ledger** and the name of the current microstep, builds the exact minimal prompt the **Agent** is allowed to see. No conversation history is ever passed.
 
 **Deterministic gate**:
-A zero-token check (schema validator, linter, type checker, unit test, AST rule, glossary-compliance check, etc.) that runs on every candidate output before any model gate and before the result can affect the **Ledger**. Gates are themselves assumed fallible and are kept in sync with the source of truth; stale or disagreeing gates are surfaced for review.
+A zero-token check (schema validator, linter, type checker, unit test, AST rule, glossary-compliance check, source-of-truth drift check, etc.) that runs on every candidate output before any model gate and before the result can affect the **Ledger**. Gates are themselves assumed fallible and are kept in sync with the source of truth; stale or disagreeing gates are surfaced for review.
 
 **Structured card**:
-A schema-validated, minimal payload (JSON or equivalent) presented to a model or human instead of a long open prompt. Preferred over free-form text for efficiency and validation. Output format (verbosity, human-readable summary, code-only, button-to-run, etc.) is determined by deterministic rules first, then by user configuration or explicit request when the rules do not decide.
+A schema-validated, minimal payload (JSON or equivalent) presented to a model or human instead of a long open prompt. Used when a deterministic rule or user preference selects it. Output format is chosen from a configurable list rather than a fixed preference.
+
+**Choice catalog**:
+The set of selectable options the system knows about (models, harnesses, skills, output formats, environments, UI elements, password stores, coordination layers, etc.). Stored as data so new options can be added without code changes. Deterministic rules consult the catalog first; when the rules do not decide, a model or human selects and the choice is recorded.
 
 **Council**:
 Running the same projected context against N models in parallel, then reducing their outputs with a deterministic rule. Used only after **Deterministic gates** have passed and only for high-leverage steps. Council members are assumed fallible; disagreement is expected and resolved by the reduction rule or escalated.
@@ -52,14 +55,15 @@ A background or on-change process that continuously looks for inconsistencies be
 ## Relationships
 
 - A **Harness** owns the step-by-step advance of the **Ledger** and invokes **Stateless agents** only when a gap cannot be crossed by existing **Deterministic gates**.
-- Prefer a **Deterministic gate** or a **Structured card** over a long open prompt. Output format is discovered deterministically first; when unclear, the system codifies the decision for future use.
+- Output format and other selections are drawn from the **Choice catalog**. Deterministic rules decide first; when they do not, the system records the decision so future rules can use it.
 - Every **Agent** invocation is driven by a **Skill** and receives only the output of a **Context projection**.
-- All **Deterministic gates** run before any model-based review. If a **Deterministic gate** becomes a true blocker, a human gate is required (with human-readable formatting controlled by user preference or verbosity setting).
+- All **Deterministic gates** run before any model-based review. If a **Deterministic gate** becomes a true blocker, a human gate is required.
 - When a model is used to cross a gap, a subsequent review step may propose that the successful path become a new **Deterministic gate** (the rule ratchet).
 - A **Council** is used only for high-leverage steps after deterministic gates have already passed.
 - **Crawling review** watches for stale gates, glossary drift, and ADR/code divergence and escalates rather than silently fixing.
 - **User configuration** is isolated per user; the core system remains agnostic to any individual's model, tool, or preference choices.
 - **Dev harness** works on the system; **Prod harness** works in the system for end users.
+- One harness produces one primary output. When multiple actions are required, the harness emits separate structured results that are routed to distinct downstream harnesses after deterministic checks.
 
 ## Flagged ambiguities
 
@@ -68,4 +72,4 @@ A background or on-change process that continuously looks for inconsistencies be
 - Model selection is a concern of the **Harness**; skill selection is a user-facing catalog concern.
 - All layers (gates, models, humans) are fallible by design. The system does not assume any single gate is permanently correct.
 - Glossary compliance checks only domain terms that are being introduced as project-specific concepts; ordinary English words are not required to be defined.
-- Output format for humans is controlled by preference (verbosity, code-only, summary, button-to-run, etc.) after deterministic gates have run.
+- Output format is selected from the **Choice catalog** according to deterministic rules and user preference, not a fixed default.
