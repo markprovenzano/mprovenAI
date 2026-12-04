@@ -15,7 +15,30 @@
   ],
   "models": [],
   "harnesses": [
-    {"id": "dev", "description": "Development harness"},
-    {"id": "prod", "description": "Production harness"}
+    {
+      "id": "dev",
+      "description": "Development harness"
+    },
+    {
+      "id": "prod",
+      "description": "Production harness"
+    }
+  ],
+  "coordination_layers": [
+    {
+      "id": "litellm",
+      "description": "Optional LiteLLM model routing and usage tracking",
+      "optional": true
+    },
+    {
+      "id": "langgraph",
+      "description": "Optional LangGraph multi-step graphs",
+      "optional": true
+    },
+    {
+      "id": "crewai",
+      "description": "Optional CrewAI multi-agent crews",
+      "optional": true
+    }
   ]
 }
