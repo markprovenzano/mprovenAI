@@ -21,12 +21,36 @@ HARNESS_FILES = [
     Path("harness/harness.py"),
 ]
 
-# Patterns that indicate a hardcoded dummy or a fixed milestone assumption.
-# Built as fragments so this file does not contain the literal phrases it searches for.
 DUMMY_FRAGMENTS = [
     r"sample_delta\s*=",
     r"handoff_summary\"\s*,\s*\"sample\"",
     r"Milestone\s+0\s+in\s+progress",
+]
+
+SKIP_TERMS = {
+    "GLOSSARY.md",
+    "PLAN.md",
+    "README.md",
+    "main",
+    "handoff_summary",
+    "state_of_union_card",
+    "compact_ledger_delta",
+    "Gates catalog",
+    "Choice catalog",
+    "Failure catalog",
+    "Principles catalog",
+    "Tools catalog",
+    "Secrets catalog",
+    "Catalog meta-description",
+}
+
+MAX_DOMAIN_TERM_WORDS = 4
+
+HISTORY_MARKERS = [
+    r"conversation history",
+    r"previous turns",
+    r"chat log",
+    r"prior messages",
 ]
 
 
@@ -49,8 +73,42 @@ def anti_hardcoding_gate(paths: list[Path]) -> list[str]:
     return hits
 
 
-def main() -> int:
-    """Run detectors on source-of-truth files and real deltas. Return 0 on pass, 1 on hit."""
+def domain_term_check(paths: list[Path], glossary_path: Path) -> list[str]:
+    """Flag bolded domain-term candidates that lack a definition in GLOSSARY.md.
+
+    Only bolded headers (**Term**) are considered. Ordinary English words,
+    file names, catalog section names, and short identifiers are left undefined.
+    """
+    if not glossary_path.exists():
+        return ["GLOSSARY.md missing"]
+    glossary = glossary_path.read_text()
+    defined = set(re.findall(r"\*\*([^*]+)\*\*", glossary))
+    hits = []
+    for path in paths:
+        if not path.exists() or path == glossary_path:
+            continue
+        text = path.read_text()
+        candidates = set(re.findall(r"\*\*([^*]+)\*\*", text))
+        for term in candidates:
+            if term in SKIP_TERMS:
+                continue
+            if term not in defined and len(term.split()) <= MAX_DOMAIN_TERM_WORDS:
+                hits.append(f"{path}: {term}")
+    return hits
+
+
+def conversation_history_check(text: str) -> list[str]:
+    """Flag raw conversation-history markers in a projected context or prompt."""
+    hits = []
+    lower = text.lower()
+    for marker in HISTORY_MARKERS:
+        if re.search(marker, lower):
+            hits.append(marker)
+    return hits
+
+
+def check_source_files() -> bool:
+    """Return True if any source file has framing or drift hits."""
     hits_found = False
     for path in SOURCE_FILES:
         if not path.exists():
@@ -63,8 +121,12 @@ def main() -> int:
             hits_found = True
         else:
             print(f"PASS {path}")
+    return hits_found
 
-    # Run a real step and check the produced delta.
+
+def check_handoff_delta() -> bool:
+    """Return True if the real or empty delta fails the handoff presence gate."""
+    hits_found = False
     result = run_step()
     delta = result.get("delta", {})
     if handoff_presence_gate(delta):
@@ -73,22 +135,65 @@ def main() -> int:
         print(f"HIT handoff_presence_gate: delta={delta}")
         hits_found = True
 
-    # Reject an empty handoff.
     empty_delta = {"handoff_summary": ""}
     if handoff_presence_gate(empty_delta):
         print("HIT handoff_presence_gate: empty summary accepted")
         hits_found = True
     else:
         print("PASS handoff_presence_gate (rejects empty)")
+    return hits_found
 
-    # Anti-hardcoding.
+
+def check_anti_hardcoding() -> bool:
+    """Return True if anti-hardcoding hits are found."""
     hardcode_hits = anti_hardcoding_gate(HARNESS_FILES)
     if hardcode_hits:
         print(f"HIT anti_hardcoding_gate: {hardcode_hits}")
-        hits_found = True
-    else:
-        print("PASS anti_hardcoding_gate")
+        return True
+    print("PASS anti_hardcoding_gate")
+    return False
 
+
+def check_domain_terms() -> bool:
+    """Return True if domain-term hits are found."""
+    domain_hits = domain_term_check(SOURCE_FILES, Path("GLOSSARY.md"))
+    if domain_hits:
+        print(f"HIT domain_term_check: {domain_hits}")
+        return True
+    print("PASS domain_term_check")
+    return False
+
+
+def check_conversation_history_examples() -> bool:
+    """Return True if both clean and dirty examples behave as expected."""
+    clean = "Step: init. Phase: INIT."
+    dirty = "Step: init. Phase: INIT. conversation history: user said hello"
+    clean_ok = not conversation_history_check(clean)
+    dirty_ok = bool(conversation_history_check(dirty))
+    if clean_ok:
+        print("PASS conversation_history_check (clean)")
+    else:
+        print("HIT conversation_history_check: clean context flagged")
+    if dirty_ok:
+        print("PASS conversation_history_check (rejects history)")
+    else:
+        print("HIT conversation_history_check: dirty context not flagged")
+    return clean_ok and dirty_ok
+
+
+def main() -> int:
+    """Run detectors on source-of-truth files and real deltas. Return 0 on pass, 1 on hit."""
+    hits_found = False
+    if check_source_files():
+        hits_found = True
+    if check_handoff_delta():
+        hits_found = True
+    if check_anti_hardcoding():
+        hits_found = True
+    if check_domain_terms():
+        hits_found = True
+    if not check_conversation_history_examples():
+        hits_found = True
     return 1 if hits_found else 0
 
 

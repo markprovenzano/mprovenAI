@@ -5,6 +5,7 @@ no-op model stub → validate → commit to disk.
 """
 
 import json
+import re
 from pathlib import Path
 from typing import Any
 
@@ -12,6 +13,13 @@ from harness.gates import negative_framing_detector, structural_validator
 from harness.handlers.init import handle as init_handler
 
 LEDGER_PATH = Path("ledger/current.json")
+
+HISTORY_MARKERS = [
+    r"conversation history",
+    r"previous turns",
+    r"chat log",
+    r"prior messages",
+]
 
 
 def load_state() -> dict[str, Any]:
@@ -36,6 +44,12 @@ def project_context(state: dict[str, Any], step_name: str) -> str:
     return f"Step: {step_name}. Phase: {state.get('phase', 'unknown')}."
 
 
+def conversation_history_hits(text: str) -> list[str]:
+    """Return history markers found in the projected context."""
+    lower = text.lower()
+    return [m for m in HISTORY_MARKERS if re.search(m, lower)]
+
+
 def run_step(state: dict[str, Any] | None = None, step_name: str = "init") -> dict[str, Any]:
     """Execute one micro-step with zero-model stub."""
     if state is None:
@@ -44,6 +58,10 @@ def run_step(state: dict[str, Any] | None = None, step_name: str = "init") -> di
     context = project_context(state, step_name)
 
     # Deterministic gates first (on projected context)
+    history_hits = conversation_history_hits(context)
+    if history_hits:
+        return {"status": "blocked", "reason": f"conversation history in context: {history_hits}"}
+
     framing_hits = negative_framing_detector(context)
     if framing_hits:
         return {"status": "blocked", "reason": f"negative framing in context: {framing_hits}"}
