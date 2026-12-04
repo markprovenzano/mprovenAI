@@ -363,30 +363,37 @@ Exit condition: harness can be killed at any point and resume from the last comm
 
 ## Milestone 2 — Context Projection + Schema Validation + Docs Foundation
 
-Goal: context projection is a pure function of Ledger state; schemas validate every handoff and primary output; docs foundation is in place.
+Goal: every **Agent** call receives only a projected context and must return a schema-valid payload. Stand up the documentation structure that will eventually retire this plan.
 
-- Context projection pure function
-- Schema validation for handoffs and primary outputs
-- docs/ foundation
-- ADR directory creation deferred to this milestone
+Files to create:
+1. `projection/project.py`
+2. `schemas/step_decision.json`
+3. `harness/validate.py`
+4. `docs/architecture.md`
+5. `docs/adr/` directory + first ADR if the harness decision qualifies
 
-## Milestone 3 — First Live Model Adapter + Choice Catalog
+## Milestone 3 — First Skill + Single-Model Loop + Gate Ratchet Seed
 
-Goal: one live model adapter; Choice catalog drives selection; models appear only as catalog entries.
+Goal: one real **Skill** drives a single model through a complete microstep under the **Harness**. When a model is required to cross a gap that no **Deterministic gate** can handle, a second review step decides whether the choice should become a new **Deterministic gate**.
 
-- Model capability catalog
-- First live model adapter
-- Output format selection rules activated
+## Milestone 4 — PLAN.md Retirement + Common Implementation Methods
 
-## Milestone 4 — Full Governance + Multi-Source + Disagreeable Mechanisms
+At this point the chronological content of this file moves into:
+- `docs/architecture.md`
+- `docs/adr/`
+- GitHub Issues (or equivalent) for remaining work slices
 
-Goal: multi-source pipeline, disagreeable harness and crawl, full governance suite, ADR CI enforcement.
+This file becomes a short pointer. CI enforces that architecture changes update the new source of truth. Human gate required for any new ADR. Automated CI enforcement that an ADR exists when the identification criteria are met is added here.
 
-- Multi-source pipeline
-- Disagreeable harness and crawl
-- Full anti-drift and governance suite in CI
-- ADR presence check activated
-- Security, supply-chain, test-integrity, branch-hygiene, and deployment-gate checks activated from the catalog
+## Enterprise guardrails (planned / catalog entries only)
+
+These items are recorded as planned catalog entries. Full implementation is deferred. Open-source tools are preferred where they meet the need. Existing deterministic gates already cover framing, history, drift, and same-commit source-of-truth checks.
+
+- Security and access control: open-source SSO/OIDC (Keycloak or Authentik), RBAC/ABAC permission scoping, open-source secrets with rotation (Infisical or OpenBao), ephemeral sandbox isolation (Docker or gVisor) with network egress and path-traversal controls, prompt-injection and PII filters, and tenant isolation.
+- Reliability and state: open-source checkpointing (Postgres or Redis) for mid-run resume, hard iteration/token/timeout/rate ceilings, open-source routing with retries and fallbacks (LiteLLM), and idempotency keys for state-mutating tool calls.
+- Observability and auditing: open-source distributed tracing (OpenTelemetry + Langfuse or Phoenix), immutable audit logs, and cost/token attribution by tenant, workflow, and agent.
+- Quality and governance: schema-enforced contracts at every boundary, human-in-the-loop gates for high-stakes actions, and open-source evaluation/regression suites for prompt and model promotion.
+- Deployment and operations: containerized horizontal scaling with open-source queues (Celery or Temporal), environment separation, and versioned prompt/routing tables with rollback.
 
 ## Later milestones
 
