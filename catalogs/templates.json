@@ -1,0 +1,88 @@
+{
+  "templates": [
+    {
+      "id": "rfc",
+      "path": "docs/rfcs/0000-template.md",
+      "category": "planning",
+      "status": "planned"
+    },
+    {
+      "id": "adr",
+      "path": "docs/adr/0000-template.md",
+      "category": "planning",
+      "status": "planned"
+    },
+    {
+      "id": "spike",
+      "path": "docs/spikes/0000-template.md",
+      "category": "planning",
+      "status": "planned"
+    },
+    {
+      "id": "handoff",
+      "path": "HANDOFF.md",
+      "category": "execution",
+      "status": "planned"
+    },
+    {
+      "id": "agent-context",
+      "path": "AGENTS.md",
+      "category": "execution",
+      "status": "planned"
+    },
+    {
+      "id": "feature-issue",
+      "path": ".github/ISSUE_TEMPLATE/feature.yml",
+      "category": "execution",
+      "status": "planned"
+    },
+    {
+      "id": "bug-issue",
+      "path": ".github/ISSUE_TEMPLATE/bug.yml",
+      "category": "execution",
+      "status": "planned"
+    },
+    {
+      "id": "pull-request",
+      "path": ".github/pull_request_template.md",
+      "category": "review",
+      "status": "active"
+    },
+    {
+      "id": "release",
+      "path": ".github/release.yml",
+      "category": "review",
+      "status": "planned"
+    },
+    {
+      "id": "deprecation",
+      "path": "docs/deprecations/0000-template.md",
+      "category": "review",
+      "status": "planned"
+    },
+    {
+      "id": "runbook",
+      "path": "docs/runbooks/template.md",
+      "category": "operations",
+      "status": "planned"
+    },
+    {
+      "id": "postmortem",
+      "path": "docs/postmortems/YYYY-MM-DD-template.md",
+      "category": "operations",
+      "status": "planned"
+    },
+    {
+      "id": "threat-model",
+      "path": "docs/security/template.md",
+      "category": "operations",
+      "status": "planned"
+    },
+    {
+      "id": "onboarding",
+      "path": "ONBOARDING.md",
+      "category": "operations",
+      "status": "planned"
+    }
+  ]
+}

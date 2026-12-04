@@ -69,6 +69,17 @@ Anti-hardcoding gate: a deterministic check flags hardcoded dummy delta literals
 
 
 
+
+## Templates catalog (planned / data)
+
+A catalog of structured templates lives at catalogs/templates.json. The pull request template is active. Remaining templates are planned entries so the list is not lost to conversation history. Full template files are created when a milestone requires them.
+
+Categories:
+- Planning and architecture: RFC / technical design doc, ADR, spike / research investigation.
+- Execution and collaboration: task / agent handoff, AI agent context and guardrails, feature / user story issue, bug report issue.
+- Code review and release: pull request, release / changelog note, deprecation and sunset notice.
+- Operations, security, and reliability: operational runbook, incident postmortem / RCA, security threat model / review, onboarding and local setup checklist.
+
 ## PR metadata standards
 
 A pull request template lives at .github/pull_request_template.md with required sections: Summary, Files Changed, Architecture & Framing Check, and Verified vs. Pending Checks. A deterministic check in harness/run_gates.py flags generic titles and missing required sections.
