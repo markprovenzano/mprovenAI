@@ -41,7 +41,7 @@ A deterministic check in `harness/run_gates.py` verifying that every primary-out
 A dedicated entry point or scheduled/on-merge routine outside the main 6-step loop that reads milestone status from `PLAN.md` and writes a concise summary into `README.md` as a derived view of the source of truth. No agent in the main loop updates `README.md`.
 
 **Domain-term check**:
-A deterministic check in `harness/run_gates.py` verifying that newly introduced domain terms (bolded headers or backticked identifiers) in target files have a matching definition in `GLOSSARY.md`. Ordinary English words are left undefined. Terms defined in the same change count as defined.
+A deterministic check in `harness/run_gates.py` verifying that newly introduced domain terms (bolded headers) in target files have a matching definition in `GLOSSARY.md`. Ordinary English words, file names, and catalog section names are left undefined. Terms defined in the same change count as defined.
 
 **Context projection**:
 A pure function that, given the **Ledger** and the name of the current microstep, builds the exact minimal prompt the **Agent** is allowed to see. Conversation history stays outside the projected prompt.
@@ -76,14 +76,41 @@ A static type check verifying type annotations and contracts across code modules
 **Secret scan**:
 A deterministic check detecting credentials or secrets before repository commits or pushes.
 
+**Secret validity and metadata check**:
+A planned check that verifies whether a detected credential is still active and surfaces metadata to prioritize critical leaks.
+
 **Static security scan**:
 A deterministic code check identifying unsafe patterns or input-validation gaps.
+
+**Software composition analysis**:
+A planned check that flags vulnerable open-source packages and restrictive licenses in dependencies.
+
+**Container and IaC scan**:
+A planned check that inspects Dockerfiles, Terraform, and Kubernetes manifests for misconfigurations and privilege escalations.
 
 **Test coverage threshold**:
 A deterministic check verifying minimum test coverage on added or modified code.
 
+**Unit and integration test suite**:
+A planned suite of fast isolated tests and service-level integration tests that run on every pull request.
+
+**End-to-end and smoke test**:
+A planned check that validates critical user flows or multi-component pipelines in an ephemeral environment before merge.
+
+**Build and artifact verification**:
+A planned check confirming binaries, wheels, or container images compile cleanly without broken imports.
+
 **Protected path review rule**:
 A review rule requiring designated owner approval for changes to workflows, configurations, or test suites.
+
+**Signed commit check**:
+A planned check requiring cryptographic commit signatures and an up-to-date branch before merge.
+
+**Linear history and PR metadata check**:
+A planned check enforcing squash-or-rebase merges, conventional commit titles, and linked issue references.
+
+**Deployment environment gate**:
+A planned gate requiring manual approval or passing post-deploy health checks before promotion from staging to production.
 
 **Secondary automated review**:
 An additional automated review check evaluating logical alignment and test completeness alongside deterministic gates.
@@ -101,7 +128,7 @@ A growing list of known failure conditions (drift, hallucination, bloat, model u
 A user-specific catalog of credential stores and secret references (Bitwarden, OS keyring, and others). Lives entirely outside any public repository. The core system knows only that a secrets adapter may be selected from the Choice catalog; the actual secrets stay outside source of truth files.
 
 **Tools catalog**:
-The set of deterministic anti-drift and quality tools (vulture, deptry, import-linter / tach, pyright, Pydantic, ruff, radon / xenon, pre-commit, etc.) that run as Deterministic gates. Stored as data so new tools can be added without code changes. Planned extensions include lockfile verification, vulnerability and license auditing, secret scanning, static security analysis, and test coverage thresholds.
+The set of deterministic anti-drift and quality tools (vulture, deptry, import-linter / tach, pyright, Pydantic, ruff, radon / xenon, pre-commit, etc.) that run as Deterministic gates. Stored as data so new tools can be added without code changes. Planned extensions include lockfile verification, vulnerability and license auditing, secret scanning, static security analysis, test coverage thresholds, software composition analysis, container and IaC scanning, unit and integration tests, end-to-end and smoke tests, build and artifact verification, signed commits, linear history, and deployment environment gates.
 
 **Catalog meta-description**:
 The description of how catalogs themselves are structured (required fields now, optional identifiers and weights later). Lives alongside the catalogs so the design of the catalog can evolve without changing code. Different catalog types (skills, models, handoffs, principles, secrets, tools, output formats) may have their own meta-entries.
@@ -138,7 +165,8 @@ A background or on-change process that continuously looks for inconsistencies be
 - An **ADR** is created when the **ADR trigger criteria** are met. A harness or agent may draft the text; the **ADR human gate** requires explicit human approval before acceptance. Creating docs/adr/ stays in Milestone 2; CI enforcement stays in Milestone 4.
 - The **README reflection loop** runs outside the main 6-step loop and is the only writer of `README.md`. `README.md` is a derived summary of `PLAN.md`.
 - The **Handoff presence gate** runs inside the main loop via `harness/run_gates.py`.
-- The **Domain-term check** runs inside `harness/run_gates.py` and flags bolded or backticked domain terms that lack a matching definition in `GLOSSARY.md`. Ordinary English words stay undefined.
+- The **Domain-term check** runs inside `harness/run_gates.py` and flags bolded domain terms that lack a matching definition in `GLOSSARY.md`. Ordinary English words stay undefined.
+- Security, supply-chain, test-integrity, branch-hygiene, and deployment-gate checks are recorded as planned catalog entries and become required when a later milestone activates them.
 
 ## Flagged ambiguities
 
@@ -149,3 +177,4 @@ A background or on-change process that continuously looks for inconsistencies be
 - Catalogs currently live as prose in this file and PLAN.md. Future catalogs will be data files (prefer YAML) with stable identifiers.
 - README reflection loop and Handoff presence gate are defined here and recorded as plan entries in PLAN.md. README.md is a derived view; PLAN.md remains the source of truth.
 - Domain-term check is defined here and runs in harness/run_gates.py.
+- Security, quality, and governance checks are defined here and recorded as planned catalog entries in PLAN.md.
