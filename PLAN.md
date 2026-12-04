@@ -72,6 +72,10 @@ Anti-hardcoding gate: a deterministic check flags hardcoded dummy delta literals
 
 
 
+## Disagreeable harness (design)
+
+The disagreeable harness is a deterministic adversarial challenge on candidate outputs or claims. A payload that carries a claim or output must also carry at least one challenge marker (`challenge`, `second_opinion`, or `adversarial_review`). The check lives in `harness/run_gates.py` as `disagreeable_harness_check` and returns True on hit. No new architecture layer is added; the single 6-step loop remains unchanged.
+
 ## Disagreeable crawl (design)
 
 The disagreeable crawl is a deterministic check on fetched or crawled source inputs. A payload that carries a source or url must also carry the trust markers `source_url`, `fetched_at`, and `content_hash`. The check lives in `harness/run_gates.py` as `disagreeable_crawl_check` and returns True on hit. No new architecture layer is added; the single 6-step loop remains unchanged.
