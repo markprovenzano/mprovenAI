@@ -226,3 +226,6 @@ Ordering open items by compounding value so high-compound work (gates, catalogs,
 
 **Handoff check**
 A deterministic check that flags a handoff document missing a required section or cold-start marker.
+
+**Gate ratchet check**
+A deterministic check in `harness/gates.py` (invoked via `harness/run_gates.py`) that validates a gap-crossing review record when a model crosses a gap beyond current **Deterministic gates**. A valid record captures `gap_description`, `decision` (`promote_to_gate` or `keep_model_only`), an affirmative stateless `rationale`, and when promoting to a gate, `target_gate` and `scope_files` aligned with the gate rollout rule.
