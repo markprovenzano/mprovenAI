@@ -315,7 +315,7 @@ Choice catalog as data: catalogs/choice.json holds the hard-bound Milestone 0 ou
 - [ ] Design a **Failure catalog** as data
 - [ ] Design a **Principles catalog**
 - [ ] Design a **Secrets catalog** concept
-- [ ] Design a **Tools catalog**
+- [x] Design a **Tools catalog**
 - [x] Design a **Gates catalog**
 - [ ] Design a **Catalog meta-description**
 - [ ] Design the multi-source pipeline
