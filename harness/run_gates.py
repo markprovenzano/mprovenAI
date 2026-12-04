@@ -240,9 +240,13 @@ def check_same_commit_source_of_truth_sample_cases() -> bool:
     return hits_found
 
 
-
 GENERIC_TITLES = {"next item", "next slice", "wip", "update", "fix"}
-REQUIRED_SECTIONS = ["## Summary", "## Files Changed", "## Architecture & Framing Check", "## Verified vs. Pending Checks"]
+REQUIRED_SECTIONS = [
+    "## Summary",
+    "## Files Changed",
+    "## Architecture & Framing Check",
+    "## Verified vs. Pending Checks",
+]
 
 
 def pr_metadata_check(title: str, body: str) -> bool:
@@ -270,6 +274,7 @@ def check_pr_metadata_sample_cases() -> bool:
     else:
         print("PASS pr_metadata_check (rejects generic or incomplete)")
     return hits_found
+
 
 def main() -> int:
     """Run detectors on source-of-truth files and real deltas. Return 0 on pass, 1 on hit."""
