@@ -548,41 +548,46 @@ def check_agnostic_tooling_sample_cases() -> bool:
     return hits_found
 
 
-# Disagreeable harness: adversarial challenge on candidate outputs or claims
-DISAGREEABLE_MARKERS = {"challenge", "second_opinion", "adversarial_review"}
+# Disagreeable crawl: deterministic check on fetched/crawled source inputs
+CRAWL_TRUST_MARKERS = {"source_url", "fetched_at", "content_hash"}
 
 
-def disagreeable_harness_check(payload: dict) -> bool:
-    """Return True (hit) when a candidate claim lacks an adversarial challenge marker.
+def disagreeable_crawl_check(payload: dict) -> bool:
+    """Return True (hit) when a crawled source lacks required trust markers.
 
-    A valid disagreeable-harness payload carries at least one challenge field.
+    A valid crawl payload carries source_url, fetched_at, and content_hash.
     """
-    has_marker = any(m in payload for m in DISAGREEABLE_MARKERS)
-    has_claim = "claim" in payload or "output" in payload
-    return has_claim and not has_marker
+    has_source = "source" in payload or "url" in payload
+    has_markers = all(m in payload for m in CRAWL_TRUST_MARKERS)
+    return has_source and not has_markers
 
 
-def check_disagreeable_harness_sample_cases() -> bool:
-    """Return True if a disagreeable-harness example fails."""
-    clean = {"claim": "the change is safe", "challenge": "review the edge case"}
-    dirty_no_challenge = {"claim": "the change is safe"}
-    dirty_empty = {"output": "done"}
+def check_disagreeable_crawl_sample_cases() -> bool:
+    """Return True if a disagreeable-crawl example fails."""
+    clean = {
+        "source": "https://example.com/doc",
+        "source_url": "https://example.com/doc",
+        "fetched_at": "2026-12-04T00:00:00Z",
+        "content_hash": "abc123",
+    }
+    dirty_missing = {"source": "https://example.com/doc"}
+    dirty_partial = {"source": "https://example.com/doc", "source_url": "https://example.com/doc"}
     hits_found = False
-    if disagreeable_harness_check(clean):
-        print("HIT disagreeable_harness_check: clean payload flagged")
+    if disagreeable_crawl_check(clean):
+        print("HIT disagreeable_crawl_check: clean payload flagged")
         hits_found = True
     else:
-        print("PASS disagreeable_harness_check (clean)")
+        print("PASS disagreeable_crawl_check (clean)")
     cases: list[tuple[str, dict]] = [
-        ("missing challenge", dirty_no_challenge),
-        ("empty output", dirty_empty),
+        ("missing markers", dirty_missing),
+        ("partial markers", dirty_partial),
     ]
     for label, dirty in cases:
-        if not disagreeable_harness_check(dirty):
-            print(f"HIT disagreeable_harness_check: dirty {label} not flagged")
+        if not disagreeable_crawl_check(dirty):
+            print(f"HIT disagreeable_crawl_check: dirty {label} not flagged")
             hits_found = True
         else:
-            print(f"PASS disagreeable_harness_check (rejects {label})")
+            print(f"PASS disagreeable_crawl_check (rejects {label})")
     return hits_found
 
 
@@ -603,7 +608,7 @@ def main() -> int:
         check_output_format_selection_sample_cases,
         check_multi_user_agnostic_sample_cases,
         check_agnostic_tooling_sample_cases,
-        check_disagreeable_harness_sample_cases,
+        check_disagreeable_crawl_sample_cases,
     ]
     hits_found = any(checker() for checker in checkers)
     return 1 if hits_found else 0
