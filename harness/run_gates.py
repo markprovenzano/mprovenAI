@@ -629,6 +629,63 @@ def check_disagreeable_crawl_sample_cases() -> bool:
     return hits_found
 
 
+# Multi-source pipeline: deterministic check on ordered source inputs
+REQUIRED_SOURCE_FIELDS = {"source_id", "order", "content"}
+
+
+def multi_source_pipeline_check(payload: dict) -> bool:
+    """Return True (hit) when a multi-source payload lacks required fields or order.
+
+    A valid pipeline payload carries source_id, order, and content for each source.
+    """
+    sources = payload.get("sources", [])
+    if not sources:
+        return True
+    for src in sources:
+        if not isinstance(src, dict):
+            return True
+        if not all(f in src for f in REQUIRED_SOURCE_FIELDS):
+            return True
+    orders = [s.get("order") for s in sources]
+    return orders != list(range(len(sources)))
+
+
+def check_multi_source_pipeline_sample_cases() -> bool:
+    """Return True if a multi-source pipeline example fails."""
+    clean = {
+        "sources": [
+            {"source_id": "a", "order": 0, "content": "first"},
+            {"source_id": "b", "order": 1, "content": "second"},
+        ]
+    }
+    dirty_empty: dict = {"sources": []}
+    dirty_missing = {"sources": [{"source_id": "a", "content": "first"}]}
+    dirty_order = {
+        "sources": [
+            {"source_id": "a", "order": 1, "content": "first"},
+            {"source_id": "b", "order": 0, "content": "second"},
+        ]
+    }
+    hits_found = False
+    if multi_source_pipeline_check(clean):
+        print("HIT multi_source_pipeline_check: clean payload flagged")
+        hits_found = True
+    else:
+        print("PASS multi_source_pipeline_check (clean)")
+    cases: list[tuple[str, dict]] = [
+        ("empty sources", dirty_empty),
+        ("missing fields", dirty_missing),
+        ("unordered", dirty_order),
+    ]
+    for label, dirty in cases:
+        if not multi_source_pipeline_check(dirty):
+            print(f"HIT multi_source_pipeline_check: dirty {label} not flagged")
+            hits_found = True
+        else:
+            print(f"PASS multi_source_pipeline_check (rejects {label})")
+    return hits_found
+
+
 def main() -> int:
     """Run detectors on source-of-truth files and real deltas. Return 0 on pass, 1 on hit."""
     checkers = [
@@ -648,6 +705,7 @@ def main() -> int:
         check_agnostic_tooling_sample_cases,
         check_disagreeable_harness_sample_cases,
         check_disagreeable_crawl_sample_cases,
+        check_multi_source_pipeline_sample_cases,
     ]
     hits_found = any(checker() for checker in checkers)
     return 1 if hits_found else 0
