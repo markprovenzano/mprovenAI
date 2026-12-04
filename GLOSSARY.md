@@ -1,62 +1,23 @@
-# mprovenAI
+# mprovenAI Glossary
 
-A system that puts multi-agent capabilities in the hands of non-technical users. Agents remain completely stateless; the only durable state lives in an external ledger that is the single source of truth. Every layer (deterministic gates, models, humans) is assumed fallible; the system crawls for inconsistencies. The system is multi-user and agnostic: each user has their own configuration; personal model, tool, and setting choices stay outside core code.
+Terms in bold are core architectural concepts or domain vocabulary for this project. The system must enforce that any new term introduced in `PLAN.md` or other specification files has a corresponding definition here.
 
-## Language
-
-**Agent**:
-A single invocation of a model that receives a complete prompt and returns a complete response. It holds no memory of previous calls.
-
-**Stateless agent**:
-An **Agent** that holds no mutable state between invocations. Any information it needs must be passed in the prompt for that call.
-
-**Ledger**:
-The single source of truth (database or versioned file) that records current phase, open questions, artifacts, attempt counts, and audit log. Only the **Harness** (or a tightly controlled adapter) writes to it.
+## Core Architecture
 
 **Harness**:
-The software layer around the model that drives one micro-step: loads the current **Ledger** state, projects a minimal context, invokes at most one **Agent** (or a pure handler), runs all **Deterministic gates**, validates the proposed delta, and commits. Preferred industry-standard term (Agent = Model + Harness). Runner is acceptable when the context is clearly the loop itself. It may be implemented as pure deterministic code or as a tightly-scoped agent whose only job is this drive loop; the choice is recorded in an ADR. The sequence of steps is driven by the current Ledger entry and deterministic rules, while the harness itself remains the fixed driver. A capable model may be given a wider card that covers more than one step when explicitly chosen; the default remains one primary output.
+The deterministic control loop that drives one micro-step. It reads state from the **Ledger**, selects a **Stateless agent**, projects a minimal prompt, evaluates the response through **Deterministic gates**, and writes the outcome back to the **Ledger**. It runs locally, isolating the models from direct execution privileges unless explicitly granted by a gate.
 
-**Dev harness**:
-A harness variant used by developers and trusted models to work *on* the system itself (updating the plan, gates, skills, source of truth). Distinct from the **Prod harness** that end users interact with.
+**Stateless agent**:
+An LLM invocation that has no memory, filesystem access, or state of its own. Its entire context is provided by the **Harness** via **Context projection** per step, and its output is evaluated by the harness before any state changes.
 
-**Prod harness**:
-A harness variant that end users interact with. It operates strictly *in* the system under the rules and gates established by the **Dev harness**. Non-technical users interact with the Prod harness only.
+**Ledger**:
+The single source of durable state for a task, residing on disk. It contains the current phase, accumulated context, audit logs, and decisions.
 
-**User configuration**:
-Per-user settings (preferred models, tools, password stores, coordination layers, weights, budgets, output format preferences, etc.) that are completely isolated. The system ships with core defaults only; each end user supplies or selects their own.
+**Deterministic gate**:
+A hardcoded, non-LLM check (e.g., regex, schema validation, linting, policy rules) that runs before an agent is called (to verify context) and after an agent responds (to verify output). If a gate fails, the system blocks progression and handles the failure.
 
-**Core skill**:
-A skill that every harness and agent inherits by default. Current list: Positive framing, Scope to projected slice, One primary output, Glossary compliance, Source-of-truth alignment, Surface disagreement, Compact handoff. Core skills live under skills/core/ so they are always available.
-
-**Skill**:
-A versioned, isolated contract (usually markdown) that tells an **Agent** how to perform one kind of step, plus its exit conditions. Core skills are inherited by all. Orchestrator skills live at the repository root and inherit core skills. Subagent-specific skills live in a `skills/` directory that functions as a catalog; a harness loads only the additional skills relevant to its current role.
-
-**Handoff**:
-A compact, self-contained document or structured card that an agent produces so a fresh agent can continue the work without conversation history. Every agent produces a handoff as part of its exit conditions. Specific handoff procedures (format, required fields, next skills) live in a catalog and are selected according to the current inputs, outputs, and harness.
-
-**Multi-source pipeline check**:
-A deterministic check in `harness/run_gates.py` that flags a multi-source payload lacking required source fields or a contiguous order sequence. The check returns True on hit and keeps the single 6-step loop unchanged.
-
-**Disagreeable crawl check**:
-A deterministic check in `harness/run_gates.py` that flags a fetched or crawled source input lacking required trust markers (`source_url`, `fetched_at`, `content_hash`). The check returns True on hit and keeps the single 6-step loop unchanged.
-
-**Disagreeable harness check**:
-A deterministic check in `harness/run_gates.py` that flags a candidate claim or output lacking an adversarial challenge marker. The check returns True on hit and keeps the single 6-step loop unchanged.
-
-**Agnostic tooling check**:
-A deterministic check in `harness/run_gates.py` that validates a tooling selection against the language-agnostic contracts recorded in the **Tools catalog**. A valid selection names a known contract and a listed implementation, keeping concrete tools replaceable.
-
-**Multi-user agnostic check**:
-A deterministic check in `harness/run_gates.py` that validates a configuration payload remains tenant-neutral: it carries an owner identifier and keeps personal setting keys absent from shared context. The requirement is recorded as the `multi_user_agnostic` entry in the Principles catalog.
-
-**Output-format selection check**:
-A deterministic check in `harness/run_gates.py` that validates an output-format selection against the hard-bound Milestone 0 formats in the **Choice catalog**: `state_of_union_card` for a human recipient and `compact_ledger_delta` for a machine recipient. It flags a recipient/format mismatch or a missing required format field.
-
-**Failure-mode safeguard check**:
-A deterministic check in `harness/run_gates.py` that flags common failure-mode risks drawn from the **Failure catalog** (missing handoff summary, source-of-truth mismatch on a domain change, raw conversation-history keys, or negative-framing markers).
-
-**Handoff presence gate**:
-A deterministic check in `harness/run_gates.py` verifying that every primary-output delta carries a non-empty `handoff_summary`.
+**ADR**:
+Architecture Decision Record. A file in `docs/adr/` that permanently records a choice meeting the **ADR trigger criteria**, capturing the context, alternatives considered, and the rationale. Requires **ADR human gate** approval to take effect.
 
 **README reflection loop**:
 A dedicated entry point or scheduled/on-merge routine outside the main 6-step loop that reads milestone status from `PLAN.md` and writes a concise summary into `README.md` as a derived view of the source of truth. No agent in the main loop updates `README.md`.
@@ -67,32 +28,82 @@ A deterministic check in `harness/run_gates.py` verifying that newly introduced 
 **Context projection**:
 A pure function that, given the **Ledger** and the name of the current microstep, builds the exact minimal prompt the **Agent** is allowed to see. Conversation history stays outside the projected prompt.
 
-**Deterministic gate**:
-A zero-token check (schema validator, linter, type checker, unit test, AST rule, glossary-compliance check, source-of-truth drift check, negative-framing detector, etc.) that runs on every candidate output before any model gate and before the result can affect the **Ledger**. Gates are themselves assumed fallible and are kept in sync with the source of truth; stale or disagreeing gates are surfaced for review. Negative constraints live here rather than in prompts. The negative-framing detector runs on both projected context and any proposed skill or output text before a commit. Gates consult the **Failure catalog** for known failure patterns. Deterministic-gates-first is a Harness runtime invariant, not an agent skill. Anti-drift tools (vulture, deptry, import-linter, pyright, ruff, etc.) are Deterministic gates.
+**Handoff**:
+A schema-validated, minimal payload (JSON or equivalent) presented to a model or human instead of a long open prompt. Used when a deterministic rule or user preference selects it. Output format is chosen from a configurable list rather than a fixed preference.
 
-**ADR (Architecture Decision Record)**:
-A short, dated document capturing one hard-to-reverse decision, the alternatives considered, and the reason for the choice. A harness or agent may draft candidate ADR text. Explicit human approval is required before a proposed ADR becomes accepted. Creating the docs/adr/ directory stays in Milestone 2. Automated CI enforcement that an ADR exists when the criteria are met stays in Milestone 4. ADRs themselves can be superseded when later evidence shows they were wrong.
+**Formats catalog**:
+The set of selectable output schemas and payload shapes the system knows about (e.g., `state_of_union_card`, `compact_ledger_delta`). Stored as data in `catalogs/formats.json` so rules can map specific outputs to specific recipients without hardcoding.
+
+**Harnesses catalog**:
+The set of execution loop variants (e.g., `dev`, `prod`). Stored as data in `catalogs/harnesses.json`.
+
+**Models catalog**:
+The set of configurable AI models and routing endpoints, defining their static usage policies (rate limits, context windows, reset intervals). Stored as data in `catalogs/models.json` (planned for Milestone 5). Actual usage state lives in the **Ledger**.
+
+**Failure catalog**:
+A growing list of known failure conditions (drift, hallucination, bloat, model unavailable, infinite loop, etc.) that deterministic gates consult. New failure patterns can be added as data. Currently not yet a separate file; the concept is recorded here so gates can reference it.
+
+**Principles catalog**:
+Durable system design principles (e.g., \"Positive framing in outputs\", \"Stateless agents\") stored as data. Evaluated by agents during subjective reviews, but never used as active state.
+
+**Secrets catalog**:
+A user-specific catalog of credential stores and secret references (Bitwarden, OS keyring, and others). Lives entirely outside any public repository. The core system knows only that a secrets adapter may be selected from the Choice catalog; the actual secrets stay outside source of truth files.
+
+**Tools catalog**:
+The set of deterministic anti-drift and quality tools (vulture, deptry, import-linter / tach, pyright, Pydantic, ruff, radon / xenon, pre-commit, etc.) that run as Deterministic gates. Stored as data so new tools can be added without code changes. Planned extensions include lockfile verification, vulnerability and license auditing, secret scanning, static security analysis, test coverage thresholds, software composition analysis, container and IaC scanning, unit and integration tests, end-to-end and smoke tests, build and artifact verification, signed commits, linear history, and deployment environment gates.
+
+**Catalog meta-description**:
+The description of how catalogs themselves are structured (required fields now, optional identifiers and weights later). Lives alongside the catalogs so the design of the catalog can evolve without changing code. Different catalog types (skills, models, handoffs, principles, secrets, tools, output formats) may have their own meta-entries.
+
+**File-relationship catalog**:
+A mapping of source files to the target files that depend on them (e.g., `PLAN.md` -> `README.md`). Stored as data so the **README reflection loop** and other propagation rules do not rely on hardcoded paths.
+
+**Catalog-backed roadmap**:
+A planned shift where open work lives in catalogs with priority scores, and the harness iterates the highest-priority open item. Milestones group related tools, checks, and catalog entries.
+
+## System Boundaries and Safety
+
+**Skill**:
+A versioned, isolated contract (a prompt template + target JSON schema + verification rules) designed to do exactly one micro-step reliably. A skill does not hold state; it is loaded by the **Harness** into the projected context.
+
+**Core skills**:
+The foundational instructions inherited by all harnesses and agents by default (e.g., surface disagreement, adhere to the single source of truth, preserve the file-relationship catalog).
+
+**User configuration**:
+The isolated profile for a specific human user containing their API keys, preferred models, and local paths. This ensures the core system remains strictly multi-user and agnostic.
+
+**Coordination layer**:
+An optional catalog adapter (e.g., LiteLLM, LangGraph, CrewAI) used strictly for routing, usage tracking, or isolated parallel graphs. It does not replace the **Harness** as the final arbiter of state.
 
 **ADR trigger criteria**:
-The three-part condition that identifies a decision requiring an ADR: hard-to-reverse impact across modules or workflows, surprising behavior or scope, and a real trade-off across alternatives.
+The three conditions requiring an architecture decision to be formalized as an **ADR**: (1) hard-to-reverse impact across modules or workflows, (2) surprising behavior or scope, and (3) a real trade-off across alternatives.
 
 **ADR human gate**:
-The requirement that a human approve a proposed ADR before it becomes accepted. A harness or agent may draft the candidate text; acceptance requires explicit human approval.
+A mandatory review step requiring explicit human approval before a proposed **ADR** can change from draft to accepted status.
 
-**Lockfile check**:
-A deterministic verification step confirming declared dependencies match locked dependency versions.
+**Crawling review**:
+A background or on-change process that continuously looks for inconsistencies between source-of-truth files and code, surfacing potential drift or disagreement even when no single execution gate has failed.
 
-**Vulnerability and license check**:
-A deterministic or automated check confirming dependencies match approved open-source licenses and known security advisories.
+**Dev harness**:
+A variant of the harness that has permissions to modify the system itself (e.g., updating `PLAN.md`, writing new skills, altering gates).
 
-**Complexity cap**:
-A deterministic threshold limiting function or module structural complexity.
+**Prod harness**:
+A variant of the harness that operates entirely within the boundaries of the established system, used for end-user product tasks.
 
-**Module boundary check**:
-A deterministic check verifying imports stay within approved package boundaries.
+**Handoff presence gate**:
+A deterministic check in `harness/run_gates.py` verifying that every primary-output candidate payload contains a non-empty, positively framed summary designed to initialize the next step.
 
-**Strict type check**:
-A static type check verifying type annotations and contracts across code modules.
+**Handoff check**:
+A deterministic check that flags a handoff document missing a required section or cold-start marker.
+
+**Gate ratchet check**:
+A deterministic check in `harness/gates.py` (invoked via `harness/run_gates.py`) that validates a gap-crossing review record when a model crosses a gap beyond current **Deterministic gates**. A valid record captures `gap_description`, `decision` (`promote_to_gate` or `keep_model_only`), an affirmative stateless `rationale`, and when promoting to a gate, `target_gate` and `scope_files` aligned with the gate rollout rule.
+
+**Domain-term check**:
+A deterministic check in `harness/run_gates.py` verifying that newly introduced domain terms (bolded headers) in target files have a matching definition in `GLOSSARY.md`. Ordinary English words, file names, and catalog section names are left undefined. Terms defined in the same change count as defined.
+
+**Projected prompt history check**:
+A deterministic check that flags a projected agent prompt payload containing raw conversation history keys or text instead of a ledger-projected slice.
 
 **Secret scan**:
 A deterministic check detecting credentials or secrets before repository commits or pushes.
@@ -136,62 +147,8 @@ A planned gate requiring manual approval or passing post-deploy health checks be
 **Secondary automated review**:
 An additional automated review check evaluating logical alignment and test completeness alongside deterministic gates.
 
-**Structured card**:
-A schema-validated, minimal payload (JSON or equivalent) presented to a model or human instead of a long open prompt. Used when a deterministic rule or user preference selects it. Output format is chosen from a configurable list rather than a fixed preference.
+## Style and Lexicon Guidance
 
-**Choice catalog**:
-The set of selectable options the system knows about (models, harnesses, skills, output formats, environments, UI elements, password stores, coordination layers, handoff procedures, tools, etc.). Stored as data so new options can be added without code changes. Deterministic rules consult the catalog first; when the rules leave the choice open, a model or human selects and the choice is recorded. Active baseline entries live in `catalogs/choice.json`; future entries will carry stable identifiers and optional weights. Preferred format is JSON (matching `catalogs/meta.json`) for straightforward machine parseability and readability. For Milestone 0 the only hard-bound output formats are state_of_union_card and compact_ledger_delta.
-
-**Failure catalog**:
-A growing list of known failure conditions (drift, hallucination, bloat, model unavailable, infinite loop, etc.) that deterministic gates consult. New failure patterns can be added as data. Currently not yet a separate file; the concept is recorded here so gates can reference it.
-
-**Secrets catalog**:
-A user-specific catalog of credential stores and secret references (Bitwarden, OS keyring, and others). Lives entirely outside any public repository. The core system knows only that a secrets adapter may be selected from the Choice catalog; the actual secrets stay outside source of truth files.
-
-**Tools catalog**:
-The set of deterministic anti-drift and quality tools (vulture, deptry, import-linter / tach, pyright, Pydantic, ruff, radon / xenon, pre-commit, etc.) that run as Deterministic gates. Stored as data so new tools can be added without code changes. Planned extensions include lockfile verification, vulnerability and license auditing, secret scanning, static security analysis, test coverage thresholds, software composition analysis, container and IaC scanning, unit and integration tests, end-to-end and smoke tests, build and artifact verification, signed commits, linear history, and deployment environment gates.
-
-**Catalog meta-description**:
-The description of how catalogs themselves are structured (required fields now, optional identifiers and weights later). Lives alongside the catalogs so the design of the catalog can evolve without changing code. Different catalog types (skills, models, handoffs, principles, secrets, tools, output formats) may have their own meta-entries.
-
-**Principles catalog**:
-A growing list of durable design principles (positive framing, one-output-per-harness, deterministic-gates-first, etc.) that can be consulted like other catalogs. Principles are data, not agent state. Updates to the principles catalog follow the same review loop as other source-of-truth changes.
-
-**Coordination layer**:
-An optional external system (for example LiteLLM, LangGraph, or CrewAI) that the **Harness** may call for model routing, usage tracking, budget enforcement, or multi-step graphs. It is an entry in the **Choice catalog**, not a hardcoded dependency. The core system remains usable without any particular coordination layer; long-term preference is to run one when available for observability.
-
-**Council**:
-Running the same projected context against N models in parallel, then reducing their outputs with a deterministic rule. Used only after **Deterministic gates** have passed and only for high-leverage steps. Council members are assumed fallible; disagreement is expected and resolved by the reduction rule or escalated.
-
-**High-stakes domain**:
-A task the system has marked (via keyword list, skill, or user label) as requiring extra confirmation or heavier compute.
-
-**Crawling review**:
-A background or on-change process that continuously looks for inconsistencies between the **Ledger**, **Deterministic gates**, source-of-truth documents, and recent model outputs. It surfaces candidates for human or multi-model review rather than auto-applying changes.
-
-## Relationships
-
-- A **Harness** owns the step-by-step advance of the **Ledger** and invokes **Stateless agents** only when a gap cannot be crossed by existing **Deterministic gates**.
-- Every harness inherits **Core skills**. Orchestrator skills inherit core skills; subagent skills are loaded selectively from the catalog.
-- Output format and other selections are drawn from the **Choice catalog**.
-- Every **Agent** invocation is driven by a **Skill** and receives only the output of a **Context projection**. Every agent produces a **Handoff**.
-- All **Deterministic gates** run before any model-based review.
-- **User configuration** is isolated per user; the core system remains agnostic.
-- **Dev harness** works on the system; **Prod harness** works in the system for end users.
-- One harness produces one primary output.
-- A **Coordination layer** is selected from the **Choice catalog** and remains optional for the core loop.
-- Principles live in a **Principles catalog** and are consulted as data.
-- Secrets and API keys live only in a user-specific **Secrets catalog** outside any public repository.
-- Anti-drift and governance checks are recorded as catalog entries and become required Deterministic gates when a later milestone activates them.
-- An **ADR** is created when the **ADR trigger criteria** are met. A harness or agent may draft the text; the **ADR human gate** requires explicit human approval before acceptance. Creating docs/adr/ stays in Milestone 2; CI enforcement stays in Milestone 4.
-- The **README reflection loop** runs outside the main 6-step loop and is the only writer of `README.md`. `README.md` is a derived summary of `PLAN.md`.
-- The **Handoff presence gate** runs inside the main loop via `harness/run_gates.py`.
-- The **Domain-term check** runs inside `harness/run_gates.py` and flags bolded domain terms that lack a matching definition in `GLOSSARY.md`. Ordinary English words stay undefined.
-- Security, supply-chain, test-integrity, branch-hygiene, and deployment-gate checks are recorded as planned catalog entries and become required when a later milestone activates them.
-
-## Flagged ambiguities
-
-- "Stateless system" was previously used to mean the entire product. Resolved: only the **Agents** are stateless; the **Harness** and **Ledger** hold state.
 - **Harness** is the preferred term. Runner remains acceptable when referring specifically to the loop.
 - Glossary compliance checks only domain terms that are being introduced as project-specific concepts; ordinary English words are left undefined.
 - Positive framing is a core skill. Negative constraints are expressed as deterministic gates.
@@ -199,33 +156,3 @@ A background or on-change process that continuously looks for inconsistencies be
 - README reflection loop and Handoff presence gate are defined here and recorded as plan entries in PLAN.md. README.md is a derived view; PLAN.md remains the source of truth.
 - Domain-term check is defined here and runs in harness/run_gates.py.
 - Security, quality, and governance checks are defined here and recorded as planned catalog entries in PLAN.md.
-
-**Same-commit source-of-truth check**
-A deterministic check that flags a change introducing a new domain term or planned file when PLAN.md or GLOSSARY.md is not updated in the same change.
-
-**Enterprise guardrail**
-A planned deterministic or operational control that wraps agent behavior for security, reliability, observability, quality, or deployment. Implementation is deferred; open-source tools are preferred.
-
-**File-relationship catalog**
-A data file listing source files and the related targets that are candidates for reflection or review when the source changes. The reflection loop reads this catalog; relationships are not hardcoded in code.
-
-**PR metadata check**
-A deterministic check that flags a pull request title that is generic or a description that is missing a required section from the repository template.
-
-**Templates catalog**
-A data file listing structured templates for planning, execution, review, and operations. The pull request template is active; remaining entries are planned.
-
-**Projected prompt history check**
-A deterministic check that flags a projected agent prompt payload containing raw conversation history keys or text instead of a ledger-projected slice.
-
-**Catalog-backed roadmap**
-A planned shift where open work lives in catalogs with priority scores, and the harness iterates the highest-priority open item. Milestones group related tools, checks, and catalog entries.
-
-**Prioritization**
-Ordering open items by compounding value so high-compound work (gates, catalogs, source of truth) precedes lower-compound work. Simple design-to-data items may be combined in one change.
-
-**Handoff check**
-A deterministic check that flags a handoff document missing a required section or cold-start marker.
-
-**Gate ratchet check**
-A deterministic check in `harness/gates.py` (invoked via `harness/run_gates.py`) that validates a gap-crossing review record when a model crosses a gap beyond current **Deterministic gates**. A valid record captures `gap_description`, `decision` (`promote_to_gate` or `keep_model_only`), an affirmative stateless `rationale`, and when promoting to a gate, `target_gate` and `scope_files` aligned with the gate rollout rule.

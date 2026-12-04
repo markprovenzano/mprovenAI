@@ -2,7 +2,7 @@
 
 Single source of truth for what we build and in what order. Files and directories are created only when a milestone requires them. The **GLOSSARY.md** must be updated in the same commit whenever a new term is introduced or an existing term changes. Architecture changes must be reflected here or in `docs/architecture.md` in the same PR.
 
-Every layer (deterministic gates, models, humans) is assumed fallible. The system must contain mechanisms that actively look for disagreement rather than assume agreement. The system is multi-user and agnostic from the start: personal settings belong only to the user who owns them. Selections (output format, model, harness, skill, coordination layer, etc.) are drawn from a **Choice catalog**. Deterministic rules decide first; when they leave a gap, the decision is recorded so future rules can use it. One harness produces one primary output; multiple required actions are routed to distinct downstream harnesses. A skill-writing step returns the skill text; a later step performs any repository write after review gates pass. Every harness inherits **Core skills**. Negative constraints live in deterministic gates. The harness loop is dynamic in step sequence (driven by Ledger state, rules, and the **Failure catalog**) while remaining bounded: agents stay stateless and the harness remains the single driver. A wider card covering more than one step is allowed when explicitly chosen. Every agent produces a **Handoff**. Deterministic-gates-first is a Harness runtime invariant. Output format is selected dynamically from the Choice catalog according to recipient (human vs model) and model constraints (context size, preferred structure). For Milestone 0 the only hard-bound formats in the catalog are `state_of_union_card` (human turns) and `compact_ledger_delta` (machine/handoff turns); context-tier branching is deferred until a second model exists. Anti-drift enforcement is a set of Deterministic gates drawn from the **Tools catalog**.
+Every layer (deterministic gates, models, humans) is assumed fallible. The system must contain mechanisms that actively look for disagreement rather than assume agreement. The system is multi-user and agnostic from the start: personal settings belong only to the user who owns them. Selections (output format, model, harness, skill, coordination layer, etc.) are drawn from a specific catalog. Deterministic rules decide first; when they leave a gap, the decision is recorded so future rules can use it. One harness produces one primary output; multiple required actions are routed to distinct downstream harnesses. A skill-writing step returns the skill text; a later step performs any repository write after review gates pass. Every harness inherits **Core skills**. Negative constraints live in deterministic gates. The harness loop is dynamic in step sequence (driven by Ledger state, rules, and the **Failure catalog**) while remaining bounded: agents stay stateless and the harness remains the single driver. A wider card covering more than one step is allowed when explicitly chosen. Every agent produces a **Handoff**. Deterministic-gates-first is a Harness runtime invariant. Output format is selected dynamically from the **Formats catalog** according to recipient (human vs model) and model constraints (context size, preferred structure). For Milestone 0 the only hard-bound formats in the catalog are `state_of_union_card` (human turns) and `compact_ledger_delta` (machine/handoff turns); context-tier branching is deferred until a second model exists. Anti-drift enforcement is a set of Deterministic gates drawn from the **Tools catalog**.
 
 ## Active Roadmap
 
@@ -11,11 +11,13 @@ Historical Milestones 0 through 3 (Foundations, Deterministic Ledger, Context Pr
 ### Milestone 4 — PLAN.md Retirement + Catalog-Backed Roadmap (Current)
 - Close out the historical chronological log in this file.
 - Shift all remaining open work, checks, and tools into structured entries in the Plan catalog and **Tools catalog**.
-- Standardize metadata schemas for `skills/*.md`, `catalogs/tools.json`, and `catalogs/choice.json`.
+- Standardize metadata schemas for `skills/*.md` and `catalogs/tools.json`.
 - Approve `docs/adr/0001-deterministic-six-step-harness.md` via the **ADR human gate**.
 
 ### Milestone 5 — Intentional Skill/Tool Selector & Dynamic Routing (Next)
-- Introduce a dedicated `catalogs/models.json` to replace generic model choices in `choice.json`, tracking `usage_reset_interval` alongside context/cost rules.
+- Deconstruct the monolithic choice catalog into strict `formats.json` and `harnesses.json` catalogs.
+- Introduce a dedicated `catalogs/models.json` that defines static cost and rate-limit policies (`reset_interval`, `limit_thresholds`).
+- Expand `ledger/schema.json` to track active telemetry and "usage remaining" to preserve the "state only in Ledger" invariant.
 - Introduce an `agents/` directory for discrete role-based personas that pair with specific step skills.
 - Update `harness/skills.py` to select step **Skill** contracts by matching metadata tags/triggers instead of a static dictionary.
 - Implement a live, catalog-driven Step 4 handler (supporting local 5090/Qwen + LiteLLM cloud fallback routing) injected behind existing step 3/5 deterministic gates.
@@ -64,8 +66,9 @@ Starter entries (first open items):
 
 Selectable options, rules, and relationships live as JSON data files under `catalogs/` (matching `catalogs/meta.json`).
 
-- **Choice catalog**: Output formats, harnesses, environments, coordination layers.
-- **Models catalog**: Model endpoints with usage tracking parameters (planned for Milestone 5).
+- **Formats catalog**: Allowed output schemas (`state_of_union_card`, `compact_ledger_delta`).
+- **Harnesses catalog**: Execution loop variants (`dev`, `prod`).
+- **Models catalog**: Model endpoints with static usage policies and token costs (planned for Milestone 5).
 - **Tools catalog**: Anti-drift and quality tools.
 - **Failure catalog**: Known failure conditions consulted by gates.
 - **Principles catalog**: Durable design principles.
