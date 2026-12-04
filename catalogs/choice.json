@@ -1,0 +1,21 @@
+{
+  "output_formats": [
+    {
+      "id": "state_of_union_card",
+      "recipient": "human",
+      "hard_bound": true,
+      "milestone": 0
+    },
+    {
+      "id": "compact_ledger_delta",
+      "recipient": "machine",
+      "hard_bound": true,
+      "milestone": 0
+    }
+  ],
+  "models": [],
+  "harnesses": [
+    {"id": "dev", "description": "Development harness"},
+    {"id": "prod", "description": "Production harness"}
+  ]
+}
