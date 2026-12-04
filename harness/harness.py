@@ -17,7 +17,7 @@ from harness.gates import (
 )
 from harness.handlers.init import handle as init_handler
 from harness.skills import load_skill_summary, resolve_step_skills
-from harness.validate import validate_ledger_state, validate_step_decision
+from harness.validate import evaluate_step_decision, validate_ledger_state
 from projection.project import SkillLoader, project_ledger_slice, render_projected_prompt
 
 LEDGER_PATH = Path("ledger/current.json")
@@ -83,23 +83,9 @@ def _build_candidate_ledger(state: Mapping[str, Any], delta: Any) -> dict[str, A
 
 def _check_post_call_gates(delta: Any, new_state: Mapping[str, Any] | None) -> str | None:
     """Validate step decision schema, output gates, and resulting Ledger state."""
-    validation_errors = validate_step_decision(delta)
-    if validation_errors:
-        return f"schema validation failed: {validation_errors}"
-
-    output_text = " ".join(
-        str(delta[field])
-        for field in ("handoff_summary", "next_step")
-        if field in delta and isinstance(delta[field], str)
-    )
-    output_checks = [
-        ("negative framing in output", negative_framing_detector(output_text)),
-        ("stateful drift in output", stateful_drift_detector(output_text)),
-        ("conversation history in output", conversation_history_hits(output_text)),
-    ]
-    for label, hits in output_checks:
-        if hits:
-            return f"{label}: {hits}"
+    decision_outcome = evaluate_step_decision(delta)
+    if decision_outcome["status"] != "valid":
+        return str(decision_outcome["reason"])
 
     if new_state is None:
         return "ledger validation failed: candidate state unavailable"

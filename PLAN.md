@@ -401,9 +401,15 @@ Slice 3A (First Skill Contract + Projection/Harness Wiring + Gate Ratchet Seed, 
 3. `harness/gates.py`, `harness/validate.py`, `harness/harness.py`, `harness/run_gates.py`, `projection/project.py` — wire explicit skill loading into step 2, add `stateful_drift_detector`, projected payload history checks, `validate_ledger_state`, real-artifact `HANDOFF.md`/skill/catalog checks, non-short-circuiting gate execution, and **Gate ratchet check** seed (`gate_ratchet_check`) while preserving the single 6-step loop and keeping `catalogs/choice.json` `"models": []` (updated)
 4. `tests/test_skill_and_gate_seed.py` — unit tests for skill contracts, explicit projection/harness wiring, layer purity, tightened validation/gates, and **Gate ratchet check** (created)
 
-Slice 3B (Pluggable Single-Step Handler Seam, zero-model):
+Slice 3B (Pluggable Single-Step Handler Seam, zero-model, merged on `main` at `a4c0e105a9065571a9495ba268548830343204b2`):
 1. `harness/harness.py` — wire an injectable `StepHandler` callable into step 4 while defaulting to `init_handler` and keeping step 3 pre-call gates, step 5 schema/output/Ledger validation, and `catalogs/choice.json` `"models": []` unchanged (updated)
 2. `tests/test_pluggable_handler.py` — unit tests verifying default `init_handler` fallback, injected handler projected-slice isolation, disk replay and crash safety, step 3 pre-call gating, and step 5 post-call schema/policy gating (created)
+
+Slice 3C (Milestone 3 Closeout: Gate-Ratchet and Step-Decision Helpers, zero-model, active branch `milestone3-closeout-and-ratchet`):
+1. `harness/gates.py` — expose `build_gate_ratchet_record` and `evaluate_gate_ratchet` alongside `gate_ratchet_check`, and enforce conversation-history checks on gate-ratchet rationales (updated)
+2. `harness/validate.py` — expose `build_step_decision`, `check_step_decision_text_gates`, and `evaluate_step_decision` alongside `validate_step_decision` and `validate_ledger_state` (updated)
+3. `harness/handlers/init.py`, `harness/harness.py`, `harness/run_gates.py`, `docs/architecture.md` — delegate step-decision construction, step 5 decision evaluation, and gate-ratchet verification to the clean helper interfaces while keeping the single 6-step loop, pure `projection/` boundary, and `catalogs/choice.json` `"models": []` unchanged (updated)
+4. `tests/test_milestone3_closeout.py` — unit tests covering gate-ratchet record construction/evaluation, step-decision builders/text gates/evaluation, and end-to-end 6-step harness execution (created)
 
 ## Milestone 4 — PLAN.md Retirement + Common Implementation Methods
 
