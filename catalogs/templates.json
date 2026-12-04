@@ -4,85 +4,99 @@
       "id": "rfc",
       "path": "docs/rfcs/0000-template.md",
       "category": "planning",
-      "status": "planned"
+      "status": "planned",
+      "milestone": 2
     },
     {
       "id": "adr",
       "path": "docs/adr/0000-template.md",
       "category": "planning",
-      "status": "planned"
+      "status": "planned",
+      "milestone": 2
     },
     {
       "id": "spike",
       "path": "docs/spikes/0000-template.md",
       "category": "planning",
-      "status": "planned"
+      "status": "planned",
+      "milestone": 2
     },
     {
       "id": "handoff",
       "path": "HANDOFF.md",
       "category": "execution",
-      "status": "planned"
+      "status": "planned",
+      "milestone": 1
     },
     {
       "id": "agent-context",
       "path": "AGENTS.md",
       "category": "execution",
-      "status": "planned"
+      "status": "planned",
+      "milestone": 1
     },
     {
       "id": "feature-issue",
       "path": ".github/ISSUE_TEMPLATE/feature.yml",
       "category": "execution",
-      "status": "planned"
+      "status": "planned",
+      "milestone": 1
     },
     {
       "id": "bug-issue",
       "path": ".github/ISSUE_TEMPLATE/bug.yml",
       "category": "execution",
-      "status": "planned"
+      "status": "planned",
+      "milestone": 1
     },
     {
       "id": "pull-request",
       "path": ".github/pull_request_template.md",
       "category": "review",
-      "status": "active"
+      "status": "active",
+      "milestone": 0
     },
     {
       "id": "release",
       "path": ".github/release.yml",
       "category": "review",
-      "status": "planned"
+      "status": "planned",
+      "milestone": 3
     },
     {
       "id": "deprecation",
       "path": "docs/deprecations/0000-template.md",
       "category": "review",
-      "status": "planned"
+      "status": "planned",
+      "milestone": 3
     },
     {
       "id": "runbook",
       "path": "docs/runbooks/template.md",
       "category": "operations",
-      "status": "planned"
+      "status": "planned",
+      "milestone": 3
     },
     {
       "id": "postmortem",
       "path": "docs/postmortems/YYYY-MM-DD-template.md",
       "category": "operations",
-      "status": "planned"
+      "status": "planned",
+      "milestone": 3
     },
     {
       "id": "threat-model",
       "path": "docs/security/template.md",
       "category": "operations",
-      "status": "planned"
+      "status": "planned",
+      "milestone": 3
     },
     {
       "id": "onboarding",
       "path": "ONBOARDING.md",
       "category": "operations",
-      "status": "planned"
+      "status": "planned",
+      "milestone": 1
     }
   ]
 }
