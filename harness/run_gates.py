@@ -276,6 +276,36 @@ def check_pr_metadata_sample_cases() -> bool:
     return hits_found
 
 
+
+HISTORY_PAYLOAD_KEYS = {"conversation_history", "messages", "transcript", "chat_log"}
+
+
+def projected_prompt_history_check(payload: dict) -> bool:
+    """Return True (hit) when a projected prompt payload carries raw history keys or text."""
+    for key in HISTORY_PAYLOAD_KEYS:
+        if key in payload:
+            return True
+    context = str(payload.get("context", "")) + str(payload.get("system_prompt", ""))
+    return any(marker in context.lower() for marker in ["conversation history", "previous turns", "chat log"])
+
+
+def check_projected_prompt_history_sample_cases() -> bool:
+    """Return True if a projected-prompt history example fails."""
+    clean = {"system_prompt": "Step: init. Phase: INIT.", "context": "ledger slice"}
+    dirty = {"context": "ledger slice", "conversation_history": ["user: hi"]}
+    hits_found = False
+    if projected_prompt_history_check(clean):
+        print("HIT projected_prompt_history_check: clean payload flagged")
+        hits_found = True
+    else:
+        print("PASS projected_prompt_history_check (clean)")
+    if not projected_prompt_history_check(dirty):
+        print("HIT projected_prompt_history_check: dirty payload not flagged")
+        hits_found = True
+    else:
+        print("PASS projected_prompt_history_check (rejects history)")
+    return hits_found
+
 def main() -> int:
     """Run detectors on source-of-truth files and real deltas. Return 0 on pass, 1 on hit."""
     hits_found = False
@@ -294,6 +324,8 @@ def main() -> int:
     if check_same_commit_source_of_truth_sample_cases():
         hits_found = True
     if check_pr_metadata_sample_cases():
+        hits_found = True
+    if check_projected_prompt_history_sample_cases():
         hits_found = True
     return 1 if hits_found else 0
 
