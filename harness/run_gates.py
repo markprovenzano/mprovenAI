@@ -633,21 +633,58 @@ def check_disagreeable_crawl_sample_cases() -> bool:
 REQUIRED_SOURCE_FIELDS = {"source_id", "order", "content"}
 
 
-def multi_source_pipeline_check(payload: dict) -> bool:
-    """Return True (hit) when a multi-source payload lacks required fields or order.
+def load_coordination_layer_ids(path: Path = Path("catalogs/choice.json")) -> set[str]:
+    """Load coordination_layers IDs from the Choice catalog."""
+    if not path.exists():
+        return set()
+    data = json.loads(path.read_text(encoding="utf-8"))
+    layers = data.get("coordination_layers", [])
+    return {entry["id"] for entry in layers if isinstance(entry, dict) and "id" in entry}
 
-    A valid pipeline payload carries source_id, order, and content for each source.
+
+def multi_source_pipeline_check(payload: dict) -> bool:
+    """Return True (hit) when a multi-source payload fails validation.
+
+    Flags missing/empty/non-list sources, missing or invalid source fields,
+    non-contiguous order, or an optional router/routing_layer outside the catalog.
     """
-    sources = payload.get("sources", [])
-    if not sources:
+    sources = payload.get("sources")
+    if not isinstance(sources, list) or not sources:
         return True
+    invalid = False
     for src in sources:
         if not isinstance(src, dict):
-            return True
+            invalid = True
+            break
         if not all(f in src for f in REQUIRED_SOURCE_FIELDS):
-            return True
-    orders = [s.get("order") for s in sources]
-    return orders != list(range(len(sources)))
+            invalid = True
+            break
+        sid = src.get("source_id")
+        content = src.get("content")
+        order = src.get("order")
+        if (
+            not isinstance(sid, str)
+            or not sid.strip()
+            or not isinstance(content, str)
+            or not content.strip()
+            or isinstance(order, bool)
+            or not isinstance(order, int)
+        ):
+            invalid = True
+            break
+    if not invalid:
+        orders = [s["order"] for s in sources]
+        if orders != list(range(len(sources))):
+            invalid = True
+    if not invalid:
+        catalog = load_coordination_layer_ids()
+        for key in ("router", "routing_layer"):
+            if key in payload:
+                val = payload[key]
+                if not isinstance(val, str) or not val.strip() or val not in catalog:
+                    invalid = True
+                    break
+    return invalid
 
 
 def check_multi_source_pipeline_sample_cases() -> bool:
@@ -658,24 +695,52 @@ def check_multi_source_pipeline_sample_cases() -> bool:
             {"source_id": "b", "order": 1, "content": "second"},
         ]
     }
+    clean_router = {
+        "sources": [
+            {"source_id": "a", "order": 0, "content": "first"},
+            {"source_id": "b", "order": 1, "content": "second"},
+        ],
+        "router": next(iter(load_coordination_layer_ids()), ""),
+    }
+    dirty_missing_sources: dict = {}
     dirty_empty: dict = {"sources": []}
-    dirty_missing = {"sources": [{"source_id": "a", "content": "first"}]}
+    dirty_not_list: dict = {"sources": "not-a-list"}
+    dirty_missing_fields = {"sources": [{"source_id": "a", "content": "first"}]}
+    dirty_empty_id = {"sources": [{"source_id": "", "order": 0, "content": "first"}]}
+    dirty_empty_content = {"sources": [{"source_id": "a", "order": 0, "content": ""}]}
+    dirty_bool_order = {"sources": [{"source_id": "a", "order": True, "content": "first"}]}
+    dirty_non_int_order = {"sources": [{"source_id": "a", "order": "0", "content": "first"}]}
     dirty_order = {
         "sources": [
             {"source_id": "a", "order": 1, "content": "first"},
             {"source_id": "b", "order": 0, "content": "second"},
         ]
     }
+    dirty_blank_router = {**clean, "router": ""}
+    dirty_uncataloged = {**clean, "router": "not-in-catalog"}
     hits_found = False
     if multi_source_pipeline_check(clean):
         print("HIT multi_source_pipeline_check: clean payload flagged")
         hits_found = True
     else:
         print("PASS multi_source_pipeline_check (clean)")
+    if multi_source_pipeline_check(clean_router):
+        print("HIT multi_source_pipeline_check: clean router payload flagged")
+        hits_found = True
+    else:
+        print("PASS multi_source_pipeline_check (clean router)")
     cases: list[tuple[str, dict]] = [
+        ("missing sources", dirty_missing_sources),
         ("empty sources", dirty_empty),
-        ("missing fields", dirty_missing),
+        ("sources not list", dirty_not_list),
+        ("missing fields", dirty_missing_fields),
+        ("empty source_id", dirty_empty_id),
+        ("empty content", dirty_empty_content),
+        ("boolean order", dirty_bool_order),
+        ("non-int order", dirty_non_int_order),
         ("unordered", dirty_order),
+        ("blank router", dirty_blank_router),
+        ("uncataloged router", dirty_uncataloged),
     ]
     for label, dirty in cases:
         if not multi_source_pipeline_check(dirty):

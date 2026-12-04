@@ -13,6 +13,10 @@ Whenever pre-commit fails, capture the exact failing hook ID and rule output fro
 - Verified on disk: python -m harness.run_gates passes; pre-commit run --all-files passes.
 - Pending: GitHub Actions on the upcoming PR.
 
+
+## Transition note
+A fresh session in Antigravity or a stopgap Open WebUI (cloud model or local Qwen) continues from the latest main commit on disk. Read PLAN.md, GLOSSARY.md, and HANDOFF.md first. Run python -m harness.run_gates and pre-commit run --all-files before opening a PR.
+
 ## Fresh-session starter
 Start a new conversation with this block:
 
