@@ -72,7 +72,6 @@ Anti-hardcoding gate: a deterministic check flags hardcoded dummy delta literals
 
 
 
-
 ## Prioritization (dynamic)
 
 Open items are ordered by compounding value. High-compound items (deterministic gates, catalogs as data, single source of truth) come before lower-compound items (full model adapters, multi-source pipelines). The disagreeable harness and disagreeable crawl stay in Milestone 0. Simple design-to-data items may be combined in one change. Looking at other repositories for reusable pieces requires a deterministic gate pass before any code is copied.
