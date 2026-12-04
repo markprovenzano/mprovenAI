@@ -345,13 +345,13 @@ This file becomes a short pointer. CI enforces that architecture changes update 
 
 ## Enterprise guardrails (planned / catalog entries only)
 
-These items are recorded as planned catalog entries. Full implementation is deferred. Existing deterministic gates already cover framing, history, drift, and same-commit source-of-truth checks.
+These items are recorded as planned catalog entries. Full implementation is deferred. Open-source tools are preferred where they meet the need. Existing deterministic gates already cover framing, history, drift, and same-commit source-of-truth checks.
 
-- Security and access control: SSO/OIDC, role-based and attribute-based access, centralized secrets with rotation, sandboxed execution, prompt-injection and PII filters, tenant isolation.
-- Reliability and state: state-machine orchestration with checkpointing, hard iteration and token caps, model-agnostic routing with retries and fallbacks, idempotency keys for mutating tools.
-- Observability and auditing: distributed tracing, immutable audit logs, cost and token attribution by tenant and workflow.
-- Quality and governance: schema-enforced contracts at every boundary, human-in-the-loop gates for high-stakes actions, automated evaluation and regression suites.
-- Deployment and operations: containerized horizontal scaling, environment separation, versioned prompts and model routing with rollback.
+- Security and access control: open-source SSO/OIDC (Keycloak or Authentik), RBAC/ABAC permission scoping, open-source secrets with rotation (Infisical or OpenBao), ephemeral sandbox isolation (Docker or gVisor) with network egress and path-traversal controls, prompt-injection and PII filters, and tenant isolation.
+- Reliability and state: open-source checkpointing (Postgres or Redis) for mid-run resume, hard iteration/token/timeout/rate ceilings, open-source routing with retries and fallbacks (LiteLLM), and idempotency keys for state-mutating tool calls.
+- Observability and auditing: open-source distributed tracing (OpenTelemetry + Langfuse or Phoenix), immutable audit logs, and cost/token attribution by tenant, workflow, and agent.
+- Quality and governance: schema-enforced contracts at every boundary, human-in-the-loop gates for high-stakes actions, and open-source evaluation/regression suites for prompt and model promotion.
+- Deployment and operations: containerized horizontal scaling with open-source queues (Celery or Temporal), environment separation, and versioned prompt/routing tables with rollback.
 
 ## Later milestones
 

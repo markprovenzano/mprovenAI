@@ -178,3 +178,9 @@ A background or on-change process that continuously looks for inconsistencies be
 - README reflection loop and Handoff presence gate are defined here and recorded as plan entries in PLAN.md. README.md is a derived view; PLAN.md remains the source of truth.
 - Domain-term check is defined here and runs in harness/run_gates.py.
 - Security, quality, and governance checks are defined here and recorded as planned catalog entries in PLAN.md.
+
+**Same-commit source-of-truth check**
+A deterministic check that flags a change introducing a new domain term or planned file when PLAN.md or GLOSSARY.md is not updated in the same change.
+
+**Enterprise guardrail**
+A planned deterministic or operational control that wraps agent behavior for security, reliability, observability, quality, or deployment. Implementation is deferred; open-source tools are preferred.
