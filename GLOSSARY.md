@@ -184,3 +184,6 @@ A deterministic check that flags a change introducing a new domain term or plann
 
 **Enterprise guardrail**
 A planned deterministic or operational control that wraps agent behavior for security, reliability, observability, quality, or deployment. Implementation is deferred; open-source tools are preferred.
+
+**File-relationship catalog**
+A data file listing source files and the related targets that are candidates for reflection or review when the source changes. The reflection loop reads this catalog; relationships are not hardcoded in code.
