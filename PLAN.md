@@ -387,8 +387,8 @@ Files to create:
 2. `schemas/step_decision.json` — canonical step-decision JSON Schema draft/2020-12 aligned with `schemas/compact_ledger_delta.json` (created)
 3. `harness/validate.py` — deterministic JSON Schema validator wired into step 5 of `harness/harness.py` (created)
 4. `tests/test_projection_and_validation.py` — unit tests for projection purity and step-decision schema validation (created)
-5. `docs/architecture.md`
-6. `docs/adr/` directory + first ADR if the harness decision qualifies
+5. `docs/architecture.md` — concise architecture overview covering the single 6-step loop, stateless agents, disk Ledger, deterministic gates, and catalogs as data (created)
+6. `docs/adr/` directory + `docs/adr/0001-deterministic-six-step-harness.md` — initial candidate ADR marked Proposed awaiting ADR human gate approval (created)
 
 ## Milestone 3 — First Skill + Single-Model Loop + Gate Ratchet Seed
 
