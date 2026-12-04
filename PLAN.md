@@ -275,7 +275,7 @@ See the Plan catalog section above for schema and first open items.
 - [x] Create repository
 - [x] Write teaching **GLOSSARY.md**
 - [x] Write this plan
-- [x] Add CI that fails if a new *domain* term appears in code or docs that is not defined in **GLOSSARY.md**
+- [x] Add CI that flags a new bolded domain term in source-of-truth files that lacks a definition in **GLOSSARY.md** (wider code/doc scanning remains planned)
 - [x] Add CI that fails if any **Agent** prompt contains raw conversation history
 - [x] Add a skill (or CI check) that enforces the single-source-of-truth rule
 - [x] Add a deterministic gate that detects drift between a proposed update and the current source of truth
