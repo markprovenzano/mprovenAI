@@ -45,10 +45,10 @@ Starter entries (first open items):
   acceptance: A deterministic gate flags a proposed update that changes domain language or architecture without a source-of-truth update flag
 - id: m0-file-rel-catalog
   title: Implement file-relationship catalog as data
-  status: open
+  status: complete
   milestone: 0
-  related_files: [PLAN.md, harness/reflect_readme.py]
-  acceptance: Reflection loop consults the catalog instead of a hardcoded pair
+  related_files: [catalogs/file_relationships.json, harness/reflect_readme.py]
+  acceptance: Reflection loop reads the catalog and reflects only when the catalog lists the target
 
 The full checklist below remains the human-readable view until the catalog is the primary store. When the catalog exists as data, the reflection loop reads it.
 
@@ -294,7 +294,7 @@ See the Plan catalog section above for schema and first open items.
 - [x] Record file-relationship catalog as a planned entry
 - [x] Record plan catalog schema and starter entries
 - [x] Record remaining security, quality, and governance checks as planned catalog entries
-- [ ] Implement the file-relationship catalog as data and wire the reflection loop to consult it
+- [x] Implement the file-relationship catalog as data and wire the reflection loop to consult it
 - [ ] Add safeguards for common failure modes
 - [ ] Record Coordination layer as an optional catalog entry
 - [ ] Plan agnostic versions of common tooling

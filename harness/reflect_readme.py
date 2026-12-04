@@ -3,13 +3,24 @@
 Runs outside the main 6-step loop. Triggered on schedule or before merge to main.
 README.md stays a derived summary; PLAN.md remains the single source of truth.
 Milestone names are read from PLAN.md; none are hardcoded.
+File relationships are read from catalogs/file_relationships.json.
 """
 
+import json
 import re
 from pathlib import Path
 
+CATALOG = Path("catalogs/file_relationships.json")
 PLAN = Path("PLAN.md")
 README = Path("README.md")
+
+
+def load_relationships() -> list[dict]:
+    """Load the file-relationship catalog."""
+    if not CATALOG.exists():
+        return []
+    data = json.loads(CATALOG.read_text()) or {}
+    return data.get("relationships", [])
 
 
 def extract_current_status(plan_text: str) -> str:
@@ -53,10 +64,16 @@ See PLAN.md for the full plan, milestones, and source of truth.
 def main() -> None:
     if not PLAN.exists():
         raise SystemExit("PLAN.md not found")
-    plan_text = PLAN.read_text()
-    summary = extract_current_status(plan_text)
-    write_readme(summary)
-    print(f"Wrote README.md: {summary}")
+    relationships = load_relationships()
+    # Use the catalog to decide whether README is a target of PLAN.md.
+    plan_rel = next((r for r in relationships if r.get("source") == "PLAN.md"), None)
+    if plan_rel and "README.md" in plan_rel.get("targets", []):
+        plan_text = PLAN.read_text()
+        summary = extract_current_status(plan_text)
+        write_readme(summary)
+        print(f"Wrote README.md: {summary}")
+    else:
+        print("No README reflection target found in catalog.")
 
 
 if __name__ == "__main__":
