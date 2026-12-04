@@ -1,8 +1,8 @@
-"""Dedicated entry point that reflects PLAN.md milestone status into README.md.
+"""Dedicated entry point that reflects milestone status from a source file into a target.
 
 Runs outside the main 6-step loop. Triggered on schedule or before merge to main.
-README.md stays a derived summary; PLAN.md remains the single source of truth.
-Milestone names are read from PLAN.md; none are hardcoded.
+The target stays a derived summary; the source remains the single source of truth.
+Milestone names are read from the source; none are hardcoded.
 File relationships are read from catalogs/file_relationships.json.
 """
 
@@ -11,8 +11,6 @@ import re
 from pathlib import Path
 
 CATALOG = Path("catalogs/file_relationships.json")
-PLAN = Path("PLAN.md")
-README = Path("README.md")
 
 
 def load_relationships() -> list[dict]:
@@ -24,7 +22,7 @@ def load_relationships() -> list[dict]:
 
 
 def extract_current_status(plan_text: str) -> str:
-    """Pull a short summary of the first incomplete milestone from PLAN.md."""
+    """Pull a short summary of the first incomplete milestone from the source."""
     lines = plan_text.splitlines()
     current_milestone = None
     completed = 0
@@ -44,36 +42,47 @@ def extract_current_status(plan_text: str) -> str:
         if current_milestone and line.startswith("## ") and not line.startswith("## Milestone"):
             break
     if current_milestone is None:
-        return "Plan status available in PLAN.md."
+        return "Plan status available in the source file."
     return f"{current_milestone}: {completed} items complete, {open_items} open."
 
 
-def write_readme(summary: str) -> None:
-    """Write a concise README that points back to PLAN.md."""
+def write_target(target: Path, source_name: str, summary: str) -> None:
+    """Write a concise target that points back to the source."""
     content = f"""# mprovenAI
 
 Stateless multi-agent system for non-technical users.
 
-Current status (derived from PLAN.md): {summary}
+Current status (derived from {source_name}): {summary}
 
-See PLAN.md for the full plan, milestones, and source of truth.
+See {source_name} for the full plan, milestones, and source of truth.
 """
-    README.write_text(content)
+    target.write_text(content)
+
+
+def apply_reflection(source: str, target: str, action: str) -> bool:
+    """Apply a catalog action. Source and target come from the catalog."""
+    if action != "reflect_status":
+        return False
+    source_path = Path(source)
+    if not source_path.exists():
+        raise SystemExit(f"{source} not found")
+    summary = extract_current_status(source_path.read_text())
+    write_target(Path(target), source, summary)
+    print(f"Wrote {target}: {summary}")
+    return True
 
 
 def main() -> None:
-    if not PLAN.exists():
-        raise SystemExit("PLAN.md not found")
     relationships = load_relationships()
-    # Use the catalog to decide whether README is a target of PLAN.md.
-    plan_rel = next((r for r in relationships if r.get("source") == "PLAN.md"), None)
-    if plan_rel and "README.md" in plan_rel.get("targets", []):
-        plan_text = PLAN.read_text()
-        summary = extract_current_status(plan_text)
-        write_readme(summary)
-        print(f"Wrote README.md: {summary}")
-    else:
-        print("No README reflection target found in catalog.")
+    applied = 0
+    for rel in relationships:
+        source = rel.get("source", "")
+        action = rel.get("action", "")
+        for target in rel.get("targets", []):
+            if apply_reflection(source, target, action):
+                applied += 1
+    if applied == 0:
+        print("No reflection targets applied from catalog.")
 
 
 if __name__ == "__main__":
