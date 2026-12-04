@@ -34,6 +34,9 @@ A versioned, isolated contract (usually markdown) that tells an **Agent** how to
 **Handoff**:
 A compact, self-contained document or structured card that an agent produces so a fresh agent can continue the work without conversation history. Every agent produces a handoff as part of its exit conditions. Specific handoff procedures (format, required fields, next skills) live in a catalog and are selected according to the current inputs, outputs, and harness.
 
+**Multi-source pipeline check**:
+A deterministic check in `harness/run_gates.py` that flags a multi-source payload lacking required source fields or a contiguous order sequence. The check returns True on hit and keeps the single 6-step loop unchanged.
+
 **Disagreeable crawl check**:
 A deterministic check in `harness/run_gates.py` that flags a fetched or crawled source input lacking required trust markers (`source_url`, `fetched_at`, `content_hash`). The check returns True on hit and keeps the single 6-step loop unchanged.
 
