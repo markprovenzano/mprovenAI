@@ -72,7 +72,7 @@ Anti-hardcoding gate: a deterministic check flags hardcoded dummy delta literals
 
 ## Templates catalog (planned / data)
 
-A catalog of structured templates lives at catalogs/templates.json. The pull request template is active. Remaining templates are planned entries so the list is not lost to conversation history. Full template files are created when a milestone requires them.
+A catalog of structured templates lives at catalogs/templates.json. The pull request template is active. Remaining templates are planned entries so the list is not lost to conversation history. Full template files are created when a milestone requires them. Each entry carries a milestone.
 
 Categories:
 - Planning and architecture: RFC / technical design doc, ADR, spike / research investigation.
@@ -83,6 +83,7 @@ Categories:
 ## PR metadata standards
 
 A pull request template lives at .github/pull_request_template.md with required sections: Summary, Files Changed, Architecture & Framing Check, and Verified vs. Pending Checks. A deterministic check in harness/run_gates.py flags generic titles and missing required sections.
+
 ## Reflection target lookup (generalized)
 
 The reflection entry point walks every relationship in catalogs/file_relationships.json and applies the listed action. Source and target come from the catalog; the action decides the reflection. The PLAN.md to README.md pair is one catalog entry.
