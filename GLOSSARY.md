@@ -140,7 +140,7 @@ An additional automated review check evaluating logical alignment and test compl
 A schema-validated, minimal payload (JSON or equivalent) presented to a model or human instead of a long open prompt. Used when a deterministic rule or user preference selects it. Output format is chosen from a configurable list rather than a fixed preference.
 
 **Choice catalog**:
-The set of selectable options the system knows about (models, harnesses, skills, output formats, environments, UI elements, password stores, coordination layers, handoff procedures, tools, etc.). Stored as data so new options can be added without code changes. Deterministic rules consult the catalog first; when the rules leave the choice open, a model or human selects and the choice is recorded. Currently described in prose in this glossary and PLAN.md; future entries will carry stable identifiers and optional weights. Preferred format is YAML for human readability with machine parseability. For Milestone 0 the only hard-bound output formats are state_of_union_card and compact_ledger_delta.
+The set of selectable options the system knows about (models, harnesses, skills, output formats, environments, UI elements, password stores, coordination layers, handoff procedures, tools, etc.). Stored as data so new options can be added without code changes. Deterministic rules consult the catalog first; when the rules leave the choice open, a model or human selects and the choice is recorded. Active baseline entries live in `catalogs/choice.json`; future entries will carry stable identifiers and optional weights. Preferred format is JSON (matching `catalogs/meta.json`) for straightforward machine parseability and readability. For Milestone 0 the only hard-bound output formats are state_of_union_card and compact_ledger_delta.
 
 **Failure catalog**:
 A growing list of known failure conditions (drift, hallucination, bloat, model unavailable, infinite loop, etc.) that deterministic gates consult. New failure patterns can be added as data. Currently not yet a separate file; the concept is recorded here so gates can reference it.
@@ -195,7 +195,7 @@ A background or on-change process that continuously looks for inconsistencies be
 - **Harness** is the preferred term. Runner remains acceptable when referring specifically to the loop.
 - Glossary compliance checks only domain terms that are being introduced as project-specific concepts; ordinary English words are left undefined.
 - Positive framing is a core skill. Negative constraints are expressed as deterministic gates.
-- Catalogs currently live as prose in this file and PLAN.md. Future catalogs will be data files (prefer YAML) with stable identifiers.
+- Starter catalogs live as JSON data files under `catalogs/` (matching `catalogs/meta.json`), and remaining planned catalogs move from prose into `catalogs/*.json` with stable identifiers as milestones require them.
 - README reflection loop and Handoff presence gate are defined here and recorded as plan entries in PLAN.md. README.md is a derived view; PLAN.md remains the source of truth.
 - Domain-term check is defined here and runs in harness/run_gates.py.
 - Security, quality, and governance checks are defined here and recorded as planned catalog entries in PLAN.md.

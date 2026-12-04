@@ -56,7 +56,6 @@ The full checklist below remains the human-readable view until the catalog is th
 ## Deferred follow-on items (recorded, not in this PR)
 
 - Wire live harness step deltas into source_of_truth_drift_check and handoff_presence_gate (beyond the current synthetic examples).
-- Implement m0-sot-skill: a same-commit check that a change introducing a domain term or planned file also updates the source of truth.
 - Full enforcement of planned governance, security, lockfile, coverage, and multi-agent catalog items stays deferred.
 
 ## README Reflection Loop and Handoff Presence Gate
@@ -171,6 +170,12 @@ Every harness and agent inherits these by default. They are living markdown file
 7. Compact handoff — `skills/core/compact-handoff.md`
 
 Notes from review: Deterministic-gates-first is a Harness invariant. Core skills live as files under skills/core/ so any harness can load them the same way as subagent skills. Negative-framing detector runs on both projected context and handler output (handoff_summary) before commit. The detector uses word-boundary matching so substrings such as "whenever" stay distinct from the listed term. A shared entry point (`harness/run_gates.py`) runs the negative-framing detector, the stateful_drift_detector, the handoff presence gate, the anti-hardcoding gate, and the domain-term check against source-of-truth files and real deltas for local and CI use.
+
+## Workspace files
+
+- `.gitignore` — ignores local Python bytecode/test caches (`__pycache__/`, `*.py[cod]`, `.pytest_cache/`) and runtime `ledger/current.json` artifacts.
+- `AGENTS.md` — root workspace rule file referencing the seven living files under `skills/core/` in place so new Antigravity conversations load them automatically while keeping the single 6-step loop and layered structure unchanged.
+- Superseded legacy `glossary-skill.md` at the repository root is removed, replaced by `skills/core/glossary-compliance.md` and `domain_term_check` in `harness/run_gates.py`.
 
 ## External review notes (2026-12-03)
 
@@ -316,7 +321,7 @@ Choice catalog as data: catalogs/choice.json holds the hard-bound Milestone 0 ou
 ### Catalog meta-description (starter)
 - Required now: list of entries
 - Later: stable global identifier, optional local weights
-- Preferred file format: YAML
+- Preferred file format: JSON (matching `catalogs/meta.json` and active `catalogs/*.json` files)
 - Plan catalog entries carry id, title, status, milestone, related_files, acceptance
 - File-relationship catalog entries list a file and the related files that must be re-checked when it changes
 
@@ -418,7 +423,7 @@ These items are recorded as planned catalog entries. Full implementation is defe
 - Continual growth of Deterministic gates
 - Injection adapters
 - Optional Coordination layer adapters
-- Data files for all catalogs (prefer YAML)
+- Data files for all catalogs (JSON, matching `catalogs/meta.json`)
 - Full anti-drift and governance suite running in CI
 - Security, supply-chain, test-integrity, branch-hygiene, and deployment-gate checks activated from the catalog
 
