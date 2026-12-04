@@ -61,19 +61,29 @@ See PLAN.md for the full plan, milestones, and source of truth.
     README.write_text(content)
 
 
-def main() -> None:
-    if not PLAN.exists():
-        raise SystemExit("PLAN.md not found")
-    relationships = load_relationships()
-    # Use the catalog to decide whether README is a target of PLAN.md.
-    plan_rel = next((r for r in relationships if r.get("source") == "PLAN.md"), None)
-    if plan_rel and "README.md" in plan_rel.get("targets", []):
-        plan_text = PLAN.read_text()
-        summary = extract_current_status(plan_text)
+def apply_reflection(source: str, target: str, action: str) -> bool:
+    """Apply a catalog action when the source and target match a known reflection."""
+    if action == "reflect_status" and source == "PLAN.md" and target == "README.md":
+        if not PLAN.exists():
+            return False
+        summary = extract_current_status(PLAN.read_text())
         write_readme(summary)
-        print(f"Wrote README.md: {summary}")
-    else:
-        print("No README reflection target found in catalog.")
+        print(f"Wrote {target}: {summary}")
+        return True
+    return False
+
+
+def main() -> None:
+    relationships = load_relationships()
+    applied = 0
+    for rel in relationships:
+        source = rel.get("source", "")
+        action = rel.get("action", "")
+        for target in rel.get("targets", []):
+            if apply_reflection(source, target, action):
+                applied += 1
+    if applied == 0:
+        print("No reflection targets applied from catalog.")
 
 
 if __name__ == "__main__":
