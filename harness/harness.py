@@ -108,6 +108,11 @@ def _check_post_call_gates(delta: Any, new_state: Mapping[str, Any] | None) -> s
     return None
 
 
+def _default_skill_loader(skill_name: str) -> str:
+    """Load and validate a disk skill summary using the default skills directory."""
+    return load_skill_summary(skill_name)
+
+
 def run_step(
     state: dict[str, Any] | None = None,
     step_name: str = "init",
@@ -123,7 +128,7 @@ def run_step(
 
     # Step 2: Project minimal context and validated skill contract via explicit interface
     active_skills = resolve_step_skills(step_name) if skill_names is None else tuple(skill_names)
-    loader = load_skill_summary if skill_loader is None else skill_loader
+    loader: SkillLoader = _default_skill_loader if skill_loader is None else skill_loader
     try:
         projected = project_ledger_slice(
             state,

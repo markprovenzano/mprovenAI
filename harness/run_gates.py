@@ -7,6 +7,7 @@ import json
 import re
 import sys
 import tempfile
+from collections.abc import Callable
 from pathlib import Path
 
 from harness.gates import (
@@ -64,6 +65,7 @@ SKIP_TERMS = {
 }
 
 MAX_DOMAIN_TERM_WORDS = 4
+
 
 def handoff_presence_gate(delta: dict) -> bool:
     """Return True if the delta contains a non-empty handoff_summary."""
@@ -821,9 +823,8 @@ def check_skill_contracts(skills_dir: Path = SKILLS_DIR) -> bool:
 
 def _validate_choice_catalog(data: dict) -> str | None:
     """Return an error string when choice.json violates Milestone 0 structural invariants."""
-    formats = {
-        entry.get("id") for entry in data.get("output_formats", []) if isinstance(entry, dict)
-    }
+    entries = data.get("output_formats", [])
+    formats = {entry.get("id") for entry in entries if isinstance(entry, dict)}
     missing_formats = sorted(set(HARD_BOUND_FORMATS.values()) - formats)
     if missing_formats or not isinstance(data.get("models"), list):
         return f"missing_formats={missing_formats} models_type={type(data.get('models'))}"
@@ -936,7 +937,7 @@ def check_gate_ratchet_sample_cases() -> bool:
 
 def main() -> int:
     """Run detectors on source-of-truth files, skills, catalogs, and real deltas."""
-    checkers = [
+    checkers: list[Callable[[], bool]] = [
         check_source_files,
         check_handoff_delta,
         check_real_handoff_file,
