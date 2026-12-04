@@ -70,6 +70,17 @@ Anti-hardcoding gate: a deterministic check flags hardcoded dummy delta literals
 
 
 
+
+## Tools catalog (data)
+
+A catalog of tools for contracts, checks, observability, and state lives at catalogs/tools.json. ruff and mypy are active. Remaining entries are planned so the list is not lost to conversation history. Open-source and self-hostable options are preferred.
+
+Categories:
+- Contracts: Pydantic, Instructor.
+- Checks: ruff, mypy, Guardrails AI, DeepEval, Ragas.
+- Observability: Langfuse, Arize Phoenix, OpenTelemetry.
+- State: LangGraph, Tenacity.
+
 ## Templates catalog (planned / data)
 
 A catalog of structured templates lives at catalogs/templates.json. The pull request template is active. Remaining templates are planned entries so the list is not lost to conversation history. Full template files are created when a milestone requires them. Each entry carries a milestone.
