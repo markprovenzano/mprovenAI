@@ -17,7 +17,7 @@ def load_relationships() -> list[dict]:
     """Load the file-relationship catalog."""
     if not CATALOG.exists():
         return []
-    data = json.loads(CATALOG.read_text()) or {}
+    data = json.loads(CATALOG.read_text(encoding="utf-8")) or {}
     return data.get("relationships", [])
 
 
@@ -56,7 +56,7 @@ Current status (derived from {source_name}): {summary}
 
 See {source_name} for the full plan, milestones, and source of truth.
 """
-    target.write_text(content)
+    target.write_text(content, encoding="utf-8")
 
 
 def apply_reflection(source: str, target: str, action: str) -> bool:
@@ -66,7 +66,7 @@ def apply_reflection(source: str, target: str, action: str) -> bool:
     source_path = Path(source)
     if not source_path.exists():
         raise SystemExit(f"{source} not found")
-    summary = extract_current_status(source_path.read_text())
+    summary = extract_current_status(source_path.read_text(encoding="utf-8"))
     write_target(Path(target), source, summary)
     print(f"Wrote {target}: {summary}")
     return True

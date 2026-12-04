@@ -67,7 +67,7 @@ def anti_hardcoding_gate(paths: list[Path]) -> list[str]:
     for path in paths:
         if not path.exists():
             continue
-        text = path.read_text()
+        text = path.read_text(encoding="utf-8")
         for frag in DUMMY_FRAGMENTS:
             if re.search(frag, text):
                 hits.append(f"{path}: matched pattern")
@@ -82,13 +82,13 @@ def domain_term_check(paths: list[Path], glossary_path: Path) -> list[str]:
     """
     if not glossary_path.exists():
         return ["GLOSSARY.md missing"]
-    glossary = glossary_path.read_text()
+    glossary = glossary_path.read_text(encoding="utf-8")
     defined = set(re.findall(r"\*\*([^*]+)\*\*", glossary))
     hits = []
     for path in paths:
         if not path.exists() or path == glossary_path:
             continue
-        text = path.read_text()
+        text = path.read_text(encoding="utf-8")
         candidates = set(re.findall(r"\*\*([^*]+)\*\*", text))
         for term in candidates:
             if term in SKIP_TERMS:
@@ -136,7 +136,7 @@ def check_source_files() -> bool:
     for path in SOURCE_FILES:
         if not path.exists():
             continue
-        text = path.read_text()
+        text = path.read_text(encoding="utf-8")
         framing = negative_framing_detector(text)
         drift = stateful_drift_detector(text)
         if framing or drift:

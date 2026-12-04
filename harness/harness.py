@@ -22,12 +22,13 @@ HISTORY_MARKERS = [
 ]
 
 
-def load_state() -> dict[str, Any]:
-    """Reconstruct active state solely from ledger/current.json.
+def load_state(ledger_path: Path | None = None) -> dict[str, Any]:
+    """Reconstruct active state solely from the local Ledger file.
 
     Creates a minimal valid state if the file does not exist.
     """
-    if not LEDGER_PATH.exists():
+    target_path = ledger_path or LEDGER_PATH
+    if not target_path.exists():
         return {
             "phase": "INIT",
             "open_questions": [],
@@ -35,7 +36,7 @@ def load_state() -> dict[str, Any]:
             "attempt_counts": {},
             "audit_log": [],
         }
-    with LEDGER_PATH.open() as f:
+    with target_path.open(encoding="utf-8") as f:
         return json.load(f)
 
 
@@ -50,10 +51,15 @@ def conversation_history_hits(text: str) -> list[str]:
     return [m for m in HISTORY_MARKERS if re.search(m, lower)]
 
 
-def run_step(state: dict[str, Any] | None = None, step_name: str = "init") -> dict[str, Any]:
+def run_step(
+    state: dict[str, Any] | None = None,
+    step_name: str = "init",
+    ledger_path: Path | None = None,
+) -> dict[str, Any]:
     """Execute one micro-step with zero-model stub."""
+    target_path = ledger_path or LEDGER_PATH
     if state is None:
-        state = load_state()
+        state = load_state(target_path)
 
     context = project_context(state, step_name)
 
@@ -84,15 +90,16 @@ def run_step(state: dict[str, Any] | None = None, step_name: str = "init") -> di
     if output_hits:
         return {"status": "blocked", "reason": f"negative framing in output: {output_hits}"}
 
-    # Commit to disk
+    # Commit to disk atomically so crashes mid-write leave the last Ledger intact
     new_state = {
         **state,
         "phase": delta["phase_delta"],
         "artifacts": state.get("artifacts", []) + delta.get("artifacts_added", []),
         "audit_log": state.get("audit_log", []) + [delta],
     }
-    LEDGER_PATH.parent.mkdir(parents=True, exist_ok=True)
-    with LEDGER_PATH.open("w") as f:
-        json.dump(new_state, f, indent=2)
+    target_path.parent.mkdir(parents=True, exist_ok=True)
+    tmp_path = target_path.with_suffix(f"{target_path.suffix}.tmp")
+    tmp_path.write_text(json.dumps(new_state, indent=2), encoding="utf-8")
+    tmp_path.replace(target_path)
 
-    return {"status": "committed", "state": new_state, "delta": delta, "path": str(LEDGER_PATH)}
+    return {"status": "committed", "state": new_state, "delta": delta, "path": str(target_path)}
