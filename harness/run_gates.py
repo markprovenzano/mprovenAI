@@ -309,7 +309,6 @@ def check_projected_prompt_history_sample_cases() -> bool:
     return hits_found
 
 
-
 REQUIRED_HANDOFF_MARKERS = [
     "Current repository state",
     "Checks",
@@ -343,6 +342,7 @@ def check_handoff_sample_cases() -> bool:
     else:
         print("PASS handoff_check (rejects incomplete)")
     return hits_found
+
 
 def main() -> int:
     """Run detectors on source-of-truth files and real deltas. Return 0 on pass, 1 on hit."""
