@@ -342,7 +342,7 @@ Choice catalog as data: catalogs/choice.json holds the hard-bound Milestone 0 ou
 - [x] Record Coordination layer as an optional catalog entry
 - [ ] Plan agnostic versions of common tooling
 - [ ] Record the multi-user agnostic requirement in concrete form
-- [ ] Design output-format selection rules
+- [x] Design output-format selection rules
 - [x] Lock Ledger & state-of-union card schema
 - [x] Build dry-run harness loop
 - [x] Persist Ledger commit to disk

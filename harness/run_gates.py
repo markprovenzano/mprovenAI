@@ -405,6 +405,56 @@ def check_failure_mode_safeguard_sample_cases() -> bool:
     return hits_found
 
 
+# Output-format selection rules from catalogs/choice.json (Milestone 0 hard-bound)
+HARD_BOUND_FORMATS = {
+    "human": "state_of_union_card",
+    "machine": "compact_ledger_delta",
+}
+
+
+def output_format_selection_check(selection: dict) -> bool:
+    """Return True (hit) when an output-format selection violates hard-bound rules.
+
+    Flags a recipient/format mismatch or a missing required format field.
+    """
+    recipient = selection.get("recipient")
+    fmt = selection.get("format")
+    if not recipient or not fmt:
+        return True
+    expected = HARD_BOUND_FORMATS.get(recipient)
+    return expected is None or fmt != expected
+
+
+def check_output_format_selection_sample_cases() -> bool:
+    """Return True if an output-format selection example fails."""
+    clean_human = {"recipient": "human", "format": "state_of_union_card"}
+    clean_machine = {"recipient": "machine", "format": "compact_ledger_delta"}
+    dirty_mismatch = {"recipient": "human", "format": "compact_ledger_delta"}
+    dirty_missing = {"recipient": "machine"}
+    hits_found = False
+    if output_format_selection_check(clean_human):
+        print("HIT output_format_selection_check: clean human flagged")
+        hits_found = True
+    else:
+        print("PASS output_format_selection_check (clean human)")
+    if output_format_selection_check(clean_machine):
+        print("HIT output_format_selection_check: clean machine flagged")
+        hits_found = True
+    else:
+        print("PASS output_format_selection_check (clean machine)")
+    cases: list[tuple[str, dict]] = [
+        ("mismatch", dirty_mismatch),
+        ("missing format", dirty_missing),
+    ]
+    for label, dirty in cases:
+        if not output_format_selection_check(dirty):
+            print(f"HIT output_format_selection_check: dirty {label} not flagged")
+            hits_found = True
+        else:
+            print(f"PASS output_format_selection_check (rejects {label})")
+    return hits_found
+
+
 def main() -> int:
     """Run detectors on source-of-truth files and real deltas. Return 0 on pass, 1 on hit."""
     hits_found = False
@@ -429,6 +479,8 @@ def main() -> int:
     if check_handoff_sample_cases():
         hits_found = True
     if check_failure_mode_safeguard_sample_cases():
+        hits_found = True
+    if check_output_format_selection_sample_cases():
         hits_found = True
     return 1 if hits_found else 0
 
