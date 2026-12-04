@@ -52,6 +52,13 @@ Starter entries (first open items):
 
 The full checklist below remains the human-readable view until the catalog is the primary store. When the catalog exists as data, the reflection loop reads it.
 
+
+## Deferred follow-on items (recorded, not in this PR)
+
+- Wire live harness step deltas into source_of_truth_drift_check and handoff_presence_gate (beyond the current synthetic examples).
+- Implement m0-sot-skill: a same-commit check that a change introducing a domain term or planned file also updates the source of truth.
+- Full enforcement of planned governance, security, lockfile, coverage, and multi-agent catalog items stays deferred.
+
 ## README Reflection Loop and Handoff Presence Gate
 
 README reflection loop: a dedicated entry point outside the main 6-step loop reads current milestone status from `PLAN.md` and writes a concise summary into `README.md` on schedule or before merge to `main`. Milestone names are parsed dynamically from `PLAN.md`; none are hardcoded. `README.md` stays a derived summary of `PLAN.md`, while `PLAN.md` remains the single source of truth. No agent in the main loop updates `README.md`.
