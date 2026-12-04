@@ -9,7 +9,7 @@ File relationships are read from catalogs/file_relationships.yaml.
 import re
 from pathlib import Path
 
-import yaml
+import yaml  # type: ignore[import-untyped]
 
 CATALOG = Path("catalogs/file_relationships.yaml")
 PLAN = Path("PLAN.md")

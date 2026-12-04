@@ -2,7 +2,7 @@
 name = "mprovenAI"
 version = "0.1.0"
 requires-python = ">=3.11"
-dependencies = ["pyyaml", "types-PyYAML"]
+dependencies = ["pyyaml"]
 
 [tool.ruff]
 line-length = 100
