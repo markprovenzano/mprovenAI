@@ -107,6 +107,15 @@ def conversation_history_check(text: str) -> list[str]:
     return hits
 
 
+def source_of_truth_drift_check(delta: dict) -> bool:
+    """Return True (hit) when a proposed update changes domain language or architecture
+    without a matching source-of-truth update flag.
+    """
+    changes_domain = delta.get("new_domain_term") or delta.get("architecture_change")
+    updated = delta.get("source_of_truth_updated")
+    return bool(changes_domain) and not bool(updated)
+
+
 def check_source_files() -> bool:
     """Return True if any source file has framing or drift hits."""
     hits_found = False
@@ -164,21 +173,40 @@ def check_domain_terms() -> bool:
     return False
 
 
-def check_conversation_history_examples() -> bool:
-    """Return True if both clean and dirty examples behave as expected."""
+def check_conversation_history_sample_cases() -> bool:
+    """Return True if a history example fails."""
     clean = "Step: init. Phase: INIT."
     dirty = "Step: init. Phase: INIT. conversation history: user said hello"
-    clean_ok = not conversation_history_check(clean)
-    dirty_ok = bool(conversation_history_check(dirty))
-    if clean_ok:
-        print("PASS conversation_history_check (clean)")
-    else:
+    hits_found = False
+    if conversation_history_check(clean):
         print("HIT conversation_history_check: clean context flagged")
-    if dirty_ok:
-        print("PASS conversation_history_check (rejects history)")
+        hits_found = True
     else:
+        print("PASS conversation_history_check (clean)")
+    if not conversation_history_check(dirty):
         print("HIT conversation_history_check: dirty context not flagged")
-    return clean_ok and dirty_ok
+        hits_found = True
+    else:
+        print("PASS conversation_history_check (rejects history)")
+    return hits_found
+
+
+def check_source_of_truth_drift_sample_cases() -> bool:
+    """Return True if a drift example fails."""
+    clean = {"new_domain_term": True, "source_of_truth_updated": True}
+    dirty = {"architecture_change": True}
+    hits_found = False
+    if source_of_truth_drift_check(clean):
+        print("HIT source_of_truth_drift_check: clean delta flagged")
+        hits_found = True
+    else:
+        print("PASS source_of_truth_drift_check (clean)")
+    if not source_of_truth_drift_check(dirty):
+        print("HIT source_of_truth_drift_check: dirty delta not flagged")
+        hits_found = True
+    else:
+        print("PASS source_of_truth_drift_check (rejects missing update)")
+    return hits_found
 
 
 def main() -> int:
@@ -192,7 +220,9 @@ def main() -> int:
         hits_found = True
     if check_domain_terms():
         hits_found = True
-    if not check_conversation_history_examples():
+    if check_conversation_history_sample_cases():
+        hits_found = True
+    if check_source_of_truth_drift_sample_cases():
         hits_found = True
     return 1 if hits_found else 0
 
