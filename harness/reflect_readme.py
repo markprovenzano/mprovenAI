@@ -6,10 +6,9 @@ Milestone names are read from PLAN.md; none are hardcoded.
 File relationships are read from catalogs/file_relationships.json.
 """
 
+import json
 import re
 from pathlib import Path
-
-import json
 
 CATALOG = Path("catalogs/file_relationships.json")
 PLAN = Path("PLAN.md")
