@@ -178,6 +178,8 @@ Tools and gates live in catalogs and run as Deterministic gates on every commit 
 ### Plan catalog (starter)
 See the Plan catalog section above for schema and first open items.
 
+
+Choice catalog as data: catalogs/choice.json holds the hard-bound Milestone 0 output formats and harness identifiers. Model entries remain empty until a live adapter is added.
 ### Choice catalog (starter)
 - Models: local (GPU), and any selectable model via coordination layer
 - Harnesses: Dev harness, Prod harness
@@ -282,7 +284,7 @@ See the Plan catalog section above for schema and first open items.
 - [x] Document the mechanism for identifying future ADRs and requiring a human gate; CI enforcement stays in Milestone 4
 - [ ] Discuss and design the disagreeable harness
 - [ ] Discuss and design the disagreeable crawl
-- [ ] Design the **Choice catalog** as data
+- [x] Design the **Choice catalog** as data
 - [ ] Design a **Failure catalog** as data
 - [ ] Design a **Principles catalog**
 - [ ] Design a **Secrets catalog** concept
