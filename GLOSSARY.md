@@ -202,3 +202,6 @@ A planned shift where open work lives in catalogs with priority scores, and the 
 
 **Prioritization**
 Ordering open items by compounding value so high-compound work (gates, catalogs, source of truth) precedes lower-compound work. Simple design-to-data items may be combined in one change.
+
+**Handoff check**
+A deterministic check that flags a handoff document missing a required section or cold-start marker.
