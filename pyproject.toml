@@ -21,3 +21,6 @@ min_confidence = 80
 
 [tool.deptry]
 known_first_party = ["mprovenAI"]
+
+[project]
+dependencies = ["pyyaml"]
