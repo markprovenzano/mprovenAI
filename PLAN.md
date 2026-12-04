@@ -367,9 +367,9 @@ Goal: a pure synchronous loop can walk a dummy state from INIT to COMPLETE with 
 
 Files to create (in order):
 1. `ledger/schema.json` — canonical state schema (created)
-2. `harness/harness.py` — microstep harness (created; disk persist done; handoff presence checked before commit)
-3. `harness/handlers/init.py` — dummy handler (created)
-4. `tests/test_replay.py` — crash-recovery test
+2. `harness/harness.py` — microstep harness (created; atomic UTF-8 disk persist done; handoff presence checked before commit)
+3. `harness/handlers/init.py` — dummy handler (created; walks INIT to COMPLETE from Ledger state)
+4. `tests/test_replay.py` — crash-recovery test (created)
 
 Exit condition: harness can be killed at any point and resume from the last committed **Ledger** state on disk. All **Deterministic gates** run before any model is involved. Load state reads only from local ledger/ files.
 

@@ -1,17 +1,18 @@
 # Handoff
 
 ## Current repository state
-- Latest branch: main (at b605cbb Merge pull request #23 from markprovenzano/design-disagreeable-crawl)
-- Latest verified merge: PR #23 merged, design-disagreeable-crawl deleted
+- Latest branch: main (at c14013d Merge pull request #24 from markprovenzano/design-multi-source-pipeline)
+- Latest verified merge: PR #24 merged (`design-multi-source-pipeline`)
 - Completed Milestone 0 slices: domain-term check, history check, source-of-truth drift check, same-commit source-of-truth check, file-relationship catalog, Choice catalog as data (including coordination layers), Tools catalog as data, failure/principles/secrets/meta catalogs, PR template and metadata check, projected-prompt history check, handoff check, failure-mode safeguard check, output-format selection check, multi-user agnostic requirement, agnostic tooling contracts, disagreeable harness design, disagreeable crawl design, multi-source pipeline design.
 - Remaining open Milestone 0 items: none (Milestone 0 foundations complete).
+- Current Milestone 1 slice (`milestone1-crash-recovery-replay`): explicit UTF-8 reads across `harness/run_gates.py`, `harness/harness.py`, and `harness/reflect_readme.py`; atomic Ledger commit and `INIT -> INIT_COMPLETE -> COMPLETE` progression in `harness/handlers/init.py`; crash-recovery replay test suite in `tests/test_replay.py`.
 
 ## Pre-commit symptom-response rule
-Whenever pre-commit fails, capture the exact failing hook ID and rule output from `pre-commit run --all-files` and fix every reported hook issue before pushing. Do not guess the cause from the workflow name alone.
+Whenever pre-commit fails, capture the exact failing hook ID and rule output from `pre-commit run --all-files` and fix every reported hook issue before pushing. Base fixes directly on the captured hook output rather than guessing from the workflow name alone.
 
 ## Checks
-- Verified on disk: python -m harness.run_gates passes; pre-commit run --all-files passes.
-- Pending: GitHub Actions on the upcoming PR.
+- Verified on disk: `python -m harness.run_gates` (with both default UTF-8 and `-X utf8=0` cp1252 mode) passes; `python -m unittest discover -s tests -v` passes; `handoff_check` on `HANDOFF.md` passes.
+- Pending: GitHub Actions (`negative-framing`, `readme-reflection`, and `pre-commit` with `ruff`, `ruff-format`, `mypy`, `vulture`, `deptry`) on the upcoming PR, as `ruff`, `mypy`, and `pre-commit` are unavailable locally in this environment.
 
 
 ## Transition note
