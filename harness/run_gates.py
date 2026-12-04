@@ -107,7 +107,23 @@ def conversation_history_check(text: str) -> list[str]:
     return hits
 
 
-def main() -> int:
+
+def check_conversation_history_examples() -> bool:
+    """Return True if both clean and dirty examples behave as expected."""
+    clean = "Step: init. Phase: INIT."
+    dirty = "Step: init. Phase: INIT. conversation history: user said hello"
+    clean_ok = not conversation_history_check(clean)
+    dirty_ok = bool(conversation_history_check(dirty))
+    if clean_ok:
+        print("PASS conversation_history_check (clean)")
+    else:
+        print("HIT conversation_history_check: clean context flagged")
+    if dirty_ok:
+        print("PASS conversation_history_check (rejects history)")
+    else:
+        print("HIT conversation_history_check: dirty context not flagged")
+    return clean_ok and dirty_ok
+\ndef main() -> int:
     """Run detectors on source-of-truth files and real deltas. Return 0 on pass, 1 on hit."""
     hits_found = False
     for path in SOURCE_FILES:
@@ -151,19 +167,8 @@ def main() -> int:
     else:
         print("PASS domain_term_check")
 
-    # Conversation-history check on a clean projection and a dirty one.
-    clean = "Step: init. Phase: INIT."
-    dirty = "Step: init. Phase: INIT. conversation history: user said hello"
-    if conversation_history_check(clean):
-        print("HIT conversation_history_check: clean context flagged")
+    if not check_conversation_history_examples():
         hits_found = True
-    else:
-        print("PASS conversation_history_check (clean)")
-    if not conversation_history_check(dirty):
-        print("HIT conversation_history_check: dirty context not flagged")
-        hits_found = True
-    else:
-        print("PASS conversation_history_check (rejects history)")
 
     return 1 if hits_found else 0
 
