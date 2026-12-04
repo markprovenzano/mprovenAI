@@ -284,9 +284,7 @@ def projected_prompt_history_check(payload: dict) -> bool:
     for key in HISTORY_PAYLOAD_KEYS:
         if key in payload:
             return True
-    context = " ".join(
-        [str(payload.get("context", "")), str(payload.get("system_prompt", ""))]
-    )
+    context = " ".join([str(payload.get("context", "")), str(payload.get("system_prompt", ""))])
     return any(
         marker in context.lower()
         for marker in ["conversation history", "previous turns", "chat log"]
