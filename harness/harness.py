@@ -1,7 +1,7 @@
 """Dry-run microstep harness.
 
-Load state → project minimal context → run deterministic gates →
-no-op model stub → validate → commit to disk.
+Load state -> project minimal context -> run deterministic gates ->
+no-op model stub -> validate -> commit to disk.
 """
 
 import json
@@ -9,8 +9,10 @@ import re
 from pathlib import Path
 from typing import Any
 
-from harness.gates import negative_framing_detector, structural_validator
+from harness.gates import negative_framing_detector
 from harness.handlers.init import handle as init_handler
+from harness.validate import validate_step_decision
+from projection.project import project_ledger_slice, render_projected_prompt
 
 LEDGER_PATH = Path("ledger/current.json")
 
@@ -25,7 +27,7 @@ HISTORY_MARKERS = [
 def load_state(ledger_path: Path | None = None) -> dict[str, Any]:
     """Reconstruct active state solely from the local Ledger file.
 
-    Creates a minimal valid state if the file does not exist.
+    Creates a minimal valid state when the file is absent on disk.
     """
     target_path = ledger_path or LEDGER_PATH
     if not target_path.exists():
@@ -38,11 +40,6 @@ def load_state(ledger_path: Path | None = None) -> dict[str, Any]:
         }
     with target_path.open(encoding="utf-8") as f:
         return json.load(f)
-
-
-def project_context(state: dict[str, Any], step_name: str) -> str:
-    """Minimal context projection. No conversation history."""
-    return f"Step: {step_name}. Phase: {state.get('phase', 'unknown')}."
 
 
 def conversation_history_hits(text: str) -> list[str]:
@@ -61,9 +58,11 @@ def run_step(
     if state is None:
         state = load_state(target_path)
 
-    context = project_context(state, step_name)
+    # Step 2: Project minimal context from the Ledger state
+    projected = project_ledger_slice(state, step_name)
+    context = render_projected_prompt(projected)
 
-    # Deterministic gates first (on projected context)
+    # Step 3: Deterministic gates first (on projected context)
     history_hits = conversation_history_hits(context)
     if history_hits:
         return {"status": "blocked", "reason": f"conversation history in context: {history_hits}"}
@@ -72,25 +71,20 @@ def run_step(
     if framing_hits:
         return {"status": "blocked", "reason": f"negative framing in context: {framing_hits}"}
 
-    # No-op model stub (narrow contract: projected slice only)
-    delta = init_handler({"phase": state.get("phase")})
+    # Step 4: No-op model stub (narrow contract: projected slice only)
+    delta = init_handler(projected["ledger_slice"])
 
-    # Structural validation against compact_ledger_delta
-    missing = structural_validator(delta, ["phase_delta", "artifacts_added", "handoff_summary"])
-    if missing:
-        return {"status": "blocked", "reason": f"missing fields: {missing}"}
+    # Step 5: Deterministic schema validation and positive-framing check before commit
+    validation_errors = validate_step_decision(delta)
+    if validation_errors:
+        return {"status": "blocked", "reason": f"schema validation failed: {validation_errors}"}
 
-    # Handoff presence
-    summary = delta.get("handoff_summary", "")
-    if not summary or not str(summary).strip():
-        return {"status": "blocked", "reason": "missing or empty handoff_summary"}
-
-    # Negative-framing detector also runs on handler output before commit
+    summary = str(delta["handoff_summary"])
     output_hits = negative_framing_detector(summary)
     if output_hits:
         return {"status": "blocked", "reason": f"negative framing in output: {output_hits}"}
 
-    # Commit to disk atomically so crashes mid-write leave the last Ledger intact
+    # Step 6: Commit to disk atomically so crashes mid-write leave the last Ledger intact
     new_state = {
         **state,
         "phase": delta["phase_delta"],

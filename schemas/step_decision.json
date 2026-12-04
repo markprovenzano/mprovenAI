@@ -1,0 +1,32 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Step Decision",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["phase_delta", "artifacts_added", "handoff_summary"],
+  "properties": {
+    "phase_delta": {
+      "type": "string",
+      "minLength": 1
+    },
+    "artifacts_added": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "minLength": 1
+      }
+    },
+    "handoff_summary": {
+      "type": "string",
+      "minLength": 1
+    },
+    "decision_status": {
+      "type": "string",
+      "enum": ["proceed", "blocked", "complete"]
+    },
+    "next_step": {
+      "type": "string",
+      "minLength": 1
+    }
+  }
+}

@@ -20,5 +20,5 @@ reportMissingImports = true
 min_confidence = 80
 
 [tool.deptry]
-known_first_party = ["mprovenAI"]
+known_first_party = ["mprovenAI", "harness", "projection"]
 
