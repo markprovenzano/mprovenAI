@@ -107,6 +107,63 @@ def conversation_history_check(text: str) -> list[str]:
     return hits
 
 
+def check_source_files() -> bool:
+    """Return True if any source file has framing or drift hits."""
+    hits_found = False
+    for path in SOURCE_FILES:
+        if not path.exists():
+            continue
+        text = path.read_text()
+        framing = negative_framing_detector(text)
+        drift = stateful_drift_detector(text)
+        if framing or drift:
+            print(f"HIT {path}: framing={framing} drift={drift}")
+            hits_found = True
+        else:
+            print(f"PASS {path}")
+    return hits_found
+
+
+def check_handoff_delta() -> bool:
+    """Return True if the real or empty delta fails the handoff presence gate."""
+    hits_found = False
+    result = run_step()
+    delta = result.get("delta", {})
+    if handoff_presence_gate(delta):
+        print("PASS handoff_presence_gate (real delta)")
+    else:
+        print(f"HIT handoff_presence_gate: delta={delta}")
+        hits_found = True
+
+    empty_delta = {"handoff_summary": ""}
+    if handoff_presence_gate(empty_delta):
+        print("HIT handoff_presence_gate: empty summary accepted")
+        hits_found = True
+    else:
+        print("PASS handoff_presence_gate (rejects empty)")
+    return hits_found
+
+
+def check_anti_hardcoding() -> bool:
+    """Return True if anti-hardcoding hits are found."""
+    hardcode_hits = anti_hardcoding_gate(HARNESS_FILES)
+    if hardcode_hits:
+        print(f"HIT anti_hardcoding_gate: {hardcode_hits}")
+        return True
+    print("PASS anti_hardcoding_gate")
+    return False
+
+
+def check_domain_terms() -> bool:
+    """Return True if domain-term hits are found."""
+    domain_hits = domain_term_check(SOURCE_FILES, Path("GLOSSARY.md"))
+    if domain_hits:
+        print(f"HIT domain_term_check: {domain_hits}")
+        return True
+    print("PASS domain_term_check")
+    return False
+
+
 def check_conversation_history_examples() -> bool:
     """Return True if both clean and dirty examples behave as expected."""
     clean = "Step: init. Phase: INIT."
@@ -127,50 +184,16 @@ def check_conversation_history_examples() -> bool:
 def main() -> int:
     """Run detectors on source-of-truth files and real deltas. Return 0 on pass, 1 on hit."""
     hits_found = False
-    for path in SOURCE_FILES:
-        if not path.exists():
-            continue
-        text = path.read_text()
-        framing = negative_framing_detector(text)
-        drift = stateful_drift_detector(text)
-        if framing or drift:
-            print(f"HIT {path}: framing={framing} drift={drift}")
-            hits_found = True
-        else:
-            print(f"PASS {path}")
-
-    result = run_step()
-    delta = result.get("delta", {})
-    if handoff_presence_gate(delta):
-        print("PASS handoff_presence_gate (real delta)")
-    else:
-        print(f"HIT handoff_presence_gate: delta={delta}")
+    if check_source_files():
         hits_found = True
-
-    empty_delta = {"handoff_summary": ""}
-    if handoff_presence_gate(empty_delta):
-        print("HIT handoff_presence_gate: empty summary accepted")
+    if check_handoff_delta():
         hits_found = True
-    else:
-        print("PASS handoff_presence_gate (rejects empty)")
-
-    hardcode_hits = anti_hardcoding_gate(HARNESS_FILES)
-    if hardcode_hits:
-        print(f"HIT anti_hardcoding_gate: {hardcode_hits}")
+    if check_anti_hardcoding():
         hits_found = True
-    else:
-        print("PASS anti_hardcoding_gate")
-
-    domain_hits = domain_term_check(SOURCE_FILES, Path("GLOSSARY.md"))
-    if domain_hits:
-        print(f"HIT domain_term_check: {domain_hits}")
+    if check_domain_terms():
         hits_found = True
-    else:
-        print("PASS domain_term_check")
-
     if not check_conversation_history_examples():
         hits_found = True
-
     return 1 if hits_found else 0
 
 
