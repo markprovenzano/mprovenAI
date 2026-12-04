@@ -1,9 +1,11 @@
-"""Deterministic gates for the dry-run harness.
+"""Deterministic gates for the microstep harness.
 
-Negative-framing detector, stateful-drift detector, and structural schema check.
+Negative-framing detector, stateful-drift detector, history checks,
+structural schema check, and gate-ratchet review seed.
 """
 
 import re
+from collections.abc import Mapping
 from typing import Any
 
 NEGATIVE_TERMS = {"do not", "never", "avoid", "don't", "stop", "forbid", "prohibit"}
@@ -19,15 +21,35 @@ STATEFUL_DRIFT_PATTERNS = [
     r"\bas Gemini\b",
 ]
 
+HISTORY_MARKERS = [
+    r"conversation history",
+    r"previous turns",
+    r"chat log",
+    r"prior messages",
+]
+
+HISTORY_PAYLOAD_KEYS = frozenset(
+    {
+        "conversation_history",
+        "messages",
+        "transcript",
+        "chat_log",
+        "chat_history",
+        "previous_turns",
+    }
+)
+
+GATE_RATCHET_DECISIONS = frozenset({"promote_to_gate", "keep_model_only"})
+
 
 def negative_framing_detector(text: str) -> list[str]:
-    """Return matched negative-framing terms. Empty list means pass.
+    """Return matched negative-framing terms in deterministic order. Empty list means pass.
 
-    Uses word boundaries so substrings such as 'whenever' do not match 'never'.
+    Uses word boundaries so substrings such as 'whenever' stay distinct from 'never'.
     """
     lower = text.lower()
     hits = []
-    for term in NEGATIVE_TERMS:
+    for term in sorted(NEGATIVE_TERMS):
         pattern = r"\b" + re.escape(term) + r"\b"
         if re.search(pattern, lower):
             hits.append(term)
@@ -46,6 +68,78 @@ def stateful_drift_detector(text: str) -> list[str]:
     return hits
 
 
+def conversation_history_hits(text: str) -> list[str]:
+    """Return raw conversation-history markers found in text. Empty list means pass."""
+    lower = text.lower()
+    return [marker for marker in HISTORY_MARKERS if re.search(marker, lower)]
+
+
+def projected_payload_history_hits(payload: Mapping[str, Any]) -> list[str]:
+    """Return raw conversation-history keys found at the top level or ledger slice of a payload."""
+    hits = sorted(key for key in payload if key in HISTORY_PAYLOAD_KEYS)
+    ledger_slice = payload.get("ledger_slice")
+    if isinstance(ledger_slice, Mapping):
+        hits.extend(sorted(key for key in ledger_slice if key in HISTORY_PAYLOAD_KEYS))
+    return hits
+
+
 def structural_validator(payload: dict[str, Any], required: list[str]) -> list[str]:
     """Return missing required fields. Empty list means pass."""
     return [field for field in required if field not in payload]
+
+
+def _check_promotion_fields(record: Mapping[str, Any]) -> list[str]:
+    """Verify required rollout fields when a gate-ratchet decision promotes a new gate."""
+    errors: list[str] = []
+    target_gate = record.get("target_gate")
+    if not isinstance(target_gate, str) or not target_gate.strip():
+        errors.append("target_gate: required non-blank string when promoting to gate")
+
+    scope_files = record.get("scope_files")
+    if (
+        not isinstance(scope_files, list)
+        or not scope_files
+        or any(not isinstance(item, str) or not item.strip() for item in scope_files)
+    ):
+        errors.append("scope_files: required non-empty list of file paths when promoting to gate")
+    return errors
+
+
+def _check_rationale(record: Mapping[str, Any]) -> list[str]:
+    """Verify the gate-ratchet rationale is non-blank, affirmative, and stateless."""
+    rationale = record.get("rationale")
+    if not isinstance(rationale, str) or not rationale.strip():
+        return ["rationale: required non-blank string"]
+
+    errors: list[str] = []
+    framing_hits = negative_framing_detector(rationale)
+    if framing_hits:
+        errors.append(f"rationale: negative framing hits {framing_hits}")
+    drift_hits = stateful_drift_detector(rationale)
+    if drift_hits:
+        errors.append(f"rationale: stateful drift hits {drift_hits}")
+    return errors
+
+
+def gate_ratchet_check(record: Any) -> list[str]:
+    """Validate a gate-ratchet review record for a model-crossed gap.
+
+    Returns an empty list when valid, or deterministic error strings on violation.
+    """
+    if not isinstance(record, Mapping):
+        return ["record: expected mapping"]
+
+    errors: list[str] = []
+    gap_description = record.get("gap_description")
+    if not isinstance(gap_description, str) or not gap_description.strip():
+        errors.append("gap_description: required non-blank string")
+
+    decision = record.get("decision")
+    if not isinstance(decision, str) or decision not in GATE_RATCHET_DECISIONS:
+        errors.append(f"decision: expected one of {sorted(GATE_RATCHET_DECISIONS)}")
+
+    errors.extend(_check_rationale(record))
+    if decision == "promote_to_gate":
+        errors.extend(_check_promotion_fields(record))
+
+    return errors

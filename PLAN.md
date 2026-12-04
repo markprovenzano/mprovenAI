@@ -252,6 +252,7 @@ Choice catalog as data: catalogs/choice.json holds the hard-bound Milestone 0 ou
 - domain-term check
 - conversation-history check
 - source-of-truth drift check
+- gate_ratchet_check
 - lockfile check (planned)
 - vulnerability and license check (planned)
 - complexity cap (planned)
@@ -393,6 +394,12 @@ Files to create:
 ## Milestone 3 — First Skill + Single-Model Loop + Gate Ratchet Seed
 
 Goal: one real **Skill** drives a single model through a complete microstep under the **Harness**. When a model is required to cross a gap that no **Deterministic gate** can handle, a second review step decides whether the choice should become a new **Deterministic gate**.
+
+Slice 3A (First Skill Contract + Projection/Harness Wiring + Gate Ratchet Seed, zero-model):
+1. `skills/init-microstep.md` — first versioned step **Skill** contract inheriting all seven **Core skills** and targeting `schemas/step_decision.json` (created)
+2. `harness/skills.py` — deterministic skill contract resolver, validator, and compact projection summary loader (created)
+3. `harness/gates.py`, `harness/validate.py`, `harness/harness.py`, `harness/run_gates.py`, `projection/project.py` — wire explicit skill loading into step 2, add `stateful_drift_detector`, projected payload history checks, `validate_ledger_state`, real-artifact `HANDOFF.md`/skill/catalog checks, non-short-circuiting gate execution, and **Gate ratchet check** seed (`gate_ratchet_check`) while preserving the single 6-step loop and keeping `catalogs/choice.json` `"models": []` (updated)
+4. `tests/test_skill_and_gate_seed.py` — unit tests for skill contracts, explicit projection/harness wiring, layer purity, tightened validation/gates, and **Gate ratchet check** (created)
 
 ## Milestone 4 — PLAN.md Retirement + Common Implementation Methods
 

@@ -45,9 +45,10 @@ def project_ledger_slice(
         "step": step_name,
         "ledger_slice": ledger_slice,
     }
-    if skill_names:
+    normalized_skills = list(dict.fromkeys(name.strip() for name in skill_names if name.strip()))
+    if normalized_skills:
         projected["skills"] = [
-            skill_loader(name) if skill_loader is not None else name for name in skill_names
+            skill_loader(name) if skill_loader is not None else name for name in normalized_skills
         ]
     return projected
 

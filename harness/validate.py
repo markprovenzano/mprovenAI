@@ -1,7 +1,8 @@
-"""Deterministic JSON Schema validation for microstep decision payloads.
+"""Deterministic JSON Schema validation for microstep decisions and Ledger state.
 
 Validates candidate handler outputs against ``schemas/step_decision.json``
-(aligned with ``schemas/compact_ledger_delta.json``) before Ledger commit.
+(aligned with ``schemas/compact_ledger_delta.json``) and validates Ledger state
+against ``ledger/schema.json`` before atomic commit.
 """
 
 import json
@@ -12,6 +13,7 @@ from typing import Any
 from harness.gates import structural_validator
 
 STEP_DECISION_SCHEMA_PATH = Path("schemas/step_decision.json")
+LEDGER_SCHEMA_PATH = Path("ledger/schema.json")
 NON_BLANK_FIELDS: tuple[str, ...] = ("phase_delta", "handoff_summary", "next_step")
 
 
@@ -64,6 +66,13 @@ def _validate_value(field: str, value: Any, prop_schema: Mapping[str, Any]) -> l
         for index, item in enumerate(value):
             errors.extend(_validate_value(f"{field}[{index}]", item, item_schema))
 
+    has_object_rules = any(
+        key in prop_schema for key in ("properties", "required", "additionalProperties")
+    )
+    if isinstance(value, dict) and has_object_rules:
+        nested_errors = validate_payload(value, prop_schema)
+        errors.extend(f"{field}.{err}" for err in nested_errors)
+
     return errors
 
 
@@ -108,4 +117,34 @@ def validate_step_decision(
             value = payload.get(field)
             if isinstance(value, str) and value and not value.strip():
                 errors.append(f"{field}: blank whitespace text")
+        artifacts = payload.get("artifacts_added")
+        if isinstance(artifacts, list):
+            for index, item in enumerate(artifacts):
+                if isinstance(item, str) and item and not item.strip():
+                    errors.append(f"artifacts_added[{index}]: blank whitespace text")
+    return errors
+
+
+def validate_ledger_state(
+    payload: Any,
+    schema_path: Path = LEDGER_SCHEMA_PATH,
+) -> list[str]:
+    """Validate a Ledger state object against ``ledger/schema.json``."""
+    schema = load_schema(schema_path)
+    errors = validate_payload(payload, schema)
+    if not isinstance(payload, dict):
+        return errors
+
+    phase = payload.get("phase")
+    if isinstance(phase, str) and not phase.strip():
+        errors.append("phase: blank whitespace text")
+
+    attempt_counts = payload.get("attempt_counts")
+    if isinstance(attempt_counts, dict):
+        for step_key, count in attempt_counts.items():
+            if not isinstance(step_key, str) or not step_key.strip():
+                errors.append("attempt_counts: blank step key")
+            if not _is_json_integer(count) or count < 0:
+                errors.append(f"attempt_counts[{step_key!r}]: expected non-negative integer")
+
     return errors

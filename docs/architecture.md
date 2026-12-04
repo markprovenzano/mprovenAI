@@ -16,10 +16,10 @@ Authoritative architecture overview for mprovenAI. During Milestones 2 and 3 thi
 `harness/harness.py` drives every microstep through one synchronous 6-step loop covering dry-run handlers, future model calls, PR reviews, WebUI turns, and external inputs:
 
 1. Load state: reconstruct active state solely from the local **Ledger** file (`load_state`).
-2. Project minimal context: build a fresh, whitelisted slice and deterministic prompt via pure **Context projection** (`projection/project.py`), passing only approved **Ledger** fields.
-3. Run pre-call **Deterministic gates**: verify projected context satisfies history-isolation checks (`conversation_history_hits`) and positive-framing checks (`negative_framing_detector`).
+2. Project minimal context: resolve and validate the step **Skill** contract through `harness/skills.py` (starting with `skills/init-microstep.md`) and build a fresh, whitelisted slice and deterministic prompt via pure **Context projection** (`projection/project.py`), passing only approved **Ledger** fields and explicit caller-supplied skill interfaces.
+3. Run pre-call **Deterministic gates**: verify projected payload keys and rendered context satisfy history-isolation checks (`projected_payload_history_hits`, `conversation_history_hits`), positive-framing checks (`negative_framing_detector`), and stateless-drift checks (`stateful_drift_detector`).
 4. Invoke narrow handler or **Stateless agent**: pass only the projected slice (currently the deterministic stub `harness/handlers/init.py`, stepping toward live stateless model invocations in Milestone 3).
-5. Validate proposed delta: check the candidate payload against `schemas/step_decision.json` via `harness/validate.py` (`validate_step_decision`, delegating required-key checks to `harness/gates.py:structural_validator`) and verify positive framing on `handoff_summary`.
+5. Validate proposed delta and next **Ledger** state: check the candidate payload against `schemas/step_decision.json` via `harness/validate.py` (`validate_step_decision`, delegating required-key checks to `harness/gates.py:structural_validator`), verify positive framing, stateless drift, and history isolation on output text, and validate the resulting **Ledger** snapshot against `ledger/schema.json` (`validate_ledger_state`).
 6. Commit atomically to disk: write the updated **Ledger** to a temporary file and replace `ledger/current.json` atomically so mid-step interruptions preserve the last committed state for clean replay.
 
 The **README reflection loop** (`harness/reflect_readme.py`) runs outside the 6-step loop as a dedicated entry point consulting `catalogs/file_relationships.json` to refresh derived status in `README.md`.
@@ -35,8 +35,8 @@ The **README reflection loop** (`harness/reflect_readme.py`) runs outside the 6-
 
 Zero-token checks verify inputs, outputs, and source-of-truth files ahead of any model call or commit:
 
-- Runtime harness checks: `harness/gates.py` (`negative_framing_detector`, `stateful_drift_detector`, `structural_validator`) and `harness/validate.py` (`validate_payload`, `validate_step_decision`).
-- Shared local and CI gate runner: `harness/run_gates.py`, covering framing, drift, **Handoff presence gate**, anti-hardcoding, **Domain-term check**, history checks, source-of-truth drift, **Same-commit source-of-truth check**, **PR metadata check**, **Handoff check**, **Failure-mode safeguard check**, **Output-format selection check**, **Multi-user agnostic check**, **Agnostic tooling check**, **Disagreeable harness check**, **Disagreeable crawl check**, and **Multi-source pipeline check**.
+- Runtime harness checks: `harness/gates.py` (`negative_framing_detector`, `stateful_drift_detector`, `conversation_history_hits`, `projected_payload_history_hits`, `structural_validator`, `gate_ratchet_check`), `harness/skills.py` (`validate_skill_contract`, `validate_skill_contract_file`, `load_skill_summary`), and `harness/validate.py` (`validate_payload`, `validate_step_decision`, `validate_ledger_state`).
+- Shared local and CI gate runner: `harness/run_gates.py`, evaluating all checkers in one pass across `PLAN.md`, `GLOSSARY.md`, `HANDOFF.md`, `docs/architecture.md`, `docs/adr/*.md`, `skills/core/*.md`, `skills/*.md`, and `catalogs/*.json`, covering framing, drift, **Handoff presence gate**, real `HANDOFF.md` **Handoff check**, skill-contract validation, catalog integrity, anti-hardcoding, **Domain-term check**, history checks, source-of-truth drift, **Same-commit source-of-truth check**, **PR metadata check**, **Failure-mode safeguard check**, **Output-format selection check**, **Multi-user agnostic check**, **Agnostic tooling check**, **Disagreeable harness check**, **Disagreeable crawl check**, **Multi-source pipeline check**, and **Gate ratchet check**.
 - Gate rollout rule: each new gate starts scoped to verified targets, and existing source-of-truth files pass before CI requires it.
 
 ## Catalogs as Data

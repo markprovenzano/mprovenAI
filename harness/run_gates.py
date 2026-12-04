@@ -6,20 +6,39 @@ Used by local runs and by GitHub Actions so the same checks run in both places.
 import json
 import re
 import sys
+import tempfile
+from collections.abc import Callable
 from pathlib import Path
 
-from harness.gates import negative_framing_detector, stateful_drift_detector
+from harness.gates import (
+    conversation_history_hits,
+    gate_ratchet_check,
+    negative_framing_detector,
+    stateful_drift_detector,
+)
 from harness.harness import run_step
+from harness.skills import SKILLS_DIR, validate_skill_contract_file
+from harness.validate import validate_ledger_state, validate_step_decision
 
-SOURCE_FILES = [
-    Path("PLAN.md"),
-    Path("GLOSSARY.md"),
-] + list(Path("skills/core").glob("*.md"))
+SOURCE_FILES = (
+    [
+        Path("PLAN.md"),
+        Path("GLOSSARY.md"),
+        Path("HANDOFF.md"),
+        Path("docs/architecture.md"),
+    ]
+    + sorted(Path("docs/adr").glob("*.md"))
+    + sorted(Path("skills/core").glob("*.md"))
+    + sorted(Path("skills").glob("*.md"))
+)
 
 HARNESS_FILES = [
     Path("harness/reflect_readme.py"),
     Path("harness/run_gates.py"),
     Path("harness/harness.py"),
+    Path("harness/gates.py"),
+    Path("harness/validate.py"),
+    Path("harness/skills.py"),
 ]
 
 DUMMY_FRAGMENTS = [
@@ -46,13 +65,6 @@ SKIP_TERMS = {
 }
 
 MAX_DOMAIN_TERM_WORDS = 4
-
-HISTORY_MARKERS = [
-    r"conversation history",
-    r"previous turns",
-    r"chat log",
-    r"prior messages",
-]
 
 
 def handoff_presence_gate(delta: dict) -> bool:
@@ -100,12 +112,7 @@ def domain_term_check(paths: list[Path], glossary_path: Path) -> list[str]:
 
 def conversation_history_check(text: str) -> list[str]:
     """Flag raw conversation-history markers in a projected context or prompt."""
-    hits = []
-    lower = text.lower()
-    for marker in HISTORY_MARKERS:
-        if re.search(marker, lower):
-            hits.append(marker)
-    return hits
+    return conversation_history_hits(text)
 
 
 def source_of_truth_drift_check(delta: dict) -> bool:
@@ -148,14 +155,28 @@ def check_source_files() -> bool:
 
 
 def check_handoff_delta() -> bool:
-    """Return True if the real or empty delta fails the handoff presence gate."""
+    """Return True if the real harness step or empty delta fails deterministic checks."""
     hits_found = False
-    result = run_step()
+    with tempfile.TemporaryDirectory() as tmp_dir:
+        result = run_step(ledger_path=Path(tmp_dir) / "current.json")
     delta = result.get("delta", {})
-    if handoff_presence_gate(delta):
-        print("PASS handoff_presence_gate (real delta)")
+    skills = result.get("skills", [])
+    delta_errors = validate_step_decision(delta)
+    ledger_errors = validate_ledger_state(result.get("state"))
+    if (
+        result.get("status") == "committed"
+        and "init-microstep" in skills
+        and handoff_presence_gate(delta)
+        and not delta_errors
+        and not ledger_errors
+    ):
+        print("PASS handoff_presence_gate (real delta + skill + schema)")
     else:
-        print(f"HIT handoff_presence_gate: delta={delta}")
+        print(
+            "HIT handoff_presence_gate: "
+            f"status={result.get('status')} skills={skills} "
+            f"delta_errors={delta_errors} ledger_errors={ledger_errors}"
+        )
         hits_found = True
 
     empty_delta = {"handoff_summary": ""}
@@ -751,11 +772,177 @@ def check_multi_source_pipeline_sample_cases() -> bool:
     return hits_found
 
 
+def check_real_handoff_file(handoff_path: Path = Path("HANDOFF.md")) -> bool:
+    """Return True when the repository HANDOFF.md file misses required cold-start markers."""
+    if not handoff_path.exists():
+        print(f"HIT real_handoff_check: {handoff_path} missing")
+        return True
+    text = handoff_path.read_text(encoding="utf-8")
+    if handoff_check(text):
+        print(f"HIT real_handoff_check: {handoff_path} missing required markers")
+        return True
+    print(f"PASS real_handoff_check ({handoff_path})")
+    return False
+
+
+def check_skill_contracts(skills_dir: Path = SKILLS_DIR) -> bool:
+    """Return True when any living core or step skill contract fails validation."""
+    hits_found = False
+    core_paths = sorted((skills_dir / "core").glob("*.md"))
+    step_paths = sorted(skills_dir.glob("*.md"))
+    if not core_paths or not step_paths:
+        print("HIT skill_contracts_check: expected core and step skill files")
+        return True
+
+    for path in core_paths:
+        errors = validate_skill_contract_file(
+            path,
+            require_step_metadata=False,
+            skills_dir=skills_dir,
+        )
+        if errors:
+            print(f"HIT skill_contracts_check ({path}): {errors}")
+            hits_found = True
+        else:
+            print(f"PASS skill_contracts_check ({path})")
+
+    for path in step_paths:
+        errors = validate_skill_contract_file(
+            path,
+            require_step_metadata=True,
+            skills_dir=skills_dir,
+        )
+        if errors:
+            print(f"HIT skill_contracts_check ({path}): {errors}")
+            hits_found = True
+        else:
+            print(f"PASS skill_contracts_check ({path})")
+
+    return hits_found
+
+
+def _validate_choice_catalog(data: dict) -> str | None:
+    """Return an error string when choice.json violates Milestone 0 structural invariants."""
+    entries = data.get("output_formats", [])
+    formats = {entry.get("id") for entry in entries if isinstance(entry, dict)}
+    missing_formats = sorted(set(HARD_BOUND_FORMATS.values()) - formats)
+    if missing_formats or not isinstance(data.get("models"), list):
+        return f"missing_formats={missing_formats} models_type={type(data.get('models'))}"
+    return None
+
+
+def check_catalog_integrity(catalogs_dir: Path = Path("catalogs")) -> bool:
+    """Return True when catalog JSON files or Milestone 0 choice invariants fail."""
+    hits_found = False
+    catalog_paths = sorted(catalogs_dir.glob("*.json"))
+    if not catalog_paths:
+        print("HIT catalog_integrity_check: catalogs directory has zero JSON files")
+        return True
+
+    for path in catalog_paths:
+        try:
+            data = json.loads(path.read_text(encoding="utf-8"))
+        except (OSError, json.JSONDecodeError) as exc:
+            print(f"HIT catalog_integrity_check ({path}): {exc}")
+            hits_found = True
+            continue
+        if not isinstance(data, dict):
+            print(f"HIT catalog_integrity_check ({path}): expected JSON object")
+            hits_found = True
+            continue
+        choice_error = _validate_choice_catalog(data) if path.name == "choice.json" else None
+        if choice_error is not None:
+            print(f"HIT catalog_integrity_check ({path}): {choice_error}")
+            hits_found = True
+            continue
+        print(f"PASS catalog_integrity_check ({path})")
+
+    return hits_found
+
+
+def gate_ratchet_review_check(record: dict) -> bool:
+    """Return True (hit) when a gate-ratchet review record fails deterministic validation."""
+    return bool(gate_ratchet_check(record))
+
+
+def check_gate_ratchet_sample_cases() -> bool:
+    """Return True if a gate-ratchet seed example fails."""
+    clean_promote = {
+        "gap_description": "Model chose output format when recipient metadata was absent.",
+        "decision": "promote_to_gate",
+        "rationale": "Deterministic recipient check enforces catalog alignment at zero token cost.",
+        "target_gate": "output_format_selection_check",
+        "scope_files": ["harness/run_gates.py", "tests/test_skill_and_gate_seed.py"],
+    }
+    clean_model_only = {
+        "gap_description": "Model synthesized novel wording for an open architectural question.",
+        "decision": "keep_model_only",
+        "rationale": "Free-form synthesis remains open-ended until a repeatable rule emerges.",
+    }
+    cases: list[tuple[str, dict]] = [
+        (
+            "missing gap description",
+            {"decision": "keep_model_only", "rationale": "Requires open-ended judgment."},
+        ),
+        (
+            "invalid decision",
+            {
+                "gap_description": "Ambiguous step transition.",
+                "decision": "auto_skip",
+                "rationale": "Invalid decision enum.",
+            },
+        ),
+        (
+            "promote missing target gate",
+            {
+                "gap_description": "Repeated formatting drift.",
+                "decision": "promote_to_gate",
+                "rationale": "Deterministic check is viable.",
+                "scope_files": ["harness/run_gates.py"],
+            },
+        ),
+        (
+            "promote missing scope files",
+            {
+                "gap_description": "Repeated formatting drift.",
+                "decision": "promote_to_gate",
+                "rationale": "Deterministic check is viable.",
+                "target_gate": "format_gate",
+            },
+        ),
+        (
+            "negative framing rationale",
+            {
+                "gap_description": "Repeated formatting drift.",
+                "decision": "keep_model_only",
+                "rationale": "Do not promote this yet.",
+            },
+        ),
+    ]
+    hits_found = False
+    for label, clean in (("promote", clean_promote), ("keep model only", clean_model_only)):
+        if gate_ratchet_review_check(clean):
+            print(f"HIT gate_ratchet_review_check: clean {label} flagged")
+            hits_found = True
+        else:
+            print(f"PASS gate_ratchet_review_check (clean {label})")
+    for label, dirty in cases:
+        if not gate_ratchet_review_check(dirty):
+            print(f"HIT gate_ratchet_review_check: dirty {label} not flagged")
+            hits_found = True
+        else:
+            print(f"PASS gate_ratchet_review_check (rejects {label})")
+    return hits_found
+
+
 def main() -> int:
-    """Run detectors on source-of-truth files and real deltas. Return 0 on pass, 1 on hit."""
-    checkers = [
+    """Run detectors on source-of-truth files, skills, catalogs, and real deltas."""
+    checkers: list[Callable[[], bool]] = [
         check_source_files,
         check_handoff_delta,
+        check_real_handoff_file,
+        check_skill_contracts,
+        check_catalog_integrity,
         check_anti_hardcoding,
         check_domain_terms,
         check_conversation_history_sample_cases,
@@ -771,9 +958,10 @@ def main() -> int:
         check_disagreeable_harness_sample_cases,
         check_disagreeable_crawl_sample_cases,
         check_multi_source_pipeline_sample_cases,
+        check_gate_ratchet_sample_cases,
     ]
-    hits_found = any(checker() for checker in checkers)
-    return 1 if hits_found else 0
+    results = [checker() for checker in checkers]
+    return 1 if any(results) else 0
 
 
 if __name__ == "__main__":
