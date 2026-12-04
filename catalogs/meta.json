@@ -1,0 +1,10 @@
+{
+  "required_now": [
+    "list of entries"
+  ],
+  "later": [
+    "stable global identifier",
+    "optional local weights"
+  ],
+  "preferred_format": "json"
+}

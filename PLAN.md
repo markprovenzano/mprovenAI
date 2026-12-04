@@ -72,6 +72,11 @@ Anti-hardcoding gate: a deterministic check flags hardcoded dummy delta literals
 
 
 
+
+## Prioritization (dynamic)
+
+Open items are ordered by compounding value. High-compound items (deterministic gates, catalogs as data, single source of truth) come before lower-compound items (full model adapters, multi-source pipelines). The disagreeable harness and disagreeable crawl stay in Milestone 0. Simple design-to-data items may be combined in one change. Looking at other repositories for reusable pieces requires a deterministic gate pass before any code is copied.
+
 ## Catalog-backed roadmap (planned)
 
 The plan will move from a prose checklist to a catalog of open items. Each item carries a priority score. The harness iterates the highest-priority open item. Milestones group related tools, checks, and catalog entries. Full scoring and the move of all milestones into catalog entries stay in a later slice.
@@ -317,12 +322,12 @@ Choice catalog as data: catalogs/choice.json holds the hard-bound Milestone 0 ou
 - [ ] Discuss and design the disagreeable harness
 - [ ] Discuss and design the disagreeable crawl
 - [x] Design the **Choice catalog** as data
-- [ ] Design a **Failure catalog** as data
-- [ ] Design a **Principles catalog**
-- [ ] Design a **Secrets catalog** concept
+- [x] Design a **Failure catalog** as data
+- [x] Design a **Principles catalog**
+- [x] Design a **Secrets catalog** concept
 - [x] Design a **Tools catalog**
 - [x] Design a **Gates catalog**
-- [ ] Design a **Catalog meta-description**
+- [x] Design a **Catalog meta-description**
 - [ ] Design the multi-source pipeline
 - [x] Materialize Core skills as living files
 - [x] Add negative-framing detector
