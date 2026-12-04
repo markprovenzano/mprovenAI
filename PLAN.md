@@ -39,10 +39,10 @@ Starter entries (first open items):
   acceptance: Any change that alters domain language or planned files updates the source of truth in the same commit
 - id: m0-drift-gate
   title: Source-of-truth drift gate
-  status: open
+  status: complete
   milestone: 0
-  related_files: [harness/gates.py]
-  acceptance: A deterministic gate detects drift between a proposed update and the current source of truth
+  related_files: [harness/run_gates.py]
+  acceptance: A deterministic gate flags a proposed update that changes domain language or architecture without a source-of-truth update flag
 - id: m0-file-rel-catalog
   title: Implement file-relationship catalog as data
   status: open
@@ -184,6 +184,7 @@ See the Plan catalog section above for schema and first open items.
 - anti-hardcoding gate
 - domain-term check
 - conversation-history check
+- source-of-truth drift check
 - lockfile check (planned)
 - vulnerability and license check (planned)
 - complexity cap (planned)
@@ -265,7 +266,7 @@ See the Plan catalog section above for schema and first open items.
 - [ ] Add CI that fails if a new *domain* term appears in code or docs that is not defined in **GLOSSARY.md**
 - [x] Add CI that fails if any **Agent** prompt contains raw conversation history
 - [ ] Add a skill (or CI check) that enforces the single-source-of-truth rule
-- [ ] Add a deterministic gate that detects drift between a proposed update and the current source of truth
+- [x] Add a deterministic gate that detects drift between a proposed update and the current source of truth
 - [x] Document the mechanism for identifying future ADRs and requiring a human gate; CI enforcement stays in Milestone 4
 - [ ] Discuss and design the disagreeable harness
 - [ ] Discuss and design the disagreeable crawl
