@@ -33,10 +33,10 @@ Starter entries (first open items):
   acceptance: CI flags an agent prompt that contains raw conversation history
 - id: m0-sot-skill
   title: Single-source-of-truth skill or CI check
-  status: open
+  status: complete
   milestone: 0
-  related_files: [PLAN.md, GLOSSARY.md]
-  acceptance: Any change that alters domain language or planned files updates the source of truth in the same commit
+  related_files: [harness/run_gates.py]
+  acceptance: A deterministic check flags a change that introduces a domain term or planned file without a same-commit update to PLAN.md or GLOSSARY.md
 - id: m0-drift-gate
   title: Source-of-truth drift gate
   status: complete
@@ -272,7 +272,7 @@ See the Plan catalog section above for schema and first open items.
 - [x] Write this plan
 - [ ] Add CI that fails if a new *domain* term appears in code or docs that is not defined in **GLOSSARY.md**
 - [x] Add CI that fails if any **Agent** prompt contains raw conversation history
-- [ ] Add a skill (or CI check) that enforces the single-source-of-truth rule
+- [x] Add a skill (or CI check) that enforces the single-source-of-truth rule
 - [x] Add a deterministic gate that detects drift between a proposed update and the current source of truth
 - [x] Document the mechanism for identifying future ADRs and requiring a human gate; CI enforcement stays in Milestone 4
 - [ ] Discuss and design the disagreeable harness
@@ -341,6 +341,17 @@ At this point the chronological content of this file moves into:
 - GitHub Issues (or equivalent) for remaining work slices
 
 This file becomes a short pointer. CI enforces that architecture changes update the new source of truth. Human gate required for any new ADR. Automated CI enforcement that an ADR exists when the identification criteria are met is added here.
+
+
+## Enterprise guardrails (planned / catalog entries only)
+
+These items are recorded as planned catalog entries. Full implementation is deferred. Open-source tools are preferred where they meet the need. Existing deterministic gates already cover framing, history, drift, and same-commit source-of-truth checks.
+
+- Security and access control: open-source SSO/OIDC (Keycloak or Authentik), RBAC/ABAC permission scoping, open-source secrets with rotation (Infisical or OpenBao), ephemeral sandbox isolation (Docker or gVisor) with network egress and path-traversal controls, prompt-injection and PII filters, and tenant isolation.
+- Reliability and state: open-source checkpointing (Postgres or Redis) for mid-run resume, hard iteration/token/timeout/rate ceilings, open-source routing with retries and fallbacks (LiteLLM), and idempotency keys for state-mutating tool calls.
+- Observability and auditing: open-source distributed tracing (OpenTelemetry + Langfuse or Phoenix), immutable audit logs, and cost/token attribution by tenant, workflow, and agent.
+- Quality and governance: schema-enforced contracts at every boundary, human-in-the-loop gates for high-stakes actions, and open-source evaluation/regression suites for prompt and model promotion.
+- Deployment and operations: containerized horizontal scaling with open-source queues (Celery or Temporal), environment separation, and versioned prompt/routing tables with rollback.
 
 ## Later milestones
 

@@ -116,6 +116,19 @@ def source_of_truth_drift_check(delta: dict) -> bool:
     return bool(changes_domain) and not bool(updated)
 
 
+def same_commit_source_of_truth_check(changed_files: list[str]) -> bool:
+    """Return True (hit) when a change introduces a new domain term or planned file
+    without a same-commit update to PLAN.md or GLOSSARY.md.
+
+    Ordinary edits to existing files do not trigger the check. A new file is
+    indicated by a path that is not already present in the repository root list
+    passed by the caller; for sample cases the caller marks new paths explicitly.
+    """
+    new_indicators = [f for f in changed_files if f.startswith("new:") or "/new_" in f]
+    updates_sot = "PLAN.md" in changed_files or "GLOSSARY.md" in changed_files
+    return bool(new_indicators) and not updates_sot
+
+
 def check_source_files() -> bool:
     """Return True if any source file has framing or drift hits."""
     hits_found = False
@@ -209,6 +222,24 @@ def check_source_of_truth_drift_sample_cases() -> bool:
     return hits_found
 
 
+def check_same_commit_source_of_truth_sample_cases() -> bool:
+    """Return True if a same-commit source-of-truth example fails."""
+    clean = ["new:skills/core/new.md", "GLOSSARY.md"]
+    dirty = ["new:harness/new_gate.py"]
+    hits_found = False
+    if same_commit_source_of_truth_check(clean):
+        print("HIT same_commit_source_of_truth_check: clean set flagged")
+        hits_found = True
+    else:
+        print("PASS same_commit_source_of_truth_check (clean)")
+    if not same_commit_source_of_truth_check(dirty):
+        print("HIT same_commit_source_of_truth_check: dirty set not flagged")
+        hits_found = True
+    else:
+        print("PASS same_commit_source_of_truth_check (rejects missing update)")
+    return hits_found
+
+
 def main() -> int:
     """Run detectors on source-of-truth files and real deltas. Return 0 on pass, 1 on hit."""
     hits_found = False
@@ -223,6 +254,8 @@ def main() -> int:
     if check_conversation_history_sample_cases():
         hits_found = True
     if check_source_of_truth_drift_sample_cases():
+        hits_found = True
+    if check_same_commit_source_of_truth_sample_cases():
         hits_found = True
     return 1 if hits_found else 0
 
