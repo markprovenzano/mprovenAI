@@ -494,24 +494,30 @@ def check_multi_user_agnostic_sample_cases() -> bool:
 
 
 # Agnostic tooling contracts: selections stay decoupled from concrete implementations
-AGNOSTIC_CONTRACTS = {
-    "lint": {"ruff"},
-    "type_check": {"mypy"},
-    "tracing": {"opentelemetry", "langfuse", "arize-phoenix"},
-    "retry": {"tenacity"},
-}
+
+
+def load_agnostic_contracts(path: Path = Path("catalogs/tools.json")) -> dict[str, set[str]]:
+    """Load agnostic_contracts from the Tools catalog as {contract_id: set(implementations)}."""
+    import json
+
+    if not path.exists():
+        return {}
+    data = json.loads(path.read_text())
+    contracts = data.get("agnostic_contracts", [])
+    return {entry["id"]: set(entry.get("implementations", [])) for entry in contracts if "id" in entry}
 
 
 def agnostic_tooling_check(selection: dict) -> bool:
     """Return True (hit) when a tooling selection uses an unknown contract or implementation.
 
-    A valid selection names a known contract and a listed implementation.
+    A valid selection names a known contract and a listed implementation
+    drawn from the Tools catalog.
     """
     contract = selection.get("contract")
     impl = selection.get("implementation")
     if not contract or not impl:
         return True
-    allowed = AGNOSTIC_CONTRACTS.get(contract)
+    allowed = load_agnostic_contracts().get(contract)
     return allowed is None or impl not in allowed
 
 
