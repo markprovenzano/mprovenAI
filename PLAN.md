@@ -19,11 +19,36 @@ The plan itself is a catalog. An agent reads the catalog and iterates open items
 - acceptance (short)
 
 Starter entries (first open items):
-- id: m0-domain-term-ci, title: Domain-term CI check, status: open, milestone: 0, related_files: [PLAN.md, GLOSSARY.md], acceptance: CI fails when a new domain term appears without a glossary definition
-- id: m0-history-ci, title: Conversation-history CI check, status: open, milestone: 0, related_files: [harness/], acceptance: CI fails when an agent prompt contains raw conversation history
-- id: m0-sot-skill, title: Single-source-of-truth skill or CI check, status: open, milestone: 0, related_files: [PLAN.md, GLOSSARY.md], acceptance: Any change that alters domain language or planned files updates the source of truth in the same commit
-- id: m0-drift-gate, title: Source-of-truth drift gate, status: open, milestone: 0, related_files: [harness/gates.py], acceptance: A deterministic gate detects drift between a proposed update and the current source of truth
-- id: m0-file-rel-catalog, title: Implement file-relationship catalog as data, status: open, milestone: 0, related_files: [PLAN.md, harness/reflect_readme.py], acceptance: Reflection loop consults the catalog instead of a hardcoded pair
+- id: m0-domain-term-ci
+  title: Domain-term CI check
+  status: open
+  milestone: 0
+  related_files: [PLAN.md, GLOSSARY.md]
+  acceptance: CI flags a new bolded domain term that lacks a glossary definition
+- id: m0-history-ci
+  title: Conversation-history CI check
+  status: open
+  milestone: 0
+  related_files: [harness/]
+  acceptance: CI flags an agent prompt that contains raw conversation history
+- id: m0-sot-skill
+  title: Single-source-of-truth skill or CI check
+  status: open
+  milestone: 0
+  related_files: [PLAN.md, GLOSSARY.md]
+  acceptance: Any change that alters domain language or planned files updates the source of truth in the same commit
+- id: m0-drift-gate
+  title: Source-of-truth drift gate
+  status: open
+  milestone: 0
+  related_files: [harness/gates.py]
+  acceptance: A deterministic gate detects drift between a proposed update and the current source of truth
+- id: m0-file-rel-catalog
+  title: Implement file-relationship catalog as data
+  status: open
+  milestone: 0
+  related_files: [PLAN.md, harness/reflect_readme.py]
+  acceptance: Reflection loop consults the catalog instead of a hardcoded pair
 
 The full checklist below remains the human-readable view until the catalog is the primary store. When the catalog exists as data, the reflection loop reads it.
 
@@ -56,8 +81,22 @@ These items are recorded as catalog and plan entries. Full enforcement is deferr
 
 - Supply chain and dependency hygiene: keep deptry in the Tools catalog and record lockfile verification plus dependency vulnerability and license checks as planned catalog entries.
 - Code bloat, drift, and complexity gates: keep vulture and ruff in the Tools catalog and record cyclomatic complexity caps, module boundary checks, and strict type checks as planned catalog entries.
-- Security and secret scanning: record secret scanning with push protection and static security analysis as planned catalog and gate entries for future CI stages.
-- Test integrity and anti-cheating checks: record test coverage thresholds on changed code, protected path review rules for workflows and configurations, and secondary automated review checks as planned catalog entries.
+- Security and secret scanning: record secret scanning with push protection, validity and metadata checks for detected credentials, and static security analysis (SAST) as planned catalog and gate entries for future CI stages.
+- Software composition analysis: record dependency review that flags vulnerable open-source packages and restrictive licenses as a planned catalog entry.
+- Container and infrastructure-as-code scanning: record checks for Dockerfiles, Terraform, and Kubernetes manifests as planned catalog entries.
+- Test integrity and anti-cheating checks: record unit and integration test suites, code coverage thresholds on changed code, end-to-end and smoke tests, and build and artifact verification as planned catalog entries.
+- Protected path review rules: record CODEOWNERS-style approval for workflows, configurations, and core schemas as a planned catalog entry.
+- Branch hygiene and commit rules: record signed commits, up-to-date branch requirement, linear history, conventional commit titles, and linked issue references as planned catalog entries.
+- Deployment environment gates: record manual approval or post-deploy health checks before promotion as a planned catalog entry.
+- Secondary automated review checks: record additional automated review evaluating logical alignment and test completeness as a planned catalog entry.
+
+## Recommended layered structure (enforce from Day 1)
+
+- core/ (Ledger, Harness, Deterministic gates)
+- skills/ (catalog, including skills/core/ for Core skills)
+- projection/ (context projection)
+- adapters/ (optional coordination, secrets, model adapters, future external injection)
+- Imports from adapters stay outside core. Imports from skills into projection stay behind explicit interfaces.
 
 ## Revised Core skills (materialized as living files)
 
@@ -71,7 +110,7 @@ Every harness and agent inherits these by default. They are living markdown file
 6. Surface disagreement — `skills/core/surface-disagreement.md`
 7. Compact handoff — `skills/core/compact-handoff.md`
 
-Notes from review: Deterministic-gates-first is a Harness invariant. Core skills live as files under skills/core/ so any harness can load them the same way as subagent skills. Negative-framing detector runs on both projected context and handler output (handoff_summary) before commit. The detector uses word-boundary matching so substrings such as "whenever" stay distinct from the listed term. A shared entry point (`harness/run_gates.py`) runs the negative-framing detector, the stateful_drift_detector, the handoff presence gate, and the anti-hardcoding gate against source-of-truth files and real deltas for local and CI use.
+Notes from review: Deterministic-gates-first is a Harness invariant. Core skills live as files under skills/core/ so any harness can load them the same way as subagent skills. Negative-framing detector runs on both projected context and handler output (handoff_summary) before commit. The detector uses word-boundary matching so substrings such as "whenever" stay distinct from the listed term. A shared entry point (`harness/run_gates.py`) runs the negative-framing detector, the stateful_drift_detector, the handoff presence gate, the anti-hardcoding gate, and the domain-term check against source-of-truth files and real deltas for local and CI use.
 
 ## External review notes (2026-12-03)
 
@@ -86,6 +125,7 @@ Notes from review: Deterministic-gates-first is a Harness invariant. Core skills
   7. [x] Add README reflection loop (dynamic) and handoff presence gate (real deltas).
   8. [x] Record file-relationship catalog as a planned entry.
   9. [x] Record plan catalog schema and starter entries.
+  10. [x] Record remaining security, quality, and governance checks as planned catalog entries.
 - Single 6-step loop only. README reflection runs outside that loop.
 - Load state remains strictly bound to local ledger/ files.
 
@@ -103,6 +143,7 @@ Notes from review: Deterministic-gates-first is a Harness invariant. Core skills
 10. [x] Add README reflection loop (dynamic) and handoff presence gate (real deltas).
 11. [x] Record file-relationship catalog as a planned entry.
 12. [x] Record plan catalog schema and starter entries.
+13. [x] Record remaining security, quality, and governance checks as planned catalog entries.
 
 Safe boundary: hard-bind only `state_of_union_card` and `compact_ledger_delta` in the Choice catalog for now.
 
@@ -115,10 +156,10 @@ Tools and gates live in catalogs and run as Deterministic gates on every commit 
 - Contract & schema enforcement: pyright (strict) + Pydantic.
 - Complexity & bloat: ruff + radon / xenon (planned).
 - Automated integration: pyproject.toml + .pre-commit-config.yaml + .github/workflows/gates.yml.
-- Negative-framing detector, stateful_drift_detector, handoff presence gate, and anti-hardcoding gate live in the Gates catalog.
+- Negative-framing detector, stateful_drift_detector, handoff presence gate, anti-hardcoding gate, and domain-term check live in the Gates catalog.
 - README reflection runs as a dedicated entry point and parses milestone status dynamically.
 - File-relationship catalog and plan catalog are recorded as planned entries so future targets and open items are data.
-- Supply chain, security/secret, and test-integrity checks are recorded as planned catalog entries.
+- Security, supply-chain, test-integrity, branch-hygiene, and deployment-gate checks are recorded as planned catalog entries.
 
 ## Starter catalogs (human-readable for now)
 
@@ -141,15 +182,25 @@ See the Plan catalog section above for schema and first open items.
 - stateful_drift_detector
 - handoff presence gate
 - anti-hardcoding gate
+- domain-term check
 - lockfile check (planned)
 - vulnerability and license check (planned)
 - complexity cap (planned)
 - module boundary check (planned)
 - strict type check (planned)
 - secret scan (planned)
+- secret validity and metadata check (planned)
 - static security scan (planned)
+- software composition analysis (planned)
+- container and IaC scan (planned)
 - test coverage threshold (planned)
+- unit and integration test suite (planned)
+- end-to-end and smoke test (planned)
+- build and artifact verification (planned)
 - protected path review rule (planned)
+- signed commit check (planned)
+- linear history and PR metadata check (planned)
+- deployment environment gate (planned)
 - secondary automated review (planned)
 - ADR presence check (planned, Milestone 4)
 
@@ -176,6 +227,9 @@ See the Plan catalog section above for schema and first open items.
 - ADR criteria met without a corresponding ADR
 - Hardcoded dummy delta or milestone name in harness code
 - Related file not reviewed after a change
+- Container or IaC misconfiguration
+- Unsigned commit or non-linear history
+- Build or artifact verification failure
 
 ### Principles catalog (starter)
 - Positive framing in outputs; negative constraints in gates
@@ -193,6 +247,7 @@ See the Plan catalog section above for schema and first open items.
 ### Tools catalog (starter)
 - vulture, deptry, import-linter/tach (planned), pyright + Pydantic, ruff, radon/xenon (planned), pre-commit
 - lockfile verification, vulnerability/license auditing, secret scanning, static security analysis, test coverage threshold (all planned)
+- secret validity and metadata checks, software composition analysis, container and IaC scanning, unit/integration/E2E tests, build and artifact verification, signed commits, linear history, deployment environment gates (all planned)
 
 ### Catalog meta-description (starter)
 - Required now: list of entries
@@ -229,6 +284,7 @@ See the Plan catalog section above for schema and first open items.
 - [x] Add README reflection loop (dynamic) and handoff presence gate (real deltas)
 - [x] Record file-relationship catalog as a planned entry
 - [x] Record plan catalog schema and starter entries
+- [x] Record remaining security, quality, and governance checks as planned catalog entries
 - [ ] Implement the file-relationship catalog as data and wire the reflection loop to consult it
 - [ ] Add safeguards for common failure modes
 - [ ] Record Coordination layer as an optional catalog entry
@@ -290,5 +346,6 @@ This file becomes a short pointer. CI enforces that architecture changes update 
 - Optional Coordination layer adapters
 - Data files for all catalogs (prefer YAML)
 - Full anti-drift and governance suite running in CI
+- Security, supply-chain, test-integrity, branch-hygiene, and deployment-gate checks activated from the catalog
 
-All future files must be listed here before they are created (until Milestone 4). Any new domain term must land in **GLOSSARY.md** in the same PR. Agents are stateless; the Ledger on disk is the only durable state. Language stays agnostic and stateless. The plan is a catalog; open items are iterable. README reflection is a dedicated entry point that parses status dynamically. Handoff presence is enforced on real deltas. File relationships will live in a catalog. docs/adr/ stays in Milestone 2; ADR CI enforcement stays in Milestone 4. Gate rollout rule remains in force.
+All future files must be listed here before they are created (until Milestone 4). Any new domain term must land in **GLOSSARY.md** in the same PR. Agents are stateless; the Ledger on disk is the only durable state. Language stays agnostic and stateless. The plan is a catalog; open items are iterable. README reflection is a dedicated entry point that parses status dynamically. Handoff presence is enforced on real deltas. File relationships will live in a catalog. docs/adr/ stays in Milestone 2; ADR CI enforcement stays in Milestone 4. Gate rollout rule remains in force. Security, quality, and governance checks are recorded as planned catalog entries.
