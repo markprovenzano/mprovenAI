@@ -84,5 +84,37 @@
       "status": "planned",
       "note": "agent orchestration option"
     }
+  ],
+  "agnostic_contracts": [
+    {
+      "id": "lint",
+      "description": "Static lint and format",
+      "implementations": [
+        "ruff"
+      ]
+    },
+    {
+      "id": "type_check",
+      "description": "Static type checking",
+      "implementations": [
+        "mypy"
+      ]
+    },
+    {
+      "id": "tracing",
+      "description": "Vendor-neutral tracing",
+      "implementations": [
+        "opentelemetry",
+        "langfuse",
+        "arize-phoenix"
+      ]
+    },
+    {
+      "id": "retry",
+      "description": "Retry and backoff",
+      "implementations": [
+        "tenacity"
+      ]
+    }
   ]
 }
