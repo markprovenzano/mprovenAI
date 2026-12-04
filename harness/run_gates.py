@@ -107,7 +107,6 @@ def conversation_history_check(text: str) -> list[str]:
     return hits
 
 
-
 def check_conversation_history_examples() -> bool:
     """Return True if both clean and dirty examples behave as expected."""
     clean = "Step: init. Phase: INIT."
@@ -123,7 +122,9 @@ def check_conversation_history_examples() -> bool:
     else:
         print("HIT conversation_history_check: dirty context not flagged")
     return clean_ok and dirty_ok
-\ndef main() -> int:
+
+
+def main() -> int:
     """Run detectors on source-of-truth files and real deltas. Return 0 on pass, 1 on hit."""
     hits_found = False
     for path in SOURCE_FILES:
