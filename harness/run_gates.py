@@ -586,6 +586,49 @@ def check_disagreeable_harness_sample_cases() -> bool:
     return hits_found
 
 
+# Disagreeable crawl: deterministic check on fetched/crawled source inputs
+CRAWL_TRUST_MARKERS = {"source_url", "fetched_at", "content_hash"}
+
+
+def disagreeable_crawl_check(payload: dict) -> bool:
+    """Return True (hit) when a crawled source lacks required trust markers.
+
+    A valid crawl payload carries source_url, fetched_at, and content_hash.
+    """
+    has_source = "source" in payload or "url" in payload
+    has_markers = all(m in payload for m in CRAWL_TRUST_MARKERS)
+    return has_source and not has_markers
+
+
+def check_disagreeable_crawl_sample_cases() -> bool:
+    """Return True if a disagreeable-crawl example fails."""
+    clean = {
+        "source": "https://example.com/doc",
+        "source_url": "https://example.com/doc",
+        "fetched_at": "2026-12-04T00:00:00Z",
+        "content_hash": "abc123",
+    }
+    dirty_missing = {"source": "https://example.com/doc"}
+    dirty_partial = {"source": "https://example.com/doc", "source_url": "https://example.com/doc"}
+    hits_found = False
+    if disagreeable_crawl_check(clean):
+        print("HIT disagreeable_crawl_check: clean payload flagged")
+        hits_found = True
+    else:
+        print("PASS disagreeable_crawl_check (clean)")
+    cases: list[tuple[str, dict]] = [
+        ("missing markers", dirty_missing),
+        ("partial markers", dirty_partial),
+    ]
+    for label, dirty in cases:
+        if not disagreeable_crawl_check(dirty):
+            print(f"HIT disagreeable_crawl_check: dirty {label} not flagged")
+            hits_found = True
+        else:
+            print(f"PASS disagreeable_crawl_check (rejects {label})")
+    return hits_found
+
+
 def main() -> int:
     """Run detectors on source-of-truth files and real deltas. Return 0 on pass, 1 on hit."""
     checkers = [
@@ -604,6 +647,7 @@ def main() -> int:
         check_multi_user_agnostic_sample_cases,
         check_agnostic_tooling_sample_cases,
         check_disagreeable_harness_sample_cases,
+        check_disagreeable_crawl_sample_cases,
     ]
     hits_found = any(checker() for checker in checkers)
     return 1 if hits_found else 0

@@ -76,6 +76,10 @@ Anti-hardcoding gate: a deterministic check flags hardcoded dummy delta literals
 
 The disagreeable harness is a deterministic adversarial challenge on candidate outputs or claims. A payload that carries a claim or output must also carry at least one challenge marker (`challenge`, `second_opinion`, or `adversarial_review`). The check lives in `harness/run_gates.py` as `disagreeable_harness_check` and returns True on hit. No new architecture layer is added; the single 6-step loop remains unchanged.
 
+## Disagreeable crawl (design)
+
+The disagreeable crawl is a deterministic check on fetched or crawled source inputs. A payload that carries a source or url must also carry the trust markers `source_url`, `fetched_at`, and `content_hash`. The check lives in `harness/run_gates.py` as `disagreeable_crawl_check` and returns True on hit. No new architecture layer is added; the single 6-step loop remains unchanged.
+
 ## Prioritization (dynamic)
 
 Open items are ordered by compounding value. High-compound items (deterministic gates, catalogs as data, single source of truth) come before lower-compound items (full model adapters, multi-source pipelines). The disagreeable harness and disagreeable crawl stay in Milestone 0. Simple design-to-data items may be combined in one change. Looking at other repositories for reusable pieces requires a deterministic gate pass before any code is copied.
@@ -323,7 +327,7 @@ Choice catalog as data: catalogs/choice.json holds the hard-bound Milestone 0 ou
 - [x] Add a deterministic gate that detects drift between a proposed update and the current source of truth
 - [x] Document the mechanism for identifying future ADRs and requiring a human gate; CI enforcement stays in Milestone 4
 - [x] Discuss and design the disagreeable harness
-- [ ] Discuss and design the disagreeable crawl
+- [x] Discuss and design the disagreeable crawl
 - [x] Design the **Choice catalog** as data
 - [x] Design a **Failure catalog** as data
 - [x] Design a **Principles catalog**
