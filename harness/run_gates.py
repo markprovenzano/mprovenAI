@@ -455,33 +455,62 @@ def check_output_format_selection_sample_cases() -> bool:
     return hits_found
 
 
+# Multi-user agnostic requirement: personal settings stay outside shared core
+PERSONAL_SETTING_KEYS = {"api_key", "password", "user_email", "personal_model", "owner_secret"}
+
+
+def multi_user_agnostic_check(payload: dict) -> bool:
+    """Return True (hit) when a payload embeds a personal setting in shared context.
+
+    A tenant-neutral payload carries an owner identifier and keeps personal keys absent.
+    """
+    if not payload.get("owner"):
+        return True
+    return any(k in payload for k in PERSONAL_SETTING_KEYS)
+
+
+def check_multi_user_agnostic_sample_cases() -> bool:
+    """Return True if a multi-user agnostic example fails."""
+    clean = {"owner": "user-1", "preferred_format": "state_of_union_card"}
+    dirty_no_owner = {"preferred_format": "state_of_union_card"}
+    dirty_personal = {"owner": "user-1", "api_key": "secret"}
+    hits_found = False
+    if multi_user_agnostic_check(clean):
+        print("HIT multi_user_agnostic_check: clean payload flagged")
+        hits_found = True
+    else:
+        print("PASS multi_user_agnostic_check (clean)")
+    cases: list[tuple[str, dict]] = [
+        ("missing owner", dirty_no_owner),
+        ("embedded personal key", dirty_personal),
+    ]
+    for label, dirty in cases:
+        if not multi_user_agnostic_check(dirty):
+            print(f"HIT multi_user_agnostic_check: dirty {label} not flagged")
+            hits_found = True
+        else:
+            print(f"PASS multi_user_agnostic_check (rejects {label})")
+    return hits_found
+
+
 def main() -> int:
     """Run detectors on source-of-truth files and real deltas. Return 0 on pass, 1 on hit."""
-    hits_found = False
-    if check_source_files():
-        hits_found = True
-    if check_handoff_delta():
-        hits_found = True
-    if check_anti_hardcoding():
-        hits_found = True
-    if check_domain_terms():
-        hits_found = True
-    if check_conversation_history_sample_cases():
-        hits_found = True
-    if check_source_of_truth_drift_sample_cases():
-        hits_found = True
-    if check_same_commit_source_of_truth_sample_cases():
-        hits_found = True
-    if check_pr_metadata_sample_cases():
-        hits_found = True
-    if check_projected_prompt_history_sample_cases():
-        hits_found = True
-    if check_handoff_sample_cases():
-        hits_found = True
-    if check_failure_mode_safeguard_sample_cases():
-        hits_found = True
-    if check_output_format_selection_sample_cases():
-        hits_found = True
+    checkers = [
+        check_source_files,
+        check_handoff_delta,
+        check_anti_hardcoding,
+        check_domain_terms,
+        check_conversation_history_sample_cases,
+        check_source_of_truth_drift_sample_cases,
+        check_same_commit_source_of_truth_sample_cases,
+        check_pr_metadata_sample_cases,
+        check_projected_prompt_history_sample_cases,
+        check_handoff_sample_cases,
+        check_failure_mode_safeguard_sample_cases,
+        check_output_format_selection_sample_cases,
+        check_multi_user_agnostic_sample_cases,
+    ]
+    hits_found = any(checker() for checker in checkers)
     return 1 if hits_found else 0
 
 
