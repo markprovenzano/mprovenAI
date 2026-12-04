@@ -34,6 +34,9 @@ A versioned, isolated contract (usually markdown) that tells an **Agent** how to
 **Handoff**:
 A compact, self-contained document or structured card that an agent produces so a fresh agent can continue the work without conversation history. Every agent produces a handoff as part of its exit conditions. Specific handoff procedures (format, required fields, next skills) live in a catalog and are selected according to the current inputs, outputs, and harness.
 
+**Output-format selection check**:
+A deterministic check in `harness/run_gates.py` that validates an output-format selection against the hard-bound Milestone 0 formats in the **Choice catalog**: `state_of_union_card` for a human recipient and `compact_ledger_delta` for a machine recipient. It flags a recipient/format mismatch or a missing required format field.
+
 **Failure-mode safeguard check**:
 A deterministic check in `harness/run_gates.py` that flags common failure-mode risks drawn from the **Failure catalog** (missing handoff summary, source-of-truth mismatch on a domain change, raw conversation-history keys, or negative-framing markers).
 
