@@ -46,6 +46,13 @@ SKIP_TERMS = {
 
 MAX_DOMAIN_TERM_WORDS = 4
 
+HISTORY_MARKERS = [
+    r"conversation history",
+    r"previous turns",
+    r"chat log",
+    r"prior messages",
+]
+
 
 def handoff_presence_gate(delta: dict) -> bool:
     """Return True if the delta contains a non-empty handoff_summary."""
@@ -87,6 +94,16 @@ def domain_term_check(paths: list[Path], glossary_path: Path) -> list[str]:
                 continue
             if term not in defined and len(term.split()) <= MAX_DOMAIN_TERM_WORDS:
                 hits.append(f"{path}: {term}")
+    return hits
+
+
+def conversation_history_check(text: str) -> list[str]:
+    """Flag raw conversation-history markers in a projected context or prompt."""
+    hits = []
+    lower = text.lower()
+    for marker in HISTORY_MARKERS:
+        if re.search(marker, lower):
+            hits.append(marker)
     return hits
 
 
@@ -133,6 +150,20 @@ def main() -> int:
         hits_found = True
     else:
         print("PASS domain_term_check")
+
+    # Conversation-history check on a clean projection and a dirty one.
+    clean = "Step: init. Phase: INIT."
+    dirty = "Step: init. Phase: INIT. conversation history: user said hello"
+    if conversation_history_check(clean):
+        print("HIT conversation_history_check: clean context flagged")
+        hits_found = True
+    else:
+        print("PASS conversation_history_check (clean)")
+    if not conversation_history_check(dirty):
+        print("HIT conversation_history_check: dirty context not flagged")
+        hits_found = True
+    else:
+        print("PASS conversation_history_check (rejects history)")
 
     return 1 if hits_found else 0
 
