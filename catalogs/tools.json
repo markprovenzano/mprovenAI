@@ -71,6 +71,18 @@
       "category": "state",
       "status": "planned",
       "note": "retry and backoff"
+    },
+    {
+      "id": "litellm",
+      "category": "routing",
+      "status": "planned",
+      "note": "routing, retries, and fallbacks"
+    },
+    {
+      "id": "crewai",
+      "category": "orchestration",
+      "status": "planned",
+      "note": "agent orchestration option"
     }
   ]
 }

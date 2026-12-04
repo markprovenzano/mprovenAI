@@ -71,6 +71,11 @@ Anti-hardcoding gate: a deterministic check flags hardcoded dummy delta literals
 
 
 
+
+## Catalog-backed roadmap (planned)
+
+The plan will move from a prose checklist to a catalog of open items. Each item carries a priority score. The harness iterates the highest-priority open item. Milestones group related tools, checks, and catalog entries. Full scoring and the move of all milestones into catalog entries stay in a later slice.
+
 ## Tools catalog (data)
 
 A catalog of tools for contracts, checks, observability, and state lives at catalogs/tools.json. ruff and mypy are active. Remaining entries are planned so the list is not lost to conversation history. Open-source and self-hostable options are preferred.

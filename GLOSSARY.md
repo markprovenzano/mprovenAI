@@ -196,3 +196,6 @@ A data file listing structured templates for planning, execution, review, and op
 
 **Projected prompt history check**
 A deterministic check that flags a projected agent prompt payload containing raw conversation history keys or text instead of a ledger-projected slice.
+
+**Catalog-backed roadmap**
+A planned shift where open work lives in catalogs with priority scores, and the harness iterates the highest-priority open item. Milestones group related tools, checks, and catalog entries.
