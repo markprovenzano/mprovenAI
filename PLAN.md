@@ -68,6 +68,10 @@ Handoff presence gate: a deterministic check in `harness/run_gates.py` and in th
 Anti-hardcoding gate: a deterministic check flags hardcoded dummy delta literals and hardcoded milestone names in harness files.
 
 
+
+## PR metadata standards
+
+A pull request template lives at .github/pull_request_template.md with required sections: Summary, Files Changed, Architecture & Framing Check, and Verified vs. Pending Checks. A deterministic check in harness/run_gates.py flags generic titles and missing required sections.
 ## Reflection target lookup (generalized)
 
 The reflection entry point walks every relationship in catalogs/file_relationships.json and applies the listed action. Source and target come from the catalog; the action decides the reflection. The PLAN.md to README.md pair is one catalog entry.
