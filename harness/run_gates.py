@@ -276,7 +276,6 @@ def check_pr_metadata_sample_cases() -> bool:
     return hits_found
 
 
-
 HISTORY_PAYLOAD_KEYS = {"conversation_history", "messages", "transcript", "chat_log"}
 
 
@@ -286,7 +285,10 @@ def projected_prompt_history_check(payload: dict) -> bool:
         if key in payload:
             return True
     context = str(payload.get("context", "")) + str(payload.get("system_prompt", ""))
-    return any(marker in context.lower() for marker in ["conversation history", "previous turns", "chat log"])
+    return any(
+        marker in context.lower()
+        for marker in ["conversation history", "previous turns", "chat log"]
+    )
 
 
 def check_projected_prompt_history_sample_cases() -> bool:
@@ -305,6 +307,7 @@ def check_projected_prompt_history_sample_cases() -> bool:
     else:
         print("PASS projected_prompt_history_check (rejects history)")
     return hits_found
+
 
 def main() -> int:
     """Run detectors on source-of-truth files and real deltas. Return 0 on pass, 1 on hit."""
