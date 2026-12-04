@@ -548,6 +548,44 @@ def check_agnostic_tooling_sample_cases() -> bool:
     return hits_found
 
 
+# Disagreeable harness: adversarial challenge on candidate outputs or claims
+DISAGREEABLE_MARKERS = {"challenge", "second_opinion", "adversarial_review"}
+
+
+def disagreeable_harness_check(payload: dict) -> bool:
+    """Return True (hit) when a candidate claim lacks an adversarial challenge marker.
+
+    A valid disagreeable-harness payload carries at least one challenge field.
+    """
+    has_marker = any(m in payload for m in DISAGREEABLE_MARKERS)
+    has_claim = "claim" in payload or "output" in payload
+    return has_claim and not has_marker
+
+
+def check_disagreeable_harness_sample_cases() -> bool:
+    """Return True if a disagreeable-harness example fails."""
+    clean = {"claim": "the change is safe", "challenge": "review the edge case"}
+    dirty_no_challenge = {"claim": "the change is safe"}
+    dirty_empty = {"output": "done"}
+    hits_found = False
+    if disagreeable_harness_check(clean):
+        print("HIT disagreeable_harness_check: clean payload flagged")
+        hits_found = True
+    else:
+        print("PASS disagreeable_harness_check (clean)")
+    cases: list[tuple[str, dict]] = [
+        ("missing challenge", dirty_no_challenge),
+        ("empty output", dirty_empty),
+    ]
+    for label, dirty in cases:
+        if not disagreeable_harness_check(dirty):
+            print(f"HIT disagreeable_harness_check: dirty {label} not flagged")
+            hits_found = True
+        else:
+            print(f"PASS disagreeable_harness_check (rejects {label})")
+    return hits_found
+
+
 def main() -> int:
     """Run detectors on source-of-truth files and real deltas. Return 0 on pass, 1 on hit."""
     checkers = [
@@ -565,6 +603,7 @@ def main() -> int:
         check_output_format_selection_sample_cases,
         check_multi_user_agnostic_sample_cases,
         check_agnostic_tooling_sample_cases,
+        check_disagreeable_harness_sample_cases,
     ]
     hits_found = any(checker() for checker in checkers)
     return 1 if hits_found else 0
