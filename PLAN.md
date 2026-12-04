@@ -80,6 +80,10 @@ The disagreeable harness is a deterministic adversarial challenge on candidate o
 
 The disagreeable crawl is a deterministic check on fetched or crawled source inputs. A payload that carries a source or url must also carry the trust markers `source_url`, `fetched_at`, and `content_hash`. The check lives in `harness/run_gates.py` as `disagreeable_crawl_check` and returns True on hit. No new architecture layer is added; the single 6-step loop remains unchanged.
 
+## Multi-source pipeline (design)
+
+The multi-source pipeline is a deterministic check on ordered source inputs. A payload that carries a sources list must include source_id, order, and content for each source, with orders forming a contiguous sequence starting at 0. The check lives in `harness/run_gates.py` as `multi_source_pipeline_check` and returns True on hit. No new architecture layer is added; the single 6-step loop remains unchanged.
+
 ## Prioritization (dynamic)
 
 Open items are ordered by compounding value. High-compound items (deterministic gates, catalogs as data, single source of truth) come before lower-compound items (full model adapters, multi-source pipelines). The disagreeable harness and disagreeable crawl stay in Milestone 0. Simple design-to-data items may be combined in one change. Looking at other repositories for reusable pieces requires a deterministic gate pass before any code is copied.
@@ -335,7 +339,7 @@ Choice catalog as data: catalogs/choice.json holds the hard-bound Milestone 0 ou
 - [x] Design a **Tools catalog**
 - [x] Design a **Gates catalog**
 - [x] Design a **Catalog meta-description**
-- [ ] Design the multi-source pipeline
+- [x] Design the multi-source pipeline
 - [x] Materialize Core skills as living files
 - [x] Add negative-framing detector
 - [x] Add stateful_drift_detector
