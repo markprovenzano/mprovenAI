@@ -30,7 +30,7 @@ Starter entries (first open items):
   status: complete
   milestone: 0
   related_files: [harness/]
-  acceptance: CI flags an agent prompt that contains raw conversation history
+  acceptance: CI flags a projected prompt payload that carries raw conversation history keys or text
 - id: m0-sot-skill
   title: Single-source-of-truth skill or CI check
   status: complete
