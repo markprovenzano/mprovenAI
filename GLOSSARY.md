@@ -34,6 +34,9 @@ A versioned, isolated contract (usually markdown) that tells an **Agent** how to
 **Handoff**:
 A compact, self-contained document or structured card that an agent produces so a fresh agent can continue the work without conversation history. Every agent produces a handoff as part of its exit conditions. Specific handoff procedures (format, required fields, next skills) live in a catalog and are selected according to the current inputs, outputs, and harness.
 
+**Agnostic tooling check**:
+A deterministic check in `harness/run_gates.py` that validates a tooling selection against the language-agnostic contracts recorded in the **Tools catalog**. A valid selection names a known contract and a listed implementation, keeping concrete tools replaceable.
+
 **Multi-user agnostic check**:
 A deterministic check in `harness/run_gates.py` that validates a configuration payload remains tenant-neutral: it carries an owner identifier and keeps personal setting keys absent from shared context. The requirement is recorded as the `multi_user_agnostic` entry in the Principles catalog.
 
