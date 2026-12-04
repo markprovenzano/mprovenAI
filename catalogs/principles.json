@@ -19,6 +19,11 @@
     {
       "id": "source_of_truth_same_turn",
       "status": "active"
+    },
+    {
+      "id": "multi_user_agnostic",
+      "status": "active",
+      "description": "Personal settings belong only to the owning user; core remains tenant-neutral"
     }
   ]
 }

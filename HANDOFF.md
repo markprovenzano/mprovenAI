@@ -1,10 +1,10 @@
 # Handoff
 
 ## Current repository state
-- Latest branch: main (at 9601379 Merge pull request #18 from markprovenzano/add-failure-mode-safeguards)
-- Latest verified merge: PR #18 merged, add-failure-mode-safeguards deleted
-- Completed Milestone 0 slices: domain-term check, history check, source-of-truth drift check, same-commit source-of-truth check, file-relationship catalog, Choice catalog as data (including coordination layers), Tools catalog as data, failure/principles/secrets/meta catalogs, PR template and metadata check, projected-prompt history check, handoff check, failure-mode safeguard check, output-format selection check.
-- Remaining open Milestone 0 items: disagreeable harness, disagreeable crawl, multi-source pipeline, multi-user agnostic requirement, plan agnostic versions of common tooling.
+- Latest branch: main (at 3b13486 Merge pull request #19 from markprovenzano/add-output-format-selection-rules)
+- Latest verified merge: PR #19 merged, add-output-format-selection-rules deleted
+- Completed Milestone 0 slices: domain-term check, history check, source-of-truth drift check, same-commit source-of-truth check, file-relationship catalog, Choice catalog as data (including coordination layers), Tools catalog as data, failure/principles/secrets/meta catalogs, PR template and metadata check, projected-prompt history check, handoff check, failure-mode safeguard check, output-format selection check, multi-user agnostic requirement.
+- Remaining open Milestone 0 items: disagreeable harness, disagreeable crawl, multi-source pipeline, plan agnostic versions of common tooling.
 
 ## Checks
 - Verified on disk: python -m harness.run_gates passes; pre-commit run --all-files passes.
