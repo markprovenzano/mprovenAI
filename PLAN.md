@@ -383,11 +383,12 @@ Exit condition: harness can be killed at any point and resume from the last comm
 Goal: every **Agent** call receives only a projected context and must return a schema-valid payload. Stand up the documentation structure that will eventually retire this plan.
 
 Files to create:
-1. `projection/project.py`
-2. `schemas/step_decision.json`
-3. `harness/validate.py`
-4. `docs/architecture.md`
-5. `docs/adr/` directory + first ADR if the harness decision qualifies
+1. `projection/project.py` (and `projection/__init__.py`) — pure Ledger-to-context projection with explicit interfaces (created)
+2. `schemas/step_decision.json` — canonical step-decision JSON Schema draft/2020-12 aligned with `schemas/compact_ledger_delta.json` (created)
+3. `harness/validate.py` — deterministic JSON Schema validator wired into step 5 of `harness/harness.py` (created)
+4. `tests/test_projection_and_validation.py` — unit tests for projection purity and step-decision schema validation (created)
+5. `docs/architecture.md`
+6. `docs/adr/` directory + first ADR if the harness decision qualifies
 
 ## Milestone 3 — First Skill + Single-Model Loop + Gate Ratchet Seed
 
