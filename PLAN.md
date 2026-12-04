@@ -67,6 +67,10 @@ Handoff presence gate: a deterministic check in `harness/run_gates.py` and in th
 
 Anti-hardcoding gate: a deterministic check flags hardcoded dummy delta literals and hardcoded milestone names in harness files.
 
+
+## Reflection target lookup (generalized)
+
+The reflection entry point walks every relationship in catalogs/file_relationships.json and applies the listed action when the source and target match a known reflection. The PLAN.md to README.md pair is one catalog entry, not a hardcoded check in main().
 ## File-relationship catalog (planned)
 
 A catalog of files and their related files. When a file changes, a loop looks up its related files and runs the appropriate reflection or review checks on them. The README/PLAN relationship is one entry in this catalog, not a hardcoded link in code. Implementation of the full catalog is deferred; the concept is recorded so future reflection targets can be added as data. vulture, deptry, and similar tools catch unused code and dependencies; this catalog catches “this file changed but its related files were not reviewed.”
