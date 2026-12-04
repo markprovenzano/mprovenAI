@@ -68,6 +68,22 @@ Handoff presence gate: a deterministic check in `harness/run_gates.py` and in th
 Anti-hardcoding gate: a deterministic check flags hardcoded dummy delta literals and hardcoded milestone names in harness files.
 
 
+
+
+## Templates catalog (planned / data)
+
+A catalog of structured templates lives at catalogs/templates.json. The pull request template is active. Remaining templates are planned entries so the list is not lost to conversation history. Full template files are created when a milestone requires them. Each entry carries a milestone.
+
+Categories:
+- Planning and architecture: RFC / technical design doc, ADR, spike / research investigation.
+- Execution and collaboration: task / agent handoff, AI agent context and guardrails, feature / user story issue, bug report issue.
+- Code review and release: pull request, release / changelog note, deprecation and sunset notice.
+- Operations, security, and reliability: operational runbook, incident postmortem / RCA, security threat model / review, onboarding and local setup checklist.
+
+## PR metadata standards
+
+A pull request template lives at .github/pull_request_template.md with required sections: Summary, Files Changed, Architecture & Framing Check, and Verified vs. Pending Checks. A deterministic check in harness/run_gates.py flags generic titles and missing required sections.
+
 ## Reflection target lookup (generalized)
 
 The reflection entry point walks every relationship in catalogs/file_relationships.json and applies the listed action. Source and target come from the catalog; the action decides the reflection. The PLAN.md to README.md pair is one catalog entry.
@@ -178,6 +194,8 @@ Tools and gates live in catalogs and run as Deterministic gates on every commit 
 ### Plan catalog (starter)
 See the Plan catalog section above for schema and first open items.
 
+
+Choice catalog as data: catalogs/choice.json holds the hard-bound Milestone 0 output formats and harness identifiers. Model entries remain empty until a live adapter is added.
 ### Choice catalog (starter)
 - Models: local (GPU), and any selectable model via coordination layer
 - Harnesses: Dev harness, Prod harness
@@ -282,7 +300,7 @@ See the Plan catalog section above for schema and first open items.
 - [x] Document the mechanism for identifying future ADRs and requiring a human gate; CI enforcement stays in Milestone 4
 - [ ] Discuss and design the disagreeable harness
 - [ ] Discuss and design the disagreeable crawl
-- [ ] Design the **Choice catalog** as data
+- [x] Design the **Choice catalog** as data
 - [ ] Design a **Failure catalog** as data
 - [ ] Design a **Principles catalog**
 - [ ] Design a **Secrets catalog** concept

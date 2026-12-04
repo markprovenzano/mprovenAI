@@ -187,3 +187,9 @@ A planned deterministic or operational control that wraps agent behavior for sec
 
 **File-relationship catalog**
 A data file listing source files and the related targets that are candidates for reflection or review when the source changes. The reflection loop reads this catalog; relationships are not hardcoded in code.
+
+**PR metadata check**
+A deterministic check that flags a pull request title that is generic or a description that is missing a required section from the repository template.
+
+**Templates catalog**
+A data file listing structured templates for planning, execution, review, and operations. The pull request template is active; remaining entries are planned.

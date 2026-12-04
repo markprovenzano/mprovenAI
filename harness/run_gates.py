@@ -240,6 +240,42 @@ def check_same_commit_source_of_truth_sample_cases() -> bool:
     return hits_found
 
 
+GENERIC_TITLES = {"next item", "next slice", "wip", "update", "fix"}
+REQUIRED_SECTIONS = [
+    "## Summary",
+    "## Files Changed",
+    "## Architecture & Framing Check",
+    "## Verified vs. Pending Checks",
+]
+
+
+def pr_metadata_check(title: str, body: str) -> bool:
+    """Return True (hit) when a title is generic or a required section is missing."""
+    if title.strip().lower() in GENERIC_TITLES:
+        return True
+    return any(section not in body for section in REQUIRED_SECTIONS)
+
+
+def check_pr_metadata_sample_cases() -> bool:
+    """Return True if a PR metadata example fails."""
+    clean_title = "Add Choice catalog as data"
+    clean_body = "\n".join(REQUIRED_SECTIONS)
+    dirty_title = "next item"
+    dirty_body = "## Summary"
+    hits_found = False
+    if pr_metadata_check(clean_title, clean_body):
+        print("HIT pr_metadata_check: clean title/body flagged")
+        hits_found = True
+    else:
+        print("PASS pr_metadata_check (clean)")
+    if not pr_metadata_check(dirty_title, dirty_body):
+        print("HIT pr_metadata_check: dirty title/body not flagged")
+        hits_found = True
+    else:
+        print("PASS pr_metadata_check (rejects generic or incomplete)")
+    return hits_found
+
+
 def main() -> int:
     """Run detectors on source-of-truth files and real deltas. Return 0 on pass, 1 on hit."""
     hits_found = False
@@ -256,6 +292,8 @@ def main() -> int:
     if check_source_of_truth_drift_sample_cases():
         hits_found = True
     if check_same_commit_source_of_truth_sample_cases():
+        hits_found = True
+    if check_pr_metadata_sample_cases():
         hits_found = True
     return 1 if hits_found else 0
 
