@@ -1,0 +1,24 @@
+{
+  "principles": [
+    {
+      "id": "positive_framing",
+      "status": "active"
+    },
+    {
+      "id": "deterministic_gates_first",
+      "status": "active"
+    },
+    {
+      "id": "one_primary_output",
+      "status": "active"
+    },
+    {
+      "id": "stateless_agents",
+      "status": "active"
+    },
+    {
+      "id": "source_of_truth_same_turn",
+      "status": "active"
+    }
+  ]
+}

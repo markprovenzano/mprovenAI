@@ -309,6 +309,41 @@ def check_projected_prompt_history_sample_cases() -> bool:
     return hits_found
 
 
+REQUIRED_HANDOFF_MARKERS = [
+    "Current repository state",
+    "Checks",
+    "Fresh-session starter",
+    "python -m harness.run_gates",
+    "pre-commit run --all-files",
+    "verified",
+    "pending",
+]
+
+
+def handoff_check(handoff_text: str) -> bool:
+    """Return True (hit) when a handoff is missing a required section or marker."""
+    lower = handoff_text.lower()
+    return any(marker.lower() not in lower for marker in REQUIRED_HANDOFF_MARKERS)
+
+
+def check_handoff_sample_cases() -> bool:
+    """Return True if a handoff example fails."""
+    clean = "\n".join(REQUIRED_HANDOFF_MARKERS)
+    dirty = "Current repository state\nChecks"
+    hits_found = False
+    if handoff_check(clean):
+        print("HIT handoff_check: clean handoff flagged")
+        hits_found = True
+    else:
+        print("PASS handoff_check (clean)")
+    if not handoff_check(dirty):
+        print("HIT handoff_check: dirty handoff not flagged")
+        hits_found = True
+    else:
+        print("PASS handoff_check (rejects incomplete)")
+    return hits_found
+
+
 def main() -> int:
     """Run detectors on source-of-truth files and real deltas. Return 0 on pass, 1 on hit."""
     hits_found = False
@@ -329,6 +364,8 @@ def main() -> int:
     if check_pr_metadata_sample_cases():
         hits_found = True
     if check_projected_prompt_history_sample_cases():
+        hits_found = True
+    if check_handoff_sample_cases():
         hits_found = True
     return 1 if hits_found else 0
 

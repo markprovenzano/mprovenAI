@@ -1,0 +1,28 @@
+{
+  "failures": [
+    {
+      "id": "drift",
+      "status": "planned"
+    },
+    {
+      "id": "hallucination",
+      "status": "planned"
+    },
+    {
+      "id": "bloat",
+      "status": "planned"
+    },
+    {
+      "id": "negative_framing",
+      "status": "planned"
+    },
+    {
+      "id": "missing_handoff",
+      "status": "planned"
+    },
+    {
+      "id": "source_of_truth_mismatch",
+      "status": "planned"
+    }
+  ]
+}
