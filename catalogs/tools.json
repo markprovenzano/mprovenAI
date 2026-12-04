@@ -1,0 +1,88 @@
+{
+  "tools": [
+    {
+      "id": "pydantic",
+      "category": "contracts",
+      "status": "planned",
+      "note": "typed handoff models"
+    },
+    {
+      "id": "instructor",
+      "category": "contracts",
+      "status": "planned",
+      "note": "force valid structured output"
+    },
+    {
+      "id": "ruff",
+      "category": "checks",
+      "status": "active",
+      "note": "lint and format"
+    },
+    {
+      "id": "mypy",
+      "category": "checks",
+      "status": "active",
+      "note": "static type check"
+    },
+    {
+      "id": "guardrails-ai",
+      "category": "checks",
+      "status": "planned",
+      "note": "semantic and PII rules"
+    },
+    {
+      "id": "deepeval",
+      "category": "checks",
+      "status": "planned",
+      "note": "faithfulness and hallucination scoring"
+    },
+    {
+      "id": "ragas",
+      "category": "checks",
+      "status": "planned",
+      "note": "retrieval faithfulness"
+    },
+    {
+      "id": "langfuse",
+      "category": "observability",
+      "status": "planned",
+      "note": "self-hostable tracing"
+    },
+    {
+      "id": "arize-phoenix",
+      "category": "observability",
+      "status": "planned",
+      "note": "self-hostable tracing"
+    },
+    {
+      "id": "opentelemetry",
+      "category": "observability",
+      "status": "planned",
+      "note": "vendor-neutral tracing"
+    },
+    {
+      "id": "langgraph",
+      "category": "state",
+      "status": "planned",
+      "note": "state-machine workflows"
+    },
+    {
+      "id": "tenacity",
+      "category": "state",
+      "status": "planned",
+      "note": "retry and backoff"
+    },
+    {
+      "id": "litellm",
+      "category": "routing",
+      "status": "planned",
+      "note": "routing, retries, and fallbacks"
+    },
+    {
+      "id": "crewai",
+      "category": "orchestration",
+      "status": "planned",
+      "note": "agent orchestration option"
+    }
+  ]
+}

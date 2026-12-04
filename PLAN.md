@@ -70,6 +70,22 @@ Anti-hardcoding gate: a deterministic check flags hardcoded dummy delta literals
 
 
 
+
+
+## Catalog-backed roadmap (planned)
+
+The plan will move from a prose checklist to a catalog of open items. Each item carries a priority score. The harness iterates the highest-priority open item. Milestones group related tools, checks, and catalog entries. Full scoring and the move of all milestones into catalog entries stay in a later slice.
+
+## Tools catalog (data)
+
+A catalog of tools for contracts, checks, observability, and state lives at catalogs/tools.json. ruff and mypy are active. Remaining entries are planned so the list is not lost to conversation history. Open-source and self-hostable options are preferred.
+
+Categories:
+- Contracts: Pydantic, Instructor.
+- Checks: ruff, mypy, Guardrails AI, DeepEval, Ragas.
+- Observability: Langfuse, Arize Phoenix, OpenTelemetry.
+- State: LangGraph, Tenacity.
+
 ## Templates catalog (planned / data)
 
 A catalog of structured templates lives at catalogs/templates.json. The pull request template is active. Remaining templates are planned entries so the list is not lost to conversation history. Full template files are created when a milestone requires them. Each entry carries a milestone.
@@ -304,7 +320,7 @@ Choice catalog as data: catalogs/choice.json holds the hard-bound Milestone 0 ou
 - [ ] Design a **Failure catalog** as data
 - [ ] Design a **Principles catalog**
 - [ ] Design a **Secrets catalog** concept
-- [ ] Design a **Tools catalog**
+- [x] Design a **Tools catalog**
 - [x] Design a **Gates catalog**
 - [ ] Design a **Catalog meta-description**
 - [ ] Design the multi-source pipeline
