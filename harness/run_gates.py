@@ -3,6 +3,7 @@
 Used by local runs and by GitHub Actions so the same checks run in both places.
 """
 
+import json
 import re
 import sys
 from pathlib import Path
@@ -498,13 +499,15 @@ def check_multi_user_agnostic_sample_cases() -> bool:
 
 def load_agnostic_contracts(path: Path = Path("catalogs/tools.json")) -> dict[str, set[str]]:
     """Load agnostic_contracts from the Tools catalog as {contract_id: set(implementations)}."""
-    import json
-
     if not path.exists():
         return {}
-    data = json.loads(path.read_text())
+    data = json.loads(path.read_text(encoding="utf-8"))
     contracts = data.get("agnostic_contracts", [])
-    return {entry["id"]: set(entry.get("implementations", [])) for entry in contracts if "id" in entry}
+    result: dict[str, set[str]] = {}
+    for entry in contracts:
+        if "id" in entry:
+            result[entry["id"]] = set(entry.get("implementations", []))
+    return result
 
 
 def agnostic_tooling_check(selection: dict) -> bool:
