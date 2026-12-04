@@ -1,11 +1,11 @@
 """Dry-run microstep harness.
 
 Load state -> project minimal context -> run deterministic gates ->
-narrow handler stub -> validate -> commit to disk.
+pluggable step handler -> validate -> commit to disk.
 """
 
 import json
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from pathlib import Path
 from typing import Any
 
@@ -21,6 +21,8 @@ from harness.validate import validate_ledger_state, validate_step_decision
 from projection.project import SkillLoader, project_ledger_slice, render_projected_prompt
 
 LEDGER_PATH = Path("ledger/current.json")
+
+StepHandler = Callable[[dict[str, Any]], Any]
 
 
 def load_state(ledger_path: Path | None = None) -> dict[str, Any]:
@@ -113,12 +115,18 @@ def _default_skill_loader(skill_name: str) -> str:
     return load_skill_summary(skill_name)
 
 
-def run_step(
+def _resolve_step_handler(handler: StepHandler | None) -> StepHandler:
+    """Return the caller-supplied step handler or fall back to init_handler."""
+    return init_handler if handler is None else handler
+
+
+def run_step(  # noqa: PLR0913
     state: dict[str, Any] | None = None,
     step_name: str = "init",
     ledger_path: Path | None = None,
     skill_names: Sequence[str] | None = None,
     skill_loader: SkillLoader | None = None,
+    handler: StepHandler | None = None,
 ) -> dict[str, Any]:
     """Execute one microstep through the 6-step deterministic harness loop."""
     target_path = ledger_path or LEDGER_PATH
@@ -146,8 +154,9 @@ def run_step(
     if pre_call_reason is not None:
         return {"status": "blocked", "reason": pre_call_reason}
 
-    # Step 4: Narrow handler stub (projected slice contract only)
-    delta = init_handler(projected["ledger_slice"])
+    # Step 4: Pluggable step handler (projected slice contract only, defaults to init_handler)
+    active_handler = _resolve_step_handler(handler)
+    delta = active_handler(projected["ledger_slice"])
 
     # Step 5: Deterministic schema validation, output gates, and Ledger validation before commit
     new_state = _build_candidate_ledger(state, delta)

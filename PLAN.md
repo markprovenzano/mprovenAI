@@ -401,6 +401,10 @@ Slice 3A (First Skill Contract + Projection/Harness Wiring + Gate Ratchet Seed, 
 3. `harness/gates.py`, `harness/validate.py`, `harness/harness.py`, `harness/run_gates.py`, `projection/project.py` — wire explicit skill loading into step 2, add `stateful_drift_detector`, projected payload history checks, `validate_ledger_state`, real-artifact `HANDOFF.md`/skill/catalog checks, non-short-circuiting gate execution, and **Gate ratchet check** seed (`gate_ratchet_check`) while preserving the single 6-step loop and keeping `catalogs/choice.json` `"models": []` (updated)
 4. `tests/test_skill_and_gate_seed.py` — unit tests for skill contracts, explicit projection/harness wiring, layer purity, tightened validation/gates, and **Gate ratchet check** (created)
 
+Slice 3B (Pluggable Single-Step Handler Seam, zero-model):
+1. `harness/harness.py` — wire an injectable `StepHandler` callable into step 4 while defaulting to `init_handler` and keeping step 3 pre-call gates, step 5 schema/output/Ledger validation, and `catalogs/choice.json` `"models": []` unchanged (updated)
+2. `tests/test_pluggable_handler.py` — unit tests verifying default `init_handler` fallback, injected handler projected-slice isolation, disk replay and crash safety, step 3 pre-call gating, and step 5 post-call schema/policy gating (created)
+
 ## Milestone 4 — PLAN.md Retirement + Common Implementation Methods
 
 At this point the chronological content of this file moves into:
