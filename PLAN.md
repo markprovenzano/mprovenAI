@@ -340,7 +340,7 @@ Choice catalog as data: catalogs/choice.json holds the hard-bound Milestone 0 ou
 - [x] Implement the file-relationship catalog as data and wire the reflection loop to consult it
 - [x] Add safeguards for common failure modes
 - [x] Record Coordination layer as an optional catalog entry
-- [ ] Plan agnostic versions of common tooling
+- [x] Plan agnostic versions of common tooling
 - [x] Record the multi-user agnostic requirement in concrete form
 - [x] Design output-format selection rules
 - [x] Lock Ledger & state-of-union card schema
