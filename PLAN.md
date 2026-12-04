@@ -27,7 +27,7 @@ Starter entries (first open items):
   acceptance: CI flags a new bolded domain term that lacks a glossary definition
 - id: m0-history-ci
   title: Conversation-history CI check
-  status: open
+  status: complete
   milestone: 0
   related_files: [harness/]
   acceptance: CI flags an agent prompt that contains raw conversation history
@@ -183,6 +183,7 @@ See the Plan catalog section above for schema and first open items.
 - handoff presence gate
 - anti-hardcoding gate
 - domain-term check
+- conversation-history check
 - lockfile check (planned)
 - vulnerability and license check (planned)
 - complexity cap (planned)
@@ -262,7 +263,7 @@ See the Plan catalog section above for schema and first open items.
 - [x] Write teaching **GLOSSARY.md**
 - [x] Write this plan
 - [ ] Add CI that fails if a new *domain* term appears in code or docs that is not defined in **GLOSSARY.md**
-- [ ] Add CI that fails if any **Agent** prompt contains raw conversation history
+- [x] Add CI that fails if any **Agent** prompt contains raw conversation history
 - [ ] Add a skill (or CI check) that enforces the single-source-of-truth rule
 - [ ] Add a deterministic gate that detects drift between a proposed update and the current source of truth
 - [x] Document the mechanism for identifying future ADRs and requiring a human gate; CI enforcement stays in Milestone 4
