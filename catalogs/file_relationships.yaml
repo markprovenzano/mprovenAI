@@ -1,9 +1,0 @@
-# File-relationship catalog
-# When a source file changes, the listed targets are candidates for reflection or review.
-# The reflection loop reads this catalog; relationships are not hardcoded in code.
-
-relationships:
-  - source: PLAN.md
-    targets:
-      - README.md
-    action: reflect_status

@@ -47,7 +47,7 @@ Starter entries (first open items):
   title: Implement file-relationship catalog as data
   status: complete
   milestone: 0
-  related_files: [catalogs/file_relationships.yaml, harness/reflect_readme.py]
+  related_files: [catalogs/file_relationships.json, harness/reflect_readme.py]
   acceptance: Reflection loop reads the catalog and reflects only when the catalog lists the target
 
 The full checklist below remains the human-readable view until the catalog is the primary store. When the catalog exists as data, the reflection loop reads it.

@@ -3,15 +3,15 @@
 Runs outside the main 6-step loop. Triggered on schedule or before merge to main.
 README.md stays a derived summary; PLAN.md remains the single source of truth.
 Milestone names are read from PLAN.md; none are hardcoded.
-File relationships are read from catalogs/file_relationships.yaml.
+File relationships are read from catalogs/file_relationships.json.
 """
 
 import re
 from pathlib import Path
 
-import yaml  # type: ignore[import-untyped]
+import json
 
-CATALOG = Path("catalogs/file_relationships.yaml")
+CATALOG = Path("catalogs/file_relationships.json")
 PLAN = Path("PLAN.md")
 README = Path("README.md")
 
@@ -20,7 +20,7 @@ def load_relationships() -> list[dict]:
     """Load the file-relationship catalog."""
     if not CATALOG.exists():
         return []
-    data = yaml.safe_load(CATALOG.read_text()) or {}
+    data = json.loads(CATALOG.read_text()) or {}
     return data.get("relationships", [])
 
 

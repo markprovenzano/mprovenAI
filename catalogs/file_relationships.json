@@ -1,0 +1,9 @@
+{
+  "relationships": [
+    {
+      "source": "PLAN.md",
+      "targets": ["README.md"],
+      "action": "reflect_status"
+    }
+  ]
+}
