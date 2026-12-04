@@ -1,10 +1,10 @@
 # Handoff
 
 ## Current repository state
-- Latest branch: main (at f0bd84d4cc6fcd9f39429b3803cf9bcbb560341e); working branch add-coordination-catalog
-- Latest verified merge: PR #16 merged, simple-catalogs deleted
-- Completed Milestone 0 slices: domain-term check, history check, source-of-truth drift check, same-commit source-of-truth check, file-relationship catalog, Choice catalog as data (including coordination layers), Tools catalog as data, failure/principles/secrets/meta catalogs, PR template and metadata check, projected-prompt history check, handoff check.
-- Remaining open Milestone 0 items: disagreeable harness, disagreeable crawl, multi-source pipeline, safeguards for common failure modes, multi-user agnostic requirement, output-format selection rules, plan agnostic versions of common tooling.
+- Latest branch: main (at 454a218 Merge pull request #17 from markprovenzano/add-coordination-catalog)
+- Latest verified merge: PR #17 merged, add-coordination-catalog deleted
+- Completed Milestone 0 slices: domain-term check, history check, source-of-truth drift check, same-commit source-of-truth check, file-relationship catalog, Choice catalog as data (including coordination layers), Tools catalog as data, failure/principles/secrets/meta catalogs, PR template and metadata check, projected-prompt history check, handoff check, failure-mode safeguard check.
+- Remaining open Milestone 0 items: disagreeable harness, disagreeable crawl, multi-source pipeline, multi-user agnostic requirement, output-format selection rules, plan agnostic versions of common tooling.
 
 ## Checks
 - Verified on disk: python -m harness.run_gates passes; pre-commit run --all-files passes.
