@@ -493,6 +493,52 @@ def check_multi_user_agnostic_sample_cases() -> bool:
     return hits_found
 
 
+# Agnostic tooling contracts: selections stay decoupled from concrete implementations
+AGNOSTIC_CONTRACTS = {
+    "lint": {"ruff"},
+    "type_check": {"mypy"},
+    "tracing": {"opentelemetry", "langfuse", "arize-phoenix"},
+    "retry": {"tenacity"},
+}
+
+
+def agnostic_tooling_check(selection: dict) -> bool:
+    """Return True (hit) when a tooling selection uses an unknown contract or implementation.
+
+    A valid selection names a known contract and a listed implementation.
+    """
+    contract = selection.get("contract")
+    impl = selection.get("implementation")
+    if not contract or not impl:
+        return True
+    allowed = AGNOSTIC_CONTRACTS.get(contract)
+    return allowed is None or impl not in allowed
+
+
+def check_agnostic_tooling_sample_cases() -> bool:
+    """Return True if an agnostic tooling example fails."""
+    clean = {"contract": "lint", "implementation": "ruff"}
+    dirty_unknown = {"contract": "lint", "implementation": "unknown-linter"}
+    dirty_missing = {"contract": "type_check"}
+    hits_found = False
+    if agnostic_tooling_check(clean):
+        print("HIT agnostic_tooling_check: clean selection flagged")
+        hits_found = True
+    else:
+        print("PASS agnostic_tooling_check (clean)")
+    cases: list[tuple[str, dict]] = [
+        ("unknown implementation", dirty_unknown),
+        ("missing implementation", dirty_missing),
+    ]
+    for label, dirty in cases:
+        if not agnostic_tooling_check(dirty):
+            print(f"HIT agnostic_tooling_check: dirty {label} not flagged")
+            hits_found = True
+        else:
+            print(f"PASS agnostic_tooling_check (rejects {label})")
+    return hits_found
+
+
 def main() -> int:
     """Run detectors on source-of-truth files and real deltas. Return 0 on pass, 1 on hit."""
     checkers = [
@@ -509,6 +555,7 @@ def main() -> int:
         check_failure_mode_safeguard_sample_cases,
         check_output_format_selection_sample_cases,
         check_multi_user_agnostic_sample_cases,
+        check_agnostic_tooling_sample_cases,
     ]
     hits_found = any(checker() for checker in checkers)
     return 1 if hits_found else 0
