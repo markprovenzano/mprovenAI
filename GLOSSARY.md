@@ -193,3 +193,6 @@ A deterministic check that flags a pull request title that is generic or a descr
 
 **Templates catalog**
 A data file listing structured templates for planning, execution, review, and operations. The pull request template is active; remaining entries are planned.
+
+**Projected prompt history check**
+A deterministic check that flags a projected agent prompt payload containing raw conversation history keys or text instead of a ledger-projected slice.
