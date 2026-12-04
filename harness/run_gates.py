@@ -173,7 +173,7 @@ def check_domain_terms() -> bool:
     return False
 
 
-def check_conversation_history_examples() -> bool:
+def check_conversation_history_sample_cases() -> bool:
     """Return True if a history example fails."""
     clean = "Step: init. Phase: INIT."
     dirty = "Step: init. Phase: INIT. conversation history: user said hello"
@@ -191,7 +191,7 @@ def check_conversation_history_examples() -> bool:
     return hits_found
 
 
-def check_source_of_truth_drift_examples() -> bool:
+def check_source_of_truth_drift_sample_cases() -> bool:
     """Return True if a drift example fails."""
     clean = {"new_domain_term": True, "source_of_truth_updated": True}
     dirty = {"architecture_change": True}
@@ -220,9 +220,9 @@ def main() -> int:
         hits_found = True
     if check_domain_terms():
         hits_found = True
-    if check_conversation_history_examples():
+    if check_conversation_history_sample_cases():
         hits_found = True
-    if check_source_of_truth_drift_examples():
+    if check_source_of_truth_drift_sample_cases():
         hits_found = True
     return 1 if hits_found else 0
 
