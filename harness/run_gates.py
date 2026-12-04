@@ -11,7 +11,9 @@ from collections.abc import Callable
 from pathlib import Path
 
 from harness.gates import (
+    build_gate_ratchet_record,
     conversation_history_hits,
+    evaluate_gate_ratchet,
     gate_ratchet_check,
     negative_framing_detector,
     stateful_drift_detector,
@@ -867,18 +869,18 @@ def gate_ratchet_review_check(record: dict) -> bool:
 
 def check_gate_ratchet_sample_cases() -> bool:
     """Return True if a gate-ratchet seed example fails."""
-    clean_promote = {
-        "gap_description": "Model chose output format when recipient metadata was absent.",
-        "decision": "promote_to_gate",
-        "rationale": "Deterministic recipient check enforces catalog alignment at zero token cost.",
-        "target_gate": "output_format_selection_check",
-        "scope_files": ["harness/run_gates.py", "tests/test_skill_and_gate_seed.py"],
-    }
-    clean_model_only = {
-        "gap_description": "Model synthesized novel wording for an open architectural question.",
-        "decision": "keep_model_only",
-        "rationale": "Free-form synthesis remains open-ended until a repeatable rule emerges.",
-    }
+    clean_promote = build_gate_ratchet_record(
+        gap_description="Model chose output format when recipient metadata was absent.",
+        decision="promote_to_gate",
+        rationale="Deterministic recipient check enforces catalog alignment at zero token cost.",
+        target_gate="output_format_selection_check",
+        scope_files=["harness/run_gates.py", "tests/test_skill_and_gate_seed.py"],
+    )
+    clean_model_only = build_gate_ratchet_record(
+        gap_description="Model synthesized novel wording for an open architectural question.",
+        decision="keep_model_only",
+        rationale="Free-form synthesis remains open-ended until a repeatable rule emerges.",
+    )
     cases: list[tuple[str, dict]] = [
         (
             "missing gap description",
@@ -920,15 +922,24 @@ def check_gate_ratchet_sample_cases() -> bool:
         ),
     ]
     hits_found = False
-    for label, clean in (("promote", clean_promote), ("keep model only", clean_model_only)):
-        if gate_ratchet_review_check(clean):
-            print(f"HIT gate_ratchet_review_check: clean {label} flagged")
+    for label, clean, expect_promote in (
+        ("promote", clean_promote, True),
+        ("keep model only", clean_model_only, False),
+    ):
+        outcome = evaluate_gate_ratchet(clean)
+        if (
+            gate_ratchet_review_check(clean)
+            or outcome["status"] != "accepted"
+            or outcome["promote"] is not expect_promote
+        ):
+            print(f"HIT gate_ratchet_review_check: clean {label} flagged ({outcome})")
             hits_found = True
         else:
             print(f"PASS gate_ratchet_review_check (clean {label})")
     for label, dirty in cases:
-        if not gate_ratchet_review_check(dirty):
-            print(f"HIT gate_ratchet_review_check: dirty {label} not flagged")
+        outcome = evaluate_gate_ratchet(dirty)
+        if not gate_ratchet_review_check(dirty) or outcome["status"] != "blocked":
+            print(f"HIT gate_ratchet_review_check: dirty {label} not flagged ({outcome})")
             hits_found = True
         else:
             print(f"PASS gate_ratchet_review_check (rejects {label})")

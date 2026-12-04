@@ -6,6 +6,8 @@ can walk from INIT to COMPLETE without calling a model.
 
 from typing import Any
 
+from harness.validate import build_step_decision
+
 PHASE_TRANSITIONS: dict[str, tuple[str, str]] = {
     "INIT": ("INIT_COMPLETE", "Dry-run init completed deterministically."),
     "INIT_COMPLETE": ("COMPLETE", "Dry-run finalization reached COMPLETE deterministically."),
@@ -20,8 +22,7 @@ def handle(state: dict[str, Any]) -> dict[str, Any]:
         phase,
         ("INIT_COMPLETE", "Dry-run init completed deterministically."),
     )
-    return {
-        "phase_delta": next_phase,
-        "artifacts_added": [],
-        "handoff_summary": summary,
-    }
+    return build_step_decision(
+        phase_delta=next_phase,
+        handoff_summary=summary,
+    )

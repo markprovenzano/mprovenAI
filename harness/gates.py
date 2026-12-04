@@ -5,7 +5,7 @@ structural schema check, and gate-ratchet review seed.
 """
 
 import re
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from typing import Any
 
 NEGATIVE_TERMS = {"do not", "never", "avoid", "don't", "stop", "forbid", "prohibit"}
@@ -118,7 +118,31 @@ def _check_rationale(record: Mapping[str, Any]) -> list[str]:
     drift_hits = stateful_drift_detector(rationale)
     if drift_hits:
         errors.append(f"rationale: stateful drift hits {drift_hits}")
+    history_hits = conversation_history_hits(rationale)
+    if history_hits:
+        errors.append(f"rationale: conversation history hits {history_hits}")
     return errors
+
+
+def build_gate_ratchet_record(
+    gap_description: str,
+    decision: str,
+    rationale: str,
+    *,
+    target_gate: str | None = None,
+    scope_files: Sequence[str] | None = None,
+) -> dict[str, Any]:
+    """Build a normalized gate-ratchet review record for a model-crossed gap."""
+    record: dict[str, Any] = {
+        "gap_description": gap_description.strip(),
+        "decision": decision.strip(),
+        "rationale": rationale.strip(),
+    }
+    if target_gate is not None:
+        record["target_gate"] = target_gate.strip()
+    if scope_files is not None:
+        record["scope_files"] = [item.strip() for item in scope_files]
+    return record
 
 
 def gate_ratchet_check(record: Any) -> list[str]:
@@ -143,3 +167,27 @@ def gate_ratchet_check(record: Any) -> list[str]:
         errors.extend(_check_promotion_fields(record))
 
     return errors
+
+
+def evaluate_gate_ratchet(record: Any) -> dict[str, Any]:
+    """Evaluate a gate-ratchet review record into a structured deterministic outcome."""
+    errors = gate_ratchet_check(record)
+    if errors:
+        return {
+            "status": "blocked",
+            "decision": None,
+            "promote": False,
+            "errors": errors,
+        }
+
+    decision = str(record["decision"])
+    result: dict[str, Any] = {
+        "status": "accepted",
+        "decision": decision,
+        "promote": decision == "promote_to_gate",
+        "errors": [],
+    }
+    if decision == "promote_to_gate":
+        result["target_gate"] = str(record["target_gate"])
+        result["scope_files"] = list(record["scope_files"])
+    return result
