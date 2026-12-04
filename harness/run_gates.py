@@ -344,6 +344,67 @@ def check_handoff_sample_cases() -> bool:
     return hits_found
 
 
+# Covers catalogs/failure.json entries:
+# missing_handoff, source_of_truth_mismatch, negative_framing
+
+
+def failure_mode_safeguard_check(payload: dict) -> bool:
+    """Return True (hit) when a payload shows a common failure-mode risk.
+
+    Flags missing handoff_summary, source-of-truth mismatch on domain change,
+    raw conversation-history keys, or negative-framing markers.
+    """
+    # missing_handoff
+    if not payload.get("handoff_summary"):
+        return True
+    # source_of_truth_mismatch
+    if payload.get("new_domain_term") and not payload.get("source_of_truth_updated"):
+        return True
+    # raw history
+    if any(k in payload for k in ("conversation_history", "chat_history", "previous_turns")):
+        return True
+    # negative framing markers in text fields
+    text = " ".join(str(v) for v in payload.values() if isinstance(v, str)).lower()
+    negative_markers = ["do not", "don't", "never", "avoid", "must not", "cannot"]
+    return any(m in text for m in negative_markers)
+
+
+def check_failure_mode_safeguard_sample_cases() -> bool:
+    """Return True if a failure-mode safeguard example fails."""
+    clean = {
+        "handoff_summary": "Outcome: complete. Artifacts: none. Next: idle.",
+        "new_domain_term": False,
+        "source_of_truth_updated": True,
+    }
+    dirty_missing = {"handoff_summary": ""}
+    dirty_mismatch = {
+        "handoff_summary": "ok",
+        "new_domain_term": True,
+        "source_of_truth_updated": False,
+    }
+    dirty_history = {"handoff_summary": "ok", "conversation_history": ["turn1"]}
+    dirty_framing = {"handoff_summary": "Do not use negative framing."}
+    hits_found = False
+    if failure_mode_safeguard_check(clean):
+        print("HIT failure_mode_safeguard_check: clean payload flagged")
+        hits_found = True
+    else:
+        print("PASS failure_mode_safeguard_check (clean)")
+    cases: list[tuple[str, dict]] = [
+        ("missing handoff", dirty_missing),
+        ("source mismatch", dirty_mismatch),
+        ("history", dirty_history),
+        ("negative framing", dirty_framing),
+    ]
+    for label, dirty in cases:
+        if not failure_mode_safeguard_check(dirty):
+            print(f"HIT failure_mode_safeguard_check: dirty {label} not flagged")
+            hits_found = True
+        else:
+            print(f"PASS failure_mode_safeguard_check (rejects {label})")
+    return hits_found
+
+
 def main() -> int:
     """Run detectors on source-of-truth files and real deltas. Return 0 on pass, 1 on hit."""
     hits_found = False
@@ -366,6 +427,8 @@ def main() -> int:
     if check_projected_prompt_history_sample_cases():
         hits_found = True
     if check_handoff_sample_cases():
+        hits_found = True
+    if check_failure_mode_safeguard_sample_cases():
         hits_found = True
     return 1 if hits_found else 0
 

@@ -338,7 +338,7 @@ Choice catalog as data: catalogs/choice.json holds the hard-bound Milestone 0 ou
 - [x] Record plan catalog schema and starter entries
 - [x] Record remaining security, quality, and governance checks as planned catalog entries
 - [x] Implement the file-relationship catalog as data and wire the reflection loop to consult it
-- [ ] Add safeguards for common failure modes
+- [x] Add safeguards for common failure modes
 - [x] Record Coordination layer as an optional catalog entry
 - [ ] Plan agnostic versions of common tooling
 - [ ] Record the multi-user agnostic requirement in concrete form

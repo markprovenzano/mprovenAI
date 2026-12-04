@@ -34,6 +34,9 @@ A versioned, isolated contract (usually markdown) that tells an **Agent** how to
 **Handoff**:
 A compact, self-contained document or structured card that an agent produces so a fresh agent can continue the work without conversation history. Every agent produces a handoff as part of its exit conditions. Specific handoff procedures (format, required fields, next skills) live in a catalog and are selected according to the current inputs, outputs, and harness.
 
+**Failure-mode safeguard check**:
+A deterministic check in `harness/run_gates.py` that flags common failure-mode risks drawn from the **Failure catalog** (missing handoff summary, source-of-truth mismatch on a domain change, raw conversation-history keys, or negative-framing markers).
+
 **Handoff presence gate**:
 A deterministic check in `harness/run_gates.py` verifying that every primary-output delta carries a non-empty `handoff_summary`.
 
