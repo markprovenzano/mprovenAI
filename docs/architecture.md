@@ -43,21 +43,25 @@ Zero-token checks verify inputs, outputs, and source-of-truth files ahead of any
 
 Selectable options, rules, and relationships live as JSON data files under `catalogs/` (matching `catalogs/meta.json`) so options evolve through data updates:
 
-- `catalogs/choice.json` (**Choice catalog**): hard-bound Milestone 0 output formats (`state_of_union_card` for humans, `compact_ledger_delta` for machines), harness variants (`dev`, `prod`), optional **Coordination layer** entries (`litellm`, `langgraph`, `crewai`), and an empty `"models": []` array until a live model adapter milestone activates model selection.
-- `catalogs/tools.json` (**Tools catalog**): language-agnostic tool contracts (`lint`, `type_check`, `dead_code`, `dependencies`, etc.) and active or planned implementations.
-- `catalogs/failure.json` (**Failure catalog**): known failure conditions consulted by **Deterministic gates**.
-- `catalogs/principles.json` (**Principles catalog**): durable system design principles stored as data.
-- `catalogs/secrets.json` (**Secrets catalog**): schema and reference metadata keeping actual credentials strictly outside public repositories.
-- `catalogs/templates.json` (**Templates catalog**): structured templates catalog (pull request template active; remaining entries planned).
-- `catalogs/file_relationships.json` (**File-relationship catalog**): source-to-target reflection rules consulted by `harness/reflect_readme.py`.
-- `catalogs/meta.json` (**Catalog meta-description**): shared catalog schema expectations and JSON format convention.
+- `catalogs/input_formats.json` (**Input formats catalog**): Allowed structures for incoming data ingestion.
+- `catalogs/output_formats.json` (**Output formats catalog**): Hard-bound Milestone 0 output formats (`state_of_union_card` for humans, `compact_ledger_delta` for machines).
+- `catalogs/harnesses.json` (**Harnesses catalog**): Execution loop variants (`dev`, `prod`).
+- `catalogs/models.json` (**Models catalog**): Selectable endpoints and usage limits (planned for Milestone 5).
+- `catalogs/checks.json` (**Checks catalog**): Rules mapped to specific agent roles (planned).
+- `catalogs/tools.json` (**Tools catalog**): Language-agnostic tool contracts (`lint`, `type_check`, `dead_code`, `dependencies`, etc.) and active or planned implementations.
+- `catalogs/failure.json` (**Failure catalog**): Known failure conditions consulted by **Deterministic gates**.
+- `catalogs/principles.json` (**Principles catalog**): Durable system design principles stored as data.
+- `catalogs/secrets.json` (**Secrets catalog**): Schema and reference metadata keeping actual credentials strictly outside public repositories.
+- `catalogs/templates.json` (**Templates catalog**): Structured templates catalog (pull request template active; remaining entries planned).
+- `catalogs/file_relationships.json` (**File-relationship catalog**): Source-to-target reflection rules consulted by `harness/reflect_readme.py`.
+- `catalogs/meta.json` (**Catalog meta-description**): Shared catalog schema expectations and JSON format convention.
 
 ## Layered Boundaries & Harness Variants
 
 - Core (`harness/`, `ledger/`, `schemas/`): **Ledger**, **Harness**, and **Deterministic gates** within the established layered structure.
-- Skills (`skills/`, `skills/core/`): living markdown contracts inherited or selected by role.
-- Projection (`projection/`): pure **Context projection** accepting skill metadata solely through explicit caller-supplied interfaces (`skill_names`, `skill_loader`).
-- Adapters (planned `adapters/`): optional **Coordination layer**, secrets, model, and external-injection integrations isolated outside core imports.
+- Skills (`skills/`, `skills/core/`): Living markdown contracts inherited or selected by role.
+- Projection (`projection/`): Pure **Context projection** accepting skill metadata solely through explicit caller-supplied interfaces (`skill_names`, `skill_loader`).
+- Adapters (planned `adapters/`): Optional **Coordination layer**, secrets, model, and external-injection integrations isolated outside core imports.
 - **Dev harness** modifies system definitions (`PLAN.md`, `GLOSSARY.md`, gates, skills, code); **Prod harness** operates inside those established rules for end users.
 
 ## Architecture Decision Records
