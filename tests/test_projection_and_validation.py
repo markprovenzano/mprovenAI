@@ -21,7 +21,7 @@ from projection import (
     render_projected_prompt,
 )
 
-COMPACT_DELTA_SCHEMA_PATH = Path("schemas/compact_ledger_delta.json")
+COMPACT_DELTA_SCHEMA_PATH = Path("catalogs/schemas/compact_ledger_delta.json")
 
 
 class TestProjection(unittest.TestCase):

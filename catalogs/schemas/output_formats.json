@@ -1,0 +1,35 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Output Formats Catalog Schema",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["output_formats"],
+  "properties": {
+    "output_formats": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "format_id", "description", "recipient_type", "format_type",
+          "schema_ref", "parser_id", "strip_markdown_fences",
+          "allow_prose_preamble", "extract_thinking_tags",
+          "on_parse_error", "max_repair_attempts"
+        ],
+        "properties": {
+          "format_id": { "type": "string", "minLength": 1 },
+          "description": { "type": "string", "minLength": 1 },
+          "recipient_type": { "type": "string", "minLength": 1 },
+          "format_type": { "type": "string", "minLength": 1 },
+          "schema_ref": { "type": "string", "minLength": 1 },
+          "parser_id": { "type": "string", "minLength": 1 },
+          "strip_markdown_fences": { "type": "boolean" },
+          "allow_prose_preamble": { "type": "boolean" },
+          "extract_thinking_tags": { "type": "boolean" },
+          "on_parse_error": { "type": "string", "minLength": 1 },
+          "max_repair_attempts": { "type": "integer" }
+        }
+      }
+    }
+  }
+}
