@@ -36,7 +36,7 @@ The **README reflection loop** (`harness/reflect_readme.py`) runs outside the 6-
 Zero-token checks verify inputs, outputs, and source-of-truth files ahead of any model call or commit:
 
 - Runtime harness checks: `harness/gates.py` (`negative_framing_detector`, `stateful_drift_detector`, `conversation_history_hits`, `projected_payload_history_hits`, `structural_validator`, `build_gate_ratchet_record`, `gate_ratchet_check`, `evaluate_gate_ratchet`), `harness/skills.py` (`validate_skill_contract`, `validate_skill_contract_file`, `load_skill_summary`), and `harness/validate.py` (`validate_payload`, `build_step_decision`, `validate_step_decision`, `check_step_decision_text_gates`, `evaluate_step_decision`, `validate_ledger_state`).
-- Shared local and CI gate runner: `harness/run_gates.py`, evaluating all checkers in one pass across `PLAN.md`, `GLOSSARY.md`, `HANDOFF.md`, `docs/architecture.md`, `docs/adr/*.md`, `skills/core/*.md`, `skills/*.md`, and `catalogs/*.json`, covering framing, drift, **Handoff presence gate**, real `HANDOFF.md` **Handoff check**, skill-contract validation, catalog integrity, anti-hardcoding, **Domain-term check**, history checks, source-of-truth drift, **Same-commit source-of-truth check**, **PR metadata check**, **Failure-mode safeguard check**, **Output-format selection check**, **Multi-user agnostic check**, **Agnostic tooling check**, **Disagreeable harness check**, **Disagreeable crawl check**, **Multi-source pipeline check**, and **Gate ratchet check**.
+- Shared local and CI gate runner: `harness/run_gates.py`, evaluating all checkers in one pass across `PLAN.md`, `GLOSSARY.md`, `HANDOFF.md`, `docs/architecture.md`, `docs/adr/*.md`, `skills/core/*.md`, `skills/*.md`, and `catalogs/*.json`, covering framing, drift, **Handoff presence gate**, real `HANDOFF.md` **Handoff check**, skill-contract validation, catalog integrity, anti-hardcoding, **Domain-term check**, history checks, source-of-truth drift, same-commit source-of-truth check, PR metadata check, failure-mode safeguard check, output-format selection check, multi-user agnostic check, agnostic tooling check, disagreeable harness check, disagreeable crawl check, multi-source pipeline check, and **Gate ratchet check**.
 - Gate rollout rule: each new gate starts scoped to verified targets, and existing source-of-truth files pass before CI requires it.
 
 ## Catalogs as Data
@@ -47,6 +47,7 @@ Selectable options, rules, and relationships live as JSON data files under `cata
 - `catalogs/output_formats.json` (**Output formats catalog**): Hard-bound Milestone 0 output formats (`state_of_union_card` for humans, `compact_ledger_delta` for machines).
 - `catalogs/harnesses.json` (**Harnesses catalog**): Execution loop variants (`dev`, `prod`).
 - `catalogs/models.json` (**Models catalog**): Selectable endpoints and usage limits (planned for Milestone 5).
+- `catalogs/roles.json` (**Roles catalog**): Agent personas mapped to specific workflows and checks (planned).
 - `catalogs/checks.json` (**Checks catalog**): Rules mapped to specific agent roles (planned).
 - `catalogs/tools.json` (**Tools catalog**): Language-agnostic tool contracts (`lint`, `type_check`, `dead_code`, `dependencies`, etc.) and active or planned implementations.
 - `catalogs/failure.json` (**Failure catalog**): Known failure conditions consulted by **Deterministic gates**.

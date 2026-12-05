@@ -43,6 +43,9 @@ The set of execution loop variants (e.g., `dev`, `prod`). Stored as data in `cat
 **Models catalog**:
 The set of configurable AI models and routing endpoints, defining their static usage policies (rate limits, context windows, reset intervals). Stored as data in `catalogs/models.json` (planned for Milestone 5). Actual usage state lives in the **Ledger**.
 
+**Roles catalog**:
+The set of discrete agent personas (e.g., code-reviewer, security-auditor) defining their specific perspective and the checks they are responsible for enforcing. Stored as data in `catalogs/roles.json`.
+
 **Checks catalog**:
 A directory of verification rules, tests, and evaluations mapped to specific agent roles (e.g., `security-auditor`, `code-reviewer`). Stored as data in `catalogs/checks.json`.
 
@@ -50,10 +53,13 @@ A directory of verification rules, tests, and evaluations mapped to specific age
 A growing list of known failure conditions (drift, hallucination, bloat, model unavailable, infinite loop, etc.) that deterministic gates consult. New failure patterns can be added as data. Currently not yet a separate file; the concept is recorded here so gates can reference it.
 
 **Principles catalog**:
-Durable system design principles (e.g., \"Positive framing in outputs\", \"Stateless agents\") stored as data. Evaluated by agents during subjective reviews, but kept strictly out of active state.
+Durable system design principles (e.g., "Positive framing in outputs", "Stateless agents") stored as data. Evaluated by agents during subjective reviews, but kept strictly out of active state.
 
 **Secrets catalog**:
 A user-specific catalog of credential stores and secret references (Bitwarden, OS keyring, and others). Lives entirely outside any public repository. The core system knows only that a secrets adapter may be selected from the Choice catalog; the actual secrets stay outside source of truth files.
+
+**Templates catalog**:
+A repository of structured document templates used for planning, execution, and reviews (e.g., pull request templates). Stored as data in `catalogs/templates.json`.
 
 **Tools catalog**:
 The set of deterministic anti-drift and quality tools (vulture, deptry, import-linter / tach, pyright, Pydantic, ruff, radon / xenon, pre-commit, etc.) that run as Deterministic gates. Stored as data so new tools can be added without code changes. Planned extensions include lockfile verification, vulnerability and license auditing, secret scanning, static security analysis, test coverage thresholds, software composition analysis, container and IaC scanning, unit and integration tests, end-to-end and smoke tests, build and artifact verification, signed commits, linear history, and deployment environment gates.

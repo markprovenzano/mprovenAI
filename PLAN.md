@@ -18,7 +18,7 @@ Historical Milestones 0 through 3 (Foundations, Deterministic Ledger, Context Pr
 - Deconstruct the monolithic choice catalog into strict `output_formats.json`, `input_formats.json`, and `harnesses.json` catalogs.
 - Introduce a dedicated `catalogs/models.json` that defines static cost and rate-limit policies (`reset_interval`, `limit_thresholds`).
 - Expand `ledger/schema.json` to track active telemetry and "usage remaining" to preserve the "state only in Ledger" invariant.
-- Introduce an `agents/` directory for discrete role-based personas that pair with specific step skills and specific entries in the **Checks catalog**.
+- Introduce a dedicated `catalogs/roles.json` that defines discrete personas (e.g., code-reviewer, security-auditor) mapped to specific step skills and entries in the **Checks catalog**.
 - Update `harness/skills.py` to select step **Skill** contracts by matching metadata tags/triggers instead of a static dictionary.
 - Implement a live, catalog-driven Step 4 handler (supporting local 5090/Qwen + LiteLLM cloud fallback routing) injected behind existing step 3/5 deterministic gates.
 
@@ -70,6 +70,7 @@ Selectable options, rules, and relationships live as JSON data files under `cata
 - **Output formats catalog**: Allowed output schemas (`state_of_union_card`, `compact_ledger_delta`).
 - **Harnesses catalog**: Execution loop variants (`dev`, `prod`).
 - **Models catalog**: Model endpoints with static usage policies and token costs (planned for Milestone 5).
+- **Roles catalog**: Agent personas mapped to specific workflows and checks (planned).
 - **Checks catalog**: Verification rules, tests, and evaluations mapped to specific agent roles (planned).
 - **Tools catalog**: Anti-drift and quality tools.
 - **Failure catalog**: Known failure conditions consulted by gates.
