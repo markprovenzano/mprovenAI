@@ -31,8 +31,11 @@ A pure function that, given the **Ledger** and the name of the current microstep
 **Handoff**:
 A schema-validated, minimal payload (JSON or equivalent) presented to a model or human instead of a long open prompt. Used when a deterministic rule or user preference selects it. Output format is chosen from a configurable list rather than a fixed preference.
 
-**Formats catalog**:
-The set of selectable output schemas and payload shapes the system knows about (e.g., `state_of_union_card`, `compact_ledger_delta`). Stored as data in `catalogs/formats.json` so rules can map specific outputs to specific recipients without hardcoding.
+**Input formats catalog**:
+The set of schema-validated data shapes accepted by agents and projection steps for incoming data ingestion. Stored as data in `catalogs/input_formats.json`.
+
+**Output formats catalog**:
+The set of selectable output schemas and payload shapes the system knows about (e.g., `state_of_union_card`, `compact_ledger_delta`). Stored as data in `catalogs/output_formats.json` so rules can map specific outputs to specific recipients without hardcoding.
 
 **Harnesses catalog**:
 The set of execution loop variants (e.g., `dev`, `prod`). Stored as data in `catalogs/harnesses.json`.
@@ -40,11 +43,14 @@ The set of execution loop variants (e.g., `dev`, `prod`). Stored as data in `cat
 **Models catalog**:
 The set of configurable AI models and routing endpoints, defining their static usage policies (rate limits, context windows, reset intervals). Stored as data in `catalogs/models.json` (planned for Milestone 5). Actual usage state lives in the **Ledger**.
 
+**Checks catalog**:
+A directory of verification rules, tests, and evaluations mapped to specific agent roles (e.g., `security-auditor`, `code-reviewer`). Stored as data in `catalogs/checks.json`.
+
 **Failure catalog**:
 A growing list of known failure conditions (drift, hallucination, bloat, model unavailable, infinite loop, etc.) that deterministic gates consult. New failure patterns can be added as data. Currently not yet a separate file; the concept is recorded here so gates can reference it.
 
 **Principles catalog**:
-Durable system design principles (e.g., \"Positive framing in outputs\", \"Stateless agents\") stored as data. Evaluated by agents during subjective reviews, but never used as active state.
+Durable system design principles (e.g., \"Positive framing in outputs\", \"Stateless agents\") stored as data. Evaluated by agents during subjective reviews, but kept strictly out of active state.
 
 **Secrets catalog**:
 A user-specific catalog of credential stores and secret references (Bitwarden, OS keyring, and others). Lives entirely outside any public repository. The core system knows only that a secrets adapter may be selected from the Choice catalog; the actual secrets stay outside source of truth files.
