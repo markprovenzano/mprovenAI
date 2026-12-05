@@ -41,7 +41,7 @@ Auxiliary routines such as the **README reflection loop** (`harness/reflect_read
 
 ### Option C: External Coordination Framework as Mandatory Core Runtime
 - Strengths: provides prebuilt graph execution, retries, and observability primitives out of the box.
-- Trade-offs: couples core **Ledger** and **Harness** invariants to a single external vendor or library lifecycle, conflicting with the repository's agnostic **Choice catalog** and layered import boundaries (`adapters/` outside core).
+- Trade-offs: couples core **Ledger** and **Harness** invariants to a single external vendor or library lifecycle, conflicting with the repository's agnostic catalogs and layered import boundaries (`adapters/` outside core).
 
 ## Consequences
 
