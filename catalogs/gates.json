@@ -288,6 +288,7 @@
         "output_formats.json": "catalogs/schemas/output_formats.json",
         "principles.json": "catalogs/schemas/principles.json",
         "resilience.json": "catalogs/schemas/resilience.json",
+        "roadmap.json": "catalogs/schemas/roadmap.json",
         "roles.json": "catalogs/schemas/roles.json",
         "routers.json": "catalogs/schemas/routers.json",
         "secrets.json": "catalogs/schemas/secrets.json",
@@ -786,6 +787,21 @@
       "max_gate_retries": 0,
       "status": "planned",
       "description": "Runs secondary automated review verifying logical alignment and test completeness alongside deterministic gates."
+    },
+    {
+      "check_id": "dev_preflight_check",
+      "gate_type": "python_check",
+      "execution_phase": "pre_commit",
+      "blocking": false,
+      "target_scope": [
+        "pyproject.toml",
+        ".pre-commit-config.yaml"
+      ],
+      "command_template": "python -m mprovenAI.harness.run_gates",
+      "on_fail_action": "report_warning",
+      "max_gate_retries": 0,
+      "status": "planned",
+      "description": "Verifies local development environment prerequisites (.venv interpreter, editable package install, and configured pre-commit tools) with actionable diagnostics ahead of local gate runs."
     }
   ]
 }

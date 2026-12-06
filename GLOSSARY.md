@@ -262,6 +262,9 @@ A deterministic check that flags a projected agent prompt payload containing raw
 **Catalog-backed roadmap**:
 The Milestone 4 operating model where enduring capabilities and planned enterprise guardrails live in strict JSON catalogs (`"status": "planned"`) while active backlog slicing lives in GitHub Issues.
 
+**Roadmap catalog**:
+The strict Draft 2020-12 schema-validated slice plan stored in `catalogs/roadmap.json` and validated by `catalogs/schemas/roadmap.json`, recording modular milestone slices, deliverables, dependencies, exit criteria, live-model activation gates, and empirical adaptation hooks.
+
 **Prioritization**:
 Ordering open items by compounding value so high-compound work (gates, catalogs, source of truth) precedes lower-compound work. Simple design-to-data items may be combined in one change.
 

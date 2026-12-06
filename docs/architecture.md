@@ -95,6 +95,7 @@ Every selectable capability and planned enterprise guardrail lives as strict Dra
 - `catalogs/roles.json` (**Roles catalog**): active `microstep_executor` plus planned `adversarial_reviewer`, `gate_ratchet_auditor`, and `crawling_auditor`.
 - `catalogs/principles.json` (**Principles catalog**): twelve active enduring system principles linked to enforcing gates.
 - `catalogs/secrets.json` (**Secrets catalog**): abstract secret-store adapters (`bitwarden`, `os_keyring`, `openbao`, `infisical`) keeping actual secrets outside public repositories.
+- `catalogs/roadmap.json` (**Roadmap catalog**): modular milestone slice plan (Milestone 5 Slices 5.1–5.6) capturing deliverables, dependencies, exit criteria, catalog impacts, live-model activation gates, and empirical adaptation hooks.
 - `catalogs/templates.json` (**Templates catalog**), `catalogs/file_relationships.json` (**File-relationship catalog**), and `catalogs/meta.json` (**Catalog meta-description**).
 
 ## Architecture Decision Records
@@ -103,7 +104,7 @@ Decisions meeting all three **ADR trigger criteria** (hard-to-reverse impact acr
 
 ## Future Roadmap & Enterprise Guardrails Governance
 
-Future work is prioritized by compounding value via GitHub Issues (`markprovenzano/mprovenAI`) and tracked as `"status": "planned"` catalog entries across five tracks:
+Future work is prioritized by compounding value via GitHub Issues (`markprovenzano/mprovenAI`), tracked as modular slices in `catalogs/roadmap.json` (**Roadmap catalog** — covering Milestone 5 Slices 5.1–5.6 from environment/guardrails through provisional RL/quota schemas, loop hardening, catalog-driven routing, ADR-gated `adapters/` isolation, and initial local-first live adapter activation), and backed by `"status": "planned"` catalog entries across five tracks:
 
 1. Live Model & Coordination Adapters: activate provider-agnostic adapters (`ollama`, `litellm`, `openai_compatible`), `adapters/` package boundary, context-tier format branching, and live cost/latency estimates.
 2. Multi-Agent Review & Ratchet Automation: activate **Council** arbitration (`council_review`), **Crawling review** stale-gate detection (`crawling_review`), automated **Gate ratchet check** promotion workflows, and human escalation flows.
