@@ -19,7 +19,7 @@ Authoritative architecture overview for mprovenAI. During Milestones 2 and 3 thi
 2. Project minimal context: resolve and validate the step **Skill** contract through `harness/skills.py` (starting with `skills/init-microstep.md`) and build a fresh, whitelisted slice and deterministic prompt via pure **Context projection** (`projection/project.py`), passing only approved **Ledger** fields and explicit caller-supplied skill interfaces.
 3. Run pre-call **Deterministic gates**: verify projected payload keys and rendered context satisfy history-isolation checks (`projected_payload_history_hits`, `conversation_history_hits`), positive-framing checks (`negative_framing_detector`), and stateless-drift checks (`stateful_drift_detector`).
 4. Invoke narrow handler or **Stateless agent**: pass only the projected slice to an injectable `StepHandler` callable (defaulting to the deterministic stub `harness/handlers/init.py`, enabling stateless single-model adapters in Milestone 3 while keeping the existing layered boundaries unchanged).
-5. Validate proposed delta and next **Ledger** state: check the candidate payload against `schemas/step_decision.json` via `harness/validate.py` (`validate_step_decision`, delegating required-key checks to `harness/gates.py:structural_validator`), verify positive framing, stateless drift, and history isolation on output text, and validate the resulting **Ledger** snapshot against `ledger/schema.json` (`validate_ledger_state`).
+5. Validate proposed delta and next **Ledger** state: check the candidate payload against `catalogs/schemas/step_decision.json` via `harness/validate.py` (`validate_step_decision`, delegating required-key checks to `harness/gates.py:structural_validator`), verify positive framing, stateless drift, and history isolation on output text, and validate the resulting **Ledger** snapshot against `ledger/schema.json` (`validate_ledger_state`).
 6. Commit atomically to disk: write the updated **Ledger** to a temporary file and replace `ledger/current.json` atomically so mid-step interruptions preserve the last committed state for clean replay.
 
 The **README reflection loop** (`harness/reflect_readme.py`) runs outside the 6-step loop as a dedicated entry point consulting `catalogs/file_relationships.json` to refresh derived status in `README.md`.
@@ -54,7 +54,7 @@ Selectable options, rules, and relationships live as JSON data files under `cata
 
 ## Layered Boundaries & Harness Variants
 
-- Core (`harness/`, `ledger/`, `schemas/`): **Ledger**, **Harness**, and **Deterministic gates** within the established layered structure.
+- Core (`harness/`, `ledger/`, `catalogs/schemas/`): **Ledger**, **Harness**, and **Deterministic gates** within the established layered structure.
 - Skills (`skills/`, `skills/core/`): living markdown contracts inherited or selected by role.
 - Projection (`projection/`): pure **Context projection** accepting skill metadata solely through explicit caller-supplied interfaces (`skill_names`, `skill_loader`).
 - Adapters (planned `adapters/`): optional **Coordination layer**, secrets, model, and external-injection integrations isolated outside core imports.

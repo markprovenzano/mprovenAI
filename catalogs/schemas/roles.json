@@ -1,0 +1,38 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Roles Catalog Schema",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["roles"],
+  "properties": {
+    "roles": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "role_id", "role_name", "description", "perspective",
+          "assigned_checks", "tone_profile", "verbosity_level",
+          "thinking_protocol", "bias_mitigations"
+        ],
+        "properties": {
+          "role_id": { "type": "string", "minLength": 1 },
+          "role_name": { "type": "string", "minLength": 1 },
+          "description": { "type": "string", "minLength": 1 },
+          "perspective": { "type": "string", "minLength": 1 },
+          "assigned_checks": {
+            "type": "array",
+            "items": { "type": "string", "minLength": 1 }
+          },
+          "tone_profile": { "type": "string", "minLength": 1 },
+          "verbosity_level": { "type": "string", "minLength": 1 },
+          "thinking_protocol": { "type": "string", "minLength": 1 },
+          "bias_mitigations": {
+            "type": "array",
+            "items": { "type": "string", "minLength": 1 }
+          }
+        }
+      }
+    }
+  }
+}

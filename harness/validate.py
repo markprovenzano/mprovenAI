@@ -1,7 +1,7 @@
 """Deterministic JSON Schema validation for microstep decisions and Ledger state.
 
-Validates candidate handler outputs against ``schemas/step_decision.json``
-(aligned with ``schemas/compact_ledger_delta.json``) and validates Ledger state
+Validates candidate handler outputs against ``catalogs/schemas/step_decision.json``
+(aligned with ``catalogs/schemas/compact_ledger_delta.json``) and validates Ledger state
 against ``ledger/schema.json`` before atomic commit.
 """
 
@@ -17,7 +17,7 @@ from harness.gates import (
     structural_validator,
 )
 
-STEP_DECISION_SCHEMA_PATH = Path("schemas/step_decision.json")
+STEP_DECISION_SCHEMA_PATH = Path("catalogs/schemas/step_decision.json")
 LEDGER_SCHEMA_PATH = Path("ledger/schema.json")
 NON_BLANK_FIELDS: tuple[str, ...] = ("phase_delta", "handoff_summary", "next_step")
 STEP_DECISION_TEXT_FIELDS: tuple[str, ...] = ("handoff_summary", "next_step")
@@ -119,7 +119,7 @@ def build_step_decision(
     decision_status: str | None = None,
     next_step: str | None = None,
 ) -> dict[str, Any]:
-    """Build a canonical step-decision payload matching ``schemas/step_decision.json``."""
+    """Build a canonical step-decision payload matching ``catalogs/schemas/step_decision.json``."""
     decision: dict[str, Any] = {
         "phase_delta": phase_delta,
         "artifacts_added": list(artifacts_added),
@@ -136,7 +136,7 @@ def validate_step_decision(
     payload: Any,
     schema_path: Path = STEP_DECISION_SCHEMA_PATH,
 ) -> list[str]:
-    """Validate a step decision delta against ``schemas/step_decision.json``."""
+    """Validate a step decision delta against ``catalogs/schemas/step_decision.json``."""
     schema = load_schema(schema_path)
     errors = validate_payload(payload, schema)
     if isinstance(payload, dict):

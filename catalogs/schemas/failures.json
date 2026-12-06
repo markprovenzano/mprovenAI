@@ -1,0 +1,23 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Failures Catalog Schema",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["failures"],
+  "properties": {
+    "failures": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["failure_id", "trigger_condition", "recovery_action", "severity"],
+        "properties": {
+          "failure_id": { "type": "string", "minLength": 1 },
+          "trigger_condition": { "type": "string", "minLength": 1 },
+          "recovery_action": { "type": "string", "minLength": 1 },
+          "severity": { "type": "string", "minLength": 1 }
+        }
+      }
+    }
+  }
+}

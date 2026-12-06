@@ -32,7 +32,7 @@ Repository: markprovenzano/mprovenAI
 Read PLAN.md, GLOSSARY.md, and HANDOFF.md first.
 Single 6-step loop. Zero new architecture layers. Models appear only as selectable catalog entries.
 Milestone 0, Milestone 1, workspace cleanup, Milestone 2 (Slices 1 and 2), and Milestone 3 Slices 3A and 3B are complete on main (a4c0e10). Active Milestone 3 closeout branch (`milestone3-closeout-and-ratchet`) exposes gate-ratchet helpers on `harness/gates.py` and step-decision helpers on `harness/validate.py` with unit tests in `tests/test_milestone3_closeout.py` while keeping step 3/5 deterministic gates, pure `projection/`, and `catalogs/choice.json` `"models": []` unchanged.
-Milestone 4 (Data-Driven Catalogs) is active and tracked strictly in Epic Issue #33. Do not modify PLAN.md until Phase 6. Future harnesses must execute the 6 strict phases tracked in Issue #33 in chronological order.
+Milestone 4 (Data-Driven Catalogs) is active and tracked strictly in Epic Issue #33. Keep PLAN.md frozen until Phase 6. Future harnesses must execute the 6 strict phases tracked in Issue #33 in chronological order.
 Run PYTHONUTF8=1 python -m harness.run_gates, python -m unittest discover -s tests -v, and pre-commit run --all-files before opening a PR.
 Use positive framing. Update PLAN.md and GLOSSARY.md in the same change as any new domain term.
 A fresh builder session continues from the latest commit on disk.

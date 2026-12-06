@@ -3,7 +3,7 @@
 - Skill ID: `init-microstep`
 - Version: `1.0.0`
 - Step: `init`
-- Output Schema: `schemas/step_decision.json`
+- Output Schema: `catalogs/schemas/step_decision.json`
 - Inherited Core Skills: `compact-handoff`, `glossary-compliance`, `one-primary-output`, `positive-framing`, `scope-to-projected-slice`, `source-of-truth-alignment`, `surface-disagreement`
 
 ## Purpose
@@ -15,7 +15,7 @@ Advance the **Ledger** phase deterministically for the `init` microstep from a m
 - Express all instructions, summaries, and status notes in positive framing.
 
 ## Output Contract
-- Return one JSON object conforming to `schemas/step_decision.json` (`phase_delta`, `artifacts_added`, `handoff_summary`, plus optional `decision_status` and `next_step`).
+- Return one JSON object conforming to `catalogs/schemas/step_decision.json` (`phase_delta`, `artifacts_added`, `handoff_summary`, plus optional `decision_status` and `next_step`).
 - Transition `INIT` to `INIT_COMPLETE`, `INIT_COMPLETE` to `COMPLETE`, and keep `COMPLETE` at `COMPLETE`.
 - Provide a concise, non-blank affirmative `handoff_summary` covering outcome, artifacts, and next phase.
 
