@@ -74,7 +74,8 @@ class TestMilestone5RoadmapCatalog(unittest.TestCase):
             entry for entry in gates_data["gates"] if entry.get("check_id") == "dev_preflight_check"
         ]
         self.assertEqual(len(preflight), 1)
-        self.assertEqual(preflight[0]["status"], "planned")
+        self.assertEqual(preflight[0]["status"], "active")
+        self.assertIs(preflight[0]["blocking"], False)
 
 
 if __name__ == "__main__":

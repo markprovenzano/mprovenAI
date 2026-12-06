@@ -22,6 +22,9 @@
       "inject_error_trace": true,
       "expand_context_on_retry": false,
       "temperature_bump": 0.0,
+      "retry_input_format_id": null,
+      "emit_roadblock_on_trip": true,
+      "schema_maturity": "provisional",
       "status": "active",
       "description": "Active baseline policy that halts candidate commits on deterministic gate or schema violations and preserves the last committed Ledger intact."
     },
@@ -46,6 +49,9 @@
       "inject_error_trace": true,
       "expand_context_on_retry": false,
       "temperature_bump": 0.0,
+      "retry_input_format_id": "expanded_retry_slice",
+      "emit_roadblock_on_trip": true,
+      "schema_maturity": "provisional",
       "status": "planned",
       "description": "Planned structured-output recovery policy projecting deterministic schema validation errors into bounded retry turns."
     },
@@ -70,6 +76,9 @@
       "inject_error_trace": false,
       "expand_context_on_retry": false,
       "temperature_bump": 0.1,
+      "retry_input_format_id": null,
+      "emit_roadblock_on_trip": true,
+      "schema_maturity": "provisional",
       "status": "planned",
       "description": "Planned provider resilience policy walking the cataloged fallback chain on transient availability errors ahead of human escalation."
     },
@@ -94,6 +103,9 @@
       "inject_error_trace": true,
       "expand_context_on_retry": true,
       "temperature_bump": 0.0,
+      "retry_input_format_id": "expanded_retry_slice",
+      "emit_roadblock_on_trip": true,
+      "schema_maturity": "provisional",
       "status": "planned",
       "description": "Planned circuit-breaker policy halting repeated iterations or blocking gates and escalating cleanly to human review."
     },
@@ -118,6 +130,9 @@
       "inject_error_trace": true,
       "expand_context_on_retry": true,
       "temperature_bump": 0.0,
+      "retry_input_format_id": "expanded_retry_slice",
+      "emit_roadblock_on_trip": true,
+      "schema_maturity": "provisional",
       "status": "planned",
       "description": "Planned adversarial review policy escalating unresolved model or gate disagreements to multi-model arbitration or human sign-off."
     },
@@ -142,6 +157,9 @@
       "inject_error_trace": false,
       "expand_context_on_retry": false,
       "temperature_bump": 0.0,
+      "retry_input_format_id": null,
+      "emit_roadblock_on_trip": true,
+      "schema_maturity": "provisional",
       "status": "planned",
       "description": "Planned mid-run checkpoint recovery policy resuming interrupted executions from Postgres or disk Ledger checkpoints."
     }

@@ -15,19 +15,115 @@
       ],
       "max_parallel_targets": 1,
       "budget_cap_usd": 0.0,
-      "context_tier_routing": false,
+      "max_latency_ms": 5000,
+      "context_tier_routing": true,
+      "context_tier_bounds": {
+        "small_max_tokens": 8192,
+        "medium_max_tokens": 32768,
+        "large_max_tokens": 200000
+      },
+      "selection_rules": [
+        {
+          "rule_id": "local_fast_minimal",
+          "priority_order": 1,
+          "when_complexity": [
+            "minimal"
+          ],
+          "when_priority": [
+            "low",
+            "normal"
+          ],
+          "when_context_tier": [
+            "small"
+          ],
+          "target_slots": [
+            "local_cpu_fast",
+            "local_gpu_default"
+          ]
+        },
+        {
+          "rule_id": "local_gpu_standard",
+          "priority_order": 2,
+          "when_complexity": [
+            "standard"
+          ],
+          "when_priority": [
+            "low",
+            "normal",
+            "high"
+          ],
+          "when_context_tier": [
+            "small",
+            "medium"
+          ],
+          "target_slots": [
+            "local_gpu_default",
+            "coordination_routed_default"
+          ]
+        },
+        {
+          "rule_id": "high_stakes_reasoning",
+          "priority_order": 3,
+          "when_complexity": [
+            "high_stakes"
+          ],
+          "when_priority": [
+            "high",
+            "critical"
+          ],
+          "when_context_tier": [
+            "medium",
+            "large"
+          ],
+          "target_slots": [
+            "cloud_reasoning_high_stakes",
+            "coordination_routed_default"
+          ]
+        },
+        {
+          "rule_id": "extended_context_audit",
+          "priority_order": 4,
+          "when_context_tier": [
+            "extended"
+          ],
+          "target_slots": [
+            "cloud_long_context_synthesis",
+            "coordination_routed_default"
+          ]
+        }
+      ],
+      "scoring_weights": {
+        "quality": 0.35,
+        "cost": 0.2,
+        "latency": 0.15,
+        "quota_headroom": 0.15,
+        "rl_prior": 0.15
+      },
+      "quota_degradation_policy": {
+        "low_headroom_ratio": 0.2,
+        "downgrade_priorities": [
+          "low",
+          "normal"
+        ],
+        "fallback_tier": "local"
+      },
       "rl_policy": {
         "enabled": false,
         "algorithm": "none",
         "exploration_epsilon": 0.0,
         "reward_metric": "gate_pass_rate",
-        "update_cadence_steps": 100
+        "update_cadence_steps": 100,
+        "shadow_mode": true,
+        "log_counterfactuals": true,
+        "min_propensity": 0.05,
+        "policy_version": "0.1.0"
       },
+      "schema_maturity": "provisional",
       "log_routing_rationale": true,
       "cache_routing_decision": true,
       "optional": false,
       "status": "active",
-      "description": "Primary deterministic-rules-first router selecting the next step handler from projected Ledger state ahead of any model involvement."
+      "description": "Primary deterministic-rules-first router selecting the next step handler or eligible model slot from projected Ledger state ahead of any model involvement."
     },
     {
       "router_id": "litellm",
@@ -43,14 +139,40 @@
       ],
       "max_parallel_targets": 2,
       "budget_cap_usd": 5.0,
+      "max_latency_ms": 10000,
       "context_tier_routing": true,
+      "context_tier_bounds": {
+        "small_max_tokens": 8192,
+        "medium_max_tokens": 32768,
+        "large_max_tokens": 200000
+      },
+      "scoring_weights": {
+        "quality": 0.3,
+        "cost": 0.25,
+        "latency": 0.2,
+        "quota_headroom": 0.15,
+        "rl_prior": 0.1
+      },
+      "quota_degradation_policy": {
+        "low_headroom_ratio": 0.15,
+        "downgrade_priorities": [
+          "low",
+          "normal"
+        ],
+        "fallback_tier": "local"
+      },
       "rl_policy": {
         "enabled": false,
         "algorithm": "ucb1",
         "exploration_epsilon": 0.0,
         "reward_metric": "quality_per_dollar",
-        "update_cadence_steps": 50
+        "update_cadence_steps": 50,
+        "shadow_mode": true,
+        "log_counterfactuals": true,
+        "min_propensity": 0.05,
+        "policy_version": "0.1.0"
       },
+      "schema_maturity": "provisional",
       "log_routing_rationale": true,
       "cache_routing_decision": true,
       "optional": true,
@@ -72,14 +194,20 @@
       ],
       "max_parallel_targets": 2,
       "budget_cap_usd": 5.0,
+      "max_latency_ms": 15000,
       "context_tier_routing": true,
       "rl_policy": {
         "enabled": false,
         "algorithm": "none",
         "exploration_epsilon": 0.0,
         "reward_metric": "completion_rate",
-        "update_cadence_steps": 100
+        "update_cadence_steps": 100,
+        "shadow_mode": true,
+        "log_counterfactuals": false,
+        "min_propensity": 0.1,
+        "policy_version": "0.1.0"
       },
+      "schema_maturity": "provisional",
       "log_routing_rationale": true,
       "cache_routing_decision": false,
       "optional": true,
@@ -100,14 +228,20 @@
       ],
       "max_parallel_targets": 4,
       "budget_cap_usd": 10.0,
+      "max_latency_ms": 20000,
       "context_tier_routing": false,
       "rl_policy": {
         "enabled": false,
         "algorithm": "none",
         "exploration_epsilon": 0.0,
         "reward_metric": "completion_rate",
-        "update_cadence_steps": 100
+        "update_cadence_steps": 100,
+        "shadow_mode": true,
+        "log_counterfactuals": false,
+        "min_propensity": 0.1,
+        "policy_version": "0.1.0"
       },
+      "schema_maturity": "provisional",
       "log_routing_rationale": true,
       "cache_routing_decision": false,
       "optional": true,
@@ -129,14 +263,20 @@
       ],
       "max_parallel_targets": 5,
       "budget_cap_usd": 15.0,
+      "max_latency_ms": 30000,
       "context_tier_routing": true,
       "rl_policy": {
         "enabled": false,
         "algorithm": "thompson_sampling",
         "exploration_epsilon": 0.0,
         "reward_metric": "consensus_accuracy",
-        "update_cadence_steps": 50
+        "update_cadence_steps": 50,
+        "shadow_mode": true,
+        "log_counterfactuals": true,
+        "min_propensity": 0.05,
+        "policy_version": "0.1.0"
       },
+      "schema_maturity": "provisional",
       "log_routing_rationale": true,
       "cache_routing_decision": false,
       "optional": true,
@@ -157,14 +297,35 @@
       ],
       "max_parallel_targets": 1,
       "budget_cap_usd": 5.0,
+      "max_latency_ms": 10000,
       "context_tier_routing": true,
+      "scoring_weights": {
+        "quality": 0.3,
+        "cost": 0.15,
+        "latency": 0.15,
+        "quota_headroom": 0.15,
+        "rl_prior": 0.25
+      },
+      "quota_degradation_policy": {
+        "low_headroom_ratio": 0.2,
+        "downgrade_priorities": [
+          "low",
+          "normal"
+        ],
+        "fallback_tier": "local"
+      },
       "rl_policy": {
         "enabled": false,
         "algorithm": "linucb",
         "exploration_epsilon": 0.05,
         "reward_metric": "net_gate_pass_reward",
-        "update_cadence_steps": 25
+        "update_cadence_steps": 25,
+        "shadow_mode": true,
+        "log_counterfactuals": true,
+        "min_propensity": 0.05,
+        "policy_version": "0.1.0"
       },
+      "schema_maturity": "provisional",
       "log_routing_rationale": true,
       "cache_routing_decision": false,
       "optional": true,

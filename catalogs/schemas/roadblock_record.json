@@ -1,0 +1,93 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Roadblock Record",
+  "description": "Provisional strict schema capturing blocked steps, disagreements, and edge cases to feed the automated roadblock-to-gate ratchet loop.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "roadblock_id",
+    "captured_at_utc",
+    "source",
+    "harness_id",
+    "step_name",
+    "stage",
+    "disagreement_summary",
+    "occurrence_count",
+    "ratchet_status"
+  ],
+  "properties": {
+    "roadblock_id": {
+      "type": "string",
+      "minLength": 1,
+      "description": "Unique stable identifier for this captured roadblock event."
+    },
+    "captured_at_utc": {
+      "type": "string",
+      "minLength": 1,
+      "description": "ISO-8601 UTC timestamp when the roadblock was surfaced."
+    },
+    "source": {
+      "type": "string",
+      "enum": [
+        "pre_call_gate",
+        "post_call_gate",
+        "adversarial_review",
+        "handler_error",
+        "resilience_escalation",
+        "human_rejection",
+        "crawling_review"
+      ],
+      "description": "Execution layer or review process that surfaced this roadblock."
+    },
+    "harness_id": {
+      "type": "string",
+      "minLength": 1,
+      "description": "Catalog identifier of the active harness profile when the roadblock occurred."
+    },
+    "step_name": {
+      "type": "string",
+      "minLength": 1,
+      "description": "Microstep identifier where the roadblock surfaced."
+    },
+    "stage": {
+      "type": "string",
+      "minLength": 1,
+      "description": "Harness execution stage that blocked or surfaced disagreement."
+    },
+    "gate_id": {
+      "type": ["string", "null"],
+      "minLength": 1,
+      "description": "Optional check_id from catalogs/gates.json linked to this roadblock."
+    },
+    "failure_id": {
+      "type": ["string", "null"],
+      "minLength": 1,
+      "description": "Optional failure_id from catalogs/failures.json linked to this roadblock."
+    },
+    "disagreement_summary": {
+      "type": "string",
+      "minLength": 1,
+      "description": "Compact, affirmative summary of the surfaced conflict, gate hit, or missing prerequisite."
+    },
+    "payload_fingerprint": {
+      "type": ["string", "null"],
+      "minLength": 1,
+      "description": "Provisional redacted content hash deduplicating recurring roadblocks while keeping raw secrets and history excluded."
+    },
+    "occurrence_count": {
+      "type": "integer",
+      "minimum": 1,
+      "description": "Observed recurrence count supporting deterministic gate-promotion prioritization."
+    },
+    "ratchet_status": {
+      "type": "string",
+      "enum": ["captured", "triaged", "promoted", "kept_model_only"],
+      "description": "Current lifecycle state within the roadblock-to-gate review workflow."
+    },
+    "schema_maturity": {
+      "type": "string",
+      "enum": ["stable", "provisional"],
+      "description": "Maturity lifecycle tag for this roadblock record contract."
+    }
+  }
+}

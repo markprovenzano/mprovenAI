@@ -22,6 +22,25 @@
           "output_schema": { "type": "string", "minLength": 1 },
           "min_context_tokens": { "type": "integer", "minimum": 1 },
           "rl_priority_weight": { "type": "number", "minimum": 0, "maximum": 1 },
+          "required_capabilities": {
+            "type": "array",
+            "description": "Provisional capability tags required on candidate model slots executing this skill.",
+            "items": { "type": "string", "minLength": 1 }
+          },
+          "preferred_context_tier": {
+            "type": "string",
+            "enum": ["small", "medium", "large", "extended"],
+            "description": "Provisional preferred context_tier for projecting and executing this skill."
+          },
+          "min_privacy_tier": {
+            "type": "string",
+            "enum": ["local_only", "vpc_isolated", "cloud_zero_retention", "cloud_standard"],
+            "description": "Provisional minimum data privacy tier required by this skill."
+          },
+          "schema_maturity": {
+            "type": "string",
+            "enum": ["stable", "provisional"]
+          },
           "steps": {
             "type": "array",
             "items": { "type": "string", "minLength": 1 }

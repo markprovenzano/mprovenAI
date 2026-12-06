@@ -79,9 +79,81 @@
             "minimum": 0,
             "description": "Maximum per-invocation spend ceiling in US dollars."
           },
+          "max_latency_ms": {
+            "type": "integer",
+            "minimum": 1,
+            "description": "Provisional target maximum latency in milliseconds enforced during slot selection."
+          },
           "context_tier_routing": {
             "type": "boolean",
             "description": "Indicates whether projected context size selects across model context tiers."
+          },
+          "context_tier_bounds": {
+            "type": "object",
+            "description": "Provisional token thresholds mapping projected slice size to small, medium, large, or extended context tiers.",
+            "additionalProperties": false,
+            "required": ["small_max_tokens", "medium_max_tokens", "large_max_tokens"],
+            "properties": {
+              "small_max_tokens": { "type": "integer", "minimum": 1 },
+              "medium_max_tokens": { "type": "integer", "minimum": 1 },
+              "large_max_tokens": { "type": "integer", "minimum": 1 }
+            }
+          },
+          "selection_rules": {
+            "type": "array",
+            "description": "Provisional ordered declarative selection rules matching goal and context attributes to candidate model slots.",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["rule_id", "priority_order", "target_slots"],
+              "properties": {
+                "rule_id": { "type": "string", "minLength": 1 },
+                "priority_order": { "type": "integer", "minimum": 1 },
+                "when_complexity": {
+                  "type": "array",
+                  "items": { "type": "string", "minLength": 1 }
+                },
+                "when_priority": {
+                  "type": "array",
+                  "items": { "type": "string", "minLength": 1 }
+                },
+                "when_context_tier": {
+                  "type": "array",
+                  "items": { "type": "string", "minLength": 1 }
+                },
+                "target_slots": {
+                  "type": "array",
+                  "items": { "type": "string", "minLength": 1 }
+                }
+              }
+            }
+          },
+          "scoring_weights": {
+            "type": "object",
+            "description": "Provisional normalized multi-objective weights ranking eligible candidate model slots.",
+            "additionalProperties": false,
+            "required": ["quality", "cost", "latency", "quota_headroom", "rl_prior"],
+            "properties": {
+              "quality": { "type": "number", "minimum": 0, "maximum": 1 },
+              "cost": { "type": "number", "minimum": 0, "maximum": 1 },
+              "latency": { "type": "number", "minimum": 0, "maximum": 1 },
+              "quota_headroom": { "type": "number", "minimum": 0, "maximum": 1 },
+              "rl_prior": { "type": "number", "minimum": 0, "maximum": 1 }
+            }
+          },
+          "quota_degradation_policy": {
+            "type": "object",
+            "description": "Provisional rule downgrading lower-priority tasks to economical tiers when remaining quota headroom drops below threshold.",
+            "additionalProperties": false,
+            "required": ["low_headroom_ratio", "downgrade_priorities", "fallback_tier"],
+            "properties": {
+              "low_headroom_ratio": { "type": "number", "minimum": 0, "maximum": 1 },
+              "downgrade_priorities": {
+                "type": "array",
+                "items": { "type": "string", "minLength": 1 }
+              },
+              "fallback_tier": { "type": "string", "minLength": 1 }
+            }
           },
           "rl_policy": {
             "type": "object",
@@ -102,8 +174,16 @@
               },
               "exploration_epsilon": { "type": "number", "minimum": 0, "maximum": 1 },
               "reward_metric": { "type": "string", "minLength": 1 },
-              "update_cadence_steps": { "type": "integer", "minimum": 1 }
+              "update_cadence_steps": { "type": "integer", "minimum": 1 },
+              "shadow_mode": { "type": "boolean" },
+              "log_counterfactuals": { "type": "boolean" },
+              "min_propensity": { "type": "number", "minimum": 0, "maximum": 1 },
+              "policy_version": { "type": "string", "minLength": 1 }
             }
+          },
+          "schema_maturity": {
+            "type": "string",
+            "enum": ["stable", "provisional"]
           },
           "log_routing_rationale": {
             "type": "boolean",

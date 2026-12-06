@@ -43,6 +43,25 @@
             "items": { "type": "string", "minLength": 1 }
           },
           "max_context_tokens": { "type": "integer", "minimum": 256 },
+          "required_capabilities": {
+            "type": "array",
+            "description": "Provisional capability tags matched against model slots when assigning this role.",
+            "items": { "type": "string", "minLength": 1 }
+          },
+          "preferred_context_tier": {
+            "type": "string",
+            "enum": ["small", "medium", "large", "extended"],
+            "description": "Provisional preferred context_tier for executing this role."
+          },
+          "min_privacy_tier": {
+            "type": "string",
+            "enum": ["local_only", "vpc_isolated", "cloud_zero_retention", "cloud_standard"],
+            "description": "Provisional minimum data privacy tier required by this role."
+          },
+          "schema_maturity": {
+            "type": "string",
+            "enum": ["stable", "provisional"]
+          },
           "status": { "type": "string", "enum": ["active", "planned"] }
         }
       }

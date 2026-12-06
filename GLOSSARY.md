@@ -17,7 +17,25 @@ The single source of truth (database or versioned file, shaped by `catalogs/sche
 The software layer around the model (`src/mprovenAI/harness/harness.py`) that drives one micro-step: loads the current **Ledger** state, projects a minimal context, invokes at most one **Agent** (or a pure handler), runs all **Deterministic gates**, validates the proposed delta, and commits. Preferred industry-standard term (Agent = Model + Harness). Runner is acceptable when the context is clearly the loop itself. The sequence of stages expands or contracts dynamically from `catalogs/harnesses.json` and goal parameters while keeping core deterministic safety invariants locked. A capable model may be given a wider card that covers more than one step when explicitly chosen; the default remains one primary output.
 
 **Adaptive loop policy**:
-The structured `adaptive_loop_policy` configuration inside `catalogs/harnesses.json` governing whether a **Harness** may dynamically expand optional stages (`adversarial_review`, `gate_ratchet_review`, `human_approval_gate`, `emit_telemetry`), contract permitted stages for lightweight or read-only goals, and scale iteration bounds within `[min_iterations, max_iterations_cap]`.
+The structured `adaptive_loop_policy` configuration inside `catalogs/harnesses.json` governing whether a **Harness** may dynamically expand optional stages (`adversarial_review`, `gate_ratchet_review`, `human_approval_gate`, `emit_telemetry`), contract permitted stages for lightweight or read-only goals, and scale iteration bounds (`allow_iteration_scaling`) within `[min_iterations, max_iterations_cap]`.
+
+**Approval policy**:
+The structured `approval_policy` configuration inside `catalogs/harnesses.json` declaring human confirmation behavior (`mode`: `none`, `on_mutation`, `on_high_stakes`, or `always`; `trigger_conditions`; and `approver_role`) purely as catalog data rather than hardcoded harness-name branches in Python.
+
+**Schema maturity**:
+The lifecycle classification (`"stable"` or `"provisional"`) declared in `catalogs/meta.json` and individual catalog schemas to distinguish enduring core contracts from experimental RL, quota, and roadblock fields subject to empirical refinement.
+
+**Goal context**:
+A strict schema-validated invocation envelope (`catalogs/schemas/goal_context.json`) passing goal complexity, provisional task priority, capability requirements, privacy tier, budget/latency bounds, and mutation triggers into an adaptive **Harness** loop.
+
+**Usage snapshot**:
+A pure, caller-supplied quota and budget reading (`catalogs/schemas/usage_snapshot.json`) exposing remaining spend, per-slot rate/token headroom, cooldown timestamps, and slot health to stateless routers.
+
+**Roadblock record**:
+A structured capture payload (`catalogs/schemas/roadblock_record.json`) recording blocked stages, gate hits, disagreements, or missing prerequisites to drive the automated roadblock-to-gate ratchet loop.
+
+**Dev preflight check**:
+An active, non-blocking deterministic advisory check (`dev_preflight_check` in `src/mprovenAI/harness/code_checks.py` and `run_gates.py`) verifying local `.venv`, `pre-commit`, and `PYTHONUTF8`/`PYTHONPATH` prerequisites and emitting actionable guidance without causing CI false failures.
 
 **RL trajectory record**:
 A compact, schema-validated step transition payload (`catalogs/schemas/rl_trajectory_record.json`) emitted by `emit_telemetry` capturing `harness_id`, `step_name`, `phase_before`, `phase_after`, `status`, `reward_signal`, `goal_complexity`, and provisional RL evaluation fields.

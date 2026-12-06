@@ -93,6 +93,51 @@
             "type": "boolean",
             "description": "Indicates whether high-stakes or schema-modifying actions require explicit human confirmation ahead of execution."
           },
+          "approval_policy": {
+            "type": "object",
+            "description": "Catalog-driven human approval policy specifying mode, declarative trigger conditions, and designated approver role without hardcoded harness-name branches.",
+            "additionalProperties": false,
+            "required": ["mode", "trigger_conditions", "approver_role"],
+            "properties": {
+              "mode": {
+                "type": "string",
+                "enum": ["none", "on_mutation", "on_high_stakes", "always"],
+                "description": "Declarative approval mode governing when human_approval_gate executes."
+              },
+              "trigger_conditions": {
+                "type": "array",
+                "description": "Declarative event or goal trigger identifiers activating human confirmation.",
+                "items": { "type": "string", "minLength": 1 }
+              },
+              "approver_role": {
+                "type": "string",
+                "enum": ["developer", "end_user", "code_owner"],
+                "description": "Human stakeholder role authorized to approve gated steps."
+              }
+            }
+          },
+          "system_mutation_allowed": {
+            "type": "boolean",
+            "description": "Indicates whether this harness profile is authorized to mutate core repository schemas, gates, skills, or catalogs."
+          },
+          "tenant_isolation_mode": {
+            "type": "string",
+            "enum": ["single_local", "strict_per_tenant", "ephemeral_ci"],
+            "description": "Tenant isolation contract enforced during harness execution."
+          },
+          "allowed_privacy_tiers": {
+            "type": "array",
+            "description": "Data privacy tiers eligible for model slots selected under this harness profile.",
+            "items": {
+              "type": "string",
+              "enum": ["local_only", "vpc_isolated", "cloud_zero_retention", "cloud_standard"]
+            }
+          },
+          "max_cost_usd_per_run": {
+            "type": "number",
+            "minimum": 0,
+            "description": "Provisional hard monetary spend ceiling in US dollars for a bounded harness loop."
+          },
           "execution_stages": {
             "type": "array",
             "description": "Ordered sequence of deterministic microstep stages executed by this harness profile.",
@@ -127,6 +172,7 @@
             "properties": {
               "allow_stage_expansion": { "type": "boolean" },
               "allow_stage_contraction": { "type": "boolean" },
+              "allow_iteration_scaling": { "type": "boolean" },
               "min_iterations": { "type": "integer", "minimum": 1 },
               "max_iterations_cap": { "type": "integer", "minimum": 1 },
               "optional_stages": {
@@ -175,7 +221,11 @@
                   "gate_pass_bonus": { "type": "number" },
                   "iteration_cost_penalty": { "type": "number" },
                   "escalation_penalty": { "type": "number" },
-                  "block_penalty": { "type": "number" }
+                  "block_penalty": { "type": "number" },
+                  "cost_penalty_weight": { "type": "number" },
+                  "latency_penalty_weight": { "type": "number" },
+                  "gate_penalty_scale": { "type": "number", "minimum": 0 },
+                  "human_feedback_weight": { "type": "number" }
                 }
               },
               "exploration_rate": { "type": "number", "minimum": 0, "maximum": 1 },
@@ -187,6 +237,10 @@
           "default_resilience_policy_id": { "type": "string", "minLength": 1 },
           "default_telemetry_id": { "type": "string", "minLength": 1 },
           "default_memory_id": { "type": "string", "minLength": 1 },
+          "schema_maturity": {
+            "type": "string",
+            "enum": ["stable", "provisional"]
+          },
           "status": {
             "type": "string",
             "enum": ["active", "planned"],

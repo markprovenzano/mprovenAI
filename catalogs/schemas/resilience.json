@@ -85,6 +85,19 @@
             "maximum": 1,
             "description": "Incremental sampling temperature adjustment applied per retry attempt, with zero preserving deterministic sampling."
           },
+          "retry_input_format_id": {
+            "type": ["string", "null"],
+            "minLength": 1,
+            "description": "Provisional format_id in catalogs/input_formats.json used when projecting error traces on retry turns."
+          },
+          "emit_roadblock_on_trip": {
+            "type": "boolean",
+            "description": "Provisional flag indicating whether tripping the circuit breaker emits a structured roadblock_record."
+          },
+          "schema_maturity": {
+            "type": "string",
+            "enum": ["stable", "provisional"]
+          },
           "status": {
             "type": "string",
             "enum": ["active", "planned"],

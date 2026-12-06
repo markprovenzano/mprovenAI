@@ -9,7 +9,15 @@
       "resilience_policy_id": "deterministic_gate_block",
       "rl_penalty": -1.0,
       "check_type": "required_field",
-      "field": "handoff_summary"
+      "field": "handoff_summary",
+      "enforcing_gate_ids": [
+        "handoff_presence_gate",
+        "handoff_check",
+        "failure_mode_safeguard_check"
+      ],
+      "ratchet_eligible": true,
+      "retryable": true,
+      "schema_maturity": "stable"
     },
     {
       "failure_id": "source_of_truth_mismatch",
@@ -21,7 +29,15 @@
       "rl_penalty": -1.0,
       "check_type": "conditional_required_field",
       "condition_field": "new_domain_term",
-      "required_field": "source_of_truth_updated"
+      "required_field": "source_of_truth_updated",
+      "enforcing_gate_ids": [
+        "source_of_truth_drift_check",
+        "same_commit_source_of_truth_check",
+        "failure_mode_safeguard_check"
+      ],
+      "ratchet_eligible": true,
+      "retryable": false,
+      "schema_maturity": "stable"
     },
     {
       "failure_id": "raw_conversation_history",
@@ -36,7 +52,15 @@
         "conversation_history",
         "chat_history",
         "previous_turns"
-      ]
+      ],
+      "enforcing_gate_ids": [
+        "conversation_history_check",
+        "projected_prompt_history_check",
+        "failure_mode_safeguard_check"
+      ],
+      "ratchet_eligible": true,
+      "retryable": false,
+      "schema_maturity": "stable"
     },
     {
       "failure_id": "negative_framing",
@@ -47,7 +71,14 @@
       "resilience_policy_id": "deterministic_gate_block",
       "rl_penalty": -0.5,
       "check_type": "regex_exclusion",
-      "detector_ref": "negative_framing_detector"
+      "detector_ref": "negative_framing_detector",
+      "enforcing_gate_ids": [
+        "negative_framing_detector",
+        "failure_mode_safeguard_check"
+      ],
+      "ratchet_eligible": true,
+      "retryable": true,
+      "schema_maturity": "stable"
     },
     {
       "failure_id": "drift",
@@ -56,7 +87,13 @@
       "severity": "high",
       "status": "active",
       "resilience_policy_id": "deterministic_gate_block",
-      "rl_penalty": -1.0
+      "rl_penalty": -1.0,
+      "enforcing_gate_ids": [
+        "stateful_drift_detector"
+      ],
+      "ratchet_eligible": true,
+      "retryable": false,
+      "schema_maturity": "stable"
     },
     {
       "failure_id": "glossary_term_missing",
@@ -65,7 +102,13 @@
       "severity": "medium",
       "status": "active",
       "resilience_policy_id": "deterministic_gate_block",
-      "rl_penalty": -0.5
+      "rl_penalty": -0.5,
+      "enforcing_gate_ids": [
+        "domain_term_check"
+      ],
+      "ratchet_eligible": true,
+      "retryable": false,
+      "schema_maturity": "stable"
     },
     {
       "failure_id": "output_format_mismatch",
@@ -74,7 +117,13 @@
       "severity": "high",
       "status": "active",
       "resilience_policy_id": "schema_validation_retry",
-      "rl_penalty": -0.75
+      "rl_penalty": -0.75,
+      "enforcing_gate_ids": [
+        "output_format_selection_check"
+      ],
+      "ratchet_eligible": true,
+      "retryable": true,
+      "schema_maturity": "stable"
     },
     {
       "failure_id": "schema_extra_field",
@@ -83,7 +132,14 @@
       "severity": "high",
       "status": "active",
       "resilience_policy_id": "schema_validation_retry",
-      "rl_penalty": -0.75
+      "rl_penalty": -0.75,
+      "enforcing_gate_ids": [
+        "structural_validator",
+        "catalog_integrity_check"
+      ],
+      "ratchet_eligible": true,
+      "retryable": true,
+      "schema_maturity": "stable"
     },
     {
       "failure_id": "hardcoded_literal",
@@ -92,7 +148,13 @@
       "severity": "high",
       "status": "active",
       "resilience_policy_id": "deterministic_gate_block",
-      "rl_penalty": -1.0
+      "rl_penalty": -1.0,
+      "enforcing_gate_ids": [
+        "anti_hardcoding_gate"
+      ],
+      "ratchet_eligible": true,
+      "retryable": false,
+      "schema_maturity": "stable"
     },
     {
       "failure_id": "secret_leak_detected",
@@ -101,7 +163,13 @@
       "severity": "critical",
       "status": "active",
       "resilience_policy_id": "deterministic_gate_block",
-      "rl_penalty": -2.0
+      "rl_penalty": -2.0,
+      "enforcing_gate_ids": [
+        "secret_scan"
+      ],
+      "ratchet_eligible": true,
+      "retryable": false,
+      "schema_maturity": "stable"
     },
     {
       "failure_id": "module_boundary_violation",
@@ -110,7 +178,13 @@
       "severity": "high",
       "status": "active",
       "resilience_policy_id": "deterministic_gate_block",
-      "rl_penalty": -1.0
+      "rl_penalty": -1.0,
+      "enforcing_gate_ids": [
+        "module_boundary_check"
+      ],
+      "ratchet_eligible": true,
+      "retryable": false,
+      "schema_maturity": "stable"
     },
     {
       "failure_id": "complexity_cap_exceeded",
@@ -119,7 +193,13 @@
       "severity": "medium",
       "status": "active",
       "resilience_policy_id": "deterministic_gate_block",
-      "rl_penalty": -0.5
+      "rl_penalty": -0.5,
+      "enforcing_gate_ids": [
+        "complexity_cap"
+      ],
+      "ratchet_eligible": false,
+      "retryable": false,
+      "schema_maturity": "stable"
     },
     {
       "failure_id": "adr_missing",
@@ -128,7 +208,13 @@
       "severity": "high",
       "status": "active",
       "resilience_policy_id": "deterministic_gate_block",
-      "rl_penalty": -0.75
+      "rl_penalty": -0.75,
+      "enforcing_gate_ids": [
+        "adr_presence_check"
+      ],
+      "ratchet_eligible": false,
+      "retryable": false,
+      "schema_maturity": "stable"
     },
     {
       "failure_id": "hallucination",
@@ -137,7 +223,13 @@
       "severity": "high",
       "status": "planned",
       "resilience_policy_id": "adversarial_disagreement_escalation",
-      "rl_penalty": -1.25
+      "rl_penalty": -1.25,
+      "enforcing_gate_ids": [
+        "disagreeable_harness_check"
+      ],
+      "ratchet_eligible": true,
+      "retryable": true,
+      "schema_maturity": "provisional"
     },
     {
       "failure_id": "bloat",
@@ -146,7 +238,14 @@
       "severity": "medium",
       "status": "planned",
       "resilience_policy_id": "deterministic_gate_block",
-      "rl_penalty": -0.5
+      "rl_penalty": -0.5,
+      "enforcing_gate_ids": [
+        "complexity_cap",
+        "lockfile_check"
+      ],
+      "ratchet_eligible": true,
+      "retryable": false,
+      "schema_maturity": "provisional"
     },
     {
       "failure_id": "model_unavailable",
@@ -155,7 +254,11 @@
       "severity": "high",
       "status": "planned",
       "resilience_policy_id": "model_fallback_escalation",
-      "rl_penalty": -0.25
+      "rl_penalty": -0.25,
+      "enforcing_gate_ids": [],
+      "ratchet_eligible": false,
+      "retryable": true,
+      "schema_maturity": "provisional"
     },
     {
       "failure_id": "max_iterations_exceeded",
@@ -164,7 +267,11 @@
       "severity": "critical",
       "status": "planned",
       "resilience_policy_id": "loop_halt_human_escalation",
-      "rl_penalty": -1.0
+      "rl_penalty": -1.0,
+      "enforcing_gate_ids": [],
+      "ratchet_eligible": true,
+      "retryable": false,
+      "schema_maturity": "provisional"
     },
     {
       "failure_id": "prompt_injection_detected",
@@ -173,7 +280,11 @@
       "severity": "critical",
       "status": "planned",
       "resilience_policy_id": "deterministic_gate_block",
-      "rl_penalty": -2.0
+      "rl_penalty": -2.0,
+      "enforcing_gate_ids": [],
+      "ratchet_eligible": true,
+      "retryable": false,
+      "schema_maturity": "provisional"
     },
     {
       "failure_id": "pii_leak_detected",
@@ -182,7 +293,11 @@
       "severity": "critical",
       "status": "planned",
       "resilience_policy_id": "deterministic_gate_block",
-      "rl_penalty": -2.0
+      "rl_penalty": -2.0,
+      "enforcing_gate_ids": [],
+      "ratchet_eligible": true,
+      "retryable": false,
+      "schema_maturity": "provisional"
     }
   ]
 }

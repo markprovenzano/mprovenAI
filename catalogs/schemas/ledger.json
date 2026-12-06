@@ -10,6 +10,43 @@
     "open_questions": {"type": "array", "items": {"type": "string"}},
     "artifacts": {"type": "array", "items": {"type": "string"}},
     "attempt_counts": {"type": "object"},
-    "audit_log": {"type": "array", "items": {"type": "object"}}
+    "audit_log": {"type": "array", "items": {"type": "object"}},
+    "roadblocks": {
+      "type": "array",
+      "description": "Provisional compact summaries of surfaced roadblocks awaiting triage or gate ratcheting.",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["roadblock_id", "stage", "summary", "ratchet_status"],
+        "properties": {
+          "roadblock_id": {"type": "string", "minLength": 1},
+          "stage": {"type": "string", "minLength": 1},
+          "gate_id": {"type": ["string", "null"], "minLength": 1},
+          "failure_id": {"type": ["string", "null"], "minLength": 1},
+          "summary": {"type": "string", "minLength": 1},
+          "ratchet_status": {
+            "type": "string",
+            "enum": ["captured", "triaged", "promoted", "kept_model_only"]
+          }
+        }
+      }
+    },
+    "roadblocks_log_ref": {
+      "type": ["string", "null"],
+      "minLength": 1,
+      "description": "Provisional optional path reference to a companion runtime roadblock log when detailed traces live outside the compact Ledger."
+    },
+    "usage_totals": {
+      "type": "object",
+      "description": "Provisional cumulative token, spend, and step counters updated by the harness across committed microsteps.",
+      "additionalProperties": false,
+      "required": ["total_input_tokens", "total_output_tokens", "total_cost_usd", "step_count"],
+      "properties": {
+        "total_input_tokens": {"type": "integer", "minimum": 0},
+        "total_output_tokens": {"type": "integer", "minimum": 0},
+        "total_cost_usd": {"type": "number", "minimum": 0},
+        "step_count": {"type": "integer", "minimum": 0}
+      }
+    }
   }
 }

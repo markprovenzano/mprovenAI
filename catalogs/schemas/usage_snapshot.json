@@ -1,0 +1,88 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Usage Snapshot",
+  "description": "Provisional strict schema for caller-supplied remaining budget, token quota, and model slot health snapshots passed into stateless routers.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "snapshot_at_utc",
+    "scope",
+    "remaining_budget_usd",
+    "period_budget_usd",
+    "models"
+  ],
+  "properties": {
+    "snapshot_at_utc": {
+      "type": "string",
+      "minLength": 1,
+      "description": "ISO-8601 UTC timestamp when this usage and quota snapshot was captured."
+    },
+    "scope": {
+      "type": "string",
+      "enum": ["user", "workspace", "organization"],
+      "description": "Tenant or ownership scope covered by this remaining usage snapshot."
+    },
+    "remaining_budget_usd": {
+      "type": "number",
+      "minimum": 0,
+      "description": "Remaining monetary spend allowance in US dollars for the current quota period."
+    },
+    "period_budget_usd": {
+      "type": "number",
+      "minimum": 0,
+      "description": "Total configured monetary budget in US dollars for the active quota period."
+    },
+    "quota_headroom_ratio": {
+      "type": "number",
+      "minimum": 0,
+      "maximum": 1,
+      "description": "Provisional normalized remaining quota ratio between 0 and 1 used for priority degradation."
+    },
+    "models": {
+      "type": "array",
+      "description": "Provisional per-slot remaining rate, token quota, cooldown, and health readings.",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["model_id", "health_status"],
+        "properties": {
+          "model_id": {
+            "type": "string",
+            "minLength": 1,
+            "description": "Cataloged model_id from catalogs/models.json."
+          },
+          "remaining_rpm": {
+            "type": ["integer", "null"],
+            "minimum": 0,
+            "description": "Provisional remaining requests available in the current minute window, or null when unconstrained."
+          },
+          "remaining_tpm": {
+            "type": ["integer", "null"],
+            "minimum": 0,
+            "description": "Provisional remaining tokens available in the current minute window, or null when unconstrained."
+          },
+          "remaining_daily_tokens": {
+            "type": ["integer", "null"],
+            "minimum": 0,
+            "description": "Provisional remaining daily token allowance for this slot, or null when unconstrained."
+          },
+          "cooldown_until_utc": {
+            "type": ["string", "null"],
+            "minLength": 1,
+            "description": "Provisional ISO-8601 UTC timestamp when transient rate-limit backoff clears, or null when ready."
+          },
+          "health_status": {
+            "type": "string",
+            "enum": ["healthy", "degraded", "rate_limited", "unavailable"],
+            "description": "Observed availability state of the cataloged model slot."
+          }
+        }
+      }
+    },
+    "schema_maturity": {
+      "type": "string",
+      "enum": ["stable", "provisional"],
+      "description": "Maturity lifecycle tag for this usage snapshot contract."
+    }
+  }
+}

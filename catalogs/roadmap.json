@@ -46,10 +46,11 @@
       "objective": "Record the modular Milestone 5 roadmap catalog, introduce provisional Draft 2020-12 schemas and catalog refinements for RL selection, task priority, usage/quotas, and roadblock-to-gate ratcheting, and add a deterministic dev preflight check verifying environment and tool prerequisites while keeping all models.json entries planned.",
       "deliverables": [
         "Modular Roadmap catalog (catalogs/roadmap.json + catalogs/schemas/roadmap.json) registered in catalog_integrity_check.",
+        "Schema maturity metadata (schema_maturity: stable or provisional) recorded in catalogs/meta.json and catalogs/schemas/meta.json.",
         "Provisional Draft 2020-12 schemas: goal_context.json, usage_snapshot.json, roadblock_record.json, and gate_ratchet_record.json.",
-        "Catalog schema refinements across models, routers, harnesses, gates, failures, resilience, skills, roles, secrets, ledger, and step_decision keeping zero active entries in catalogs/models.json.",
-        "Deterministic dev_preflight_check gate verifying local .venv/tool prerequisites plus cross-catalog referential integrity validation.",
-        "Unit tests verifying strict schema validation, cross-catalog references, dev preflight diagnostics, and zero active models."
+        "Catalog schema refinements across models, routers, harnesses, gates, failures, resilience, skills, roles, secrets, ledger, and step_decision including catalog-driven approval_policy while keeping zero active entries in catalogs/models.json.",
+        "Active non-blocking dev_preflight_check gate verifying local .venv, pre-commit, and PYTHONUTF8/PYTHONPATH prerequisites without false-failing CI.",
+        "Unit tests verifying strict schema validation, catalog-driven approval policy fields, dev_preflight_check diagnostics, and zero active models."
       ],
       "dependencies": [
         "5.1"

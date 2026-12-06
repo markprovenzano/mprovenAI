@@ -21,6 +21,13 @@
       "on_fail_action": "block_step",
       "max_gate_retries": 0,
       "rl_penalty_weight": -0.5,
+      "applies_to_harnesses": [
+        "all"
+      ],
+      "provenance": {
+        "origin": "core"
+      },
+      "schema_maturity": "stable",
       "status": "active",
       "detector_ref": "negative_framing_detector",
       "failure_id": "negative_framing",
@@ -39,6 +46,13 @@
       "on_fail_action": "block_step",
       "max_gate_retries": 0,
       "rl_penalty_weight": -0.75,
+      "applies_to_harnesses": [
+        "all"
+      ],
+      "provenance": {
+        "origin": "core"
+      },
+      "schema_maturity": "stable",
       "status": "active",
       "schema_ref": "catalogs/schemas/step_decision.json",
       "failure_id": "schema_extra_field",
@@ -463,6 +477,13 @@
       "tool_id": "gitleaks",
       "failure_id": "secret_leak_detected",
       "rl_penalty_weight": -2.0,
+      "applies_to_harnesses": [
+        "all"
+      ],
+      "provenance": {
+        "origin": "core"
+      },
+      "schema_maturity": "stable",
       "status": "active",
       "description": "Scans tracked files deterministically for credentials, LLM API keys, and private keys locally and executes gitleaks when available or in CI."
     },
@@ -513,6 +534,13 @@
       "max_gate_retries": 0,
       "failure_id": "module_boundary_violation",
       "rl_penalty_weight": -1.0,
+      "applies_to_harnesses": [
+        "all"
+      ],
+      "provenance": {
+        "origin": "core"
+      },
+      "schema_maturity": "stable",
       "status": "active",
       "description": "Enforces layered package import boundaries (including relative imports and I/O or network stdlib isolation) keeping projection pure and external adapters outside core."
     },
@@ -800,8 +828,15 @@
       "command_template": "python -m mprovenAI.harness.run_gates",
       "on_fail_action": "report_warning",
       "max_gate_retries": 0,
-      "status": "planned",
-      "description": "Verifies local development environment prerequisites (.venv interpreter, editable package install, and configured pre-commit tools) with actionable diagnostics ahead of local gate runs."
+      "applies_to_harnesses": [
+        "dev"
+      ],
+      "provenance": {
+        "origin": "core"
+      },
+      "schema_maturity": "stable",
+      "status": "active",
+      "description": "Verifies local development environment prerequisites (.venv interpreter, pre-commit executable, and PYTHONUTF8/PYTHONPATH variables) as a non-blocking advisory check emitting actionable guidance."
     }
   ]
 }

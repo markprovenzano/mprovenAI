@@ -181,6 +181,74 @@
             "minimum": 1,
             "description": "Maximum request duration in seconds ahead of timeout."
           },
+          "capabilities": {
+            "type": "array",
+            "description": "Provisional capability tags matched by catalog-driven routers against goal, skill, and role requirements.",
+            "items": {
+              "type": "string",
+              "minLength": 1
+            }
+          },
+          "cost_per_1m_cached_input": {
+            "type": "number",
+            "minimum": 0,
+            "description": "Provisional estimated cost in US dollars per one million cached input tokens."
+          },
+          "quota_policy": {
+            "type": "object",
+            "description": "Provisional period quota ceilings and telemetry source governing remaining-usage routing.",
+            "additionalProperties": false,
+            "required": [
+              "daily_token_limit",
+              "monthly_budget_usd",
+              "daily_request_limit",
+              "quota_source"
+            ],
+            "properties": {
+              "daily_token_limit": { "type": "integer", "minimum": 0 },
+              "monthly_budget_usd": { "type": "number", "minimum": 0 },
+              "daily_request_limit": { "type": "integer", "minimum": 0 },
+              "quota_source": {
+                "type": "string",
+                "enum": ["local_tracker", "provider_header", "coordination_layer"]
+              }
+            }
+          },
+          "eval_priors": {
+            "type": "object",
+            "description": "Provisional cold-start evaluation priors separated from mutable RL selection weights.",
+            "additionalProperties": false,
+            "required": [
+              "schema_adherence_rate",
+              "gate_pass_rate",
+              "sample_count",
+              "last_evaluated_at"
+            ],
+            "properties": {
+              "schema_adherence_rate": { "type": "number", "minimum": 0, "maximum": 1 },
+              "gate_pass_rate": { "type": "number", "minimum": 0, "maximum": 1 },
+              "sample_count": { "type": "integer", "minimum": 0 },
+              "last_evaluated_at": { "type": ["string", "null"], "minLength": 1 }
+            }
+          },
+          "allowed_harness_types": {
+            "type": "array",
+            "description": "Provisional harness_type classifications permitted to select this model slot.",
+            "items": {
+              "type": "string",
+              "minLength": 1
+            }
+          },
+          "secret_ref": {
+            "type": ["string", "null"],
+            "minLength": 1,
+            "description": "Provisional logical secret:// reference resolved via catalogs/secrets.json, or null for local inference."
+          },
+          "schema_maturity": {
+            "type": "string",
+            "enum": ["stable", "provisional"],
+            "description": "Maturity lifecycle tag indicating whether this entry fields are stable or provisional."
+          },
           "status": {
             "type": "string",
             "enum": ["active", "planned"],

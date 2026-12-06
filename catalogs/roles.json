@@ -22,6 +22,14 @@
         "prod"
       ],
       "max_context_tokens": 16384,
+      "required_capabilities": [
+        "code_generation",
+        "json_schema_strict",
+        "compact_handoff"
+      ],
+      "preferred_context_tier": "medium",
+      "min_privacy_tier": "local_only",
+      "schema_maturity": "provisional",
       "status": "active"
     },
     {
@@ -47,6 +55,13 @@
         "council_review"
       ],
       "max_context_tokens": 32768,
+      "required_capabilities": [
+        "adversarial_critique",
+        "json_schema_strict"
+      ],
+      "preferred_context_tier": "medium",
+      "min_privacy_tier": "local_only",
+      "schema_maturity": "provisional",
       "status": "planned"
     },
     {
@@ -70,6 +85,13 @@
         "ci_review"
       ],
       "max_context_tokens": 16384,
+      "required_capabilities": [
+        "adversarial_critique",
+        "json_schema_strict"
+      ],
+      "preferred_context_tier": "medium",
+      "min_privacy_tier": "local_only",
+      "schema_maturity": "provisional",
       "status": "planned"
     },
     {
@@ -95,6 +117,14 @@
         "ci_review"
       ],
       "max_context_tokens": 65536,
+      "required_capabilities": [
+        "long_context_synthesis",
+        "adversarial_critique",
+        "json_schema_strict"
+      ],
+      "preferred_context_tier": "large",
+      "min_privacy_tier": "local_only",
+      "schema_maturity": "provisional",
       "status": "planned"
     }
   ]
