@@ -1,0 +1,96 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Goal Context",
+  "description": "Strict schema governing per-invocation goal envelopes passed to adaptive harness loops, including provisional priority, capability, privacy, and latency or cost bounds.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["complexity"],
+  "properties": {
+    "goal_id": {
+      "type": "string",
+      "minLength": 1,
+      "description": "Provisional stable identifier linking a goal request across microstep transitions."
+    },
+    "complexity": {
+      "type": "string",
+      "enum": ["minimal", "standard", "high_stakes"],
+      "description": "Complexity tier driving adaptive stage expansion, contraction, and bounded iteration scaling."
+    },
+    "task_priority": {
+      "type": "string",
+      "enum": ["low", "normal", "high", "critical"],
+      "description": "Provisional scheduling and quota-degradation priority level for catalog-driven routing."
+    },
+    "read_only": {
+      "type": "boolean",
+      "description": "Indicates whether the goal runs in read-only mode omitting state commits when permitted by profile policy."
+    },
+    "required_capabilities": {
+      "type": "array",
+      "description": "Provisional capability tags required on candidate model slots or handlers for this goal.",
+      "items": {
+        "type": "string",
+        "minLength": 1
+      }
+    },
+    "data_privacy_tier": {
+      "type": "string",
+      "enum": ["local_only", "vpc_isolated", "cloud_zero_retention", "cloud_standard"],
+      "description": "Provisional minimum data residency and retention tier required for processing this goal."
+    },
+    "context_tier_hint": {
+      "type": "string",
+      "enum": ["small", "medium", "large", "extended"],
+      "description": "Provisional context-window tier hint guiding projection and model slot selection."
+    },
+    "max_cost_usd": {
+      "type": "number",
+      "minimum": 0,
+      "description": "Provisional upper spend bound in US dollars for completing this goal."
+    },
+    "max_latency_ms": {
+      "type": "integer",
+      "minimum": 1,
+      "description": "Provisional latency target in milliseconds guiding router slot selection."
+    },
+    "max_iterations_override": {
+      "type": "integer",
+      "minimum": 1,
+      "description": "Optional caller iteration limit clamped within the active profile adaptive_loop_policy bounds."
+    },
+    "require_adversarial_review": {
+      "type": "boolean",
+      "description": "Requests insertion of the adversarial_review stage when permitted by profile policy."
+    },
+    "require_gate_ratchet": {
+      "type": "boolean",
+      "description": "Requests insertion of the gate_ratchet_review stage when permitted by profile policy."
+    },
+    "require_human_approval": {
+      "type": "boolean",
+      "description": "Requests explicit human_approval_gate confirmation ahead of state mutation."
+    },
+    "record_trajectory": {
+      "type": "boolean",
+      "description": "Requests emission of an rl_trajectory_record transition payload via emit_telemetry."
+    },
+    "mutation_triggers": {
+      "type": "array",
+      "description": "Provisional declarative trigger identifiers (such as schema_change or catalog_mutation) evaluated against harness approval_policy.",
+      "items": {
+        "type": "string",
+        "minLength": 1
+      }
+    },
+    "tenant_scope_id": {
+      "type": "string",
+      "minLength": 1,
+      "description": "Provisional tenant or user-configuration boundary identifier preserving multi-user isolation."
+    },
+    "schema_maturity": {
+      "type": "string",
+      "enum": ["stable", "provisional"],
+      "description": "Maturity lifecycle tag for this goal payload contract."
+    }
+  }
+}

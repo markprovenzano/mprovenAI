@@ -1,0 +1,82 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Gate Ratchet Record",
+  "description": "Strict schema validating gap-crossing review records that decide whether to promote a repeatable model-resolved rule into a deterministic gate.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "gap_description",
+    "decision",
+    "rationale"
+  ],
+  "properties": {
+    "gap_description": {
+      "type": "string",
+      "minLength": 1,
+      "description": "Affirmative description of the gap crossed by a model or reviewer beyond active deterministic gates."
+    },
+    "decision": {
+      "type": "string",
+      "enum": ["promote_to_gate", "keep_model_only"],
+      "description": "Deterministic ratchet disposition selecting gate promotion or continued model judgment."
+    },
+    "rationale": {
+      "type": "string",
+      "minLength": 1,
+      "description": "Affirmative, stateless justification supporting the selected disposition."
+    },
+    "target_gate": {
+      "type": "string",
+      "minLength": 1,
+      "description": "Target check_id in catalogs/gates.json when decision equals promote_to_gate."
+    },
+    "scope_files": {
+      "type": "array",
+      "description": "Verified target files scoped under the gate rollout rule when decision equals promote_to_gate.",
+      "items": {
+        "type": "string",
+        "minLength": 1
+      }
+    },
+    "roadblock_id": {
+      "type": ["string", "null"],
+      "minLength": 1,
+      "description": "Provisional roadblock_id linking this ratchet review back to a captured roadblock_record."
+    },
+    "recurrence_count": {
+      "type": "integer",
+      "minimum": 1,
+      "description": "Provisional count of matching roadblocks observed ahead of ratchet triage."
+    },
+    "proposed_gate_type": {
+      "type": "string",
+      "enum": [
+        "regex_exclusion",
+        "schema_validation",
+        "python_check",
+        "cli_tool",
+        "ci_policy"
+      ],
+      "description": "Provisional gate_type planned for a newly promoted deterministic gate."
+    },
+    "proposed_execution_phase": {
+      "type": "string",
+      "enum": ["pre_call", "post_call", "pre_commit", "ci_merge", "deploy"],
+      "description": "Provisional execution_phase planned for a newly promoted deterministic gate."
+    },
+    "proposed_failure_id": {
+      "type": ["string", "null"],
+      "minLength": 1,
+      "description": "Provisional failure_id from catalogs/failures.json linked to the promoted gate."
+    },
+    "rollout_verified": {
+      "type": "boolean",
+      "description": "Provisional confirmation that existing source-of-truth files pass the proposed gate ahead of CI enforcement."
+    },
+    "schema_maturity": {
+      "type": "string",
+      "enum": ["stable", "provisional"],
+      "description": "Maturity lifecycle tag for this gate-ratchet record contract."
+    }
+  }
+}

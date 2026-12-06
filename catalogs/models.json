@@ -20,6 +20,7 @@
       "reasoning_effort": "none",
       "cost_per_1m_input": 0.0,
       "cost_per_1m_output": 0.0,
+      "cost_per_1m_cached_input": 0.0,
       "latency_p95_ms": 1500,
       "tier": "local",
       "privacy_tier": "local_only",
@@ -30,6 +31,32 @@
       "top_p": 1.0,
       "stop_sequences": [],
       "timeout_seconds": 120,
+      "capabilities": [
+        "code_generation",
+        "json_schema_strict",
+        "tool_calling",
+        "compact_handoff"
+      ],
+      "quota_policy": {
+        "daily_token_limit": 0,
+        "monthly_budget_usd": 0.0,
+        "daily_request_limit": 0,
+        "quota_source": "local_tracker"
+      },
+      "eval_priors": {
+        "schema_adherence_rate": 0.9,
+        "gate_pass_rate": 0.85,
+        "sample_count": 0,
+        "last_evaluated_at": null
+      },
+      "allowed_harness_types": [
+        "dev",
+        "prod",
+        "review",
+        "crawler"
+      ],
+      "secret_ref": null,
+      "schema_maturity": "provisional",
       "status": "planned",
       "description": "Provider-agnostic local GPU inference slot reserved for self-hosted model execution once a live adapter milestone activates."
     },
@@ -53,6 +80,7 @@
       "reasoning_effort": "none",
       "cost_per_1m_input": 0.0,
       "cost_per_1m_output": 0.0,
+      "cost_per_1m_cached_input": 0.0,
       "latency_p95_ms": 800,
       "tier": "fast",
       "privacy_tier": "local_only",
@@ -63,6 +91,30 @@
       "top_p": 1.0,
       "stop_sequences": [],
       "timeout_seconds": 60,
+      "capabilities": [
+        "fast_classification",
+        "json_schema_strict",
+        "compact_handoff"
+      ],
+      "quota_policy": {
+        "daily_token_limit": 0,
+        "monthly_budget_usd": 0.0,
+        "daily_request_limit": 0,
+        "quota_source": "local_tracker"
+      },
+      "eval_priors": {
+        "schema_adherence_rate": 0.85,
+        "gate_pass_rate": 0.8,
+        "sample_count": 0,
+        "last_evaluated_at": null
+      },
+      "allowed_harness_types": [
+        "dev",
+        "prod",
+        "review"
+      ],
+      "secret_ref": null,
+      "schema_maturity": "provisional",
       "status": "planned",
       "description": "Lightweight local small-context slot for rapid classification, triage, and compact handoff extraction."
     },
@@ -84,6 +136,7 @@
       "reasoning_effort": "medium",
       "cost_per_1m_input": 0.0,
       "cost_per_1m_output": 0.0,
+      "cost_per_1m_cached_input": 0.0,
       "latency_p95_ms": 3000,
       "tier": "balanced",
       "privacy_tier": "cloud_zero_retention",
@@ -94,6 +147,33 @@
       "top_p": 1.0,
       "stop_sequences": [],
       "timeout_seconds": 90,
+      "capabilities": [
+        "code_generation",
+        "json_schema_strict",
+        "tool_calling",
+        "adversarial_critique",
+        "compact_handoff"
+      ],
+      "quota_policy": {
+        "daily_token_limit": 2000000,
+        "monthly_budget_usd": 50.0,
+        "daily_request_limit": 1000,
+        "quota_source": "coordination_layer"
+      },
+      "eval_priors": {
+        "schema_adherence_rate": 0.95,
+        "gate_pass_rate": 0.9,
+        "sample_count": 0,
+        "last_evaluated_at": null
+      },
+      "allowed_harness_types": [
+        "dev",
+        "prod",
+        "review",
+        "council"
+      ],
+      "secret_ref": "secret://openbao/workspace/litellm_api_key",
+      "schema_maturity": "provisional",
       "status": "planned",
       "description": "Provider-agnostic model slot routed through an optional coordination layer with user-supplied credentials and model selection."
     },
@@ -117,6 +197,7 @@
       "reasoning_effort": "high",
       "cost_per_1m_input": 0.0,
       "cost_per_1m_output": 0.0,
+      "cost_per_1m_cached_input": 0.0,
       "latency_p95_ms": 8000,
       "tier": "reasoning",
       "privacy_tier": "cloud_zero_retention",
@@ -127,6 +208,32 @@
       "top_p": 1.0,
       "stop_sequences": [],
       "timeout_seconds": 180,
+      "capabilities": [
+        "extended_reasoning",
+        "adversarial_critique",
+        "code_generation",
+        "json_schema_strict",
+        "tool_calling"
+      ],
+      "quota_policy": {
+        "daily_token_limit": 1000000,
+        "monthly_budget_usd": 100.0,
+        "daily_request_limit": 500,
+        "quota_source": "coordination_layer"
+      },
+      "eval_priors": {
+        "schema_adherence_rate": 0.97,
+        "gate_pass_rate": 0.94,
+        "sample_count": 0,
+        "last_evaluated_at": null
+      },
+      "allowed_harness_types": [
+        "dev",
+        "prod",
+        "council"
+      ],
+      "secret_ref": "secret://openbao/workspace/litellm_api_key",
+      "schema_maturity": "provisional",
       "status": "planned",
       "description": "Provider-agnostic extended-reasoning slot reserved for high-stakes decisions, council arbitration, and complex audits."
     },
@@ -150,6 +257,7 @@
       "reasoning_effort": "medium",
       "cost_per_1m_input": 0.0,
       "cost_per_1m_output": 0.0,
+      "cost_per_1m_cached_input": 0.0,
       "latency_p95_ms": 10000,
       "tier": "flagship",
       "privacy_tier": "cloud_zero_retention",
@@ -160,6 +268,31 @@
       "top_p": 1.0,
       "stop_sequences": [],
       "timeout_seconds": 240,
+      "capabilities": [
+        "long_context_synthesis",
+        "adversarial_critique",
+        "json_schema_strict",
+        "tool_calling"
+      ],
+      "quota_policy": {
+        "daily_token_limit": 3000000,
+        "monthly_budget_usd": 100.0,
+        "daily_request_limit": 300,
+        "quota_source": "coordination_layer"
+      },
+      "eval_priors": {
+        "schema_adherence_rate": 0.94,
+        "gate_pass_rate": 0.9,
+        "sample_count": 0,
+        "last_evaluated_at": null
+      },
+      "allowed_harness_types": [
+        "dev",
+        "crawler",
+        "council"
+      ],
+      "secret_ref": "secret://openbao/workspace/litellm_api_key",
+      "schema_maturity": "provisional",
       "status": "planned",
       "description": "Provider-agnostic extended-context slot reserved for repository-wide crawling reviews and multi-source synthesis."
     }

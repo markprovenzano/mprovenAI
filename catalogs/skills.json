@@ -8,7 +8,13 @@
       "status": "active",
       "version": "1.0.0",
       "min_context_tokens": 512,
-      "rl_priority_weight": 1.0
+      "rl_priority_weight": 1.0,
+      "required_capabilities": [
+        "compact_handoff"
+      ],
+      "preferred_context_tier": "small",
+      "min_privacy_tier": "local_only",
+      "schema_maturity": "stable"
     },
     {
       "skill_id": "glossary-compliance",
@@ -18,7 +24,11 @@
       "status": "active",
       "version": "1.0.0",
       "min_context_tokens": 512,
-      "rl_priority_weight": 1.0
+      "rl_priority_weight": 1.0,
+      "required_capabilities": [],
+      "preferred_context_tier": "small",
+      "min_privacy_tier": "local_only",
+      "schema_maturity": "stable"
     },
     {
       "skill_id": "one-primary-output",
@@ -28,7 +38,13 @@
       "status": "active",
       "version": "1.0.0",
       "min_context_tokens": 512,
-      "rl_priority_weight": 1.0
+      "rl_priority_weight": 1.0,
+      "required_capabilities": [
+        "json_schema_strict"
+      ],
+      "preferred_context_tier": "small",
+      "min_privacy_tier": "local_only",
+      "schema_maturity": "stable"
     },
     {
       "skill_id": "positive-framing",
@@ -38,7 +54,11 @@
       "status": "active",
       "version": "1.0.0",
       "min_context_tokens": 512,
-      "rl_priority_weight": 1.0
+      "rl_priority_weight": 1.0,
+      "required_capabilities": [],
+      "preferred_context_tier": "small",
+      "min_privacy_tier": "local_only",
+      "schema_maturity": "stable"
     },
     {
       "skill_id": "scope-to-projected-slice",
@@ -48,7 +68,11 @@
       "status": "active",
       "version": "1.0.0",
       "min_context_tokens": 512,
-      "rl_priority_weight": 1.0
+      "rl_priority_weight": 1.0,
+      "required_capabilities": [],
+      "preferred_context_tier": "small",
+      "min_privacy_tier": "local_only",
+      "schema_maturity": "stable"
     },
     {
       "skill_id": "source-of-truth-alignment",
@@ -58,7 +82,11 @@
       "status": "active",
       "version": "1.0.0",
       "min_context_tokens": 512,
-      "rl_priority_weight": 1.0
+      "rl_priority_weight": 1.0,
+      "required_capabilities": [],
+      "preferred_context_tier": "small",
+      "min_privacy_tier": "local_only",
+      "schema_maturity": "stable"
     },
     {
       "skill_id": "surface-disagreement",
@@ -68,7 +96,11 @@
       "status": "active",
       "version": "1.0.0",
       "min_context_tokens": 512,
-      "rl_priority_weight": 1.0
+      "rl_priority_weight": 1.0,
+      "required_capabilities": [],
+      "preferred_context_tier": "small",
+      "min_privacy_tier": "local_only",
+      "schema_maturity": "stable"
     },
     {
       "skill_id": "init-microstep",
@@ -80,6 +112,13 @@
       "output_schema": "catalogs/schemas/step_decision.json",
       "min_context_tokens": 1024,
       "rl_priority_weight": 0.9,
+      "required_capabilities": [
+        "json_schema_strict",
+        "compact_handoff"
+      ],
+      "preferred_context_tier": "small",
+      "min_privacy_tier": "local_only",
+      "schema_maturity": "stable",
       "steps": [
         "init"
       ]
@@ -94,6 +133,13 @@
       "output_schema": "catalogs/schemas/step_decision.json",
       "min_context_tokens": 2048,
       "rl_priority_weight": 0.8,
+      "required_capabilities": [
+        "json_schema_strict",
+        "adversarial_critique"
+      ],
+      "preferred_context_tier": "medium",
+      "min_privacy_tier": "local_only",
+      "schema_maturity": "provisional",
       "steps": [
         "gate_ratchet"
       ]
@@ -108,6 +154,13 @@
       "output_schema": "catalogs/schemas/step_decision.json",
       "min_context_tokens": 4096,
       "rl_priority_weight": 0.85,
+      "required_capabilities": [
+        "adversarial_critique",
+        "json_schema_strict"
+      ],
+      "preferred_context_tier": "medium",
+      "min_privacy_tier": "local_only",
+      "schema_maturity": "provisional",
       "steps": [
         "adversarial_review"
       ]
@@ -122,6 +175,14 @@
       "output_schema": "catalogs/schemas/step_decision.json",
       "min_context_tokens": 8192,
       "rl_priority_weight": 0.75,
+      "required_capabilities": [
+        "long_context_synthesis",
+        "adversarial_critique",
+        "json_schema_strict"
+      ],
+      "preferred_context_tier": "large",
+      "min_privacy_tier": "local_only",
+      "schema_maturity": "provisional",
       "steps": [
         "crawling_review"
       ]

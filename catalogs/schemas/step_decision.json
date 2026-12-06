@@ -27,6 +27,53 @@
     "next_step": {
       "type": "string",
       "minLength": 1
+    },
+    "open_questions_added": {
+      "type": "array",
+      "description": "Provisional open questions surfaced during this microstep for addition to the Ledger.",
+      "items": {
+        "type": "string",
+        "minLength": 1
+      }
+    },
+    "open_questions_resolved": {
+      "type": "array",
+      "description": "Provisional open questions resolved during this microstep for removal from the Ledger.",
+      "items": {
+        "type": "string",
+        "minLength": 1
+      }
+    },
+    "disagreement_flags": {
+      "type": "array",
+      "description": "Provisional structured conflict or prerequisite flags surfaced under the Surface Disagreement core skill.",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["source", "summary", "severity", "requires_ratchet"],
+        "properties": {
+          "source": { "type": "string", "minLength": 1 },
+          "summary": { "type": "string", "minLength": 1 },
+          "severity": { "type": "string", "enum": ["low", "medium", "high", "critical"] },
+          "requires_ratchet": { "type": "boolean" }
+        }
+      }
+    },
+    "ratchet_candidate": {
+      "type": ["object", "null"],
+      "description": "Provisional optional gap-crossing ratchet proposal emitted when a step surfaces a repeatable deterministic rule.",
+      "additionalProperties": false,
+      "required": ["gap_description", "decision", "rationale"],
+      "properties": {
+        "gap_description": { "type": "string", "minLength": 1 },
+        "decision": { "type": "string", "enum": ["promote_to_gate", "keep_model_only"] },
+        "rationale": { "type": "string", "minLength": 1 },
+        "target_gate": { "type": "string", "minLength": 1 },
+        "scope_files": {
+          "type": "array",
+          "items": { "type": "string", "minLength": 1 }
+        }
+      }
     }
   }
 }

@@ -15,6 +15,19 @@
       "items": { "type": "string", "minLength": 1 }
     },
     "preferred_format": { "type": "string", "enum": ["json"] },
-    "schema_standard": { "type": "string", "minLength": 1 }
+    "schema_standard": { "type": "string", "minLength": 1 },
+    "schema_maturity": {
+      "type": "string",
+      "enum": ["stable", "provisional"],
+      "description": "Maturity lifecycle tag indicating whether a catalog or schema contract is stable or provisional."
+    },
+    "maturity_levels": {
+      "type": "array",
+      "description": "Allowed schema_maturity lifecycle values recognized across all catalogs and schemas.",
+      "items": {
+        "type": "string",
+        "enum": ["stable", "provisional"]
+      }
+    }
   }
 }

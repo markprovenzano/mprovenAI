@@ -40,6 +40,23 @@
           "patterns": {
             "type": "array",
             "items": { "type": "string", "minLength": 1 }
+          },
+          "enforcing_gate_ids": {
+            "type": "array",
+            "description": "Optional check_id entries in catalogs/gates.json enforcing this failure rule.",
+            "items": { "type": "string", "minLength": 1 }
+          },
+          "ratchet_eligible": {
+            "type": "boolean",
+            "description": "Provisional flag indicating whether occurrences feed automated roadblock-to-gate review."
+          },
+          "retryable": {
+            "type": "boolean",
+            "description": "Provisional flag indicating whether bounded resilience retries are eligible for this failure."
+          },
+          "schema_maturity": {
+            "type": "string",
+            "enum": ["stable", "provisional"]
           }
         }
       }

@@ -8,5 +8,10 @@
     "optional local RL selection weights"
   ],
   "preferred_format": "json",
-  "schema_standard": "https://json-schema.org/draft/2020-12/schema"
+  "schema_standard": "https://json-schema.org/draft/2020-12/schema",
+  "schema_maturity": "stable",
+  "maturity_levels": [
+    "stable",
+    "provisional"
+  ]
 }

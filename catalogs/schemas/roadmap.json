@@ -1,0 +1,131 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Roadmap Catalog Schema",
+  "description": "Strict catalog schema defining modular milestone slices, dependencies, exit criteria, catalog impacts, and empirical adaptation hooks.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["slices"],
+  "properties": {
+    "slices": {
+      "type": "array",
+      "description": "Ordered list of modular implementation slices across active and planned milestones.",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "slice_id",
+          "milestone",
+          "title",
+          "status",
+          "branch_name",
+          "objective",
+          "deliverables",
+          "dependencies",
+          "exit_criteria",
+          "catalog_impacts",
+          "adaptation_hooks",
+          "adr_required",
+          "live_models_active"
+        ],
+        "properties": {
+          "slice_id": {
+            "type": "string",
+            "minLength": 1,
+            "description": "Unique stable slice identifier such as 5.1 or 5.2."
+          },
+          "milestone": {
+            "type": "integer",
+            "minimum": 1,
+            "description": "Milestone number grouping related slices."
+          },
+          "title": {
+            "type": "string",
+            "minLength": 1,
+            "description": "Concise affirmative slice title."
+          },
+          "status": {
+            "type": "string",
+            "enum": ["completed", "in_progress", "planned", "deferred"],
+            "description": "Current execution lifecycle status of the slice."
+          },
+          "branch_name": {
+            "type": "string",
+            "minLength": 1,
+            "description": "Target or merged git branch name for this slice."
+          },
+          "pr_ref": {
+            "type": ["string", "null"],
+            "minLength": 1,
+            "description": "Pull request reference once opened or merged, or null ahead of PR creation."
+          },
+          "objective": {
+            "type": "string",
+            "minLength": 1,
+            "description": "Affirmative statement of the slice goal and architectural value."
+          },
+          "deliverables": {
+            "type": "array",
+            "description": "Concrete scoped outputs delivered by this slice.",
+            "items": {
+              "type": "string",
+              "minLength": 1
+            }
+          },
+          "dependencies": {
+            "type": "array",
+            "description": "Upstream slice_id prerequisites completed ahead of this slice.",
+            "items": {
+              "type": "string",
+              "minLength": 1
+            }
+          },
+          "exit_criteria": {
+            "type": "array",
+            "description": "Verifiable deterministic checks and conditions closing the slice.",
+            "items": {
+              "type": "string",
+              "minLength": 1
+            }
+          },
+          "catalog_impacts": {
+            "type": "array",
+            "description": "Catalog and schema paths created or updated by this slice.",
+            "items": {
+              "type": "string",
+              "minLength": 1
+            }
+          },
+          "adaptation_hooks": {
+            "type": "array",
+            "description": "Modular adjustment points allowing future slices to evolve from empirical findings, telemetry, or surfaced roadblocks.",
+            "items": {
+              "type": "string",
+              "minLength": 1
+            }
+          },
+          "adr_required": {
+            "type": "boolean",
+            "description": "Indicates whether the slice triggers a candidate ADR requiring human approval under the ADR human gate."
+          },
+          "live_models_active": {
+            "type": "boolean",
+            "description": "Indicates whether live model entries in catalogs/models.json activate during this slice."
+          },
+          "target_model_slots": {
+            "type": "array",
+            "description": "Optional selectable model_id slots from catalogs/models.json targeted when live execution activates.",
+            "items": {
+              "type": "string",
+              "minLength": 1
+            }
+          },
+          "notes": {
+            "type": "string",
+            "minLength": 1,
+            "description": "Optional supplementary operational context for future stateless sessions."
+          }
+        }
+      }
+    }
+  }
+}

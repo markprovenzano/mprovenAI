@@ -18,6 +18,7 @@ from typing import Any
 from mprovenAI.harness.code_checks import (
     adr_presence_check,
     complexity_cap_check,
+    dev_preflight_check,
     lockfile_and_dependency_check,
     module_boundary_check,
     secret_scan_repository,
@@ -1285,6 +1286,20 @@ def _run_adr_presence_gate(
     return hits_found or sample_hit
 
 
+def _run_dev_preflight_gate(
+    _gate: Mapping[str, Any],
+    base_dir: Path,
+    _failures_path: Path,
+) -> bool:
+    """Verify local .venv, pre-commit, and environment prerequisites with advisory guidance."""
+    findings = dev_preflight_check(base_dir)
+    if findings:
+        print(f"ADVISORY dev_preflight_check: {findings}")
+        return True
+    print("PASS dev_preflight_check")
+    return False
+
+
 GateRunner = Callable[[Mapping[str, Any], Path, Path], bool]
 
 PYTHON_GATE_RUNNERS: dict[str, GateRunner] = {
@@ -1310,6 +1325,7 @@ PYTHON_GATE_RUNNERS: dict[str, GateRunner] = {
     "complexity_cap": _run_complexity_cap_gate,
     "static_security_scan": _run_static_security_gate,
     "adr_presence_check": _run_adr_presence_gate,
+    "dev_preflight_check": _run_dev_preflight_gate,
 }
 
 

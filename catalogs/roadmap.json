@@ -1,0 +1,241 @@
+{
+  "slices": [
+    {
+      "slice_id": "5.1",
+      "milestone": 5,
+      "title": "Environment Tooling, RL Trajectory Schema, and Boundary/Secret Guardrails",
+      "status": "completed",
+      "branch_name": "feat/milestone5-slice-5-1-env-and-guardrails",
+      "pr_ref": "#57",
+      "objective": "Establish a reproducible project-local .venv with working pre-commit hooks, repair RL trajectory and compact delta schema contracts, and close relative-import, stdlib-purity, and LLM API key scanning gaps ahead of Milestone 5 runtime work.",
+      "deliverables": [
+        "Project-local .venv setup documented in HANDOFF.md with .venv/ and venv/ added to .gitignore.",
+        "Dedicated Draft 2020-12 schema catalogs/schemas/rl_trajectory_record.json wired to rl_trajectory_record in catalogs/output_formats.json.",
+        "minLength: 1 alignment in catalogs/schemas/compact_ledger_delta.json matching catalogs/schemas/step_decision.json.",
+        "Relative-import resolution and I/O or network stdlib isolation in module_boundary_check plus expanded LLM provider API key prefixes in SECRET_PATTERNS.",
+        "Unit tests in tests/test_milestone5_slice_5_1.py verifying schema hygiene, purity boundaries, secret scanning, and zero active models."
+      ],
+      "dependencies": [],
+      "exit_criteria": [
+        "pre-commit run --all-files passes inside .venv across ruff, ruff-format, mypy, vulture, deptry, and deterministic-gates.",
+        "python -m mprovenAI.harness.run_gates passes all active catalog gates.",
+        "coverage run -m unittest discover -s tests -v passes with >= 80% coverage.",
+        "PR #57 merged cleanly into main with remote CI gates-and-tests passing."
+      ],
+      "catalog_impacts": [
+        "catalogs/schemas/rl_trajectory_record.json",
+        "catalogs/output_formats.json",
+        "catalogs/schemas/compact_ledger_delta.json",
+        "catalogs/gates.json"
+      ],
+      "adaptation_hooks": [
+        "Extend SECRET_PATTERNS or PROJECTION_RESTRICTED_STDLIB declaratively whenever new provider key formats or boundary risks surface.",
+        "Evolve optional provisional fields in catalogs/schemas/rl_trajectory_record.json as offline evaluation signals mature."
+      ],
+      "adr_required": false,
+      "live_models_active": false,
+      "notes": "Merged to main via PR #57 (commit 10cf263)."
+    },
+    {
+      "slice_id": "5.2",
+      "milestone": 5,
+      "title": "Provisional RL, Goal, Usage/Quota, and Roadblock/Ratchet Schemas plus Dev Preflight",
+      "status": "in_progress",
+      "branch_name": "feat/milestone5-slice-5-2-schemas-and-plan",
+      "pr_ref": null,
+      "objective": "Record the modular Milestone 5 roadmap catalog, introduce provisional Draft 2020-12 schemas and catalog refinements for RL selection, task priority, usage/quotas, and roadblock-to-gate ratcheting, and add a deterministic dev preflight check verifying environment and tool prerequisites while keeping all models.json entries planned.",
+      "deliverables": [
+        "Modular Roadmap catalog (catalogs/roadmap.json + catalogs/schemas/roadmap.json) registered in catalog_integrity_check.",
+        "Schema maturity metadata (schema_maturity: stable or provisional) recorded in catalogs/meta.json and catalogs/schemas/meta.json.",
+        "Provisional Draft 2020-12 schemas: goal_context.json, usage_snapshot.json, roadblock_record.json, and gate_ratchet_record.json.",
+        "Catalog schema refinements across models, routers, harnesses, gates, failures, resilience, skills, roles, secrets, ledger, and step_decision including catalog-driven approval_policy while keeping zero active entries in catalogs/models.json.",
+        "Active non-blocking dev_preflight_check gate verifying local .venv, pre-commit, and PYTHONUTF8/PYTHONPATH prerequisites without false-failing CI.",
+        "Unit tests verifying strict schema validation, catalog-driven approval policy fields, dev_preflight_check diagnostics, and zero active models."
+      ],
+      "dependencies": [
+        "5.1"
+      ],
+      "exit_criteria": [
+        "All new and refined catalogs validate strictly under catalog_integrity_check and cross-catalog integrity checks.",
+        "dev_preflight_check surfaces missing local prerequisites deterministically with actionable remediation.",
+        "catalogs/models.json retains zero active entries.",
+        "All local .venv gates, coverage >= 80%, and pre-commit hooks pass."
+      ],
+      "catalog_impacts": [
+        "catalogs/roadmap.json",
+        "catalogs/schemas/roadmap.json",
+        "catalogs/schemas/goal_context.json",
+        "catalogs/schemas/usage_snapshot.json",
+        "catalogs/schemas/roadblock_record.json",
+        "catalogs/schemas/gate_ratchet_record.json",
+        "catalogs/models.json",
+        "catalogs/routers.json",
+        "catalogs/harnesses.json",
+        "catalogs/gates.json",
+        "catalogs/failures.json",
+        "catalogs/resilience.json",
+        "catalogs/skills.json",
+        "catalogs/roles.json",
+        "catalogs/secrets.json"
+      ],
+      "adaptation_hooks": [
+        "Mark experimental RL, quota, and roadblock columns as provisional so fields can tighten or retire after Slice 5.4 shadow_eval telemetry.",
+        "Promote repeated environment setup friction directly into dev_preflight_check rules via catalogs/gates.json."
+      ],
+      "adr_required": false,
+      "live_models_active": false,
+      "notes": "Branch initialized from post-PR-#57 main with catalogs/roadmap.json recorded and Slice 5.2 schema and preflight groundwork queued next."
+    },
+    {
+      "slice_id": "5.3",
+      "milestone": 5,
+      "title": "Harness Loop Hardening and Automated Roadblock-to-Gate Loop",
+      "status": "planned",
+      "branch_name": "feat/milestone5-slice-5-3-harness-and-ratchet-loop",
+      "pr_ref": null,
+      "objective": "Close the runtime roadblock-to-gate feedback loop inside harness.py by evaluating active pre/post-call catalog gates dynamically, emitting redacted trajectory and roadblock records on every outcome, weighting rewards from catalog penalties, wiring resilience retries/circuit breaking, and enforcing explicit dev vs. prod approval boundaries.",
+      "deliverables": [
+        "Dynamic pre_call and post_call catalog gate execution inside src/mprovenAI/harness/harness.py alongside locked core invariants.",
+        "Always-on emission of redacted rl_trajectory_record and roadblock_record events across committed, reviewed, blocked, and adversarial-challenged steps.",
+        "Catalog-weighted reward calculation aggregating gate rl_penalty_weight, failure rl_penalty, and resilience rl_reward_penalty.",
+        "Bounded resilience.json retry execution with expanded_retry_slice error-trace injection, durable attempt_counts updates, delta next_step progression, and circuit-breaker escalation.",
+        "Explicit dev vs. prod harness boundary enforcement (approval_policy, system_mutation_allowed, fail-closed adaptive_loop_policy, allow_iteration_scaling)."
+      ],
+      "dependencies": [
+        "5.2"
+      ],
+      "exit_criteria": [
+        "Promoting a regex_exclusion or schema_validation rule into catalogs/gates.json enforces it in live run_step execution with zero Python edits.",
+        "Blocked and challenged steps emit valid rl_trajectory_record and roadblock_record payloads while preserving the disk Ledger intact.",
+        "Deterministic replay and resilience tests verify bounded retries, circuit-breaker halt, and dev vs. prod approval enforcement."
+      ],
+      "catalog_impacts": [
+        "catalogs/harnesses.json",
+        "catalogs/resilience.json",
+        "catalogs/gates.json",
+        "catalogs/failures.json"
+      ],
+      "adaptation_hooks": [
+        "Adjust roadblock storage policy (Ledger-embedded vs. companion JSONL queue) based on Ledger size and replay benchmarks.",
+        "Tune reward weights and resilience retry ceilings purely in catalogs/harnesses.json and catalogs/resilience.json as failure traces accumulate."
+      ],
+      "adr_required": false,
+      "live_models_active": false,
+      "notes": "Keeps zero live model calls; exercises every path via injectable deterministic handlers and callbacks."
+    },
+    {
+      "slice_id": "5.4",
+      "milestone": 5,
+      "title": "Pure Projection Config Passing and Catalog-Driven Routing with Shadow Evaluation",
+      "status": "planned",
+      "branch_name": "feat/milestone5-slice-5-4-projection-and-routing",
+      "pr_ref": null,
+      "objective": "Drive context projection slice bounds explicitly from catalogs/input_formats.json while keeping src/mprovenAI/projection/ strictly pure, and implement deterministic catalog-driven model/handler routing over task priority, remaining usage/quotas, context tiers, capabilities, and cost/latency bounds with shadow_eval counterfactual logging.",
+      "deliverables": [
+        "Explicit caller-supplied input_format slice configuration interface in src/mprovenAI/projection/project.py preserving zero harness, adapter, or I/O/network imports.",
+        "Pure deterministic_rule_router evaluation scoring candidate slots from catalogs/models.json against goal_context and usage_snapshot.",
+        "Context-tier branching, capability tag matching, privacy-tier filtering, and quota-headroom degradation rules declared in catalogs/routers.json.",
+        "Shadow evaluation logging capturing counterfactual selections and propensity scores ahead of live adapter activation."
+      ],
+      "dependencies": [
+        "5.3"
+      ],
+      "exit_criteria": [
+        "module_boundary_check confirms src/mprovenAI/projection/ remains free of harness, adapter, and I/O or network stdlib imports.",
+        "Deterministic router selects catalog slots purely from JSON rules with zero hardcoded model names in Python.",
+        "Quota degradation and priority-routing unit tests verify deterministic fallback and shadow_eval trajectory output."
+      ],
+      "catalog_impacts": [
+        "catalogs/input_formats.json",
+        "catalogs/output_formats.json",
+        "catalogs/routers.json",
+        "catalogs/models.json"
+      ],
+      "adaptation_hooks": [
+        "Recalibrate context_tier token thresholds, scoring_weights, and quota_degradation_policy directly in catalogs/routers.json from shadow_eval runs.",
+        "Enable offline bandit evaluation in Slice 5.6+ once verified trajectory volume exceeds min_samples_before_update."
+      ],
+      "adr_required": false,
+      "live_models_active": false,
+      "notes": "Validates routing economics and selection accuracy deterministically ahead of live network or GPU inference."
+    },
+    {
+      "slice_id": "5.5",
+      "milestone": 5,
+      "title": "Isolated adapters/ Package Boundary and Secret-Store Contract (ADR-Gated)",
+      "status": "planned",
+      "branch_name": "feat/milestone5-slice-5-5-adapters-and-secrets-contract",
+      "pr_ref": null,
+      "objective": "Define the ADR-gated adapters/ boundary for model, secret-store, and telemetry integrations while keeping src/mprovenAI/ core runtime modules strictly isolated from direct adapter imports and enforcing runtime secret redaction.",
+      "deliverables": [
+        "Candidate ADR drafted under docs/adr/ specifying the adapters/ protocol boundary, secret:// reference resolution, and runtime redaction invariants awaiting ADR human gate approval.",
+        "Abstract protocol contracts for model adapters, secret-store resolution, and telemetry export strictly isolated outside src/mprovenAI/.",
+        "Runtime secret and PII redaction verification wired into pre_call_gates and emit_telemetry.",
+        "Active model_activation_gate enforcing adapter readiness, acyclic fallback_chain, privacy_tier, and redaction compliance ahead of live slot activation."
+      ],
+      "dependencies": [
+        "5.4"
+      ],
+      "exit_criteria": [
+        "Candidate ADR passes adr_presence_check and receives explicit human approval under the ADR human gate.",
+        "module_boundary_check confirms zero direct adapter imports inside src/mprovenAI/.",
+        "Secret-isolation and mock-adapter integration tests verify raw credentials remain absent from Ledger, projected prompts, and telemetry."
+      ],
+      "catalog_impacts": [
+        "catalogs/secrets.json",
+        "catalogs/gates.json",
+        "catalogs/telemetry.json",
+        "catalogs/models.json"
+      ],
+      "adaptation_hooks": [
+        "Add new open-source secret-store or observability adapter implementations in adapters/ without modifying core harness orchestration.",
+        "Tighten runtime redaction patterns in catalogs/gates.json whenever new credential formats appear."
+      ],
+      "adr_required": true,
+      "live_models_active": false,
+      "notes": "Gated by explicit human approval under the ADR human gate ahead of live model activation in Slice 5.6."
+    },
+    {
+      "slice_id": "5.6",
+      "milestone": 5,
+      "title": "First Live Model Adapter Activation (Local Ollama/Qwen First, Then Routed/LiteLLM)",
+      "status": "planned",
+      "branch_name": "feat/milestone5-slice-5-6-live-model-activation",
+      "pr_ref": null,
+      "objective": "Activate the first live provider-agnostic model adapter starting with local GPU inference (Ollama hosting a selectable Qwen-class model via local_gpu_default on RTX 5090) ahead of routed LiteLLM options, backed by RL telemetry, cost/latency bounds, and automated gate ratcheting.",
+      "deliverables": [
+        "Live Ollama adapter under adapters/ activating selectable local_gpu_default slot (Ollama + selectable Qwen-class model on local RTX 5090) under dev harness with shadow_eval telemetry.",
+        "End-to-end live microstep verification confirming schema adherence, bounded schema_validation_retry recovery, latency/cost telemetry capture, and atomic disk Ledger replay.",
+        "Optional LiteLLM coordination-layer adapter activation (coordination_routed_default) behind user-supplied secret:// credentials and hard budget caps.",
+        "Empirical roadblock capture and initial gate-ratchet promotion review turning observed model drift into zero-token deterministic gates."
+      ],
+      "dependencies": [
+        "5.5"
+      ],
+      "exit_criteria": [
+        "model_activation_gate passes for every active entry in catalogs/models.json.",
+        "Live local Ollama/Qwen dev harness runs complete schema-valid microsteps with telemetry emission and zero secret leakage.",
+        "Optional LiteLLM routed slot passes budget, timeout, fallback_chain, and redaction verification tests.",
+        "Observed live edge cases produce valid roadblock_record and gate_ratchet_record artifacts."
+      ],
+      "catalog_impacts": [
+        "catalogs/models.json",
+        "catalogs/routers.json",
+        "catalogs/telemetry.json",
+        "catalogs/resilience.json",
+        "catalogs/gates.json"
+      ],
+      "adaptation_hooks": [
+        "Swap concrete local Ollama model weights or quantization via user configuration and catalog metadata with zero core Python changes.",
+        "Feed live local latency, schema-adherence, and gate-hit trajectories back into Slice 5.2-5.4 provisional schemas, scoring weights, and deterministic gates."
+      ],
+      "adr_required": false,
+      "live_models_active": true,
+      "target_model_slots": [
+        "local_gpu_default",
+        "coordination_routed_default"
+      ],
+      "notes": "Activates local zero-cost GPU inference (Ollama/Qwen on RTX 5090) first to validate telemetry, schema retries, and gate ratcheting ahead of cloud/LiteLLM routing."
+    }
+  ]
+}
