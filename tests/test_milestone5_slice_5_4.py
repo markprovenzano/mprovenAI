@@ -41,7 +41,7 @@ from mprovenAI.projection import (
 )
 
 
-def _synthetic_model(
+def _synthetic_model(  # noqa: PLR0913
     model_id: str,
     *,
     tier: str = "balanced",
@@ -110,7 +110,7 @@ def _synthetic_model(
     }
 
 
-def _synthetic_router(
+def _synthetic_router(  # noqa: PLR0913
     router_id: str = "synthetic_router",
     *,
     router_type: str = "deterministic_rule",
@@ -352,7 +352,9 @@ class TestSelectableCatalogTradeOffOptions(unittest.TestCase):
             self.assertTrue(disk_jsonl.get("roadblocks_log_ref"))
             log_file = Path(disk_jsonl["roadblocks_log_ref"])
             self.assertTrue(log_file.is_file())
-            logged = [json.loads(line) for line in log_file.read_text(encoding="utf-8").splitlines()]
+            logged = [
+                json.loads(line) for line in log_file.read_text(encoding="utf-8").splitlines()
+            ]
             self.assertEqual(len(logged), 1)
             self.assertEqual(validate_payload(logged[0], rb_schema), [])
 

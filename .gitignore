@@ -10,5 +10,6 @@ __pycache__/
 .coverage
 coverage.xml
 
-# Runtime Ledger state persisted during local harness runs
+# Runtime Ledger state and companion roadblock logs persisted during local harness runs
 ledger/current.json
+ledger/*.jsonl

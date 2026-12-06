@@ -142,15 +142,11 @@ def resolve_router_entry(
 
 def _tier_from_tokens(tokens: int, bounds: Mapping[str, Any]) -> str:
     """Classify an input token count into small, medium, large, or extended tier."""
-    small_max = int(
-        bounds.get("small_max_tokens", DEFAULT_CONTEXT_TIER_BOUNDS["small_max_tokens"])
-    )
+    small_max = int(bounds.get("small_max_tokens", DEFAULT_CONTEXT_TIER_BOUNDS["small_max_tokens"]))
     medium_max = int(
         bounds.get("medium_max_tokens", DEFAULT_CONTEXT_TIER_BOUNDS["medium_max_tokens"])
     )
-    large_max = int(
-        bounds.get("large_max_tokens", DEFAULT_CONTEXT_TIER_BOUNDS["large_max_tokens"])
-    )
+    large_max = int(bounds.get("large_max_tokens", DEFAULT_CONTEXT_TIER_BOUNDS["large_max_tokens"]))
     if tokens <= small_max:
         return "small"
     if tokens <= medium_max:
@@ -187,9 +183,7 @@ def resolve_context_tier(
         return hint_tier
     token_tier = _tier_from_tokens(token_count, resolved_bounds)
     return (
-        token_tier
-        if CONTEXT_TIER_RANK[token_tier] >= CONTEXT_TIER_RANK[hint_tier]
-        else hint_tier
+        token_tier if CONTEXT_TIER_RANK[token_tier] >= CONTEXT_TIER_RANK[hint_tier] else hint_tier
     )
 
 
@@ -257,15 +251,21 @@ def _check_privacy_and_harness(
     model_rank = PRIVACY_TIER_STRICTNESS.get(model_privacy, 0)
     if isinstance(goal, Mapping):
         req_privacy = goal.get("data_privacy_tier")
-        if isinstance(req_privacy, str) and req_privacy.strip() in PRIVACY_TIER_STRICTNESS:
-            if model_rank < PRIVACY_TIER_STRICTNESS[req_privacy.strip()]:
-                return f"privacy_tier {model_privacy} weaker than required {req_privacy.strip()}"
+        if (
+            isinstance(req_privacy, str)
+            and req_privacy.strip() in PRIVACY_TIER_STRICTNESS
+            and model_rank < PRIVACY_TIER_STRICTNESS[req_privacy.strip()]
+        ):
+            return f"privacy_tier {model_privacy} weaker than required {req_privacy.strip()}"
 
     if isinstance(harness_profile, Mapping):
         allowed_privacy = harness_profile.get("allowed_privacy_tiers")
-        if isinstance(allowed_privacy, list) and allowed_privacy:
-            if model_privacy not in allowed_privacy:
-                return f"privacy_tier {model_privacy} excluded by harness profile"
+        if (
+            isinstance(allowed_privacy, list)
+            and allowed_privacy
+            and model_privacy not in allowed_privacy
+        ):
+            return f"privacy_tier {model_privacy} excluded by harness profile"
         harness_type = harness_profile.get("harness_type")
         allowed_types = model.get("allowed_harness_types")
         if (
@@ -385,11 +385,14 @@ def _slot_quota_headroom(
     is_paid = (
         float(model.get("cost_per_1m_input", 0.0)) > 0
         or float(model.get("cost_per_1m_output", 0.0)) > 0
-        or (isinstance(quota_policy, Mapping) and float(quota_policy.get("monthly_budget_usd", 0)) > 0)
+        or (
+            isinstance(quota_policy, Mapping)
+            and float(quota_policy.get("monthly_budget_usd", 0)) > 0
+        )
     )
     if is_paid:
         ratios.append(overall_headroom)
-    return max(0.0, min(1.0, min(ratios))) if ratios else 1.0
+    return max(0.0, min(1.0, *ratios)) if ratios else 1.0
 
 
 def _score_candidate(  # noqa: PLR0913
@@ -701,7 +704,7 @@ def _collect_eligible_candidates(  # noqa: PLR0913
     return eligible, rejected
 
 
-def _rank_candidates(
+def _rank_candidates(  # noqa: PLR0913
     eligible: Sequence[dict[str, Any]],
     *,
     router: Mapping[str, Any],
@@ -754,7 +757,9 @@ def evaluate_shadow_routing(  # noqa: PLR0913
     allowed_model_statuses: Collection[str] = ("active", "planned"),
 ) -> dict[str, Any]:
     """Run counterfactual shadow evaluation without mutating active routing execution."""
-    active_shadow_router = dict(shadow_router) if shadow_router is not None else dict(primary_router)
+    active_shadow_router = (
+        dict(shadow_router) if shadow_router is not None else dict(primary_router)
+    )
     rl_policy = active_shadow_router.get("rl_policy")
     policy_map: Mapping[str, Any] = rl_policy if isinstance(rl_policy, Mapping) else {}
     min_propensity = float(policy_map.get("min_propensity", 0.05))
@@ -809,7 +814,9 @@ def _extract_required_capabilities(
     extra: Collection[str],
 ) -> tuple[str, ...]:
     """Merge capability requirements from ``goal`` and caller-supplied constraints."""
-    caps: list[str] = [str(item).strip() for item in extra if isinstance(item, str) and item.strip()]
+    caps: list[str] = [
+        str(item).strip() for item in extra if isinstance(item, str) and item.strip()
+    ]
     if isinstance(goal, Mapping):
         raw = goal.get("required_capabilities")
         if isinstance(raw, list):
@@ -839,7 +846,14 @@ def _resolve_selection_outcome(
         return None, fallback_target, selected_score, 0.0, confidence, True
     if confidence >= float(router.get("confidence_threshold", 0.0)):
         model_id = str(top["model_id"])
-        return model_id, model_id, selected_score, float(top["estimated_cost_usd"]), confidence, False
+        return (
+            model_id,
+            model_id,
+            selected_score,
+            float(top["estimated_cost_usd"]),
+            confidence,
+            False,
+        )
     return None, fallback_target, selected_score, 0.0, confidence, False
 
 

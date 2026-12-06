@@ -66,7 +66,7 @@ Each harness profile declares an **Adaptive loop policy** (`adaptive_loop_policy
 ## Stateless Agents, Core Skills & Disk Ledger
 
 - Every **Harness** and **Agent** inherits the seven living **Core skills** under `skills/core/` (`compact-handoff.md`, `glossary-compliance.md`, `one-primary-output.md`, `positive-framing.md`, `scope-to-projected-slice.md`, `source-of-truth-alignment.md`, `surface-disagreement.md`), loaded automatically through root `AGENTS.md` and cataloged in `catalogs/skills.json`.
-- The **Ledger** on disk (`ledger/current.json`, gitignored runtime artifact) records `phase`, `open_questions`, `artifacts`, `attempt_counts`, and `audit_log` conforming to `catalogs/schemas/ledger.json`.
+- The **Ledger** on disk (`ledger/current.json`, gitignored runtime artifact) records `phase`, `open_questions`, `artifacts`, `attempt_counts`, and `audit_log` conforming to `catalogs/schemas/ledger.json`, while companion JSONL roadblock queues (`ledger/*.jsonl`, gitignored runtime logs) capture detailed redacted **Roadblock record** lines whenever `companion_jsonl` or `dual_ledger_and_jsonl` mode is active.
 - Only the **Harness** commits to the **Ledger** after `post_call_gates` (and any configured `human_approval_gate`) pass; blocked deltas preserve the committed **Ledger** intact.
 - The **README reflection loop** (`src/mprovenAI/harness/reflect_readme.py`) runs outside the main harness loop, reading `catalogs/file_relationships.json` to keep `README.md` synchronized with live catalog state.
 

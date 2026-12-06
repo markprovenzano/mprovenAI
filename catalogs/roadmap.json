@@ -168,7 +168,7 @@
       ],
       "adr_required": false,
       "live_models_active": false,
-      "notes": "In progress on feat/milestone5-slice-5-4-catalog-routing-and-projection; validates pure projection config passing, selectable catalog trade-offs, and catalog-driven routing with shadow evaluation deterministically ahead of live adapter activation."
+      "notes": "Implemented on feat/milestone5-slice-5-4-catalog-routing-and-projection (ready for PR review and merge into main); validates pure projection config passing, selectable catalog trade-offs (with ledger/*.jsonl gitignored), and catalog-driven routing with shadow evaluation deterministically ahead of ADR-gated Slice 5.5 adapters/ isolation."
     },
     {
       "slice_id": "5.5",
