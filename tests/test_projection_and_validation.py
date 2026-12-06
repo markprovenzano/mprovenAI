@@ -1,13 +1,15 @@
 """Unit tests for Milestone 2 context projection purity and step-decision validation."""
 
+import json
 import tempfile
 import unittest
 from pathlib import Path
 from typing import Any
 from unittest.mock import patch
 
+from harness.gates import negative_framing_detector, stateful_drift_detector
 from harness.harness import load_state, run_step
-from harness.run_gates import projected_prompt_history_check
+from harness.run_gates import load_agnostic_contracts, projected_prompt_history_check
 from harness.validate import (
     STEP_DECISION_SCHEMA_PATH,
     load_schema,
@@ -263,14 +265,23 @@ class TestValidation(unittest.TestCase):
         schemas_dir = Path("catalogs/schemas")
         array_wrapper_schemas = {
             "failures.json": "failures",
+            "gates.json": "gates",
             "input_formats.json": "input_formats",
+            "memory.json": "memory",
             "output_formats.json": "output_formats",
             "principles.json": "principles",
             "roles.json": "roles",
             "skills.json": "skills",
+            "telemetry.json": "telemetry",
+            "tools.json": "tools",
         }
         for filename, wrapper_key in array_wrapper_schemas.items():
-            schema = load_schema(schemas_dir / filename)
+            schema_path = schemas_dir / filename
+            schema_text = schema_path.read_text(encoding="utf-8")
+            self.assertEqual(negative_framing_detector(schema_text), [], filename)
+            self.assertEqual(stateful_drift_detector(schema_text), [], filename)
+
+            schema = load_schema(schema_path)
             self.assertEqual(schema["$schema"], "https://json-schema.org/draft/2020-12/schema")
             self.assertIs(schema["additionalProperties"], False)
             self.assertEqual(schema["required"], [wrapper_key])
@@ -279,6 +290,92 @@ class TestValidation(unittest.TestCase):
             self.assertEqual(validate_payload({wrapper_key: []}, schema), [])
             self.assertTrue(validate_payload({wrapper_key: [], "extra": 1}, schema))
             self.assertTrue(validate_payload({wrapper_key: [{"extra": 1}]}, schema))
+
+    def test_step2_schemas_enforce_required_fields_numbers_and_union_types(self) -> None:
+        """Step 2 tools, gates, memory, and telemetry schemas enforce strict bounds."""
+        schemas_dir = Path("catalogs/schemas")
+
+        memory_schema = load_schema(schemas_dir / "memory.json")
+        valid_memory = {
+            "memory": [
+                {
+                    "memory_id": "local-ledger",
+                    "memory_backend": "disk_ledger",
+                    "access_mode": "read_write",
+                    "namespace_scope": "repository",
+                    "recency_weight": 0.75,
+                    "min_similarity_score": 0.5,
+                    "max_items": 20,
+                    "ttl_seconds": 0,
+                }
+            ]
+        }
+        self.assertEqual(validate_payload(valid_memory, memory_schema), [])
+        bad_memory = {
+            "memory": [{**valid_memory["memory"][0], "recency_weight": 1.5}],
+        }
+        self.assertTrue(validate_payload(bad_memory, memory_schema))
+
+        telemetry_schema = load_schema(schemas_dir / "telemetry.json")
+        valid_telemetry = {
+            "telemetry": [
+                {
+                    "telemetry_id": "default-otel",
+                    "trace_level": "standard",
+                    "export_targets": ["opentelemetry", "langfuse"],
+                    "alert_on_cost_usd": 5.0,
+                    "alert_on_latency_ms": 3000,
+                    "redact_pii": True,
+                }
+            ]
+        }
+        self.assertEqual(validate_payload(valid_telemetry, telemetry_schema), [])
+        bad_telemetry = {
+            "telemetry": [{**valid_telemetry["telemetry"][0], "alert_on_cost_usd": -1.0}],
+        }
+        self.assertTrue(validate_payload(bad_telemetry, telemetry_schema))
+
+    def test_migrated_tools_and_gates_catalogs_validate_against_schemas(self) -> None:
+        """Migrated tools.json and gates.json pass strict schema, contract, and framing checks."""
+        tools_path = Path("catalogs/tools.json")
+        gates_path = Path("catalogs/gates.json")
+        tools_text = tools_path.read_text(encoding="utf-8")
+        gates_text = gates_path.read_text(encoding="utf-8")
+        self.assertEqual(negative_framing_detector(tools_text), [])
+        self.assertEqual(stateful_drift_detector(tools_text), [])
+        self.assertEqual(negative_framing_detector(gates_text), [])
+        self.assertEqual(stateful_drift_detector(gates_text), [])
+
+        tools_data = json.loads(tools_text)
+        gates_data = json.loads(gates_text)
+        self.assertEqual(
+            validate_payload(tools_data, load_schema(Path("catalogs/schemas/tools.json"))),
+            [],
+        )
+        self.assertEqual(
+            validate_payload(gates_data, load_schema(Path("catalogs/schemas/gates.json"))),
+            [],
+        )
+
+        tool_ids = {entry["tool_id"] for entry in tools_data["tools"]}
+        self.assertTrue({"ruff", "mypy", "vulture", "deptry", "pydantic"}.issubset(tool_ids))
+
+        gate_ids = {entry["check_id"] for entry in gates_data["gates"]}
+        self.assertTrue(
+            {
+                "negative_framing_detector",
+                "structural_validator",
+                "stateful_drift_detector",
+                "handoff_presence_gate",
+                "gate_ratchet_check",
+            }.issubset(gate_ids)
+        )
+
+        contracts = load_agnostic_contracts(tools_path)
+        self.assertIn("ruff", contracts.get("lint", set()))
+        self.assertIn("mypy", contracts.get("type_check", set()))
+        self.assertIn("opentelemetry", contracts.get("tracing", set()))
+        self.assertIn("tenacity", contracts.get("retry", set()))
 
 
 if __name__ == "__main__":

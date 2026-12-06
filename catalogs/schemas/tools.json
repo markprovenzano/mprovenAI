@@ -1,0 +1,136 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Tools Catalog Schema",
+  "description": "Strict catalog schema defining selectable tools, schemas, safety controls, and execution bounds.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["tools"],
+  "properties": {
+    "tools": {
+      "type": "array",
+      "description": "Ordered list of cataloged tools and their execution contracts.",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "tool_id",
+          "category",
+          "mcp_server",
+          "input_schema",
+          "output_schema",
+          "return_truncation_limit",
+          "mutability",
+          "reversible",
+          "requires_confirmation",
+          "timeout_ms",
+          "retry_policy",
+          "cacheable",
+          "rate_limit"
+        ],
+        "properties": {
+          "tool_id": {
+            "type": "string",
+            "minLength": 1,
+            "description": "Unique stable identifier for the tool."
+          },
+          "category": {
+            "type": "string",
+            "minLength": 1,
+            "description": "Language-agnostic capability contract or functional category implemented by the tool."
+          },
+          "mcp_server": {
+            "type": ["string", "null"],
+            "minLength": 1,
+            "description": "MCP server identifier hosting the tool, or null for local CLI and library tools."
+          },
+          "input_schema": {
+            "type": "object",
+            "description": "JSON Schema object describing valid input arguments for the tool."
+          },
+          "output_schema": {
+            "type": "object",
+            "description": "JSON Schema object describing structured output returned by the tool."
+          },
+          "return_truncation_limit": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "Maximum character count retained from tool output ahead of truncation."
+          },
+          "mutability": {
+            "type": "string",
+            "minLength": 1,
+            "description": "State mutation profile of the tool during execution such as read_only, write, or destructive."
+          },
+          "reversible": {
+            "type": "boolean",
+            "description": "Indicates whether tool actions can be cleanly undone or rolled back."
+          },
+          "requires_confirmation": {
+            "type": "boolean",
+            "description": "Indicates whether explicit human confirmation is required ahead of tool execution."
+          },
+          "timeout_ms": {
+            "type": "integer",
+            "minimum": 1,
+            "description": "Maximum execution duration in milliseconds ahead of timeout."
+          },
+          "retry_policy": {
+            "type": "object",
+            "description": "Deterministic retry bounds and backoff settings for transient tool failures.",
+            "additionalProperties": false,
+            "required": ["max_retries", "backoff_strategy", "base_delay_ms"],
+            "properties": {
+              "max_retries": {
+                "type": "integer",
+                "minimum": 0,
+                "description": "Maximum number of retry attempts after an initial failure."
+              },
+              "backoff_strategy": {
+                "type": "string",
+                "minLength": 1,
+                "description": "Backoff schedule applied between retries such as none, fixed, or exponential."
+              },
+              "base_delay_ms": {
+                "type": "integer",
+                "minimum": 0,
+                "description": "Initial delay in milliseconds ahead of the first retry attempt."
+              }
+            }
+          },
+          "cacheable": {
+            "type": "boolean",
+            "description": "Indicates whether identical tool inputs yield deterministic cacheable outputs."
+          },
+          "rate_limit": {
+            "type": "object",
+            "description": "Throughput cap governing invocation frequency for the tool.",
+            "additionalProperties": false,
+            "required": ["requests_per_minute", "burst_limit"],
+            "properties": {
+              "requests_per_minute": {
+                "type": "integer",
+                "minimum": 0,
+                "description": "Maximum permitted invocations per minute, with zero indicating unconstrained local execution."
+              },
+              "burst_limit": {
+                "type": "integer",
+                "minimum": 0,
+                "description": "Maximum burst invocations permitted concurrently, with zero indicating unconstrained local execution."
+              }
+            }
+          },
+          "status": {
+            "type": "string",
+            "enum": ["active", "planned"],
+            "description": "Rollout lifecycle status of the tool entry."
+          },
+          "description": {
+            "type": "string",
+            "minLength": 1,
+            "description": "Concise affirmative summary of the tool capability."
+          }
+        }
+      }
+    }
+  }
+}

@@ -1,120 +1,809 @@
 {
   "tools": [
     {
-      "id": "pydantic",
-      "category": "contracts",
-      "status": "planned",
-      "note": "typed handoff models"
-    },
-    {
-      "id": "instructor",
-      "category": "contracts",
-      "status": "planned",
-      "note": "force valid structured output"
-    },
-    {
-      "id": "ruff",
-      "category": "checks",
+      "tool_id": "ruff",
+      "category": "lint",
+      "mcp_server": null,
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "paths": {
+            "type": "array",
+            "items": { "type": "string" }
+          },
+          "fix": { "type": "boolean" }
+        }
+      },
+      "output_schema": {
+        "type": "object",
+        "properties": {
+          "exit_code": { "type": "integer" },
+          "diagnostics": { "type": "array" }
+        }
+      },
+      "return_truncation_limit": 8192,
+      "mutability": "read_only",
+      "reversible": true,
+      "requires_confirmation": false,
+      "timeout_ms": 30000,
+      "retry_policy": {
+        "max_retries": 0,
+        "backoff_strategy": "none",
+        "base_delay_ms": 0
+      },
+      "cacheable": true,
+      "rate_limit": {
+        "requests_per_minute": 0,
+        "burst_limit": 0
+      },
       "status": "active",
-      "note": "lint and format"
+      "description": "Fast Python linter and formatter enforcing style, import sorting, and complexity limits."
     },
     {
-      "id": "mypy",
-      "category": "checks",
+      "tool_id": "mypy",
+      "category": "type_check",
+      "mcp_server": null,
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "paths": {
+            "type": "array",
+            "items": { "type": "string" }
+          }
+        }
+      },
+      "output_schema": {
+        "type": "object",
+        "properties": {
+          "exit_code": { "type": "integer" },
+          "errors": { "type": "array" }
+        }
+      },
+      "return_truncation_limit": 8192,
+      "mutability": "read_only",
+      "reversible": true,
+      "requires_confirmation": false,
+      "timeout_ms": 60000,
+      "retry_policy": {
+        "max_retries": 0,
+        "backoff_strategy": "none",
+        "base_delay_ms": 0
+      },
+      "cacheable": true,
+      "rate_limit": {
+        "requests_per_minute": 0,
+        "burst_limit": 0
+      },
       "status": "active",
-      "note": "static type check"
+      "description": "Static type checker verifying Python type annotations across repository modules."
     },
     {
-      "id": "guardrails-ai",
-      "category": "checks",
+      "tool_id": "vulture",
+      "category": "dead_code",
+      "mcp_server": null,
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "paths": {
+            "type": "array",
+            "items": { "type": "string" }
+          },
+          "min_confidence": { "type": "integer" }
+        }
+      },
+      "output_schema": {
+        "type": "object",
+        "properties": {
+          "exit_code": { "type": "integer" },
+          "unused_symbols": { "type": "array" }
+        }
+      },
+      "return_truncation_limit": 8192,
+      "mutability": "read_only",
+      "reversible": true,
+      "requires_confirmation": false,
+      "timeout_ms": 30000,
+      "retry_policy": {
+        "max_retries": 0,
+        "backoff_strategy": "none",
+        "base_delay_ms": 0
+      },
+      "cacheable": true,
+      "rate_limit": {
+        "requests_per_minute": 0,
+        "burst_limit": 0
+      },
+      "status": "active",
+      "description": "Static analyzer detecting unused functions, variables, imports, and dead code."
+    },
+    {
+      "tool_id": "deptry",
+      "category": "dependencies",
+      "mcp_server": null,
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "root_path": { "type": "string" }
+        }
+      },
+      "output_schema": {
+        "type": "object",
+        "properties": {
+          "exit_code": { "type": "integer" },
+          "issues": { "type": "array" }
+        }
+      },
+      "return_truncation_limit": 8192,
+      "mutability": "read_only",
+      "reversible": true,
+      "requires_confirmation": false,
+      "timeout_ms": 30000,
+      "retry_policy": {
+        "max_retries": 0,
+        "backoff_strategy": "none",
+        "base_delay_ms": 0
+      },
+      "cacheable": true,
+      "rate_limit": {
+        "requests_per_minute": 0,
+        "burst_limit": 0
+      },
+      "status": "active",
+      "description": "Dependency hygiene checker detecting unused, missing, or transitive Python dependencies."
+    },
+    {
+      "tool_id": "pre-commit",
+      "category": "hooks",
+      "mcp_server": null,
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "all_files": { "type": "boolean" },
+          "hook_id": { "type": "string" }
+        }
+      },
+      "output_schema": {
+        "type": "object",
+        "properties": {
+          "exit_code": { "type": "integer" },
+          "hook_results": { "type": "array" }
+        }
+      },
+      "return_truncation_limit": 16384,
+      "mutability": "write",
+      "reversible": true,
+      "requires_confirmation": false,
+      "timeout_ms": 120000,
+      "retry_policy": {
+        "max_retries": 0,
+        "backoff_strategy": "none",
+        "base_delay_ms": 0
+      },
+      "cacheable": false,
+      "rate_limit": {
+        "requests_per_minute": 0,
+        "burst_limit": 0
+      },
+      "status": "active",
+      "description": "Local and CI hook orchestrator running formatting, linting, type, and hygiene hooks."
+    },
+    {
+      "tool_id": "pyright",
+      "category": "type_check",
+      "mcp_server": null,
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "paths": {
+            "type": "array",
+            "items": { "type": "string" }
+          }
+        }
+      },
+      "output_schema": {
+        "type": "object",
+        "properties": {
+          "exit_code": { "type": "integer" },
+          "diagnostics": { "type": "array" }
+        }
+      },
+      "return_truncation_limit": 8192,
+      "mutability": "read_only",
+      "reversible": true,
+      "requires_confirmation": false,
+      "timeout_ms": 60000,
+      "retry_policy": {
+        "max_retries": 0,
+        "backoff_strategy": "none",
+        "base_delay_ms": 0
+      },
+      "cacheable": true,
+      "rate_limit": {
+        "requests_per_minute": 0,
+        "burst_limit": 0
+      },
       "status": "planned",
-      "note": "semantic and PII rules"
+      "description": "Strict static type checker enforcing complete Python type coverage."
     },
     {
-      "id": "deepeval",
-      "category": "checks",
+      "tool_id": "pydantic",
+      "category": "contracts",
+      "mcp_server": null,
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "model_name": { "type": "string" },
+          "payload": { "type": "object" }
+        }
+      },
+      "output_schema": {
+        "type": "object",
+        "properties": {
+          "valid": { "type": "boolean" },
+          "validated_data": { "type": "object" }
+        }
+      },
+      "return_truncation_limit": 8192,
+      "mutability": "read_only",
+      "reversible": true,
+      "requires_confirmation": false,
+      "timeout_ms": 10000,
+      "retry_policy": {
+        "max_retries": 0,
+        "backoff_strategy": "none",
+        "base_delay_ms": 0
+      },
+      "cacheable": true,
+      "rate_limit": {
+        "requests_per_minute": 0,
+        "burst_limit": 0
+      },
       "status": "planned",
-      "note": "faithfulness and hallucination scoring"
+      "description": "Typed runtime validation models for structured handoffs and boundary contracts."
     },
     {
-      "id": "ragas",
-      "category": "checks",
+      "tool_id": "instructor",
+      "category": "contracts",
+      "mcp_server": null,
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "response_model": { "type": "string" },
+          "prompt": { "type": "string" }
+        }
+      },
+      "output_schema": {
+        "type": "object",
+        "properties": {
+          "structured_output": { "type": "object" }
+        }
+      },
+      "return_truncation_limit": 8192,
+      "mutability": "read_only",
+      "reversible": true,
+      "requires_confirmation": false,
+      "timeout_ms": 30000,
+      "retry_policy": {
+        "max_retries": 2,
+        "backoff_strategy": "exponential",
+        "base_delay_ms": 500
+      },
+      "cacheable": false,
+      "rate_limit": {
+        "requests_per_minute": 60,
+        "burst_limit": 10
+      },
       "status": "planned",
-      "note": "retrieval faithfulness"
+      "description": "Structured output wrapper enforcing validated typed responses from model calls."
     },
     {
-      "id": "langfuse",
-      "category": "observability",
+      "tool_id": "guardrails-ai",
+      "category": "evaluation",
+      "mcp_server": null,
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "payload": { "type": "string" },
+          "validators": {
+            "type": "array",
+            "items": { "type": "string" }
+          }
+        }
+      },
+      "output_schema": {
+        "type": "object",
+        "properties": {
+          "passed": { "type": "boolean" },
+          "findings": { "type": "array" }
+        }
+      },
+      "return_truncation_limit": 8192,
+      "mutability": "read_only",
+      "reversible": true,
+      "requires_confirmation": false,
+      "timeout_ms": 30000,
+      "retry_policy": {
+        "max_retries": 1,
+        "backoff_strategy": "fixed",
+        "base_delay_ms": 500
+      },
+      "cacheable": true,
+      "rate_limit": {
+        "requests_per_minute": 60,
+        "burst_limit": 10
+      },
       "status": "planned",
-      "note": "self-hostable tracing"
+      "description": "Semantic policy and PII validation checks for model inputs and outputs."
     },
     {
-      "id": "arize-phoenix",
-      "category": "observability",
+      "tool_id": "deepeval",
+      "category": "evaluation",
+      "mcp_server": null,
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "test_cases": { "type": "array" },
+          "metrics": {
+            "type": "array",
+            "items": { "type": "string" }
+          }
+        }
+      },
+      "output_schema": {
+        "type": "object",
+        "properties": {
+          "scores": { "type": "object" },
+          "passed": { "type": "boolean" }
+        }
+      },
+      "return_truncation_limit": 8192,
+      "mutability": "read_only",
+      "reversible": true,
+      "requires_confirmation": false,
+      "timeout_ms": 60000,
+      "retry_policy": {
+        "max_retries": 1,
+        "backoff_strategy": "exponential",
+        "base_delay_ms": 1000
+      },
+      "cacheable": true,
+      "rate_limit": {
+        "requests_per_minute": 30,
+        "burst_limit": 5
+      },
       "status": "planned",
-      "note": "self-hostable tracing"
+      "description": "Automated evaluation suite for faithfulness and hallucination scoring."
     },
     {
-      "id": "opentelemetry",
-      "category": "observability",
+      "tool_id": "ragas",
+      "category": "evaluation",
+      "mcp_server": null,
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "dataset": { "type": "array" }
+        }
+      },
+      "output_schema": {
+        "type": "object",
+        "properties": {
+          "faithfulness": { "type": "number" },
+          "relevance": { "type": "number" }
+        }
+      },
+      "return_truncation_limit": 8192,
+      "mutability": "read_only",
+      "reversible": true,
+      "requires_confirmation": false,
+      "timeout_ms": 60000,
+      "retry_policy": {
+        "max_retries": 1,
+        "backoff_strategy": "exponential",
+        "base_delay_ms": 1000
+      },
+      "cacheable": true,
+      "rate_limit": {
+        "requests_per_minute": 30,
+        "burst_limit": 5
+      },
       "status": "planned",
-      "note": "vendor-neutral tracing"
+      "description": "Retrieval faithfulness and groundedness evaluation metrics."
     },
     {
-      "id": "langgraph",
+      "tool_id": "langfuse",
+      "category": "tracing",
+      "mcp_server": null,
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "trace_id": { "type": "string" },
+          "spans": { "type": "array" }
+        }
+      },
+      "output_schema": {
+        "type": "object",
+        "properties": {
+          "ingested": { "type": "boolean" }
+        }
+      },
+      "return_truncation_limit": 4096,
+      "mutability": "write",
+      "reversible": false,
+      "requires_confirmation": false,
+      "timeout_ms": 15000,
+      "retry_policy": {
+        "max_retries": 3,
+        "backoff_strategy": "exponential",
+        "base_delay_ms": 500
+      },
+      "cacheable": false,
+      "rate_limit": {
+        "requests_per_minute": 120,
+        "burst_limit": 20
+      },
+      "status": "planned",
+      "description": "Self-hostable LLM trace, cost, and prompt observability platform."
+    },
+    {
+      "tool_id": "arize-phoenix",
+      "category": "tracing",
+      "mcp_server": null,
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "trace_id": { "type": "string" },
+          "spans": { "type": "array" }
+        }
+      },
+      "output_schema": {
+        "type": "object",
+        "properties": {
+          "ingested": { "type": "boolean" }
+        }
+      },
+      "return_truncation_limit": 4096,
+      "mutability": "write",
+      "reversible": false,
+      "requires_confirmation": false,
+      "timeout_ms": 15000,
+      "retry_policy": {
+        "max_retries": 3,
+        "backoff_strategy": "exponential",
+        "base_delay_ms": 500
+      },
+      "cacheable": false,
+      "rate_limit": {
+        "requests_per_minute": 120,
+        "burst_limit": 20
+      },
+      "status": "planned",
+      "description": "Self-hostable open-source tracing and evaluation observability backend."
+    },
+    {
+      "tool_id": "opentelemetry",
+      "category": "tracing",
+      "mcp_server": null,
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "span_name": { "type": "string" },
+          "attributes": { "type": "object" }
+        }
+      },
+      "output_schema": {
+        "type": "object",
+        "properties": {
+          "exported": { "type": "boolean" }
+        }
+      },
+      "return_truncation_limit": 4096,
+      "mutability": "write",
+      "reversible": false,
+      "requires_confirmation": false,
+      "timeout_ms": 10000,
+      "retry_policy": {
+        "max_retries": 3,
+        "backoff_strategy": "exponential",
+        "base_delay_ms": 250
+      },
+      "cacheable": false,
+      "rate_limit": {
+        "requests_per_minute": 300,
+        "burst_limit": 50
+      },
+      "status": "planned",
+      "description": "Vendor-neutral distributed tracing, metrics, and telemetry instrumentation."
+    },
+    {
+      "tool_id": "langgraph",
       "category": "state",
+      "mcp_server": null,
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "graph_id": { "type": "string" },
+          "state": { "type": "object" }
+        }
+      },
+      "output_schema": {
+        "type": "object",
+        "properties": {
+          "next_state": { "type": "object" }
+        }
+      },
+      "return_truncation_limit": 8192,
+      "mutability": "write",
+      "reversible": true,
+      "requires_confirmation": false,
+      "timeout_ms": 60000,
+      "retry_policy": {
+        "max_retries": 1,
+        "backoff_strategy": "fixed",
+        "base_delay_ms": 500
+      },
+      "cacheable": false,
+      "rate_limit": {
+        "requests_per_minute": 60,
+        "burst_limit": 10
+      },
       "status": "planned",
-      "note": "state-machine workflows"
+      "description": "Optional graph-based state machine coordination layer."
     },
     {
-      "id": "tenacity",
-      "category": "state",
+      "tool_id": "tenacity",
+      "category": "retry",
+      "mcp_server": null,
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "max_attempts": { "type": "integer" },
+          "wait_seconds": { "type": "number" }
+        }
+      },
+      "output_schema": {
+        "type": "object",
+        "properties": {
+          "attempts": { "type": "integer" },
+          "succeeded": { "type": "boolean" }
+        }
+      },
+      "return_truncation_limit": 4096,
+      "mutability": "read_only",
+      "reversible": true,
+      "requires_confirmation": false,
+      "timeout_ms": 30000,
+      "retry_policy": {
+        "max_retries": 3,
+        "backoff_strategy": "exponential",
+        "base_delay_ms": 500
+      },
+      "cacheable": false,
+      "rate_limit": {
+        "requests_per_minute": 0,
+        "burst_limit": 0
+      },
       "status": "planned",
-      "note": "retry and backoff"
+      "description": "Deterministic retry and backoff execution helper for transient operations."
     },
     {
-      "id": "litellm",
+      "tool_id": "litellm",
       "category": "routing",
+      "mcp_server": null,
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "model_id": { "type": "string" },
+          "prompt": { "type": "string" }
+        }
+      },
+      "output_schema": {
+        "type": "object",
+        "properties": {
+          "response": { "type": "string" },
+          "usage": { "type": "object" }
+        }
+      },
+      "return_truncation_limit": 16384,
+      "mutability": "read_only",
+      "reversible": true,
+      "requires_confirmation": false,
+      "timeout_ms": 60000,
+      "retry_policy": {
+        "max_retries": 2,
+        "backoff_strategy": "exponential",
+        "base_delay_ms": 1000
+      },
+      "cacheable": false,
+      "rate_limit": {
+        "requests_per_minute": 60,
+        "burst_limit": 10
+      },
       "status": "planned",
-      "note": "routing, retries, and fallbacks"
+      "description": "Optional provider-agnostic model routing, fallback, and usage tracking layer."
     },
     {
-      "id": "crewai",
+      "tool_id": "crewai",
       "category": "orchestration",
+      "mcp_server": null,
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "crew_id": { "type": "string" },
+          "inputs": { "type": "object" }
+        }
+      },
+      "output_schema": {
+        "type": "object",
+        "properties": {
+          "result": { "type": "object" }
+        }
+      },
+      "return_truncation_limit": 16384,
+      "mutability": "write",
+      "reversible": false,
+      "requires_confirmation": true,
+      "timeout_ms": 120000,
+      "retry_policy": {
+        "max_retries": 1,
+        "backoff_strategy": "fixed",
+        "base_delay_ms": 1000
+      },
+      "cacheable": false,
+      "rate_limit": {
+        "requests_per_minute": 30,
+        "burst_limit": 5
+      },
       "status": "planned",
-      "note": "agent orchestration option"
-    }
-  ],
-  "agnostic_contracts": [
-    {
-      "id": "lint",
-      "description": "Static lint and format",
-      "implementations": [
-        "ruff"
-      ]
+      "description": "Optional multi-agent orchestration adapter selectable from catalogs."
     },
     {
-      "id": "type_check",
-      "description": "Static type checking",
-      "implementations": [
-        "mypy"
-      ]
+      "tool_id": "import-linter",
+      "category": "module_boundary",
+      "mcp_server": null,
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "config_path": { "type": "string" }
+        }
+      },
+      "output_schema": {
+        "type": "object",
+        "properties": {
+          "exit_code": { "type": "integer" },
+          "violations": { "type": "array" }
+        }
+      },
+      "return_truncation_limit": 8192,
+      "mutability": "read_only",
+      "reversible": true,
+      "requires_confirmation": false,
+      "timeout_ms": 30000,
+      "retry_policy": {
+        "max_retries": 0,
+        "backoff_strategy": "none",
+        "base_delay_ms": 0
+      },
+      "cacheable": true,
+      "rate_limit": {
+        "requests_per_minute": 0,
+        "burst_limit": 0
+      },
+      "status": "planned",
+      "description": "Architectural contract checker verifying Python package import boundaries."
     },
     {
-      "id": "tracing",
-      "description": "Vendor-neutral tracing",
-      "implementations": [
-        "opentelemetry",
-        "langfuse",
-        "arize-phoenix"
-      ]
+      "tool_id": "tach",
+      "category": "module_boundary",
+      "mcp_server": null,
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "paths": {
+            "type": "array",
+            "items": { "type": "string" }
+          }
+        }
+      },
+      "output_schema": {
+        "type": "object",
+        "properties": {
+          "exit_code": { "type": "integer" },
+          "violations": { "type": "array" }
+        }
+      },
+      "return_truncation_limit": 8192,
+      "mutability": "read_only",
+      "reversible": true,
+      "requires_confirmation": false,
+      "timeout_ms": 30000,
+      "retry_policy": {
+        "max_retries": 0,
+        "backoff_strategy": "none",
+        "base_delay_ms": 0
+      },
+      "cacheable": true,
+      "rate_limit": {
+        "requests_per_minute": 0,
+        "burst_limit": 0
+      },
+      "status": "planned",
+      "description": "Fast module boundary enforcement tool for layered Python packages."
     },
     {
-      "id": "retry",
-      "description": "Retry and backoff",
-      "implementations": [
-        "tenacity"
-      ]
+      "tool_id": "radon",
+      "category": "complexity",
+      "mcp_server": null,
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "paths": {
+            "type": "array",
+            "items": { "type": "string" }
+          }
+        }
+      },
+      "output_schema": {
+        "type": "object",
+        "properties": {
+          "scores": { "type": "object" }
+        }
+      },
+      "return_truncation_limit": 8192,
+      "mutability": "read_only",
+      "reversible": true,
+      "requires_confirmation": false,
+      "timeout_ms": 30000,
+      "retry_policy": {
+        "max_retries": 0,
+        "backoff_strategy": "none",
+        "base_delay_ms": 0
+      },
+      "cacheable": true,
+      "rate_limit": {
+        "requests_per_minute": 0,
+        "burst_limit": 0
+      },
+      "status": "planned",
+      "description": "Code complexity analyzer reporting cyclomatic complexity and maintainability metrics."
+    },
+    {
+      "tool_id": "xenon",
+      "category": "complexity",
+      "mcp_server": null,
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "paths": {
+            "type": "array",
+            "items": { "type": "string" }
+          },
+          "max_absolute": { "type": "string" }
+        }
+      },
+      "output_schema": {
+        "type": "object",
+        "properties": {
+          "exit_code": { "type": "integer" },
+          "violations": { "type": "array" }
+        }
+      },
+      "return_truncation_limit": 8192,
+      "mutability": "read_only",
+      "reversible": true,
+      "requires_confirmation": false,
+      "timeout_ms": 30000,
+      "retry_policy": {
+        "max_retries": 0,
+        "backoff_strategy": "none",
+        "base_delay_ms": 0
+      },
+      "cacheable": true,
+      "rate_limit": {
+        "requests_per_minute": 0,
+        "burst_limit": 0
+      },
+      "status": "planned",
+      "description": "Threshold-based complexity monitor enforcing upper bounds on code complexity."
     }
   ]
 }

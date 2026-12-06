@@ -36,12 +36,19 @@ def _is_json_integer(value: Any) -> bool:
     return isinstance(value, int) and not isinstance(value, bool)
 
 
+def _is_json_number(value: Any) -> bool:
+    """Return True when ``value`` is an int or float excluding booleans."""
+    return isinstance(value, int | float) and not isinstance(value, bool)
+
+
 TYPE_CHECKERS: dict[str, Callable[[Any], bool]] = {
     "string": lambda value: isinstance(value, str),
     "array": lambda value: isinstance(value, list),
     "object": lambda value: isinstance(value, dict),
     "integer": _is_json_integer,
+    "number": _is_json_number,
     "boolean": lambda value: isinstance(value, bool),
+    "null": lambda value: value is None,
 }
 
 
@@ -51,12 +58,39 @@ def _matches_json_type(value: Any, expected_type: str) -> bool:
     return True if checker is None else checker(value)
 
 
+def _check_type(field: str, value: Any, expected_type: Any) -> str | None:
+    """Validate ``value`` against a single JSON Schema type name or union type list."""
+    if isinstance(expected_type, str) and not _matches_json_type(value, expected_type):
+        return f"{field}: expected {expected_type}"
+    if isinstance(expected_type, list) and not any(
+        isinstance(item_type, str) and _matches_json_type(value, item_type)
+        for item_type in expected_type
+    ):
+        return f"{field}: expected one of {expected_type}"
+    return None
+
+
+def _check_numeric_bounds(field: str, value: Any, prop_schema: Mapping[str, Any]) -> list[str]:
+    """Validate ``minimum`` and ``maximum`` bounds on JSON numbers."""
+    if not _is_json_number(value):
+        return []
+    errors: list[str] = []
+    minimum = prop_schema.get("minimum")
+    if _is_json_number(minimum) and value < minimum:
+        errors.append(f"{field}: value below minimum {minimum}")
+    maximum = prop_schema.get("maximum")
+    if _is_json_number(maximum) and value > maximum:
+        errors.append(f"{field}: value above maximum {maximum}")
+    return errors
+
+
 def _validate_value(field: str, value: Any, prop_schema: Mapping[str, Any]) -> list[str]:
     """Validate a single property value against its JSON Schema constraints."""
-    errors: list[str] = []
-    expected_type = prop_schema.get("type")
-    if isinstance(expected_type, str) and not _matches_json_type(value, expected_type):
-        return [f"{field}: expected {expected_type}"]
+    type_error = _check_type(field, value, prop_schema.get("type"))
+    if type_error is not None:
+        return [type_error]
+
+    errors: list[str] = _check_numeric_bounds(field, value, prop_schema)
 
     if isinstance(value, str):
         min_length = prop_schema.get("minLength")

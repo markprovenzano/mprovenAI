@@ -1,0 +1,76 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Gates Catalog Schema",
+  "description": "Strict catalog schema defining deterministic gates, target scopes, command templates, and failure actions.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["gates"],
+  "properties": {
+    "gates": {
+      "type": "array",
+      "description": "Ordered list of deterministic gate configurations.",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "check_id",
+          "gate_type",
+          "blocking",
+          "target_scope",
+          "command_template",
+          "on_fail_action",
+          "max_gate_retries"
+        ],
+        "properties": {
+          "check_id": {
+            "type": "string",
+            "minLength": 1,
+            "description": "Unique stable identifier for the deterministic gate check."
+          },
+          "gate_type": {
+            "type": "string",
+            "minLength": 1,
+            "description": "Execution category of the gate such as regex_exclusion, python_check, schema_validation, cli_tool, or ci_policy."
+          },
+          "blocking": {
+            "type": "boolean",
+            "description": "Indicates whether a gate failure halts step progression, commit, or merge."
+          },
+          "target_scope": {
+            "type": "array",
+            "description": "File paths, globs, or payload targets evaluated by the gate.",
+            "items": {
+              "type": "string",
+              "minLength": 1
+            }
+          },
+          "command_template": {
+            "type": "string",
+            "minLength": 1,
+            "description": "Executable command or harness entrypoint template invoked to run the gate."
+          },
+          "on_fail_action": {
+            "type": "string",
+            "minLength": 1,
+            "description": "Deterministic action executed on a gate hit such as block_step, block_commit, block_merge, or report_warning."
+          },
+          "max_gate_retries": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "Maximum automated retry attempts permitted ahead of halting on gate failure."
+          },
+          "status": {
+            "type": "string",
+            "enum": ["active", "planned"],
+            "description": "Rollout lifecycle status of the gate."
+          },
+          "description": {
+            "type": "string",
+            "minLength": 1,
+            "description": "Concise affirmative summary of the condition verified by the gate."
+          }
+        }
+      }
+    }
+  }
+}

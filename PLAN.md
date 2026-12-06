@@ -93,13 +93,7 @@ The plan will move from a prose checklist to a catalog of open items. Each item 
 
 ## Tools catalog (data)
 
-A catalog of tools for contracts, checks, observability, and state lives at catalogs/tools.json. ruff and mypy are active. Remaining entries are planned so the list is not lost to conversation history. Open-source and self-hostable options are preferred.
-
-Categories:
-- Contracts: Pydantic, Instructor.
-- Checks: ruff, mypy, Guardrails AI, DeepEval, Ragas.
-- Observability: Langfuse, Arize Phoenix, OpenTelemetry.
-- State: LangGraph, Tenacity.
+The **Tools catalog** is migrated to `catalogs/tools.json` and validated against the strict Draft 2020-12 schema at `catalogs/schemas/tools.json`. Active and planned tools (`ruff`, `mypy`, `vulture`, `deptry`, `pre-commit`, `pyright`, `pydantic`, `instructor`, `guardrails-ai`, `deepeval`, `ragas`, `langfuse`, `arize-phoenix`, `opentelemetry`, `langgraph`, `tenacity`, `litellm`, `crewai`, `import-linter`, `tach`, `radon`, `xenon`) live there as structured data with their capability categories, schemas, mutability, and execution bounds. Open-source and self-hostable options are preferred.
 
 ## Templates catalog (planned / data)
 
@@ -243,36 +237,8 @@ Choice catalog as data: catalogs/choice.json holds the hard-bound Milestone 0 ou
 - Password stores / secrets adapters: Bitwarden, OS keyring, others
 - Tools: vulture, deptry, import-linter / tach, pyright, Pydantic, ruff, radon / xenon, pre-commit
 
-### Gates catalog (starter)
-- negative_framing_detector
-- structural_validator
-- stateful_drift_detector
-- handoff presence gate
-- anti-hardcoding gate
-- domain-term check
-- conversation-history check
-- source-of-truth drift check
-- gate_ratchet_check
-- lockfile check (planned)
-- vulnerability and license check (planned)
-- complexity cap (planned)
-- module boundary check (planned)
-- strict type check (planned)
-- secret scan (planned)
-- secret validity and metadata check (planned)
-- static security scan (planned)
-- software composition analysis (planned)
-- container and IaC scan (planned)
-- test coverage threshold (planned)
-- unit and integration test suite (planned)
-- end-to-end and smoke test (planned)
-- build and artifact verification (planned)
-- protected path review rule (planned)
-- signed commit check (planned)
-- linear history and PR metadata check (planned)
-- deployment environment gate (planned)
-- secondary automated review (planned)
-- ADR presence check (planned, Milestone 4)
+### Gates catalog (migrated to data)
+Starter active and planned deterministic gates are migrated from prose into `catalogs/gates.json`, validated against `catalogs/schemas/gates.json`.
 
 ### Failure catalog (starter)
 - Drift
@@ -314,10 +280,8 @@ Choice catalog as data: catalogs/choice.json holds the hard-bound Milestone 0 ou
 - README.md is a derived summary of PLAN.md
 - File relationships and plan items live in catalogs
 
-### Tools catalog (starter)
-- vulture, deptry, import-linter/tach (planned), pyright + Pydantic, ruff, radon/xenon (planned), pre-commit
-- lockfile verification, vulnerability/license auditing, secret scanning, static security analysis, test coverage threshold (all planned)
-- secret validity and metadata checks, software composition analysis, container and IaC scanning, unit/integration/E2E tests, build and artifact verification, signed commits, linear history, deployment environment gates (all planned)
+### Tools catalog (migrated to data)
+Starter active and planned tools are migrated from prose into `catalogs/tools.json`, validated against `catalogs/schemas/tools.json`.
 
 ### Catalog meta-description (starter)
 - Required now: list of entries
@@ -416,9 +380,14 @@ Slice 3C (Milestone 3 Closeout: Gate-Ratchet and Step-Decision Helpers, zero-mod
 At this point the chronological content of this file moves into:
 - `docs/architecture.md`
 - `docs/adr/`
-- GitHub Issues (or equivalent) for remaining work slices
+- `catalogs/` and `catalogs/schemas/` (strict Draft 2020-12 JSON schemas and migrated catalog data)
+- GitHub Issues (Epic #33) for remaining work slices
 
-This file becomes a short pointer. CI enforces that architecture changes update the new source of truth. Human gate required for any new ADR. Automated CI enforcement that an ADR exists when the identification criteria are met is added here.
+Completed and active Milestone 4 slices:
+- Step 1 (Issue #37, merged via PR #51): centralized JSON schemas under `catalogs/schemas/` (`roles.json`, `principles.json`, `input_formats.json`, `output_formats.json`, `failures.json`, `skills.json`, `step_decision.json`, `compact_ledger_delta.json`, `state_of_union_card.json`).
+- Step 2 (Issue #35): added strict Draft 2020-12 schemas `catalogs/schemas/tools.json`, `catalogs/schemas/gates.json`, `catalogs/schemas/memory.json`, and `catalogs/schemas/telemetry.json`; migrated starter tool and gate data into `catalogs/tools.json` and `catalogs/gates.json` and stripped the migrated prose lists from `PLAN.md`.
+
+This file becomes a short pointer upon Step 6 completion. CI enforces that architecture changes update the new source of truth. Human gate required for any new ADR. Automated CI enforcement that an ADR exists when the identification criteria are met is added here.
 
 ## Enterprise guardrails (planned / catalog entries only)
 
