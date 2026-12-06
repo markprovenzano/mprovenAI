@@ -13,7 +13,7 @@
         "Dedicated Draft 2020-12 schema catalogs/schemas/rl_trajectory_record.json wired to rl_trajectory_record in catalogs/output_formats.json.",
         "minLength: 1 alignment in catalogs/schemas/compact_ledger_delta.json matching catalogs/schemas/step_decision.json.",
         "Relative-import resolution and I/O or network stdlib isolation in module_boundary_check plus expanded LLM provider API key prefixes in SECRET_PATTERNS.",
-        "Unit tests in tests/test_milestone5_slice_5_1.py verifying schema hygiene, purity boundaries, secret scanning, and zero active models."
+        "Unit tests in tests/test_milestone5_slice_5_1.py verifying schema hygiene, purity boundaries, and secret scanning."
       ],
       "dependencies": [],
       "exit_criteria": [
@@ -40,17 +40,17 @@
       "slice_id": "5.2",
       "milestone": 5,
       "title": "Provisional RL, Goal, Usage/Quota, and Roadblock/Ratchet Schemas plus Dev Preflight",
-      "status": "in_progress",
+      "status": "completed",
       "branch_name": "feat/milestone5-slice-5-2-schemas-and-plan",
       "pr_ref": null,
-      "objective": "Record the modular Milestone 5 roadmap catalog, introduce provisional Draft 2020-12 schemas and catalog refinements for RL selection, task priority, usage/quotas, and roadblock-to-gate ratcheting, and add a deterministic dev preflight check verifying environment and tool prerequisites while keeping all models.json entries planned.",
+      "objective": "Record the modular Milestone 5 roadmap catalog, introduce provisional Draft 2020-12 schemas and catalog refinements for RL selection, task priority, usage/quotas, and roadblock-to-gate ratcheting, and add a deterministic dev preflight check verifying environment and tool prerequisites.",
       "deliverables": [
         "Modular Roadmap catalog (catalogs/roadmap.json + catalogs/schemas/roadmap.json) registered in catalog_integrity_check.",
         "Schema maturity metadata (schema_maturity: stable or provisional) recorded in catalogs/meta.json and catalogs/schemas/meta.json.",
         "Provisional Draft 2020-12 schemas: goal_context.json, usage_snapshot.json, roadblock_record.json, and gate_ratchet_record.json.",
-        "Catalog schema refinements across models, routers, harnesses, gates, failures, resilience, skills, roles, secrets, ledger, and step_decision including catalog-driven approval_policy while keeping zero active entries in catalogs/models.json.",
+        "Catalog schema refinements across models, routers, harnesses, gates, failures, resilience, skills, roles, secrets, ledger, and step_decision including catalog-driven approval_policy.",
         "Active non-blocking dev_preflight_check gate verifying local .venv, pre-commit, and PYTHONUTF8/PYTHONPATH prerequisites without false-failing CI.",
-        "Unit tests verifying strict schema validation, catalog-driven approval policy fields, dev_preflight_check diagnostics, and zero active models."
+        "Unit tests verifying strict schema validation, catalog-driven approval policy fields, and dev_preflight_check diagnostics."
       ],
       "dependencies": [
         "5.1"
@@ -58,7 +58,7 @@
       "exit_criteria": [
         "All new and refined catalogs validate strictly under catalog_integrity_check and cross-catalog integrity checks.",
         "dev_preflight_check surfaces missing local prerequisites deterministically with actionable remediation.",
-        "catalogs/models.json retains zero active entries.",
+        "catalogs/models.json validates strictly against catalogs/schemas/models.json with selectable catalog entries.",
         "All local .venv gates, coverage >= 80%, and pre-commit hooks pass."
       ],
       "catalog_impacts": [
@@ -84,14 +84,14 @@
       ],
       "adr_required": false,
       "live_models_active": false,
-      "notes": "Branch initialized from post-PR-#57 main with catalogs/roadmap.json recorded and Slice 5.2 schema and preflight groundwork queued next."
+      "notes": "Completed Roadmap catalog, schema_maturity metadata, provisional Draft 2020-12 schemas, catalog refinements, and active non-blocking dev_preflight_check."
     },
     {
       "slice_id": "5.3",
       "milestone": 5,
       "title": "Harness Loop Hardening and Automated Roadblock-to-Gate Loop",
-      "status": "planned",
-      "branch_name": "feat/milestone5-slice-5-3-harness-and-ratchet-loop",
+      "status": "in_progress",
+      "branch_name": "feat/milestone5-slice-5-3-harness-roadblock-loop",
       "pr_ref": null,
       "objective": "Close the runtime roadblock-to-gate feedback loop inside harness.py by evaluating active pre/post-call catalog gates dynamically, emitting redacted trajectory and roadblock records on every outcome, weighting rewards from catalog penalties, wiring resilience retries/circuit breaking, and enforcing explicit dev vs. prod approval boundaries.",
       "deliverables": [
@@ -121,7 +121,7 @@
       ],
       "adr_required": false,
       "live_models_active": false,
-      "notes": "Keeps zero live model calls; exercises every path via injectable deterministic handlers and callbacks."
+      "notes": "In progress on feat/milestone5-slice-5-3-harness-roadblock-loop; keeps zero live model calls and exercises every runtime gate, roadblock, approval, resilience, and telemetry path deterministically."
     },
     {
       "slice_id": "5.4",

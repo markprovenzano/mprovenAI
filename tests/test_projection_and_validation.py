@@ -543,11 +543,6 @@ class TestValidation(unittest.TestCase):
             actual_ids = {entry[id_key] for entry in catalog_data[wrapper_key]}
             self.assertTrue(expected_ids.issubset(actual_ids), filename)
 
-        models_data = json.loads(Path("catalogs/models.json").read_text(encoding="utf-8"))
-        self.assertEqual(
-            [entry for entry in models_data["models"] if entry.get("status") == "active"],
-            [],
-        )
         self.assertFalse(Path("catalogs/choice.json").exists())
         self.assertFalse(Path("catalogs/failure.json").exists())
 

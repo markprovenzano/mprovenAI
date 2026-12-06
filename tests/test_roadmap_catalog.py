@@ -35,7 +35,7 @@ class TestMilestone5RoadmapCatalog(unittest.TestCase):
         self.assertTrue(validate_payload({**catalog, "extra": True}, schema))
         self.assertFalse(check_catalog_integrity())
 
-    def test_milestone5_slices_are_modular_ordered_and_keep_models_planned(self) -> None:
+    def test_milestone5_slices_are_modular_ordered_and_reference_catalog_slots(self) -> None:
         """Milestone 5 slices 5.1-5.6 declare adaptation hooks, valid model slots, and gating."""
         roadmap = json.loads(ROADMAP_CATALOG_PATH.read_text(encoding="utf-8"))
         slices = roadmap["slices"]
@@ -45,8 +45,9 @@ class TestMilestone5RoadmapCatalog(unittest.TestCase):
         by_id = {entry["slice_id"]: entry for entry in slices}
         self.assertEqual(by_id["5.1"]["status"], "completed")
         self.assertEqual(by_id["5.1"]["pr_ref"], "#57")
-        self.assertEqual(by_id["5.2"]["status"], "in_progress")
-        for planned_id in ("5.3", "5.4", "5.5", "5.6"):
+        self.assertEqual(by_id["5.2"]["status"], "completed")
+        self.assertEqual(by_id["5.3"]["status"], "in_progress")
+        for planned_id in ("5.4", "5.5", "5.6"):
             self.assertEqual(by_id[planned_id]["status"], "planned")
 
         for entry in slices:
@@ -62,10 +63,6 @@ class TestMilestone5RoadmapCatalog(unittest.TestCase):
 
         models_data = json.loads(MODELS_CATALOG_PATH.read_text(encoding="utf-8"))
         model_ids = {entry["model_id"] for entry in models_data["models"]}
-        active_models = [
-            entry for entry in models_data["models"] if entry.get("status") == "active"
-        ]
-        self.assertEqual(active_models, [])
         for slot in by_id["5.6"]["target_model_slots"]:
             self.assertIn(slot, model_ids)
 

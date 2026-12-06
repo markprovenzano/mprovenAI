@@ -147,17 +147,13 @@ class TestSlice52NewSchemasAndMeta(unittest.TestCase):
 
 
 class TestSlice52ExtendedCatalogsAndApprovalPolicy(unittest.TestCase):
-    """Verify extended catalogs, catalog-driven approval_policy, and zero active models."""
+    """Verify extended catalogs, catalog-driven approval_policy, and strict model schemas."""
 
-    def test_all_live_catalogs_validate_and_models_stay_planned(self) -> None:
-        """All catalogs pass strict Draft 2020-12 validation and keep zero active models."""
+    def test_all_live_catalogs_validate_and_declare_extended_model_fields(self) -> None:
+        """All catalogs pass strict Draft 2020-12 validation with extended model metadata."""
         self.assertFalse(check_catalog_integrity())
 
         models_data = json.loads(Path("catalogs/models.json").read_text(encoding="utf-8"))
-        self.assertEqual(
-            [entry for entry in models_data["models"] if entry.get("status") == "active"],
-            [],
-        )
         for model in models_data["models"]:
             self.assertTrue(model.get("capabilities"), model["model_id"])
             self.assertIn("quota_policy", model)

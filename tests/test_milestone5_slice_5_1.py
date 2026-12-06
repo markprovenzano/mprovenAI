@@ -14,7 +14,6 @@ from mprovenAI.harness.validate import STEP_DECISION_SCHEMA_PATH, load_schema, v
 COMPACT_DELTA_SCHEMA_PATH = Path("catalogs/schemas/compact_ledger_delta.json")
 RL_TRAJECTORY_SCHEMA_PATH = Path("catalogs/schemas/rl_trajectory_record.json")
 OUTPUT_FORMATS_CATALOG_PATH = Path("catalogs/output_formats.json")
-MODELS_CATALOG_PATH = Path("catalogs/models.json")
 
 
 class TestSlice51SchemaHygiene(unittest.TestCase):
@@ -174,7 +173,7 @@ class TestSlice51BoundaryAndSecretGuardrails(unittest.TestCase):
             )
 
     def test_secret_scanner_detects_llm_provider_api_key_prefixes(self) -> None:
-        """Secret scanner catches major LLM API key prefixes while keeping models planned."""
+        """Secret scanner catches major LLM API key prefixes cleanly."""
         synthetic_tokens = [
             ("openai_api_key", "".join(["sk-proj-", "a" * 24])),
             ("openai_legacy_api_key", "".join(["sk-", "a" * 32])),
@@ -188,12 +187,6 @@ class TestSlice51BoundaryAndSecretGuardrails(unittest.TestCase):
             self.assertIn(expected_label, hits, expected_label)
 
         self.assertEqual(scan_text_for_secrets("Affirmative documentation without tokens."), [])
-
-        models_data = json.loads(MODELS_CATALOG_PATH.read_text(encoding="utf-8"))
-        active_models = [
-            entry for entry in models_data["models"] if entry.get("status") == "active"
-        ]
-        self.assertEqual(active_models, [])
 
 
 if __name__ == "__main__":

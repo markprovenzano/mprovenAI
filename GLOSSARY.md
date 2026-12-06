@@ -17,10 +17,10 @@ The single source of truth (database or versioned file, shaped by `catalogs/sche
 The software layer around the model (`src/mprovenAI/harness/harness.py`) that drives one micro-step: loads the current **Ledger** state, projects a minimal context, invokes at most one **Agent** (or a pure handler), runs all **Deterministic gates**, validates the proposed delta, and commits. Preferred industry-standard term (Agent = Model + Harness). Runner is acceptable when the context is clearly the loop itself. The sequence of stages expands or contracts dynamically from `catalogs/harnesses.json` and goal parameters while keeping core deterministic safety invariants locked. A capable model may be given a wider card that covers more than one step when explicitly chosen; the default remains one primary output.
 
 **Adaptive loop policy**:
-The structured `adaptive_loop_policy` configuration inside `catalogs/harnesses.json` governing whether a **Harness** may dynamically expand optional stages (`adversarial_review`, `gate_ratchet_review`, `human_approval_gate`, `emit_telemetry`), contract permitted stages for lightweight or read-only goals, and scale iteration bounds (`allow_iteration_scaling`) within `[min_iterations, max_iterations_cap]`.
+The structured `adaptive_loop_policy` configuration inside `catalogs/harnesses.json` governing whether a **Harness** may dynamically expand optional stages (`adversarial_review`, `gate_ratchet_review`, `human_approval_gate`, `emit_telemetry`), contract permitted stages for lightweight or read-only goals, and scale iteration bounds (`allow_iteration_scaling`) within `[min_iterations, max_iterations_cap]`. Omitting `adaptive_loop_policy` enforces fail-closed defaults disabling expansion, contraction, and iteration scaling.
 
 **Approval policy**:
-The structured `approval_policy` configuration inside `catalogs/harnesses.json` declaring human confirmation behavior (`mode`: `none`, `on_mutation`, `on_high_stakes`, or `always`; `trigger_conditions`; and `approver_role`) purely as catalog data rather than hardcoded harness-name branches in Python.
+The structured `approval_policy` configuration inside `catalogs/harnesses.json` declaring human confirmation behavior (`mode`: `none`, `on_mutation`, `on_high_stakes`, or `always`; `trigger_conditions`; and `approver_role`) evaluated declaratively from catalog fields alongside goal `complexity` and `require_human_approval` with zero hardcoded harness-name branches in Python.
 
 **Schema maturity**:
 The lifecycle classification (`"stable"` or `"provisional"`) declared in `catalogs/meta.json` and individual catalog schemas to distinguish enduring core contracts from experimental RL, quota, and roadblock fields subject to empirical refinement.
@@ -32,13 +32,13 @@ A strict schema-validated invocation envelope (`catalogs/schemas/goal_context.js
 A pure, caller-supplied quota and budget reading (`catalogs/schemas/usage_snapshot.json`) exposing remaining spend, per-slot rate/token headroom, cooldown timestamps, and slot health to stateless routers.
 
 **Roadblock record**:
-A structured capture payload (`catalogs/schemas/roadblock_record.json`) recording blocked stages, gate hits, disagreements, or missing prerequisites to drive the automated roadblock-to-gate ratchet loop.
+A structured, redacted capture payload (`catalogs/schemas/roadblock_record.json`) emitted via `roadblock_callback` and compacted as deduplicated, bounded summaries in `ledger["roadblocks"]` whenever deterministic gates block, adversarial review surfaces disagreement, human approval declines, or resilience circuit breakers trip, feeding the automated roadblock-to-gate ratchet loop.
 
 **Dev preflight check**:
 An active, non-blocking deterministic advisory check (`dev_preflight_check` in `src/mprovenAI/harness/code_checks.py` and `run_gates.py`) verifying local `.venv`, `pre-commit`, and `PYTHONUTF8`/`PYTHONPATH` prerequisites and emitting actionable guidance without causing CI false failures.
 
 **RL trajectory record**:
-A compact, schema-validated step transition payload (`catalogs/schemas/rl_trajectory_record.json`) emitted by `emit_telemetry` capturing `harness_id`, `step_name`, `phase_before`, `phase_after`, `status`, `reward_signal`, `goal_complexity`, and provisional RL evaluation fields.
+A compact, schema-validated step transition payload (`catalogs/schemas/rl_trajectory_record.json`) emitted across both passing (`committed`, `reviewed`) and `blocked` microstep outcomes, capturing `harness_id`, `step_name`, `phase_before`, `phase_after`, `status`, catalog-weighted `reward_signal`, `goal_complexity`, and provisional RL evaluation fields.
 
 **RL tuning policy**:
 The structured `rl_tuning` or `rl_policy` configuration inside `catalogs/harnesses.json` and `catalogs/routers.json` defining reward weights, policy modes (`deterministic_only`, `shadow_eval`, `offline_bandit`, `online_constrained_rl`), exploration bounds, and locked deterministic safety invariants for future machine-learning and reinforcement-learning optimization loops.
@@ -206,7 +206,7 @@ The set of active and planned deterministic anti-drift, security, coverage, qual
 The structured catalog of active and planned **Deterministic gates** stored in `catalogs/gates.json` and validated by `catalogs/schemas/gates.json`, defining each check's execution type, phase, blocking behavior, target scope, command template, workflow markers, RL penalty weight, failure action, and retry ceiling.
 
 **Models catalog**:
-The structured catalog of provider-agnostic model capability profiles, adapter types, context tiers, fallback chains, rate ceilings, RL priors, and sampling bounds stored in `catalogs/models.json` and validated by `catalogs/schemas/models.json`.
+The structured catalog of selectable provider-agnostic model capability profiles (`"planned"` or `"active"`), adapter types, context tiers, fallback chains, rate ceilings, RL priors, and sampling bounds stored in `catalogs/models.json` and validated strictly by `catalogs/schemas/models.json`.
 
 **Harnesses catalog**:
 The structured catalog of harness execution variants (`dev`, `prod`, `ci_review`, `crawling_review`, `council_review`), dynamic `execution_stages`, **Adaptive loop policy**, **RL tuning policy**, isolation bounds, and human approval gates stored in `catalogs/harnesses.json` and validated by `catalogs/schemas/harnesses.json`.
