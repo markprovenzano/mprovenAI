@@ -68,6 +68,43 @@
             "type": "string",
             "minLength": 1,
             "description": "Concise affirmative summary of the condition verified by the gate."
+          },
+          "patterns": {
+            "type": "array",
+            "description": "Optional regex patterns evaluated dynamically by regex_exclusion gates.",
+            "items": {
+              "type": "string",
+              "minLength": 1
+            }
+          },
+          "detector_ref": {
+            "type": "string",
+            "minLength": 1,
+            "description": "Optional registered deterministic text detector identifier."
+          },
+          "schema_ref": {
+            "type": "string",
+            "minLength": 1,
+            "description": "Optional JSON schema file path evaluated by schema_validation gates."
+          },
+          "schema_map": {
+            "type": "object",
+            "description": "Optional mapping of catalog file names to centralized JSON schema paths."
+          },
+          "failure_id": {
+            "type": "string",
+            "minLength": 1,
+            "description": "Optional Failure catalog identifier associated with hits from this gate."
+          },
+          "catalog_ref": {
+            "type": "string",
+            "minLength": 1,
+            "description": "Optional catalog file path consulted by this gate."
+          },
+          "glossary_path": {
+            "type": "string",
+            "minLength": 1,
+            "description": "Optional glossary file path consulted by domain-term checks."
           }
         }
       }

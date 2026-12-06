@@ -27,7 +27,7 @@ Implement and retain the core **Harness** as a single pure deterministic 6-step 
 5. Validate the returned delta against `schemas/step_decision.json` via `harness/validate.py` and verify positive framing on the output.
 6. Commit the updated **Ledger** atomically to disk via temporary file replacement.
 
-Auxiliary routines such as the **README reflection loop** (`harness/reflect_readme.py`) stay outside the 6-step loop, and any **Coordination layer** (`litellm`, `langgraph`, `crewai`) stays optional as a selectable entry in `catalogs/choice.json`.
+Auxiliary routines such as the **README reflection loop** (`harness/reflect_readme.py`) stay outside the 6-step loop, and any **Coordination layer** (`litellm`, `langgraph`, `crewai`) stays optional as a selectable entry in `catalogs/routers.json`.
 
 ## Alternatives Considered
 
@@ -47,5 +47,5 @@ Auxiliary routines such as the **README reflection loop** (`harness/reflect_read
 
 - Every future model adapter (Milestone 3+) plugs into step 4 through a narrow projected-slice contract while reusing steps 1, 2, 3, 5, and 6 unchanged, advancing incrementally toward full statelessness across invocations.
 - Crash recovery and replay tests (`tests/test_replay.py`, `tests/test_projection_and_validation.py`) remain fast, deterministic, and self-contained.
-- Optional **Coordination layer** integrations remain selectable via `catalogs/choice.json` in a future `adapters/` package while preserving the established layered structure.
+- Optional **Coordination layer** integrations remain selectable via `catalogs/routers.json` in a future `adapters/` package while preserving the established layered structure.
 - Acceptance of this candidate **ADR** requires explicit human approval under the **ADR human gate** before its status transitions from `Proposed` to `Accepted`.

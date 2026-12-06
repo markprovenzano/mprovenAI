@@ -494,8 +494,8 @@ class TestValidation(unittest.TestCase):
             )
         )
 
-    def test_migrated_step3_routing_and_execution_catalogs_validate_against_schemas(self) -> None:
-        """Migrated Step 3 catalogs pass strict schema, framing, drift, and choice invariants."""
+    def test_migrated_granular_catalogs_validate_against_schemas(self) -> None:
+        """Migrated granular catalogs pass strict schema, framing, and drift checks."""
         catalog_specs = [
             ("models.json", "models", "model_id", {"local_gpu_default"}),
             ("harnesses.json", "harnesses", "harness_id", {"dev", "prod"}),
@@ -511,6 +511,24 @@ class TestValidation(unittest.TestCase):
                 "policy_id",
                 {"deterministic_gate_block", "model_fallback_escalation"},
             ),
+            (
+                "output_formats.json",
+                "output_formats",
+                "format_id",
+                {"state_of_union_card", "compact_ledger_delta"},
+            ),
+            (
+                "skills.json",
+                "skills",
+                "skill_id",
+                {"init-microstep", "positive-framing", "compact-handoff"},
+            ),
+            (
+                "failures.json",
+                "failures",
+                "failure_id",
+                {"missing_handoff", "source_of_truth_mismatch", "negative_framing"},
+            ),
         ]
         for filename, wrapper_key, id_key, expected_ids in catalog_specs:
             catalog_path = Path("catalogs") / filename
@@ -525,8 +543,13 @@ class TestValidation(unittest.TestCase):
             actual_ids = {entry[id_key] for entry in catalog_data[wrapper_key]}
             self.assertTrue(expected_ids.issubset(actual_ids), filename)
 
-        choice_data = json.loads(Path("catalogs/choice.json").read_text(encoding="utf-8"))
-        self.assertEqual(choice_data["models"], [])
+        models_data = json.loads(Path("catalogs/models.json").read_text(encoding="utf-8"))
+        self.assertEqual(
+            [entry for entry in models_data["models"] if entry.get("status") == "active"],
+            [],
+        )
+        self.assertFalse(Path("catalogs/choice.json").exists())
+        self.assertFalse(Path("catalogs/failure.json").exists())
 
 
 if __name__ == "__main__":

@@ -2,7 +2,7 @@
 
 Single source of truth for what we build and in what order. Files and directories are created only when a milestone requires them. The **GLOSSARY.md** must be updated in the same commit whenever a new term is introduced or an existing term changes. Architecture changes must be reflected here (or in the successor source of truth) in the same PR.
 
-Every layer (deterministic gates, models, humans) is assumed fallible. The system must contain mechanisms that actively look for disagreement rather than assume agreement. The system is multi-user and agnostic from the start: personal settings belong only to the user who owns them. Selections (output format, model, harness, skill, coordination layer, etc.) are drawn from a **Choice catalog**. Deterministic rules decide first; when the rules leave the choice open, the decision is recorded so future rules can use it. One harness produces one primary output; multiple required actions are routed to distinct downstream harnesses. A skill-writing step returns the skill text; a later step performs any repository write after review gates pass. Every harness inherits **Core skills**. Negative constraints live in deterministic gates. The harness loop is dynamic in step sequence (driven by Ledger state, rules, and the **Failure catalog**) while remaining bounded: agents stay stateless and the harness remains the single driver. A wider card covering more than one step is allowed when explicitly chosen. Every agent produces a **Handoff**. Deterministic-gates-first is a Harness runtime invariant. Output format is selected dynamically from the Choice catalog according to recipient (human vs model) and model constraints (context size, preferred structure). For Milestone 0 the only hard-bound formats in the catalog are `state_of_union_card` (human turns) and `compact_ledger_delta` (machine/handoff turns); context-tier branching is deferred until a second model exists. Anti-drift enforcement is a set of Deterministic gates drawn from the **Tools catalog** and the **Gates catalog**. Agents remain stateless; the Ledger on disk is the only durable state. External reviewers may use GitHub MCP to read/write the repository; future external sources enter only as untrusted payloads that pass deterministic gates. The single 6-step loop covers PR reviews, WebUI turns, and future external inputs. Language in skills, gates, and handoffs stays agnostic and stateless; model names appear only as selectable catalog entries.
+Every layer (deterministic gates, models, humans) is assumed fallible. The system must contain mechanisms that actively look for disagreement rather than assume agreement. The system is multi-user and agnostic from the start: personal settings belong only to the user who owns them. Selections (output format, model, harness, skill, coordination layer, etc.) are drawn from granular JSON catalogs under `catalogs/` (replacing the early **Choice catalog**). Deterministic rules decide first; when the rules leave the choice open, the decision is recorded so future rules can use it. One harness produces one primary output; multiple required actions are routed to distinct downstream harnesses. A skill-writing step returns the skill text; a later step performs any repository write after review gates pass. Every harness inherits **Core skills** resolved via `catalogs/skills.json`. Negative constraints live in deterministic gates. The harness loop is dynamic in step sequence (driven by Ledger state, rules, and the **Failure catalog** at `catalogs/failures.json`) while remaining bounded: agents stay stateless and the harness remains the single driver. A wider card covering more than one step is allowed when explicitly chosen. Every agent produces a **Handoff**. Deterministic-gates-first is a Harness runtime invariant. Output format is selected dynamically from `catalogs/output_formats.json` according to recipient (human vs model) and model constraints (context size, preferred structure). Hard-bound baseline formats are `state_of_union_card` (human turns) and `compact_ledger_delta` (machine/handoff turns); context-tier branching is deferred until a second model exists. Anti-drift enforcement is a set of Deterministic gates drawn from the **Tools catalog** and the **Gates catalog**. Agents remain stateless; the Ledger on disk is the only durable state. External reviewers may use GitHub MCP to read/write the repository; future external sources enter only as untrusted payloads that pass deterministic gates. The single 6-step loop covers PR reviews, WebUI turns, and future external inputs. Language in skills, gates, and handoffs stays agnostic and stateless; model names appear only as selectable catalog entries.
 
 ## Gate rollout rule
 
@@ -204,7 +204,7 @@ Notes from review: Deterministic-gates-first is a Harness invariant. Core skills
 12. [x] Record plan catalog schema and starter entries.
 13. [x] Record remaining security, quality, and governance checks as planned catalog entries.
 
-Safe boundary: hard-bind only `state_of_union_card` and `compact_ledger_delta` in the Choice catalog for now.
+Safe boundary: hard-bind only `state_of_union_card` and `compact_ledger_delta` in `catalogs/output_formats.json` and keep zero active models in `catalogs/models.json` for now.
 
 ## Anti-drift enforcement strategy (Day 1)
 
@@ -226,53 +226,29 @@ Tools and gates live in catalogs and run as Deterministic gates on every commit 
 See the Plan catalog section above for schema and first open items.
 
 
-Choice catalog as data: `catalogs/choice.json` holds the hard-bound Milestone 0 output formats, harness identifiers, and optional coordination layer entries. Model entries in `catalogs/choice.json` remain empty (`"models": []`) until a live adapter milestone activates model selection.
-### Choice catalog (starter — remaining prose entries)
-- Skills: Core (seven living files under skills/core/), orchestrator, subagent
-- Output formats (hard-bound for Milestone 0): state_of_union_card, compact_ledger_delta
-- Password stores / secrets adapters: Bitwarden, OS keyring, others
+### Output formats catalog (migrated to data)
+Hard-bound Milestone 0 output formats (`state_of_union_card` for humans, `compact_ledger_delta` for machines) are migrated from legacy `catalogs/choice.json` into `catalogs/output_formats.json`, validated against `catalogs/schemas/output_formats.json`. Legacy `catalogs/choice.json` is dismantled.
+
+### Skills catalog (migrated to data)
+Core skills (seven living files under `skills/core/`) and step skills (`skills/init-microstep.md`) are registered in `catalogs/skills.json`, validated against `catalogs/schemas/skills.json`, and resolved dynamically by `harness/skills.py`.
 
 ### Models catalog (migrated to data)
-Starter provider-agnostic model slots (`local_gpu_default`, `coordination_routed_default`, planned) are migrated from prose into `catalogs/models.json`, validated against `catalogs/schemas/models.json`, while `catalogs/choice.json` keeps `"models": []`.
+Starter provider-agnostic model slots (`local_gpu_default`, `coordination_routed_default`, planned) live in `catalogs/models.json`, validated against `catalogs/schemas/models.json`, with zero `"active"` entries until a live adapter milestone activates model selection.
 
 ### Harnesses catalog (migrated to data)
-Starter harness variants (`dev`, `prod`, `ci_review`) and environment bounds (`local`, `cloud_computer`, `github`) are migrated from prose into `catalogs/harnesses.json`, validated against `catalogs/schemas/harnesses.json`.
+Starter harness variants (`dev`, `prod`, `ci_review`) and environment bounds (`local`, `cloud_computer`, `github`) live in `catalogs/harnesses.json`, validated against `catalogs/schemas/harnesses.json`.
 
 ### Routers catalog (migrated to data)
-Deterministic-rules-first routing (`deterministic_rule_router`), optional coordination layers (`litellm`, `langgraph`, `crewai`), and planned multi-model `council_reducer` rules are migrated from prose into `catalogs/routers.json`, validated against `catalogs/schemas/routers.json`.
+Deterministic-rules-first routing (`deterministic_rule_router`), optional coordination layers (`litellm`, `langgraph`, `crewai`), and planned multi-model `council_reducer` rules live in `catalogs/routers.json`, validated against `catalogs/schemas/routers.json`.
 
 ### Resilience catalog (migrated to data)
-Active gate-blocking and planned schema-retry, model-fallback, and loop-halt escalation policies are migrated from prose into `catalogs/resilience.json`, validated against `catalogs/schemas/resilience.json`.
+Active gate-blocking and planned schema-retry, model-fallback, and loop-halt escalation policies live in `catalogs/resilience.json`, validated against `catalogs/schemas/resilience.json`.
 
 ### Gates catalog (migrated to data)
-Starter active and planned deterministic gates are migrated from prose into `catalogs/gates.json`, validated against `catalogs/schemas/gates.json`.
+Starter active and planned deterministic gates live in `catalogs/gates.json`, validated against `catalogs/schemas/gates.json`, and are loaded and executed dynamically by `harness/run_gates.py`.
 
-### Failure catalog (starter)
-- Drift
-- Hallucination
-- Bloat
-- Model unavailable
-- Infinite loop / max iterations exceeded
-- Negative framing in prompt or output
-- Source-of-truth mismatch
-- Glossary term missing
-- Missing handoff
-- Output format mismatch
-- Dead code or unused dependency
-- Import boundary violation
-- Schema extra field
-- Complexity threshold exceeded
-- External payload bypassed gates
-- Stateful assumption or hard-coded model identity in language
-- Secret detected in source
-- Dependency vulnerability or license mismatch
-- Test coverage below threshold on changed code
-- ADR criteria met without a corresponding ADR
-- Hardcoded dummy delta or milestone name in harness code
-- Related file not reviewed after a change
-- Container or IaC misconfiguration
-- Unsigned commit or non-linear history
-- Build or artifact verification failure
+### Failure catalog (migrated to data)
+Active failure-mode safeguard rules (`missing_handoff`, `source_of_truth_mismatch`, `raw_conversation_history`, `negative_framing`) and planned failure conditions are migrated from prose and legacy `catalogs/failure.json` into `catalogs/failures.json`, validated against `catalogs/schemas/failures.json`, and evaluated dynamically by `harness/run_gates.py`. Legacy `catalogs/failure.json` is removed.
 
 ### Principles catalog (starter)
 - Positive framing in outputs; negative constraints in gates
@@ -393,7 +369,8 @@ At this point the chronological content of this file moves into:
 Completed and active Milestone 4 slices:
 - Step 1 (Issue #37, merged via PR #51): centralized JSON schemas under `catalogs/schemas/` (`roles.json`, `principles.json`, `input_formats.json`, `output_formats.json`, `failures.json`, `skills.json`, `step_decision.json`, `compact_ledger_delta.json`, `state_of_union_card.json`).
 - Step 2 (Issue #35, merged via PR #52): added strict Draft 2020-12 schemas `catalogs/schemas/tools.json`, `catalogs/schemas/gates.json`, `catalogs/schemas/memory.json`, and `catalogs/schemas/telemetry.json`; migrated starter tool and gate data into `catalogs/tools.json` and `catalogs/gates.json` and stripped the migrated prose lists from `PLAN.md`.
-- Step 3 (Issue #34): added strict Draft 2020-12 schemas `catalogs/schemas/models.json`, `catalogs/schemas/harnesses.json`, `catalogs/schemas/routers.json`, and `catalogs/schemas/resilience.json`; migrated starter routing, execution, and resilience data into `catalogs/models.json`, `catalogs/harnesses.json`, `catalogs/routers.json`, and `catalogs/resilience.json`; trimmed migrated starter prose from `PLAN.md` while keeping `catalogs/choice.json` `"models": []` untouched.
+- Step 3 (Issue #34, merged via PR #53): added strict Draft 2020-12 schemas `catalogs/schemas/models.json`, `catalogs/schemas/harnesses.json`, `catalogs/schemas/routers.json`, and `catalogs/schemas/resilience.json`; migrated starter routing, execution, and resilience data into `catalogs/models.json`, `catalogs/harnesses.json`, `catalogs/routers.json`, and `catalogs/resilience.json`; trimmed migrated starter prose from `PLAN.md`.
+- Step 4 (Issue #38): refactored `harness/run_gates.py` to load and execute gates and failure rules defensively from `catalogs/gates.json` and `catalogs/failures.json`; refactored `harness/skills.py` to resolve core and step skills dynamically from `catalogs/skills.json`; migrated hard-bound output formats into `catalogs/output_formats.json`; dismantled legacy `catalogs/choice.json` and `catalogs/failure.json` and repointed references to granular catalogs (`output_formats.json`, `harnesses.json`, `routers.json`, `models.json`, `skills.json`, `failures.json`); added defensive execution unit tests in `tests/test_data_driven_execution.py` while keeping the single 6-step loop in `harness/harness.py` and crash-recovery safety unchanged.
 
 This file becomes a short pointer upon Step 6 completion. CI enforces that architecture changes update the new source of truth. Human gate required for any new ADR. Automated CI enforcement that an ADR exists when the identification criteria are met is added here.
 

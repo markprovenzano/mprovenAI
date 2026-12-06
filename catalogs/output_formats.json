@@ -1,0 +1,34 @@
+{
+  "output_formats": [
+    {
+      "format_id": "state_of_union_card",
+      "description": "Structured human-facing status card summarizing phase, progress, decisions, and next actions.",
+      "recipient_type": "human",
+      "format_type": "structured_card",
+      "schema_ref": "catalogs/schemas/state_of_union_card.json",
+      "parser_id": "json_strict",
+      "strip_markdown_fences": true,
+      "allow_prose_preamble": false,
+      "extract_thinking_tags": false,
+      "on_parse_error": "block_step",
+      "max_repair_attempts": 0,
+      "hard_bound": true,
+      "milestone": 0
+    },
+    {
+      "format_id": "compact_ledger_delta",
+      "description": "Compact machine-facing Ledger delta payload validated ahead of atomic disk commit.",
+      "recipient_type": "machine",
+      "format_type": "json_delta",
+      "schema_ref": "catalogs/schemas/compact_ledger_delta.json",
+      "parser_id": "json_strict",
+      "strip_markdown_fences": true,
+      "allow_prose_preamble": false,
+      "extract_thinking_tags": false,
+      "on_parse_error": "block_step",
+      "max_repair_attempts": 0,
+      "hard_bound": true,
+      "milestone": 0
+    }
+  ]
+}

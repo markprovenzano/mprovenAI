@@ -11,10 +11,17 @@
         "type": "object",
         "additionalProperties": false,
         "required": [
-          "format_id", "description", "recipient_type", "format_type",
-          "schema_ref", "parser_id", "strip_markdown_fences",
-          "allow_prose_preamble", "extract_thinking_tags",
-          "on_parse_error", "max_repair_attempts"
+          "format_id",
+          "description",
+          "recipient_type",
+          "format_type",
+          "schema_ref",
+          "parser_id",
+          "strip_markdown_fences",
+          "allow_prose_preamble",
+          "extract_thinking_tags",
+          "on_parse_error",
+          "max_repair_attempts"
         ],
         "properties": {
           "format_id": { "type": "string", "minLength": 1 },
@@ -27,7 +34,9 @@
           "allow_prose_preamble": { "type": "boolean" },
           "extract_thinking_tags": { "type": "boolean" },
           "on_parse_error": { "type": "string", "minLength": 1 },
-          "max_repair_attempts": { "type": "integer" }
+          "max_repair_attempts": { "type": "integer", "minimum": 0 },
+          "hard_bound": { "type": "boolean" },
+          "milestone": { "type": "integer", "minimum": 0 }
         }
       }
     }

@@ -21,7 +21,7 @@ from harness.run_gates import (
     gate_ratchet_review_check,
 )
 from harness.skills import (
-    SKILLS_DIR,
+    SKILLS_CATALOG_PATH,
     core_skill_names,
     load_skill_summary,
     resolve_skill_path,
@@ -41,27 +41,27 @@ class TestSkillContracts(unittest.TestCase):
     """Verify deterministic loading and validation of living skill contracts."""
 
     def test_first_step_skill_and_core_skills_validate_and_load(self) -> None:
-        """Init step skill and all seven core skills pass contract validation."""
-        core_names = core_skill_names(SKILLS_DIR)
+        """Init step skill and all seven core skills pass contract validation via skills.json."""
+        core_names = core_skill_names(SKILLS_CATALOG_PATH)
         self.assertEqual(len(core_names), 7)
-        self.assertEqual(resolve_step_skills("init"), ("init-microstep",))
+        self.assertEqual(resolve_step_skills("init", SKILLS_CATALOG_PATH), ("init-microstep",))
 
-        step_path = resolve_skill_path("init-microstep", SKILLS_DIR)
+        step_path = resolve_skill_path("init-microstep", SKILLS_CATALOG_PATH)
         self.assertEqual(
             validate_skill_contract_file(
                 step_path,
                 require_step_metadata=True,
-                skills_dir=SKILLS_DIR,
+                catalog_path=SKILLS_CATALOG_PATH,
             ),
             [],
         )
 
-        summary = load_skill_summary("init-microstep", SKILLS_DIR)
+        summary = load_skill_summary("init-microstep", SKILLS_CATALOG_PATH)
         self.assertIn("init-microstep (v1.0.0):", summary)
         self.assertIn("Exit:", summary)
 
         for core_name in core_names:
-            core_summary = load_skill_summary(core_name, SKILLS_DIR)
+            core_summary = load_skill_summary(core_name, SKILLS_CATALOG_PATH)
             self.assertTrue(core_summary.startswith(f"{core_name}:"))
 
     def test_validate_skill_contract_flags_structural_and_policy_violations(self) -> None:
@@ -97,18 +97,34 @@ class TestSkillContracts(unittest.TestCase):
     def test_resolve_skill_path_blocks_invalid_identifiers_and_missing_files(self) -> None:
         """Skill resolution rejects path traversal and absent skill files."""
         with self.assertRaises(ValueError):
-            resolve_skill_path("../PLAN", SKILLS_DIR)
+            resolve_skill_path("../PLAN", SKILLS_CATALOG_PATH)
         with self.assertRaises(ValueError):
-            resolve_skill_path("core/positive-framing", SKILLS_DIR)
+            resolve_skill_path("core/positive-framing", SKILLS_CATALOG_PATH)
         with self.assertRaises(FileNotFoundError):
-            resolve_skill_path("nonexistent-skill", SKILLS_DIR)
+            resolve_skill_path("nonexistent-skill", SKILLS_CATALOG_PATH)
 
     def test_validate_skill_contract_file_flags_missing_output_schema(self) -> None:
         """Step skills referencing an absent output schema file fail validation."""
         with tempfile.TemporaryDirectory() as tmp_dir:
-            tmp_skills = Path(tmp_dir)
-            (tmp_skills / "core").mkdir()
-            bad_skill = tmp_skills / "custom-step.md"
+            tmp_root = Path(tmp_dir)
+            tmp_catalog = tmp_root / "skills.json"
+            bad_skill = tmp_root / "custom-step.md"
+            tmp_catalog.write_text(
+                json.dumps(
+                    {
+                        "skills": [
+                            {
+                                "skill_id": "custom-step",
+                                "description": "Custom step skill.",
+                                "file_path": str(bad_skill),
+                                "is_core": False,
+                                "steps": ["custom"],
+                            }
+                        ]
+                    }
+                ),
+                encoding="utf-8",
+            )
             bad_skill.write_text(
                 "# Skill: Custom Step\n\n"
                 "- Skill ID: `custom-step`\n"
@@ -124,7 +140,7 @@ class TestSkillContracts(unittest.TestCase):
             errors = validate_skill_contract_file(
                 bad_skill,
                 require_step_metadata=True,
-                skills_dir=tmp_skills,
+                catalog_path=tmp_catalog,
             )
             self.assertTrue(any("output schema missing" in err for err in errors))
 
@@ -350,14 +366,18 @@ class TestGateRatchetSeedAndRepoChecks(unittest.TestCase):
             )
         )
 
-    def test_live_repository_checks_and_empty_choice_models_invariant(self) -> None:
-        """Live repo skill contracts, HANDOFF.md, and catalog invariants pass cleanly."""
+    def test_live_repository_checks_and_granular_catalog_invariants(self) -> None:
+        """Live repo skill contracts, HANDOFF.md, and granular catalog invariants pass cleanly."""
         self.assertFalse(check_skill_contracts())
         self.assertFalse(check_real_handoff_file())
         self.assertFalse(check_catalog_integrity())
 
-        choice = json.loads(Path("catalogs/choice.json").read_text(encoding="utf-8"))
-        self.assertEqual(choice["models"], [])
+        models_catalog = json.loads(Path("catalogs/models.json").read_text(encoding="utf-8"))
+        active_models = [
+            entry for entry in models_catalog["models"] if entry.get("status") == "active"
+        ]
+        self.assertEqual(active_models, [])
+        self.assertFalse(Path("catalogs/choice.json").exists())
 
 
 if __name__ == "__main__":

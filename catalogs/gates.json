@@ -19,6 +19,8 @@
       "on_fail_action": "block_step",
       "max_gate_retries": 0,
       "status": "active",
+      "detector_ref": "negative_framing_detector",
+      "failure_id": "negative_framing",
       "description": "Verifies that source-of-truth files, skills, projected prompts, and outputs maintain positive framing."
     },
     {
@@ -27,14 +29,15 @@
       "blocking": true,
       "target_scope": [
         "step_decision",
-        "ledger/current.json",
-        "catalogs/*.json"
+        "ledger/current.json"
       ],
       "command_template": "python -m harness.run_gates",
       "on_fail_action": "block_step",
       "max_gate_retries": 0,
       "status": "active",
-      "description": "Validates candidate step decisions, Ledger snapshots, and catalogs against strict JSON schemas."
+      "schema_ref": "catalogs/schemas/step_decision.json",
+      "failure_id": "schema_extra_field",
+      "description": "Validates candidate step decisions and Ledger snapshots against strict JSON schemas."
     },
     {
       "check_id": "stateful_drift_detector",
@@ -55,6 +58,8 @@
       "on_fail_action": "block_step",
       "max_gate_retries": 0,
       "status": "active",
+      "detector_ref": "stateful_drift_detector",
+      "failure_id": "drift",
       "description": "Verifies stateless agent wording and keeps model identifiers strictly within selectable catalog entries."
     },
     {
@@ -68,6 +73,7 @@
       "on_fail_action": "block_commit",
       "max_gate_retries": 0,
       "status": "active",
+      "failure_id": "missing_handoff",
       "description": "Confirms every primary-output step delta carries a populated handoff_summary."
     },
     {
@@ -86,6 +92,12 @@
       "on_fail_action": "block_commit",
       "max_gate_retries": 0,
       "status": "active",
+      "patterns": [
+        "sample_delta\\s*=",
+        "handoff_summary\"\\s*,\\s*\"sample\"",
+        "Milestone\\s+0\\s+in\\s+progress"
+      ],
+      "failure_id": "hardcoded_literal",
       "description": "Confirms harness modules remain free of hardcoded dummy delta literals and fixed milestone labels."
     },
     {
@@ -105,6 +117,8 @@
       "on_fail_action": "block_commit",
       "max_gate_retries": 0,
       "status": "active",
+      "glossary_path": "GLOSSARY.md",
+      "failure_id": "glossary_term_missing",
       "description": "Confirms every bolded domain term in source-of-truth documents has a matching definition in GLOSSARY.md."
     },
     {
@@ -121,6 +135,14 @@
       "on_fail_action": "block_step",
       "max_gate_retries": 0,
       "status": "active",
+      "patterns": [
+        "conversation history",
+        "previous turns",
+        "chat log",
+        "prior messages"
+      ],
+      "detector_ref": "conversation_history_hits",
+      "failure_id": "raw_conversation_history",
       "description": "Confirms projected contexts, skills, and outputs remain free of raw conversation-history markers."
     },
     {
@@ -134,6 +156,7 @@
       "on_fail_action": "block_step",
       "max_gate_retries": 0,
       "status": "active",
+      "failure_id": "raw_conversation_history",
       "description": "Confirms projected prompt payloads exclude raw history keys and remain bound to minimal Ledger slices."
     },
     {
@@ -147,6 +170,7 @@
       "on_fail_action": "block_commit",
       "max_gate_retries": 0,
       "status": "active",
+      "failure_id": "source_of_truth_mismatch",
       "description": "Confirms domain language or architecture updates include a matching source-of-truth update marker."
     },
     {
@@ -161,6 +185,7 @@
       "on_fail_action": "block_commit",
       "max_gate_retries": 0,
       "status": "active",
+      "failure_id": "source_of_truth_mismatch",
       "description": "Confirms new workspace files or domain terms land with a same-commit source-of-truth update."
     },
     {
@@ -188,6 +213,7 @@
       "on_fail_action": "block_commit",
       "max_gate_retries": 0,
       "status": "active",
+      "failure_id": "missing_handoff",
       "description": "Confirms HANDOFF.md contains every required section and cold-start marker for fresh stateless resumption."
     },
     {
@@ -195,6 +221,7 @@
       "gate_type": "python_check",
       "blocking": true,
       "target_scope": [
+        "catalogs/skills.json",
         "skills/core/*.md",
         "skills/*.md"
       ],
@@ -202,7 +229,8 @@
       "on_fail_action": "block_commit",
       "max_gate_retries": 0,
       "status": "active",
-      "description": "Validates living core and step skill contracts for required metadata, sections, and policy compliance."
+      "catalog_ref": "catalogs/skills.json",
+      "description": "Validates cataloged core and step skill contracts for required metadata, sections, and policy compliance."
     },
     {
       "check_id": "catalog_integrity_check",
@@ -216,7 +244,19 @@
       "on_fail_action": "block_commit",
       "max_gate_retries": 0,
       "status": "active",
-      "description": "Validates catalog JSON syntax, Milestone 0 choice invariants, and strict schema compliance."
+      "schema_map": {
+        "failures.json": "catalogs/schemas/failures.json",
+        "gates.json": "catalogs/schemas/gates.json",
+        "harnesses.json": "catalogs/schemas/harnesses.json",
+        "models.json": "catalogs/schemas/models.json",
+        "output_formats.json": "catalogs/schemas/output_formats.json",
+        "resilience.json": "catalogs/schemas/resilience.json",
+        "routers.json": "catalogs/schemas/routers.json",
+        "skills.json": "catalogs/schemas/skills.json",
+        "tools.json": "catalogs/schemas/tools.json"
+      },
+      "failure_id": "schema_extra_field",
+      "description": "Validates catalog JSON syntax and strict Draft 2020-12 schema compliance across migrated catalogs."
     },
     {
       "check_id": "failure_mode_safeguard_check",
@@ -224,27 +264,30 @@
       "blocking": true,
       "target_scope": [
         "step_decision",
-        "catalogs/failure.json"
+        "catalogs/failures.json"
       ],
       "command_template": "python -m harness.run_gates",
       "on_fail_action": "block_step",
       "max_gate_retries": 0,
       "status": "active",
-      "description": "Checks candidate payloads against documented failure-mode safeguards from the Failure catalog."
+      "catalog_ref": "catalogs/failures.json",
+      "description": "Checks candidate payloads dynamically against active failure-mode rules loaded from catalogs/failures.json."
     },
     {
       "check_id": "output_format_selection_check",
       "gate_type": "python_check",
       "blocking": true,
       "target_scope": [
-        "catalogs/choice.json",
+        "catalogs/output_formats.json",
         "output_selection"
       ],
       "command_template": "python -m harness.run_gates",
       "on_fail_action": "block_step",
       "max_gate_retries": 0,
       "status": "active",
-      "description": "Validates recipient-to-format selections against hard-bound Milestone 0 catalog entries."
+      "catalog_ref": "catalogs/output_formats.json",
+      "failure_id": "output_format_mismatch",
+      "description": "Validates recipient-to-format selections against hard-bound entries in catalogs/output_formats.json."
     },
     {
       "check_id": "multi_user_agnostic_check",
@@ -271,6 +314,7 @@
       "on_fail_action": "block_step",
       "max_gate_retries": 0,
       "status": "active",
+      "catalog_ref": "catalogs/tools.json",
       "description": "Confirms tooling selections reference a cataloged capability contract and listed implementation."
     },
     {
@@ -304,13 +348,15 @@
       "gate_type": "python_check",
       "blocking": true,
       "target_scope": [
-        "multi_source_payload"
+        "multi_source_payload",
+        "catalogs/routers.json"
       ],
       "command_template": "python -m harness.run_gates",
       "on_fail_action": "block_step",
       "max_gate_retries": 0,
       "status": "active",
-      "description": "Confirms ordered multi-source inputs provide contiguous indices, populated fields, and cataloged routers."
+      "catalog_ref": "catalogs/routers.json",
+      "description": "Confirms ordered multi-source inputs provide contiguous indices, populated fields, and cataloged routers from catalogs/routers.json."
     },
     {
       "check_id": "gate_ratchet_check",

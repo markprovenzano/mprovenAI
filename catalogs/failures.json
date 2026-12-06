@@ -1,0 +1,108 @@
+{
+  "failures": [
+    {
+      "failure_id": "missing_handoff",
+      "trigger_condition": "Candidate payload lacks a non-empty handoff_summary field.",
+      "recovery_action": "block_step",
+      "severity": "high",
+      "status": "active",
+      "check_type": "required_field",
+      "field": "handoff_summary"
+    },
+    {
+      "failure_id": "source_of_truth_mismatch",
+      "trigger_condition": "Candidate payload introduces a new domain term without a matching source_of_truth_updated flag.",
+      "recovery_action": "block_commit",
+      "severity": "high",
+      "status": "active",
+      "check_type": "conditional_required_field",
+      "condition_field": "new_domain_term",
+      "required_field": "source_of_truth_updated"
+    },
+    {
+      "failure_id": "raw_conversation_history",
+      "trigger_condition": "Candidate payload carries raw conversation history keys outside the projected Ledger slice.",
+      "recovery_action": "block_step",
+      "severity": "critical",
+      "status": "active",
+      "check_type": "forbidden_keys",
+      "forbidden_keys": [
+        "conversation_history",
+        "chat_history",
+        "previous_turns"
+      ]
+    },
+    {
+      "failure_id": "negative_framing",
+      "trigger_condition": "Candidate prompt, documentation, or output text contains negative-framing wording.",
+      "recovery_action": "block_step",
+      "severity": "medium",
+      "status": "active",
+      "check_type": "regex_exclusion",
+      "detector_ref": "negative_framing_detector"
+    },
+    {
+      "failure_id": "drift",
+      "trigger_condition": "Candidate text implies persistent agent memory or hardcoded model identity outside selectable catalogs.",
+      "recovery_action": "block_step",
+      "severity": "high",
+      "status": "planned"
+    },
+    {
+      "failure_id": "hallucination",
+      "trigger_condition": "Candidate output asserts unverified files, symbols, or facts absent from the projected slice.",
+      "recovery_action": "escalate_review",
+      "severity": "high",
+      "status": "planned"
+    },
+    {
+      "failure_id": "bloat",
+      "trigger_condition": "Change adds dead code, unused dependencies, or structural complexity beyond catalog thresholds.",
+      "recovery_action": "block_commit",
+      "severity": "medium",
+      "status": "planned"
+    },
+    {
+      "failure_id": "model_unavailable",
+      "trigger_condition": "Selected model endpoint times out or returns a provider unavailability response.",
+      "recovery_action": "fallback_model_or_halt",
+      "severity": "high",
+      "status": "planned"
+    },
+    {
+      "failure_id": "max_iterations_exceeded",
+      "trigger_condition": "Harness step attempt count reaches the configured loop ceiling.",
+      "recovery_action": "halt_and_escalate_human",
+      "severity": "critical",
+      "status": "planned"
+    },
+    {
+      "failure_id": "glossary_term_missing",
+      "trigger_condition": "Source-of-truth document introduces a bolded domain term absent from GLOSSARY.md.",
+      "recovery_action": "block_commit",
+      "severity": "medium",
+      "status": "planned"
+    },
+    {
+      "failure_id": "output_format_mismatch",
+      "trigger_condition": "Selected output format conflicts with recipient rules in catalogs/output_formats.json.",
+      "recovery_action": "block_step",
+      "severity": "high",
+      "status": "planned"
+    },
+    {
+      "failure_id": "schema_extra_field",
+      "trigger_condition": "Candidate payload includes undeclared keys rejected by strict JSON Schema validation.",
+      "recovery_action": "block_step",
+      "severity": "high",
+      "status": "planned"
+    },
+    {
+      "failure_id": "hardcoded_literal",
+      "trigger_condition": "Harness module contains hardcoded dummy delta literals or fixed milestone assumptions.",
+      "recovery_action": "block_commit",
+      "severity": "high",
+      "status": "planned"
+    }
+  ]
+}
