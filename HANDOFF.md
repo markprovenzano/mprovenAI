@@ -16,7 +16,7 @@
 Whenever pre-commit fails, capture the exact failing hook ID and rule output from `pre-commit run --all-files` and fix every reported hook issue ahead of pushing. Base fixes directly on the captured hook output rather than guessing from the workflow name alone.
 
 ## Checks
-- Verified locally on disk: `PYTHONPATH=src PYTHONUTF8=1 python -m mprovenAI.harness.run_gates` passes (exit code 0); `PYTHONPATH=src PYTHONUTF8=1 python -m unittest discover -s tests -v` passes (exit code 0); `PYTHONUTF8=1 pre-commit run --all-files` passes (exit code 0).
+- Verified locally on disk: `PYTHONPATH=src PYTHONUTF8=1 python -m mprovenAI.harness.run_gates` passes (exit code 0); `PYTHONPATH=src PYTHONUTF8=1 python -m unittest discover -s tests -v` passes (81 tests, exit code 0); `PYTHONPATH=src PYTHONUTF8=1 coverage run -m unittest discover -s tests -v && coverage report -m --fail-under=80` passes (89% total branch+line coverage, exit code 0); `PYTHONUTF8=1 pre-commit run --all-files` passes (exit code 0).
 - Pending remote checks: PR creation/merge for `milestone4-step6-audit-and-retire` (Issue #36), human approval for candidate ADRs 0001 and 0002 under the **ADR human gate**, and remote GitHub Actions CI (`gates-and-tests` running Gitleaks, `python -m mprovenAI.harness.run_gates`, `coverage` >= 80%, and Codecov upload).
 
 ## Transition note

@@ -1,10 +1,14 @@
 """Unit tests for Milestone 4 Step 6 layout, adaptive loops, active gates, and PLAN retirement."""
 
+import io
 import json
+import subprocess
 import tempfile
 import unittest
+from contextlib import redirect_stdout
 from pathlib import Path
 from typing import Any
+from unittest.mock import patch
 
 from mprovenAI.harness.code_checks import (
     adr_presence_check,
@@ -12,6 +16,7 @@ from mprovenAI.harness.code_checks import (
     lockfile_and_dependency_check,
     module_boundary_check,
     scan_text_for_secrets,
+    secret_scan_repository,
     static_security_scan,
     validate_adr_file,
 )
@@ -25,11 +30,23 @@ from mprovenAI.harness.harness import (
     run_loop,
     run_step,
 )
-from mprovenAI.harness.reflect_readme import apply_reflection, summarize_catalog_status
+from mprovenAI.harness.reflect_readme import (
+    apply_reflection,
+    load_relationships,
+    summarize_catalog_status,
+)
+from mprovenAI.harness.reflect_readme import (
+    main as reflect_main,
+)
 from mprovenAI.harness.run_gates import (
     check_catalog_integrity,
+    domain_term_check,
+    pr_metadata_check,
     run_gates_from_catalog,
     same_commit_source_of_truth_check,
+)
+from mprovenAI.harness.run_gates import (
+    main as run_gates_main,
 )
 
 
@@ -339,6 +356,196 @@ class TestSrcLayoutCatalogCompletenessAndPlanRetirement(unittest.TestCase):
                 apply_reflection("catalogs/gates.json", str(readme_out), "reflect_status")
             )
             self.assertIn("mprovenAI.harness.run_gates", readme_out.read_text(encoding="utf-8"))
+            self.assertFalse(
+                apply_reflection("catalogs/gates.json", str(readme_out), "unknown_action")
+            )
+            with self.assertRaises(SystemExit):
+                apply_reflection(
+                    str(Path(tmp_dir) / "missing.json"), str(readme_out), "reflect_status"
+                )
+
+        self.assertTrue(load_relationships())
+        self.assertEqual(load_relationships(Path("nonexistent_relationships.json")), [])
+        self.assertIn(
+            "docs/architecture.md", summarize_catalog_status(Path("docs/architecture.md"))
+        )
+
+        with (
+            patch("mprovenAI.harness.reflect_readme.load_relationships", return_value=[]),
+            redirect_stdout(io.StringIO()) as buf,
+        ):
+            reflect_main()
+        self.assertIn("No reflection targets applied", buf.getvalue())
+
+
+class TestEndToEndGateRunnerAndCodeCheckEdgeCases(unittest.TestCase):
+    """Exercise full catalog gate runner and edge cases across code_checks and run_gates."""
+
+    def test_live_run_gates_main_executes_all_active_gates_cleanly(self) -> None:
+        """Full live run_gates_main() executes all 33 active catalog gates and returns 0."""
+        with redirect_stdout(io.StringIO()) as buf:
+            exit_code = run_gates_main()
+        self.assertEqual(exit_code, 0, buf.getvalue())
+        self.assertIn("PASS secret_scan", buf.getvalue())
+        self.assertIn("PASS lockfile_check", buf.getvalue())
+        self.assertIn("PASS module_boundary_check", buf.getvalue())
+        self.assertIn("PASS complexity_cap", buf.getvalue())
+        self.assertIn("PASS static_security_scan", buf.getvalue())
+        self.assertIn("PASS build_and_artifact_verification", buf.getvalue())
+        self.assertIn("PASS adr_presence_check", buf.getvalue())
+
+    def test_secret_scan_repository_flags_leaks_and_handles_gitleaks_exit(self) -> None:
+        """Repository secret scanner catches leaked tokens and surfaces gitleaks failures."""
+        fake_key = "AKIA" + "9876543210ABCDEF"
+        with tempfile.TemporaryDirectory() as tmp_dir:
+            root = Path(tmp_dir)
+            (root / "clean.txt").write_text("Affirmative clean text.\n", encoding="utf-8")
+            (root / ".git").mkdir()
+            (root / ".git" / "ignored.txt").write_text(fake_key, encoding="utf-8")
+            (root / "image.png").write_bytes(b"\x89PNG\r\n")
+
+            with patch("mprovenAI.harness.code_checks.shutil.which", return_value=None):
+                self.assertEqual(secret_scan_repository(root), [])
+
+            (root / "leak.env").write_text(f"KEY={fake_key}\n", encoding="utf-8")
+            with patch("mprovenAI.harness.code_checks.shutil.which", return_value=None):
+                findings = secret_scan_repository(root)
+            self.assertTrue(any("leak.env" in item for item in findings))
+
+            (root / "leak.env").unlink()
+            failed_proc = subprocess.CompletedProcess(
+                args=["gitleaks"], returncode=1, stdout="", stderr="leak detected"
+            )
+            with (
+                patch("mprovenAI.harness.code_checks.shutil.which", return_value="gitleaks"),
+                patch("mprovenAI.harness.code_checks.subprocess.run", return_value=failed_proc),
+            ):
+                gl_findings = secret_scan_repository(root)
+            self.assertTrue(any("gitleaks: exit=1" in item for item in gl_findings))
+
+    def test_code_checks_cover_dependency_boundary_security_and_adr_failure_branches(self) -> None:
+        """Defensive code checks flag missing metadata, bad imports, unsafe calls, and bad ADRs."""
+        with tempfile.TemporaryDirectory() as tmp_dir:
+            root = Path(tmp_dir)
+
+            self.assertTrue(lockfile_and_dependency_check(root))
+            (root / "pyproject.toml").write_text("[invalid toml", encoding="utf-8")
+            self.assertTrue(lockfile_and_dependency_check(root))
+
+            (root / "pyproject.toml").write_text(
+                '[project]\nname = "demo"\nversion = "0.1.0"\n'
+                'dependencies = ["requests>=2.0"]\n'
+                '[dependency-groups]\ndev = ["ruff>=0.6"]\n',
+                encoding="utf-8",
+            )
+            src_pkg = root / "src" / "mprovenAI" / "harness"
+            src_pkg.mkdir(parents=True)
+            (src_pkg / "mod.py").write_text(
+                "import unknown_third_party_pkg\nimport adapters.secret\n",
+                encoding="utf-8",
+            )
+            dep_errors = lockfile_and_dependency_check(root)
+            self.assertTrue(any("missing [build-system]" in err for err in dep_errors))
+            self.assertTrue(any("unknown_third_party_pkg" in err for err in dep_errors))
+
+            boundary_errors = module_boundary_check(root)
+            self.assertTrue(any("forbidden adapter import" in err for err in boundary_errors))
+
+            unsafe_py = root / "unsafe_calls.py"
+            unsafe_py.write_text(
+                "import pickle, subprocess, yaml\n"
+                "pickle.loads(b'')\n"
+                "yaml.load('a: 1')\n"
+                "subprocess.run(['echo'], shell=True)\n",
+                encoding="utf-8",
+            )
+            sec_hits = static_security_scan([unsafe_py])
+            self.assertEqual(len(sec_hits), 3)
+
+            bad_adr = root / "bad-name.md"
+            bad_adr.write_text("# Incomplete ADR\n", encoding="utf-8")
+            adr_errors = validate_adr_file(bad_adr)
+            self.assertGreaterEqual(len(adr_errors), 5)
+
+    def test_run_gates_cli_tool_ci_policy_domain_term_and_pr_metadata_error_paths(self) -> None:
+        """Error paths for cli_tool, ci_policy, domain_term_check, and pr_metadata fail closed."""
+        with tempfile.TemporaryDirectory() as tmp_dir:
+            root = Path(tmp_dir)
+            failures_path = root / "failures.json"
+            failures_path.write_text(json.dumps({"failures": []}), encoding="utf-8")
+
+            bad_gates = root / "gates.json"
+            bad_gates.write_text(
+                json.dumps(
+                    {
+                        "gates": [
+                            {
+                                "check_id": "bad_cli_exit",
+                                "gate_type": "cli_tool",
+                                "blocking": True,
+                                "target_scope": [],
+                                "command_template": 'python -c "import sys; sys.exit(2)"',
+                                "status": "active",
+                            },
+                            {
+                                "check_id": "missing_cli_cmd",
+                                "gate_type": "cli_tool",
+                                "blocking": True,
+                                "target_scope": [],
+                                "command_template": "",
+                                "status": "active",
+                            },
+                            {
+                                "check_id": "missing_wf_dir",
+                                "gate_type": "ci_policy",
+                                "blocking": True,
+                                "target_scope": [],
+                                "required_workflow_markers": ["expected_marker"],
+                                "status": "active",
+                            },
+                            {
+                                "check_id": "missing_markers_cfg",
+                                "gate_type": "ci_policy",
+                                "blocking": True,
+                                "target_scope": [],
+                                "status": "active",
+                            },
+                            {
+                                "check_id": "unknown_python_runner",
+                                "gate_type": "python_check",
+                                "blocking": True,
+                                "target_scope": [],
+                                "status": "active",
+                            },
+                            {
+                                "check_id": "unknown_gate_type",
+                                "gate_type": "mystery_type",
+                                "blocking": True,
+                                "target_scope": [],
+                                "status": "active",
+                            },
+                        ]
+                    }
+                ),
+                encoding="utf-8",
+            )
+            with redirect_stdout(io.StringIO()) as buf:
+                rc = run_gates_from_catalog(
+                    gates_path=bad_gates,
+                    failures_path=failures_path,
+                    base_dir=root,
+                )
+            self.assertEqual(rc, 1)
+            self.assertIn("HIT bad_cli_exit", buf.getvalue())
+            self.assertIn("HIT missing_wf_dir", buf.getvalue())
+            self.assertIn("HIT unknown_python_runner", buf.getvalue())
+            self.assertIn("HIT unknown_gate_type", buf.getvalue())
+
+            self.assertTrue(domain_term_check([root / "doc.md"], root / "missing_glossary.md"))
+            (root / "GLOSSARY.md").write_text("**Defined Term**\n", encoding="utf-8")
+            (root / "doc.md").write_text("**Undefined Domain Term**\n", encoding="utf-8")
+            self.assertTrue(domain_term_check([root / "doc.md"], root / "GLOSSARY.md"))
+            self.assertTrue(pr_metadata_check("wip", "## Summary"))
 
 
 if __name__ == "__main__":
