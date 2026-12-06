@@ -1,0 +1,72 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Memory Catalog Schema",
+  "description": "Strict catalog schema defining external memory backends, retrieval thresholds, and retention bounds.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["memory"],
+  "properties": {
+    "memory": {
+      "type": "array",
+      "description": "Ordered list of external memory store configurations.",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "memory_id",
+          "memory_backend",
+          "access_mode",
+          "namespace_scope",
+          "recency_weight",
+          "min_similarity_score",
+          "max_items",
+          "ttl_seconds"
+        ],
+        "properties": {
+          "memory_id": {
+            "type": "string",
+            "minLength": 1,
+            "description": "Unique stable identifier for the memory store configuration."
+          },
+          "memory_backend": {
+            "type": "string",
+            "minLength": 1,
+            "description": "Underlying storage engine such as disk_ledger, sqlite, postgres, redis, or vector_store."
+          },
+          "access_mode": {
+            "type": "string",
+            "minLength": 1,
+            "description": "Permitted access level such as read_only, append_only, or read_write."
+          },
+          "namespace_scope": {
+            "type": "string",
+            "minLength": 1,
+            "description": "Isolation boundary scoping stored records such as user, session, workflow, or repository."
+          },
+          "recency_weight": {
+            "type": "number",
+            "minimum": 0,
+            "maximum": 1,
+            "description": "Weighting factor between 0 and 1 prioritizing recent entries during retrieval."
+          },
+          "min_similarity_score": {
+            "type": "number",
+            "minimum": 0,
+            "maximum": 1,
+            "description": "Minimum semantic similarity threshold between 0 and 1 required for retrieval inclusion."
+          },
+          "max_items": {
+            "type": "integer",
+            "minimum": 1,
+            "description": "Upper bound on items retrieved or retained in a projected slice."
+          },
+          "ttl_seconds": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "Time-to-live duration in seconds ahead of expiration, with zero indicating durable retention."
+          }
+        }
+      }
+    }
+  }
+}

@@ -1,0 +1,60 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Telemetry Catalog Schema",
+  "description": "Strict catalog schema defining trace verbosity, export destinations, alert thresholds, and PII redaction.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["telemetry"],
+  "properties": {
+    "telemetry": {
+      "type": "array",
+      "description": "Ordered list of telemetry and observability pipeline configurations.",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "telemetry_id",
+          "trace_level",
+          "export_targets",
+          "alert_on_cost_usd",
+          "alert_on_latency_ms",
+          "redact_pii"
+        ],
+        "properties": {
+          "telemetry_id": {
+            "type": "string",
+            "minLength": 1,
+            "description": "Unique stable identifier for the telemetry configuration."
+          },
+          "trace_level": {
+            "type": "string",
+            "minLength": 1,
+            "description": "Trace granularity level such as minimal, standard, verbose, or debug."
+          },
+          "export_targets": {
+            "type": "array",
+            "description": "Ordered list of observability export destinations such as opentelemetry, langfuse, or arize-phoenix.",
+            "items": {
+              "type": "string",
+              "minLength": 1
+            }
+          },
+          "alert_on_cost_usd": {
+            "type": "number",
+            "minimum": 0,
+            "description": "Cost ceiling in US dollars that triggers an observability alert."
+          },
+          "alert_on_latency_ms": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "Latency threshold in milliseconds that triggers an observability alert."
+          },
+          "redact_pii": {
+            "type": "boolean",
+            "description": "Indicates whether personally identifiable information is redacted ahead of trace export."
+          }
+        }
+      }
+    }
+  }
+}

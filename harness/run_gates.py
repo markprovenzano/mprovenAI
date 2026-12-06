@@ -20,7 +20,12 @@ from harness.gates import (
 )
 from harness.harness import run_step
 from harness.skills import SKILLS_DIR, validate_skill_contract_file
-from harness.validate import validate_ledger_state, validate_step_decision
+from harness.validate import (
+    load_schema,
+    validate_ledger_state,
+    validate_payload,
+    validate_step_decision,
+)
 
 SOURCE_FILES = (
     [
@@ -520,17 +525,33 @@ def check_multi_user_agnostic_sample_cases() -> bool:
 # Agnostic tooling contracts: selections stay decoupled from concrete implementations
 
 
+def _contracts_from_tools(tools: list[object]) -> dict[str, set[str]]:
+    """Group cataloged tool identifiers by their language-agnostic capability category."""
+    result: dict[str, set[str]] = {}
+    for tool in tools:
+        if not isinstance(tool, dict):
+            continue
+        category = tool.get("category")
+        tool_id = tool.get("tool_id") or tool.get("id")
+        if isinstance(category, str) and category and isinstance(tool_id, str) and tool_id:
+            result.setdefault(category, set()).add(tool_id)
+    return result
+
+
 def load_agnostic_contracts(path: Path = Path("catalogs/tools.json")) -> dict[str, set[str]]:
-    """Load agnostic_contracts from the Tools catalog as {contract_id: set(implementations)}."""
+    """Load agnostic contracts from the Tools catalog as {contract_id: set(implementations)}."""
     if not path.exists():
         return {}
     data = json.loads(path.read_text(encoding="utf-8"))
-    contracts = data.get("agnostic_contracts", [])
-    result: dict[str, set[str]] = {}
-    for entry in contracts:
-        if "id" in entry:
-            result[entry["id"]] = set(entry.get("implementations", []))
-    return result
+    contracts = data.get("agnostic_contracts")
+    if isinstance(contracts, list):
+        return {
+            entry["id"]: set(entry.get("implementations", []))
+            for entry in contracts
+            if isinstance(entry, dict) and "id" in entry
+        }
+    tools = data.get("tools", [])
+    return _contracts_from_tools(tools) if isinstance(tools, list) else {}
 
 
 def agnostic_tooling_check(selection: dict) -> bool:
@@ -823,6 +844,12 @@ def check_skill_contracts(skills_dir: Path = SKILLS_DIR) -> bool:
     return hits_found
 
 
+SCHEMA_VALIDATED_CATALOGS: dict[str, str] = {
+    "tools.json": "tools.json",
+    "gates.json": "gates.json",
+}
+
+
 def _validate_choice_catalog(data: dict) -> str | None:
     """Return an error string when choice.json violates Milestone 0 structural invariants."""
     entries = data.get("output_formats", [])
@@ -833,8 +860,20 @@ def _validate_choice_catalog(data: dict) -> str | None:
     return None
 
 
+def _validate_catalog_schema(path: Path, data: dict, catalogs_dir: Path) -> str | None:
+    """Validate migrated JSON catalogs against their centralized Draft 2020-12 schema."""
+    schema_name = SCHEMA_VALIDATED_CATALOGS.get(path.name)
+    if schema_name is None:
+        return None
+    schema_path = catalogs_dir / "schemas" / schema_name
+    if not schema_path.exists():
+        return f"missing schema {schema_path}"
+    errors = validate_payload(data, load_schema(schema_path))
+    return f"schema errors={errors}" if errors else None
+
+
 def check_catalog_integrity(catalogs_dir: Path = Path("catalogs")) -> bool:
-    """Return True when catalog JSON files or Milestone 0 choice invariants fail."""
+    """Return True when catalog JSON files, schemas, or Milestone 0 invariants fail."""
     hits_found = False
     catalog_paths = sorted(catalogs_dir.glob("*.json"))
     if not catalog_paths:
@@ -852,9 +891,13 @@ def check_catalog_integrity(catalogs_dir: Path = Path("catalogs")) -> bool:
             print(f"HIT catalog_integrity_check ({path}): expected JSON object")
             hits_found = True
             continue
-        choice_error = _validate_choice_catalog(data) if path.name == "choice.json" else None
-        if choice_error is not None:
-            print(f"HIT catalog_integrity_check ({path}): {choice_error}")
+        error = (
+            _validate_choice_catalog(data)
+            if path.name == "choice.json"
+            else _validate_catalog_schema(path, data, catalogs_dir)
+        )
+        if error is not None:
+            print(f"HIT catalog_integrity_check ({path}): {error}")
             hits_found = True
             continue
         print(f"PASS catalog_integrity_check ({path})")

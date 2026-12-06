@@ -44,7 +44,9 @@ Zero-token checks verify inputs, outputs, and source-of-truth files ahead of any
 Selectable options, rules, and relationships live as JSON data files under `catalogs/` (matching `catalogs/meta.json`) so options evolve through data updates:
 
 - `catalogs/choice.json` (**Choice catalog**): hard-bound Milestone 0 output formats (`state_of_union_card` for humans, `compact_ledger_delta` for machines), harness variants (`dev`, `prod`), optional **Coordination layer** entries (`litellm`, `langgraph`, `crewai`), and an empty `"models": []` array until a live model adapter milestone activates model selection.
-- `catalogs/tools.json` (**Tools catalog**): language-agnostic tool contracts (`lint`, `type_check`, `dead_code`, `dependencies`, etc.) and active or planned implementations.
+- `catalogs/tools.json` (**Tools catalog**): strict schema-validated (`catalogs/schemas/tools.json`) active and planned tools grouped by language-agnostic capability categories (`lint`, `type_check`, `dead_code`, `dependencies`, `tracing`, `retry`, `contracts`, etc.).
+- `catalogs/gates.json` (**Gates catalog**): strict schema-validated (`catalogs/schemas/gates.json`) active and planned **Deterministic gates** declaring `gate_type`, blocking behavior, `target_scope`, `command_template`, `on_fail_action`, and `max_gate_retries`.
+- `catalogs/schemas/`: centralized strict Draft 2020-12 JSON schemas for core system catalogs (`roles.json`, `principles.json`, `input_formats.json`, `output_formats.json`, `failures.json`, `skills.json`, `tools.json`, `gates.json`, `memory.json`, `telemetry.json`) and step/card contracts (`step_decision.json`, `compact_ledger_delta.json`, `state_of_union_card.json`).
 - `catalogs/failure.json` (**Failure catalog**): known failure conditions consulted by **Deterministic gates**.
 - `catalogs/principles.json` (**Principles catalog**): durable system design principles stored as data.
 - `catalogs/secrets.json` (**Secrets catalog**): schema and reference metadata keeping actual credentials strictly outside public repositories.

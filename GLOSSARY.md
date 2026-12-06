@@ -149,7 +149,10 @@ A growing list of known failure conditions (drift, hallucination, bloat, model u
 A user-specific catalog of credential stores and secret references (Bitwarden, OS keyring, and others). Lives entirely outside any public repository. The core system knows only that a secrets adapter may be selected from the Choice catalog; the actual secrets stay outside source of truth files.
 
 **Tools catalog**:
-The set of deterministic anti-drift and quality tools (vulture, deptry, import-linter / tach, pyright, Pydantic, ruff, radon / xenon, pre-commit, etc.) that run as Deterministic gates. Stored as data so new tools can be added without code changes. Planned extensions include lockfile verification, vulnerability and license auditing, secret scanning, static security analysis, test coverage thresholds, software composition analysis, container and IaC scanning, unit and integration tests, end-to-end and smoke tests, build and artifact verification, signed commits, linear history, and deployment environment gates.
+The set of deterministic anti-drift, quality, contract, observability, and orchestration tools (`ruff`, `mypy`, `vulture`, `deptry`, `pre-commit`, `pyright`, `pydantic`, etc.) stored as structured data in `catalogs/tools.json` and validated by `catalogs/schemas/tools.json` so new tools and agnostic contracts can be added without code changes.
+
+**Gates catalog**:
+The structured catalog of active and planned **Deterministic gates** stored in `catalogs/gates.json` and validated by `catalogs/schemas/gates.json`, defining each check's execution type, blocking behavior, target scope, command template, failure action, and retry ceiling.
 
 **Catalog meta-description**:
 The description of how catalogs themselves are structured (required fields now, optional identifiers and weights later). Lives alongside the catalogs so the design of the catalog can evolve without changing code. Different catalog types (skills, models, handoffs, principles, secrets, tools, output formats) may have their own meta-entries.
