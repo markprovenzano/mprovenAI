@@ -59,7 +59,7 @@
       "description": "Compact telemetry transition payload capturing stage selection, gate outcomes, and scalar reward signals for hardened RL loops.",
       "recipient_type": "telemetry",
       "format_type": "json_event",
-      "schema_ref": "catalogs/schemas/telemetry.json",
+      "schema_ref": "catalogs/schemas/rl_trajectory_record.json",
       "parser_id": "json_strict",
       "strip_markdown_fences": false,
       "allow_prose_preamble": false,

@@ -11,7 +11,7 @@ import shutil
 import subprocess
 import sys
 import tomllib
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from pathlib import Path
 from typing import Any
 
@@ -21,7 +21,34 @@ SECRET_PATTERNS: tuple[tuple[str, str], ...] = (
     ("github_fine_grained_pat", r"\bgithub_pat_[A-Za-z0-9_]{22,}\b"),
     ("slack_token", r"\bxox[baprs]-[0-9A-Za-z-]{10,}\b"),
     ("google_api_key", r"\bAIza[0-9A-Za-z_-]{35}\b"),
+    ("openai_api_key", r"\bsk-(?:proj|svcacct|admin)-[A-Za-z0-9_-]{20,}\b"),
+    ("openai_legacy_api_key", r"\bsk-[A-Za-z0-9]{32,}\b"),
+    ("anthropic_api_key", r"\bsk-ant-(?:api\d{2}|admin\d{2})-[A-Za-z0-9_-]{20,}\b"),
+    ("xai_api_key", r"\bxai-[A-Za-z0-9_-]{24,}\b"),
+    ("groq_api_key", r"\bgsk_[A-Za-z0-9]{24,}\b"),
+    ("huggingface_token", r"\bhf_[A-Za-z0-9]{24,}\b"),
     ("private_key_block", r"-----BEGIN (?:RSA |EC |OPENSSH |DSA )?PRIVATE KEY-----"),
+)
+
+PROJECTION_RESTRICTED_STDLIB: frozenset[str] = frozenset(
+    {
+        "ctypes",
+        "ftplib",
+        "glob",
+        "http",
+        "io",
+        "multiprocessing",
+        "os",
+        "pathlib",
+        "shutil",
+        "smtplib",
+        "socket",
+        "sqlite3",
+        "ssl",
+        "subprocess",
+        "tempfile",
+        "urllib",
+    }
 )
 
 SKIP_SCAN_DIRS: frozenset[str] = frozenset(
@@ -122,14 +149,42 @@ def _extract_import_roots(tree: ast.AST) -> set[str]:
     return roots
 
 
-def _extract_full_imports(tree: ast.AST) -> set[str]:
-    """Extract full module paths imported in a Python AST."""
+def _package_parts_for_file(py_file: Path, src_root: Path) -> tuple[str, ...]:
+    """Return dotted package parts for a Python module located beneath ``src_root``."""
+    rel_parts = py_file.relative_to(src_root).with_suffix("").parts
+    return rel_parts[:-1]
+
+
+def _resolve_relative_imports(
+    node: ast.ImportFrom,
+    package_parts: tuple[str, ...],
+) -> set[str]:
+    """Resolve an AST relative ImportFrom node into full dotted module names."""
+    ascend = node.level - 1
+    if ascend > len(package_parts):
+        target = node.module or ",".join(alias.name for alias in node.names)
+        return {f"<relative-escape:{'.' * node.level}{target}>"}
+    prefix = package_parts[: len(package_parts) - ascend]
+    if node.module:
+        return {".".join((*prefix, node.module))}
+    return {".".join((*prefix, alias.name)) for alias in node.names}
+
+
+def _extract_full_imports(
+    tree: ast.AST,
+    *,
+    package_parts: tuple[str, ...] = (),
+) -> set[str]:
+    """Extract full module paths from absolute and relative imports in a Python AST."""
     modules: set[str] = set()
     for node in ast.walk(tree):
         if isinstance(node, ast.Import):
             modules.update(alias.name for alias in node.names)
-        elif isinstance(node, ast.ImportFrom) and node.module and node.level == 0:
-            modules.add(node.module)
+        elif isinstance(node, ast.ImportFrom):
+            if node.level > 0:
+                modules.update(_resolve_relative_imports(node, package_parts))
+            elif node.module:
+                modules.add(node.module)
     return modules
 
 
@@ -190,30 +245,69 @@ def lockfile_and_dependency_check(base_dir: Path = Path(".")) -> list[str]:
     return errors
 
 
+def _projection_import_violation(module: str) -> str | None:
+    """Return a boundary violation label when a projection import crosses purity layers."""
+    if module.startswith("<relative-escape:"):
+        return f"restricted relative-escape import in projection {module!r}"
+    root = module.split(".", maxsplit=1)[0]
+    if (
+        module.startswith("mprovenAI.harness")
+        or root in {"harness", "skills", "adapters"}
+        or module.startswith("mprovenAI.adapters")
+    ):
+        return f"forbidden projection import {module!r}"
+    if root in PROJECTION_RESTRICTED_STDLIB:
+        return f"restricted I/O or network stdlib import in projection {module!r}"
+    return None
+
+
+def _harness_import_violation(module: str) -> str | None:
+    """Return a boundary violation label when a core harness import references adapters."""
+    if module.startswith("<relative-escape:"):
+        return f"restricted relative-escape import in core {module!r}"
+    if module.split(".", maxsplit=1)[0] == "adapters" or module.startswith("mprovenAI.adapters"):
+        return f"forbidden adapter import in core {module!r}"
+    return None
+
+
+def _scan_layer_imports(
+    layer_dir: Path,
+    src_root: Path,
+    base_dir: Path,
+    checker: Callable[[str], str | None],
+) -> list[str]:
+    """Scan Python modules under ``layer_dir`` using ``checker`` on resolved imports."""
+    if not layer_dir.is_dir():
+        return []
+    violations: list[str] = []
+    for py_file in sorted(layer_dir.rglob("*.py")):
+        tree = ast.parse(py_file.read_text(encoding="utf-8"))
+        package_parts = _package_parts_for_file(py_file, src_root)
+        rel = py_file.relative_to(base_dir).as_posix()
+        for module in sorted(_extract_full_imports(tree, package_parts=package_parts)):
+            issue = checker(module)
+            if issue is not None:
+                violations.append(f"{rel}: {issue}")
+    return violations
+
+
 def module_boundary_check(base_dir: Path = Path(".")) -> list[str]:
     """Enforce layered package import boundaries across projection and harness modules."""
-    violations: list[str] = []
-    projection_dir = base_dir / "src" / "mprovenAI" / "projection"
-    if projection_dir.is_dir():
-        for py_file in sorted(projection_dir.rglob("*.py")):
-            tree = ast.parse(py_file.read_text(encoding="utf-8"))
-            for module in sorted(_extract_full_imports(tree)):
-                if (
-                    module.startswith("mprovenAI.harness")
-                    or module.split(".")[0] in {"harness", "skills", "adapters"}
-                    or module.startswith("mprovenAI.adapters")
-                ):
-                    rel = py_file.relative_to(base_dir).as_posix()
-                    violations.append(f"{rel}: forbidden projection import {module!r}")
-
-    harness_dir = base_dir / "src" / "mprovenAI" / "harness"
-    if harness_dir.is_dir():
-        for py_file in sorted(harness_dir.rglob("*.py")):
-            tree = ast.parse(py_file.read_text(encoding="utf-8"))
-            for module in sorted(_extract_full_imports(tree)):
-                if module.split(".")[0] == "adapters" or module.startswith("mprovenAI.adapters"):
-                    rel = py_file.relative_to(base_dir).as_posix()
-                    violations.append(f"{rel}: forbidden adapter import in core {module!r}")
+    src_root = base_dir / "src"
+    violations = _scan_layer_imports(
+        src_root / "mprovenAI" / "projection",
+        src_root,
+        base_dir,
+        _projection_import_violation,
+    )
+    violations.extend(
+        _scan_layer_imports(
+            src_root / "mprovenAI" / "harness",
+            src_root,
+            base_dir,
+            _harness_import_violation,
+        )
+    )
     return violations
 
 

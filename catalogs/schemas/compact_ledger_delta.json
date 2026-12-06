@@ -5,8 +5,20 @@
   "additionalProperties": false,
   "required": ["phase_delta", "artifacts_added", "handoff_summary"],
   "properties": {
-    "phase_delta": {"type": "string"},
-    "artifacts_added": {"type": "array", "items": {"type": "string"}},
-    "handoff_summary": {"type": "string"}
+    "phase_delta": {
+      "type": "string",
+      "minLength": 1
+    },
+    "artifacts_added": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "minLength": 1
+      }
+    },
+    "handoff_summary": {
+      "type": "string",
+      "minLength": 1
+    }
   }
 }

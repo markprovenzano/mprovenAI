@@ -1,26 +1,29 @@
 # Handoff
 
 ## Current repository state
-- Latest `main` commit ahead of Step 6: `bcf6a01` (`Merge pull request #55 from markprovenzano/milestone4-step5-dynamic-ci`)
-- Active Milestone 4 Step 6 branch: `milestone4-step6-audit-and-retire` (Issue #36 — Retire `PLAN.md` & Deep Architectural Audit)
-- Completed Milestone 0-3 foundations: deterministic disk Ledger replay, pure **Context projection**, JSON Schema validation, living **Core skills**, pluggable step handler seam, **Gate ratchet check** helpers, and candidate ADR 0001.
-- Completed Milestone 4 Steps 1-5 (PRs #51-#55): centralized Draft 2020-12 JSON schemas under `catalogs/schemas/`, migrated granular JSON catalogs, refactored gate and skill execution to be data-driven, and converted the harness loop to dynamic catalog-driven profiles.
-- Completed Milestone 4 Step 6 (`milestone4-step6-audit-and-retire`, Issue #36):
-  1. Reorganized Python packages into standard `src/mprovenAI/` layout (`src/mprovenAI/harness/`, `src/mprovenAI/projection/`), centralized `ledger/schema.json` into `catalogs/schemas/ledger.json`, updated `pyproject.toml` with full `setuptools` and coverage configuration, and removed legacy root `harness/`, `projection/`, and `ledger/` directories.
-  2. Expanded `src/mprovenAI/harness/harness.py` and `catalogs/harnesses.json` for goal-driven dynamic stage expansion/contraction (`adaptive_loop_policy`), optional `adversarial_review`, `gate_ratchet_review`, and `emit_telemetry` stages, locked deterministic safety invariants, and RL-ready trajectory reward records (`rl_tuning`).
-  3. Audited and expanded all JSON schemas and catalogs with production columns (`adapter_type`, `context_tier`, `max_input_tokens`, `adaptive_loop_policy`, `rl_tuning`, `rl_policy`, `rl_penalty`, `required_workflow_markers`), populated missing `input_formats.json`, `memory.json`, `telemetry.json`, and `roles.json` catalogs, aligned `principles.json` with its schema, and added strict Draft 2020-12 schemas for `secrets.json`, `templates.json`, `file_relationships.json`, and `meta.json` (keeping zero `"active"` entries in `catalogs/models.json`).
-  4. Activated deferred checks across `catalogs/tools.json`, `catalogs/gates.json`, `.github/workflows/gates.yml`, `.pre-commit-config.yaml`, and `src/mprovenAI/harness/code_checks.py` + `run_gates.py`: `gitleaks`, `coverage`, `codecov`, `secret_scan`, `lockfile_check`, `module_boundary_check`, `complexity_cap`, `static_security_scan`, `build_and_artifact_verification`, `adr_presence_check`, `unit_and_integration_test_suite`, `test_coverage_threshold`, and `codecov_coverage_upload`.
-  5. Retired `PLAN.md` to a concise pointer referencing `docs/architecture.md`, `docs/adr/`, `GLOSSARY.md`, `catalogs/`, and GitHub Issues; updated `README.md`, `reflect_readme.py`, `AGENTS.md`, `GLOSSARY.md`, and drafted candidate `docs/adr/0002-src-layout-and-adaptive-catalog-harness.md` awaiting **ADR human gate** approval.
+- Latest merged `main` commit: `f6afdd1` (`Implement Step 6: Retire PLAN.md and Audit Architecture (#56)`)
+- Active Milestone 5 Slice 5.1 branch: `feat/milestone5-slice-5-1-env-and-guardrails` (local `.venv` environment repair + pre-adapter schema hygiene and boundary guardrails)
+- Completed Milestone 0-4 foundations (PRs #51-#56): `src/mprovenAI/` package layout, centralized Draft 2020-12 JSON schemas under `catalogs/schemas/`, catalog-driven adaptive **Harness** loops (`catalogs/harnesses.json`), pure **Context projection**, active security/coverage/boundary/ADR checks, retired pointer `PLAN.md`, and zero `"active"` entries in `catalogs/models.json`.
+- Completed Milestone 5 Slice 5.1 on `feat/milestone5-slice-5-1-env-and-guardrails`:
+  1. Added `.venv/` and `venv/` to `.gitignore` and configured a project-local `.venv` (`python -m venv .venv && .venv\Scripts\python.exe -m pip install -e . --group dev`) providing `pre-commit`, `ruff`, `mypy`, `vulture`, `deptry`, and `coverage`.
+  2. Created dedicated `catalogs/schemas/rl_trajectory_record.json` and updated `rl_trajectory_record.schema_ref` in `catalogs/output_formats.json`; aligned `minLength: 1` bounds in `catalogs/schemas/compact_ledger_delta.json` with `catalogs/schemas/step_decision.json`.
+  3. Hardened `module_boundary_check` in `src/mprovenAI/harness/code_checks.py` to resolve relative imports (`node.level > 0`) and isolate `src/mprovenAI/projection/` from I/O and network stdlib modules, and expanded `SECRET_PATTERNS` for common LLM provider API key prefixes.
+  4. Updated `docs/architecture.md`, `GLOSSARY.md`, `catalogs/gates.json`, and unit tests covering all Slice 5.1 fixes while keeping all `catalogs/models.json` entries `"planned"`.
+
+## Local virtual environment setup
+Create or refresh the project-local virtual environment ahead of running local checks:
+- Windows PowerShell: `python -m venv .venv`, `.venv\Scripts\python.exe -m pip install -e . --group dev`, then prepend `$env:PATH = "$PWD\.venv\Scripts;$env:PATH"` with `$env:PYTHONUTF8 = "1"` and `$env:PYTHONPATH = "src"`.
+- POSIX shells: `python3 -m venv .venv && .venv/bin/pip install -e . --group dev`, then activate `.venv/bin/activate` with `PYTHONUTF8=1 PYTHONPATH=src`.
 
 ## Pre-commit symptom-response rule
 Whenever pre-commit fails, capture the exact failing hook ID and rule output from `pre-commit run --all-files` and fix every reported hook issue ahead of pushing. Base fixes directly on the captured hook output rather than guessing from the workflow name alone.
 
 ## Checks
-- Verified locally on disk: `PYTHONPATH=src PYTHONUTF8=1 python -m mprovenAI.harness.run_gates` passes (exit code 0); `PYTHONPATH=src PYTHONUTF8=1 python -m unittest discover -s tests -v` passes (81 tests, exit code 0); `PYTHONPATH=src PYTHONUTF8=1 coverage run -m unittest discover -s tests -v && coverage report -m --fail-under=80` passes (89% total branch+line coverage, exit code 0); `PYTHONUTF8=1 pre-commit run --all-files` passes (exit code 0).
-- Pending remote checks: PR creation/merge for `milestone4-step6-audit-and-retire` (Issue #36), human approval for candidate ADRs 0001 and 0002 under the **ADR human gate**, and remote GitHub Actions CI (`gates-and-tests` running Gitleaks, `python -m mprovenAI.harness.run_gates`, `coverage` >= 80%, and Codecov upload).
+- Verified locally on disk inside `.venv`: `PYTHONPATH=src PYTHONUTF8=1 python -m mprovenAI.harness.run_gates` passes (exit code 0, all 33 active gates); `PYTHONPATH=src PYTHONUTF8=1 python -m unittest discover -s tests -v` passes (exit code 0); `PYTHONUTF8=1 pre-commit run --all-files` passes (`ruff`, `ruff-format`, `mypy`, `vulture`, `deptry`, `deterministic-gates`, exit code 0).
+- Pending remote checks: PR creation/merge for `feat/milestone5-slice-5-1-env-and-guardrails`, human approval for candidate ADRs 0001 and 0002 under the **ADR human gate**, and remote GitHub Actions CI (`gates-and-tests` running Gitleaks, `python -m mprovenAI.harness.run_gates`, `coverage` >= 80%, and Codecov upload).
 
 ## Transition note
-A fresh session in Antigravity (which loads root `AGENTS.md` and `skills/core/*.md` automatically) or any catalog-selected model environment continues from the latest commit on disk. Read `docs/architecture.md`, `GLOSSARY.md`, `HANDOFF.md`, and `PLAN.md` first. Run `PYTHONPATH=src PYTHONUTF8=1 python -m mprovenAI.harness.run_gates`, `PYTHONPATH=src PYTHONUTF8=1 python -m unittest discover -s tests -v`, and `pre-commit run --all-files` ahead of opening a PR.
+A fresh session in Antigravity (which loads root `AGENTS.md` and `skills/core/*.md` automatically) or any catalog-selected model environment continues from the latest commit on disk. Read `docs/architecture.md`, `GLOSSARY.md`, `HANDOFF.md`, and `PLAN.md` first. Activate `.venv` and run `PYTHONPATH=src PYTHONUTF8=1 python -m mprovenAI.harness.run_gates`, `PYTHONPATH=src PYTHONUTF8=1 python -m unittest discover -s tests -v`, and `pre-commit run --all-files` ahead of opening a PR.
 
 ## Fresh-session starter
 Start a new conversation with this block:
@@ -29,8 +32,8 @@ Start a new conversation with this block:
 Repository: markprovenzano/mprovenAI
 Read docs/architecture.md, GLOSSARY.md, HANDOFF.md, and PLAN.md first.
 Core code lives in src/mprovenAI/ with catalog-driven adaptive harness loops loaded from catalogs/harnesses.json and strict Draft 2020-12 JSON schemas under catalogs/schemas/. Zero new architecture layers. Models appear only as selectable catalog entries with zero active entries in catalogs/models.json until live adapter activation.
-Milestone 4 (Data-Driven Catalogs, Epic Issue #33) Step 6 (Issue #36) is complete on branch `milestone4-step6-audit-and-retire`: src/mprovenAI/ layout refactor, expanded catalogs with RL/adaptive-loop/context-tier/adapter columns, activated security/coverage/boundary/ADR checks in local gates and CI, and PLAN.md retired to a pointer referencing docs/architecture.md, catalogs/, and GitHub Issues.
-Run PYTHONPATH=src PYTHONUTF8=1 python -m mprovenAI.harness.run_gates, PYTHONPATH=src PYTHONUTF8=1 python -m unittest discover -s tests -v, and pre-commit run --all-files ahead of opening a PR.
+Milestone 4 (PRs #51-#56) is merged on main (`f6afdd1`). Milestone 5 Slice 5.1 is in progress on `feat/milestone5-slice-5-1-env-and-guardrails`: local `.venv` setup, `catalogs/schemas/rl_trajectory_record.json` schema fix, `compact_ledger_delta.json` minLength alignment, relative-import and I/O/network stdlib boundary enforcement in `code_checks.py`, and expanded LLM API key secret scanning.
+Activate `.venv` and run PYTHONPATH=src PYTHONUTF8=1 python -m mprovenAI.harness.run_gates, PYTHONPATH=src PYTHONUTF8=1 python -m unittest discover -s tests -v, and pre-commit run --all-files ahead of opening a PR.
 Use positive framing. Update docs/architecture.md, catalogs/, and GLOSSARY.md in the same change as any new domain term or workspace file.
 A fresh builder session continues from the latest commit on disk.
 ```
