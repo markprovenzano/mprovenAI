@@ -19,6 +19,9 @@ The software layer around the model (`src/mprovenAI/harness/harness.py`) that dr
 **Adaptive loop policy**:
 The structured `adaptive_loop_policy` configuration inside `catalogs/harnesses.json` governing whether a **Harness** may dynamically expand optional stages (`adversarial_review`, `gate_ratchet_review`, `human_approval_gate`, `emit_telemetry`), contract permitted stages for lightweight or read-only goals, and scale iteration bounds within `[min_iterations, max_iterations_cap]`.
 
+**RL trajectory record**:
+A compact, schema-validated step transition payload (`catalogs/schemas/rl_trajectory_record.json`) emitted by `emit_telemetry` capturing `harness_id`, `step_name`, `phase_before`, `phase_after`, `status`, `reward_signal`, `goal_complexity`, and provisional RL evaluation fields.
+
 **RL tuning policy**:
 The structured `rl_tuning` or `rl_policy` configuration inside `catalogs/harnesses.json` and `catalogs/routers.json` defining reward weights, policy modes (`deterministic_only`, `shadow_eval`, `offline_bandit`, `online_constrained_rl`), exploration bounds, and locked deterministic safety invariants for future machine-learning and reinforcement-learning optimization loops.
 
@@ -101,13 +104,13 @@ A planned deterministic or automated check confirming dependencies match approve
 An active deterministic AST threshold (`complexity_cap`) limiting function structural complexity (`<= 10` McCabe) across core Python modules.
 
 **Module boundary check**:
-An active deterministic AST check (`module_boundary_check`) verifying imports stay within approved layered package boundaries (`src/mprovenAI/projection/` pure, external adapters outside core).
+An active deterministic AST check (`module_boundary_check`) resolving absolute and relative imports to verify imports stay within approved layered package boundaries (`src/mprovenAI/projection/` pure with zero I/O or network stdlib imports, external adapters outside core).
 
 **Strict type check**:
 A static type check verifying type annotations and contracts across code modules.
 
 **Secret scan**:
-An active deterministic check (`secret_scan`) detecting credentials or secrets across tracked files locally and via Gitleaks in CI ahead of commit or merge.
+An active deterministic check (`secret_scan`) detecting cloud credentials, LLM provider API keys, private keys, and secrets across tracked files locally and via Gitleaks in CI ahead of commit or merge.
 
 **Secret validity and metadata check**:
 A planned check that verifies whether a detected credential is still active and surfaces metadata to prioritize critical leaks.

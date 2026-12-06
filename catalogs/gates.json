@@ -463,7 +463,7 @@
       "failure_id": "secret_leak_detected",
       "rl_penalty_weight": -2.0,
       "status": "active",
-      "description": "Scans tracked files deterministically for credentials and API keys locally and executes gitleaks when available or in CI."
+      "description": "Scans tracked files deterministically for credentials, LLM API keys, and private keys locally and executes gitleaks when available or in CI."
     },
     {
       "check_id": "lockfile_check",
@@ -513,7 +513,7 @@
       "failure_id": "module_boundary_violation",
       "rl_penalty_weight": -1.0,
       "status": "active",
-      "description": "Enforces layered package import boundaries keeping projection pure and external adapters outside core."
+      "description": "Enforces layered package import boundaries (including relative imports and I/O or network stdlib isolation) keeping projection pure and external adapters outside core."
     },
     {
       "check_id": "static_security_scan",

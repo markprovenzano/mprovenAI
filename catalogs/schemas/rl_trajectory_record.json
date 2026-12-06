@@ -1,0 +1,119 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "RL Trajectory Record",
+  "description": "Strict schema for compact step transition telemetry records capturing harness state, stage outcomes, scalar reward signals, and provisional RL evaluation fields.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "harness_id",
+    "step_name",
+    "phase_before",
+    "phase_after",
+    "status",
+    "reward_signal",
+    "goal_complexity"
+  ],
+  "properties": {
+    "harness_id": {
+      "type": "string",
+      "minLength": 1,
+      "description": "Catalog identifier of the active harness profile."
+    },
+    "step_name": {
+      "type": "string",
+      "minLength": 1,
+      "description": "Microstep identifier executed for this transition."
+    },
+    "phase_before": {
+      "type": ["string", "null"],
+      "minLength": 1,
+      "description": "Ledger phase recorded ahead of microstep execution, or null when unavailable."
+    },
+    "phase_after": {
+      "type": ["string", "null"],
+      "minLength": 1,
+      "description": "Ledger phase recorded after microstep execution, or null when blocked."
+    },
+    "status": {
+      "type": "string",
+      "enum": ["committed", "reviewed", "blocked"],
+      "description": "Final deterministic outcome of the microstep execution."
+    },
+    "reward_signal": {
+      "type": "number",
+      "description": "Deterministic scalar reward computed from profile reward weights and gate outcomes."
+    },
+    "goal_complexity": {
+      "type": "string",
+      "enum": ["minimal", "standard", "high_stakes"],
+      "description": "Normalized complexity classification of the active goal."
+    },
+    "episode_id": {
+      "type": "string",
+      "minLength": 1,
+      "description": "Provisional unique identifier grouping transitions within a bounded harness loop."
+    },
+    "step_index": {
+      "type": "integer",
+      "minimum": 1,
+      "description": "Provisional one-based iteration index within the active loop episode."
+    },
+    "timestamp_utc": {
+      "type": "string",
+      "minLength": 1,
+      "description": "Provisional ISO-8601 UTC timestamp recorded when the transition event was emitted."
+    },
+    "policy_mode": {
+      "type": "string",
+      "enum": [
+        "deterministic_only",
+        "shadow_eval",
+        "offline_bandit",
+        "online_constrained_rl"
+      ],
+      "description": "Provisional RL tuning policy mode active during this transition."
+    },
+    "router_id": {
+      "type": "string",
+      "minLength": 1,
+      "description": "Provisional catalog identifier of the router that selected the execution target."
+    },
+    "selected_model_id": {
+      "type": ["string", "null"],
+      "minLength": 1,
+      "description": "Provisional cataloged model slot selected for the step, or null for deterministic handlers."
+    },
+    "propensity_score": {
+      "type": "number",
+      "minimum": 0,
+      "maximum": 1,
+      "description": "Provisional selection probability recorded for offline counterfactual evaluation."
+    },
+    "stages_executed": {
+      "type": "array",
+      "description": "Provisional ordered list of harness stages executed during this microstep.",
+      "items": {
+        "type": "string",
+        "minLength": 1
+      }
+    },
+    "failure_ids": {
+      "type": "array",
+      "description": "Provisional Failure catalog identifiers triggered during this microstep.",
+      "items": {
+        "type": "string",
+        "minLength": 1
+      }
+    },
+    "latency_ms": {
+      "type": "integer",
+      "minimum": 0,
+      "description": "Provisional measured step duration in milliseconds."
+    },
+    "estimated_cost_usd": {
+      "type": "number",
+      "minimum": 0,
+      "description": "Provisional estimated inference cost in US dollars, with zero for local or deterministic steps."
+    }
+  }
+}
