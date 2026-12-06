@@ -149,7 +149,9 @@ class TestDynamicRuleExecution(unittest.TestCase):
             (root / "schemas").mkdir()
             (root / "data").mkdir()
 
-            (root / "docs" / "clean.md").write_text("Affirmative specification.\n", encoding="utf-8")
+            (root / "docs" / "clean.md").write_text(
+                "Affirmative specification.\n", encoding="utf-8"
+            )
             (root / "schemas" / "item.json").write_text(
                 json.dumps(
                     {
@@ -299,7 +301,7 @@ class TestDynamicRuleExecution(unittest.TestCase):
             )
 
     def test_evaluate_gate_on_payload_dispatches_regex_schema_and_python_checks(self) -> None:
-        """Dynamic payload evaluator handles regex_exclusion, schema_validation, and python rules."""
+        """Payload evaluator dispatches regex_exclusion, schema_validation, and python rules."""
         regex_gate: dict[str, Any] = {
             "check_id": "custom_regex",
             "gate_type": "regex_exclusion",
