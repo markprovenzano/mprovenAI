@@ -266,11 +266,15 @@ class TestValidation(unittest.TestCase):
         array_wrapper_schemas = {
             "failures.json": "failures",
             "gates.json": "gates",
+            "harnesses.json": "harnesses",
             "input_formats.json": "input_formats",
             "memory.json": "memory",
+            "models.json": "models",
             "output_formats.json": "output_formats",
             "principles.json": "principles",
+            "resilience.json": "resilience",
             "roles.json": "roles",
+            "routers.json": "routers",
             "skills.json": "skills",
             "telemetry.json": "telemetry",
             "tools.json": "tools",
@@ -376,6 +380,153 @@ class TestValidation(unittest.TestCase):
         self.assertIn("mypy", contracts.get("type_check", set()))
         self.assertIn("opentelemetry", contracts.get("tracing", set()))
         self.assertIn("tenacity", contracts.get("retry", set()))
+
+    def test_step3_schemas_enforce_required_fields_bounds_and_nullable_types(self) -> None:
+        """Step 3 models, harnesses, routers, and resilience schemas enforce strict bounds."""
+        schemas_dir = Path("catalogs/schemas")
+
+        models_schema = load_schema(schemas_dir / "models.json")
+        valid_model_entry = {
+            "model_id": "sample_model",
+            "provider": "local_gpu",
+            "endpoint_url": None,
+            "fallback_chain": ["backup_model"],
+            "context_window": 32768,
+            "max_output_tokens": 4096,
+            "supports_structured_outputs": True,
+            "supports_tool_calling": True,
+            "supports_vision": False,
+            "reasoning_effort": None,
+            "cost_per_1m_input": 0.0,
+            "cost_per_1m_output": 0.0,
+            "tier": "local",
+            "rpm_limit": 0,
+            "tpm_limit": 0,
+            "temperature": 0.0,
+            "top_p": 1.0,
+            "stop_sequences": ["</end>"],
+            "timeout_seconds": 60,
+        }
+        self.assertEqual(validate_payload({"models": [valid_model_entry]}, models_schema), [])
+        self.assertTrue(
+            validate_payload(
+                {"models": [{**valid_model_entry, "temperature": 2.5}]},
+                models_schema,
+            )
+        )
+        self.assertTrue(
+            validate_payload(
+                {"models": [{**valid_model_entry, "reasoning_effort": "extreme"}]},
+                models_schema,
+            )
+        )
+        self.assertTrue(
+            validate_payload(
+                {"models": [{**valid_model_entry, "extra_key": True}]},
+                models_schema,
+            )
+        )
+
+        harnesses_schema = load_schema(schemas_dir / "harnesses.json")
+        valid_harness_entry = {
+            "harness_id": "dev",
+            "harness_type": "dev",
+            "max_iterations": 10,
+            "max_tool_calls_per_turn": 4,
+            "environment": "local",
+            "network_access": "disabled",
+            "filesystem_mount": "read_only",
+            "stop_conditions": ["ledger_phase_complete"],
+            "loop_detection_threshold": 3,
+            "max_wall_clock_seconds": 120,
+            "human_approval_gate": True,
+        }
+        self.assertEqual(
+            validate_payload({"harnesses": [valid_harness_entry]}, harnesses_schema),
+            [],
+        )
+        self.assertTrue(
+            validate_payload(
+                {"harnesses": [{**valid_harness_entry, "max_iterations": 0}]},
+                harnesses_schema,
+            )
+        )
+
+        routers_schema = load_schema(schemas_dir / "routers.json")
+        valid_router_entry = {
+            "router_id": "deterministic_rule_router",
+            "router_type": "deterministic_rule",
+            "confidence_threshold": 1.0,
+            "default_fallback_target": "init_handler",
+            "tie_breaker_rule": "first_catalog_order",
+            "visible_fields": ["phase"],
+            "log_routing_rationale": True,
+            "cache_routing_decision": True,
+        }
+        self.assertEqual(
+            validate_payload({"routers": [valid_router_entry]}, routers_schema),
+            [],
+        )
+        self.assertTrue(
+            validate_payload(
+                {"routers": [{**valid_router_entry, "confidence_threshold": 1.5}]},
+                routers_schema,
+            )
+        )
+
+        resilience_schema = load_schema(schemas_dir / "resilience.json")
+        valid_resilience_entry = {
+            "policy_id": "deterministic_gate_block",
+            "retry_triggers": ["schema_validation_failed"],
+            "escalation_sequence": ["block_step", "preserve_ledger"],
+            "inject_error_trace": True,
+            "expand_context_on_retry": False,
+            "temperature_bump": 0.0,
+        }
+        self.assertEqual(
+            validate_payload({"resilience": [valid_resilience_entry]}, resilience_schema),
+            [],
+        )
+        self.assertTrue(
+            validate_payload(
+                {"resilience": [{**valid_resilience_entry, "temperature_bump": 1.5}]},
+                resilience_schema,
+            )
+        )
+
+    def test_migrated_step3_routing_and_execution_catalogs_validate_against_schemas(self) -> None:
+        """Migrated Step 3 catalogs pass strict schema, framing, drift, and choice invariants."""
+        catalog_specs = [
+            ("models.json", "models", "model_id", {"local_gpu_default"}),
+            ("harnesses.json", "harnesses", "harness_id", {"dev", "prod"}),
+            (
+                "routers.json",
+                "routers",
+                "router_id",
+                {"deterministic_rule_router", "litellm", "langgraph", "crewai"},
+            ),
+            (
+                "resilience.json",
+                "resilience",
+                "policy_id",
+                {"deterministic_gate_block", "model_fallback_escalation"},
+            ),
+        ]
+        for filename, wrapper_key, id_key, expected_ids in catalog_specs:
+            catalog_path = Path("catalogs") / filename
+            schema_path = Path("catalogs/schemas") / filename
+            catalog_text = catalog_path.read_text(encoding="utf-8")
+            self.assertEqual(negative_framing_detector(catalog_text), [], filename)
+            self.assertEqual(stateful_drift_detector(catalog_text), [], filename)
+
+            catalog_data = json.loads(catalog_text)
+            self.assertEqual(validate_payload(catalog_data, load_schema(schema_path)), [], filename)
+
+            actual_ids = {entry[id_key] for entry in catalog_data[wrapper_key]}
+            self.assertTrue(expected_ids.issubset(actual_ids), filename)
+
+        choice_data = json.loads(Path("catalogs/choice.json").read_text(encoding="utf-8"))
+        self.assertEqual(choice_data["models"], [])
 
 
 if __name__ == "__main__":

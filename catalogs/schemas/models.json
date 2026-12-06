@@ -1,0 +1,151 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Models Catalog Schema",
+  "description": "Strict catalog schema defining selectable model capability profiles, endpoints, fallback chains, rate ceilings, and sampling bounds.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["models"],
+  "properties": {
+    "models": {
+      "type": "array",
+      "description": "Ordered list of cataloged model slots and capability configurations.",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "model_id",
+          "provider",
+          "endpoint_url",
+          "fallback_chain",
+          "context_window",
+          "max_output_tokens",
+          "supports_structured_outputs",
+          "supports_tool_calling",
+          "supports_vision",
+          "reasoning_effort",
+          "cost_per_1m_input",
+          "cost_per_1m_output",
+          "tier",
+          "rpm_limit",
+          "tpm_limit",
+          "temperature",
+          "top_p",
+          "stop_sequences",
+          "timeout_seconds"
+        ],
+        "properties": {
+          "model_id": {
+            "type": "string",
+            "minLength": 1,
+            "description": "Unique stable identifier for the cataloged model entry."
+          },
+          "provider": {
+            "type": "string",
+            "minLength": 1,
+            "description": "Model provider or local inference runtime identifier such as local_gpu or litellm."
+          },
+          "endpoint_url": {
+            "type": ["string", "null"],
+            "minLength": 1,
+            "description": "Explicit inference endpoint URL, or null when resolved by the provider or coordination layer."
+          },
+          "fallback_chain": {
+            "type": "array",
+            "description": "Ordered list of fallback model_id identifiers attempted sequentially on upstream error or rate ceiling.",
+            "items": {
+              "type": "string",
+              "minLength": 1
+            }
+          },
+          "context_window": {
+            "type": "integer",
+            "minimum": 1,
+            "description": "Maximum combined input and output token capacity supported by the model."
+          },
+          "max_output_tokens": {
+            "type": "integer",
+            "minimum": 1,
+            "description": "Maximum output token count permitted in a single completion."
+          },
+          "supports_structured_outputs": {
+            "type": "boolean",
+            "description": "Indicates whether the model enforces native JSON Schema structured outputs."
+          },
+          "supports_tool_calling": {
+            "type": "boolean",
+            "description": "Indicates whether the model supports native function and tool calling."
+          },
+          "supports_vision": {
+            "type": "boolean",
+            "description": "Indicates whether the model processes image inputs alongside text."
+          },
+          "reasoning_effort": {
+            "type": ["string", "null"],
+            "enum": ["none", "low", "medium", "high", null],
+            "description": "Configured reasoning effort tier for extended reasoning models, or null when unused."
+          },
+          "cost_per_1m_input": {
+            "type": "number",
+            "minimum": 0,
+            "description": "Estimated cost in US dollars per one million input tokens, with zero for local inference."
+          },
+          "cost_per_1m_output": {
+            "type": "number",
+            "minimum": 0,
+            "description": "Estimated cost in US dollars per one million output tokens, with zero for local inference."
+          },
+          "tier": {
+            "type": "string",
+            "minLength": 1,
+            "description": "Capability and cost tier classification such as local, fast, balanced, flagship, or reasoning."
+          },
+          "rpm_limit": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "Maximum requests per minute allowed for this model slot, with zero indicating unconstrained local execution."
+          },
+          "tpm_limit": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "Maximum tokens per minute allowed for this model slot, with zero indicating unconstrained local execution."
+          },
+          "temperature": {
+            "type": "number",
+            "minimum": 0,
+            "maximum": 2,
+            "description": "Sampling temperature controlling generation determinism, with zero yielding deterministic output."
+          },
+          "top_p": {
+            "type": "number",
+            "minimum": 0,
+            "maximum": 1,
+            "description": "Nucleus sampling probability mass threshold between 0 and 1."
+          },
+          "stop_sequences": {
+            "type": "array",
+            "description": "Ordered list of token sequences that cleanly terminate generation early when emitted.",
+            "items": {
+              "type": "string",
+              "minLength": 1
+            }
+          },
+          "timeout_seconds": {
+            "type": "integer",
+            "minimum": 1,
+            "description": "Maximum request duration in seconds ahead of timeout."
+          },
+          "status": {
+            "type": "string",
+            "enum": ["active", "planned"],
+            "description": "Rollout lifecycle status of the model catalog entry."
+          },
+          "description": {
+            "type": "string",
+            "minLength": 1,
+            "description": "Concise affirmative summary of the cataloged model slot."
+          }
+        }
+      }
+    }
+  }
+}

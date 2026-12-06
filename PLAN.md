@@ -226,16 +226,23 @@ Tools and gates live in catalogs and run as Deterministic gates on every commit 
 See the Plan catalog section above for schema and first open items.
 
 
-Choice catalog as data: catalogs/choice.json holds the hard-bound Milestone 0 output formats, harness identifiers, and optional coordination layer entries. Model entries remain empty until a live adapter is added.
-### Choice catalog (starter)
-- Models: local (GPU), and any selectable model via coordination layer
-- Harnesses: Dev harness, Prod harness
+Choice catalog as data: `catalogs/choice.json` holds the hard-bound Milestone 0 output formats, harness identifiers, and optional coordination layer entries. Model entries in `catalogs/choice.json` remain empty (`"models": []`) until a live adapter milestone activates model selection.
+### Choice catalog (starter — remaining prose entries)
 - Skills: Core (seven living files under skills/core/), orchestrator, subagent
 - Output formats (hard-bound for Milestone 0): state_of_union_card, compact_ledger_delta
-- Environments: local, cloud computer, GitHub
-- Coordination layers: LiteLLM, LangGraph, CrewAI (optional)
 - Password stores / secrets adapters: Bitwarden, OS keyring, others
-- Tools: vulture, deptry, import-linter / tach, pyright, Pydantic, ruff, radon / xenon, pre-commit
+
+### Models catalog (migrated to data)
+Starter provider-agnostic model slots (`local_gpu_default`, `coordination_routed_default`, planned) are migrated from prose into `catalogs/models.json`, validated against `catalogs/schemas/models.json`, while `catalogs/choice.json` keeps `"models": []`.
+
+### Harnesses catalog (migrated to data)
+Starter harness variants (`dev`, `prod`, `ci_review`) and environment bounds (`local`, `cloud_computer`, `github`) are migrated from prose into `catalogs/harnesses.json`, validated against `catalogs/schemas/harnesses.json`.
+
+### Routers catalog (migrated to data)
+Deterministic-rules-first routing (`deterministic_rule_router`), optional coordination layers (`litellm`, `langgraph`, `crewai`), and planned multi-model `council_reducer` rules are migrated from prose into `catalogs/routers.json`, validated against `catalogs/schemas/routers.json`.
+
+### Resilience catalog (migrated to data)
+Active gate-blocking and planned schema-retry, model-fallback, and loop-halt escalation policies are migrated from prose into `catalogs/resilience.json`, validated against `catalogs/schemas/resilience.json`.
 
 ### Gates catalog (migrated to data)
 Starter active and planned deterministic gates are migrated from prose into `catalogs/gates.json`, validated against `catalogs/schemas/gates.json`.
@@ -385,7 +392,8 @@ At this point the chronological content of this file moves into:
 
 Completed and active Milestone 4 slices:
 - Step 1 (Issue #37, merged via PR #51): centralized JSON schemas under `catalogs/schemas/` (`roles.json`, `principles.json`, `input_formats.json`, `output_formats.json`, `failures.json`, `skills.json`, `step_decision.json`, `compact_ledger_delta.json`, `state_of_union_card.json`).
-- Step 2 (Issue #35): added strict Draft 2020-12 schemas `catalogs/schemas/tools.json`, `catalogs/schemas/gates.json`, `catalogs/schemas/memory.json`, and `catalogs/schemas/telemetry.json`; migrated starter tool and gate data into `catalogs/tools.json` and `catalogs/gates.json` and stripped the migrated prose lists from `PLAN.md`.
+- Step 2 (Issue #35, merged via PR #52): added strict Draft 2020-12 schemas `catalogs/schemas/tools.json`, `catalogs/schemas/gates.json`, `catalogs/schemas/memory.json`, and `catalogs/schemas/telemetry.json`; migrated starter tool and gate data into `catalogs/tools.json` and `catalogs/gates.json` and stripped the migrated prose lists from `PLAN.md`.
+- Step 3 (Issue #34): added strict Draft 2020-12 schemas `catalogs/schemas/models.json`, `catalogs/schemas/harnesses.json`, `catalogs/schemas/routers.json`, and `catalogs/schemas/resilience.json`; migrated starter routing, execution, and resilience data into `catalogs/models.json`, `catalogs/harnesses.json`, `catalogs/routers.json`, and `catalogs/resilience.json`; trimmed migrated starter prose from `PLAN.md` while keeping `catalogs/choice.json` `"models": []` untouched.
 
 This file becomes a short pointer upon Step 6 completion. CI enforces that architecture changes update the new source of truth. Human gate required for any new ADR. Automated CI enforcement that an ADR exists when the identification criteria are met is added here.
 

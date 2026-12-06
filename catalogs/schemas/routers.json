@@ -1,0 +1,86 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Routers Catalog Schema",
+  "description": "Strict catalog schema defining deterministic routing rules, optional coordination layers, fallback targets, and audit logging.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["routers"],
+  "properties": {
+    "routers": {
+      "type": "array",
+      "description": "Ordered list of routing and coordination layer configurations.",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "router_id",
+          "router_type",
+          "confidence_threshold",
+          "default_fallback_target",
+          "tie_breaker_rule",
+          "visible_fields",
+          "log_routing_rationale",
+          "cache_routing_decision"
+        ],
+        "properties": {
+          "router_id": {
+            "type": "string",
+            "minLength": 1,
+            "description": "Unique stable identifier for the routing or coordination entry."
+          },
+          "router_type": {
+            "type": "string",
+            "minLength": 1,
+            "description": "Routing architecture classification such as deterministic_rule, coordination_proxy, graph_orchestrator, crew_coordinator, or council_reducer."
+          },
+          "confidence_threshold": {
+            "type": "number",
+            "minimum": 0,
+            "maximum": 1,
+            "description": "Minimum confidence score between 0 and 1 required to accept a routing decision ahead of fallback."
+          },
+          "default_fallback_target": {
+            "type": "string",
+            "minLength": 1,
+            "description": "Target identifier selected when deterministic rules leave a choice open or confidence falls below threshold."
+          },
+          "tie_breaker_rule": {
+            "type": "string",
+            "minLength": 1,
+            "description": "Deterministic resolution rule applied when multiple candidates match equally such as first_catalog_order, lowest_cost, highest_reliability, or escalate_human."
+          },
+          "visible_fields": {
+            "type": "array",
+            "description": "Whitelisted projected Ledger or request metadata fields exposed to the router during selection.",
+            "items": {
+              "type": "string",
+              "minLength": 1
+            }
+          },
+          "log_routing_rationale": {
+            "type": "boolean",
+            "description": "Indicates whether the router records its selection rationale to the audit log or telemetry stream."
+          },
+          "cache_routing_decision": {
+            "type": "boolean",
+            "description": "Indicates whether identical projected inputs reuse a cached deterministic routing decision."
+          },
+          "optional": {
+            "type": "boolean",
+            "description": "Indicates whether this external coordination layer stays optional for the core 6-step loop."
+          },
+          "status": {
+            "type": "string",
+            "enum": ["active", "planned"],
+            "description": "Rollout lifecycle status of the router entry."
+          },
+          "description": {
+            "type": "string",
+            "minLength": 1,
+            "description": "Concise affirmative summary of the router or coordination layer behavior."
+          }
+        }
+      }
+    }
+  }
+}

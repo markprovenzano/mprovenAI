@@ -1,0 +1,52 @@
+{
+  "models": [
+    {
+      "model_id": "local_gpu_default",
+      "provider": "local_gpu",
+      "endpoint_url": "http://localhost:11434/v1",
+      "fallback_chain": [
+        "coordination_routed_default"
+      ],
+      "context_window": 32768,
+      "max_output_tokens": 4096,
+      "supports_structured_outputs": true,
+      "supports_tool_calling": true,
+      "supports_vision": false,
+      "reasoning_effort": "none",
+      "cost_per_1m_input": 0.0,
+      "cost_per_1m_output": 0.0,
+      "tier": "local",
+      "rpm_limit": 0,
+      "tpm_limit": 0,
+      "temperature": 0.0,
+      "top_p": 1.0,
+      "stop_sequences": [],
+      "timeout_seconds": 120,
+      "status": "planned",
+      "description": "Provider-agnostic local GPU inference slot reserved for self-hosted model execution once a live adapter milestone activates."
+    },
+    {
+      "model_id": "coordination_routed_default",
+      "provider": "litellm",
+      "endpoint_url": null,
+      "fallback_chain": [],
+      "context_window": 128000,
+      "max_output_tokens": 8192,
+      "supports_structured_outputs": true,
+      "supports_tool_calling": true,
+      "supports_vision": true,
+      "reasoning_effort": "medium",
+      "cost_per_1m_input": 0.0,
+      "cost_per_1m_output": 0.0,
+      "tier": "balanced",
+      "rpm_limit": 60,
+      "tpm_limit": 200000,
+      "temperature": 0.0,
+      "top_p": 1.0,
+      "stop_sequences": [],
+      "timeout_seconds": 90,
+      "status": "planned",
+      "description": "Provider-agnostic model slot routed through an optional coordination layer with user-supplied credentials and model selection."
+    }
+  ]
+}
