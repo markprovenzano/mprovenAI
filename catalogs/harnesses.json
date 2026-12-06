@@ -84,6 +84,19 @@
       "default_resilience_policy_id": "deterministic_gate_block",
       "default_telemetry_id": "local_stdout_minimal",
       "default_memory_id": "disk_ledger_default",
+      "default_input_format_id": "compact_phase_slice",
+      "roadblock_persistence_policy": {
+        "mode": "ledger_embedded",
+        "available_modes": [
+          "ledger_embedded",
+          "companion_jsonl",
+          "dual_ledger_and_jsonl",
+          "callback_only"
+        ],
+        "max_ledger_entries": 25,
+        "companion_log_path": "roadblocks.jsonl",
+        "redact_secrets": true
+      },
       "schema_maturity": "provisional",
       "status": "active",
       "description": "Development harness operating on the local workspace to maintain schemas, gates, skills, and source-of-truth files."
@@ -168,6 +181,19 @@
       "default_resilience_policy_id": "loop_halt_human_escalation",
       "default_telemetry_id": "otel_langfuse_prod",
       "default_memory_id": "postgres_checkpoint_store",
+      "default_input_format_id": "compact_phase_slice",
+      "roadblock_persistence_policy": {
+        "mode": "dual_ledger_and_jsonl",
+        "available_modes": [
+          "ledger_embedded",
+          "companion_jsonl",
+          "dual_ledger_and_jsonl",
+          "callback_only"
+        ],
+        "max_ledger_entries": 20,
+        "companion_log_path": "roadblocks.jsonl",
+        "redact_secrets": true
+      },
       "schema_maturity": "provisional",
       "status": "planned",
       "description": "Production harness operating inside established deterministic rules for non-technical end users in isolated compute."
@@ -250,6 +276,18 @@
       "default_resilience_policy_id": "deterministic_gate_block",
       "default_telemetry_id": "local_stdout_minimal",
       "default_memory_id": "disk_ledger_default",
+      "default_input_format_id": "minimal_ledger_slice",
+      "roadblock_persistence_policy": {
+        "mode": "callback_only",
+        "available_modes": [
+          "callback_only",
+          "companion_jsonl",
+          "ledger_embedded"
+        ],
+        "max_ledger_entries": 15,
+        "companion_log_path": "roadblocks.jsonl",
+        "redact_secrets": true
+      },
       "schema_maturity": "provisional",
       "status": "planned",
       "description": "Repository review harness executing deterministic gates and pull request checks within GitHub workflows."
@@ -332,6 +370,18 @@
       "default_resilience_policy_id": "adversarial_disagreement_escalation",
       "default_telemetry_id": "otel_phoenix_eval",
       "default_memory_id": "disk_ledger_default",
+      "default_input_format_id": "audit_review_slice",
+      "roadblock_persistence_policy": {
+        "mode": "companion_jsonl",
+        "available_modes": [
+          "companion_jsonl",
+          "dual_ledger_and_jsonl",
+          "callback_only"
+        ],
+        "max_ledger_entries": 25,
+        "companion_log_path": "roadblocks.jsonl",
+        "redact_secrets": true
+      },
       "schema_maturity": "provisional",
       "status": "planned",
       "description": "Background crawling review harness scanning Ledger snapshots, gates, and catalogs for stale rules and cross-layer drift."
@@ -413,6 +463,19 @@
       "default_resilience_policy_id": "adversarial_disagreement_escalation",
       "default_telemetry_id": "otel_langfuse_prod",
       "default_memory_id": "postgres_checkpoint_store",
+      "default_input_format_id": "audit_review_slice",
+      "roadblock_persistence_policy": {
+        "mode": "dual_ledger_and_jsonl",
+        "available_modes": [
+          "dual_ledger_and_jsonl",
+          "companion_jsonl",
+          "ledger_embedded",
+          "callback_only"
+        ],
+        "max_ledger_entries": 25,
+        "companion_log_path": "roadblocks.jsonl",
+        "redact_secrets": true
+      },
       "schema_maturity": "provisional",
       "status": "planned",
       "description": "High-stakes multi-model Council harness reducing parallel model outputs deterministically and escalating unresolved disagreement."

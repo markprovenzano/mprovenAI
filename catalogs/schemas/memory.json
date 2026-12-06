@@ -35,7 +35,15 @@
           },
           "adapter_type": {
             "type": "string",
-            "enum": ["local_json", "sqlite", "postgres", "redis", "qdrant", "pgvector"],
+            "enum": [
+              "local_json",
+              "local_jsonl",
+              "sqlite",
+              "postgres",
+              "redis",
+              "qdrant",
+              "pgvector"
+            ],
             "description": "Storage adapter implementation backing this memory configuration."
           },
           "access_mode": {

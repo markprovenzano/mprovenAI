@@ -46,8 +46,11 @@ class TestMilestone5RoadmapCatalog(unittest.TestCase):
         self.assertEqual(by_id["5.1"]["status"], "completed")
         self.assertEqual(by_id["5.1"]["pr_ref"], "#57")
         self.assertEqual(by_id["5.2"]["status"], "completed")
-        self.assertEqual(by_id["5.3"]["status"], "in_progress")
-        for planned_id in ("5.4", "5.5", "5.6"):
+        self.assertEqual(by_id["5.2"]["pr_ref"], "#58")
+        self.assertEqual(by_id["5.3"]["status"], "completed")
+        self.assertEqual(by_id["5.3"]["pr_ref"], "#59")
+        self.assertEqual(by_id["5.4"]["status"], "in_progress")
+        for planned_id in ("5.5", "5.6"):
             self.assertEqual(by_id[planned_id]["status"], "planned")
 
         for entry in slices:

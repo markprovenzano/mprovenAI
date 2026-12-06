@@ -32,7 +32,16 @@ A strict schema-validated invocation envelope (`catalogs/schemas/goal_context.js
 A pure, caller-supplied quota and budget reading (`catalogs/schemas/usage_snapshot.json`) exposing remaining spend, per-slot rate/token headroom, cooldown timestamps, and slot health to stateless routers.
 
 **Roadblock record**:
-A structured, redacted capture payload (`catalogs/schemas/roadblock_record.json`) emitted via `roadblock_callback` and compacted as deduplicated, bounded summaries in `ledger["roadblocks"]` whenever deterministic gates block, adversarial review surfaces disagreement, human approval declines, or resilience circuit breakers trip, feeding the automated roadblock-to-gate ratchet loop.
+A structured, redacted capture payload (`catalogs/schemas/roadblock_record.json`) emitted via `roadblock_callback` and persisted according to the active **Roadblock persistence policy** whenever deterministic gates block, adversarial review surfaces disagreement, human approval declines, or resilience circuit breakers trip, feeding the automated roadblock-to-gate ratchet loop.
+
+**Roadblock persistence policy**:
+The selectable `roadblock_persistence_policy` catalog configuration in `catalogs/harnesses.json` (paired with `roadblock_jsonl_queue` in `catalogs/memory.json`) exposing alternative persistence modes (`ledger_embedded`, `companion_jsonl`, `dual_ledger_and_jsonl`, `callback_only`) and entry bounds so callers and future RL loops choose storage trade-offs dynamically outside core Python code.
+
+**Projection profile**:
+A selectable entry in `catalogs/input_formats.json` (`compact_phase_slice`, `minimal_ledger_slice`, `expanded_retry_slice`, `audit_review_slice`) supplied explicitly by the caller into pure **Context projection** (`src/mprovenAI/projection/project.py`) to configure whitelisted Ledger fields, retry-context hydration, list bounds, serialization format, token caps, and truncation strategy with zero I/O imports inside `projection/`.
+
+**Shadow evaluation**:
+Counterfactual routing evaluation (`evaluate_shadow_routing` in `src/mprovenAI/harness/routing.py`, governed by `shadow_mode` and `log_counterfactuals` in `catalogs/routers.json`) that scores alternative candidate slots or cataloged routers alongside active deterministic routing and logs propensity scores and agreement metrics inside **RL trajectory record** telemetry while preserving active selection unchanged.
 
 **Dev preflight check**:
 An active, non-blocking deterministic advisory check (`dev_preflight_check` in `src/mprovenAI/harness/code_checks.py` and `run_gates.py`) verifying local `.venv`, `pre-commit`, and `PYTHONUTF8`/`PYTHONPATH` prerequisites and emitting actionable guidance without causing CI false failures.
@@ -179,10 +188,10 @@ The historical umbrella concept for selectable options that has evolved into ded
 The structured catalog of recipient-bound output formats (`state_of_union_card` for humans, `compact_ledger_delta` for machines, plus planned formats), context tiers, schema references, and parser rules stored in `catalogs/output_formats.json` and validated by `catalogs/schemas/output_formats.json`.
 
 **Input formats catalog**:
-The structured catalog of projected input slice formats (`minimal_ledger_slice`, `expanded_retry_slice`, `audit_review_slice`), serialization, token budgets, and secret redaction policies stored in `catalogs/input_formats.json` and validated by `catalogs/schemas/input_formats.json`.
+The structured catalog of selectable **Projection profile** configurations (`compact_phase_slice`, `minimal_ledger_slice`, `expanded_retry_slice`, `audit_review_slice`), serialization, retry-context hydration, list and token budgets, truncation strategies, and secret redaction policies stored in `catalogs/input_formats.json` and validated by `catalogs/schemas/input_formats.json`.
 
 **Memory catalog**:
-The structured catalog of external memory and checkpoint backends (`disk_ledger_default`, `postgres_checkpoint_store`, `redis_ephemeral_cache`, `user_isolated_vector_store`) stored in `catalogs/memory.json` and validated by `catalogs/schemas/memory.json`.
+The structured catalog of external memory, companion roadblock queue, and checkpoint backends (`disk_ledger_default`, `roadblock_jsonl_queue`, `postgres_checkpoint_store`, `redis_ephemeral_cache`, `user_isolated_vector_store`) stored in `catalogs/memory.json` and validated by `catalogs/schemas/memory.json`.
 
 **Telemetry catalog**:
 The structured catalog of observability and RL trajectory export pipelines (`local_stdout_minimal`, `otel_langfuse_prod`, `otel_phoenix_eval`) stored in `catalogs/telemetry.json` and validated by `catalogs/schemas/telemetry.json`.

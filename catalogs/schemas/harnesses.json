@@ -237,6 +237,56 @@
           "default_resilience_policy_id": { "type": "string", "minLength": 1 },
           "default_telemetry_id": { "type": "string", "minLength": 1 },
           "default_memory_id": { "type": "string", "minLength": 1 },
+          "default_input_format_id": {
+            "type": "string",
+            "minLength": 1,
+            "description": "Provisional default format_id from catalogs/input_formats.json used for pure context projection."
+          },
+          "roadblock_persistence_policy": {
+            "type": "object",
+            "description": "Provisional selectable roadblock storage policy exposing persistence trade-offs across Ledger-embedded summaries, companion JSONL logs, dual persistence, or callback-only emission.",
+            "additionalProperties": false,
+            "required": ["mode", "available_modes", "max_ledger_entries"],
+            "properties": {
+              "mode": {
+                "type": "string",
+                "enum": [
+                  "ledger_embedded",
+                  "companion_jsonl",
+                  "dual_ledger_and_jsonl",
+                  "callback_only"
+                ],
+                "description": "Default roadblock persistence mode selected for this harness profile."
+              },
+              "available_modes": {
+                "type": "array",
+                "description": "Selectable persistence modes exposed for caller or RL policy trade-off selection.",
+                "items": {
+                  "type": "string",
+                  "enum": [
+                    "ledger_embedded",
+                    "companion_jsonl",
+                    "dual_ledger_and_jsonl",
+                    "callback_only"
+                  ]
+                }
+              },
+              "max_ledger_entries": {
+                "type": "integer",
+                "minimum": 1,
+                "description": "Upper bound on deduplicated compact roadblock summaries embedded inside ledger['roadblocks']."
+              },
+              "companion_log_path": {
+                "type": ["string", "null"],
+                "minLength": 1,
+                "description": "Default companion JSONL roadblock log path used when companion_jsonl or dual_ledger_and_jsonl mode is active."
+              },
+              "redact_secrets": {
+                "type": "boolean",
+                "description": "Confirms secret redaction runs ahead of persisting roadblock records."
+              }
+            }
+          },
           "schema_maturity": {
             "type": "string",
             "enum": ["stable", "provisional"]
