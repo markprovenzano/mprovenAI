@@ -1,7 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "title": "Harnesses Catalog Schema",
-  "description": "Strict catalog schema defining harness variants, execution environments, isolation policies, loop bounds, and approval gates.",
+  "description": "Strict catalog schema defining harness variants, adaptive execution stages, RL tuning policies, isolation bounds, and approval gates.",
   "type": "object",
   "additionalProperties": false,
   "required": ["harnesses"],
@@ -34,22 +34,32 @@
           "harness_type": {
             "type": "string",
             "minLength": 1,
-            "description": "Operational harness classification such as dev, prod, or review."
+            "description": "Operational harness classification such as dev, prod, review, crawler, or council."
           },
           "max_iterations": {
             "type": "integer",
             "minimum": 1,
-            "description": "Upper bound on sequential microstep loop iterations per invocation."
+            "description": "Baseline upper bound on sequential microstep loop iterations per invocation."
           },
           "max_tool_calls_per_turn": {
             "type": "integer",
             "minimum": 0,
             "description": "Maximum tool invocations permitted within a single microstep turn."
           },
+          "context_budget_tokens": {
+            "type": "integer",
+            "minimum": 256,
+            "description": "Maximum projected prompt token budget allocated to a single microstep turn."
+          },
           "environment": {
             "type": "string",
             "minLength": 1,
             "description": "Target execution environment such as local, cloud_computer, github, or ephemeral_sandbox."
+          },
+          "isolation_runtime": {
+            "type": "string",
+            "enum": ["host_process", "docker", "gvisor", "firecracker", "github_runner"],
+            "description": "Runtime isolation boundary executing this harness profile."
           },
           "network_access": {
             "type": "string",
@@ -93,12 +103,90 @@
                 "project_context",
                 "pre_call_gates",
                 "invoke_handler",
+                "adversarial_review",
                 "post_call_gates",
+                "gate_ratchet_review",
                 "human_approval_gate",
-                "commit_state"
+                "commit_state",
+                "emit_telemetry"
               ]
             }
           },
+          "adaptive_loop_policy": {
+            "type": "object",
+            "description": "Bounds governing dynamic goal-driven expansion and contraction of execution stages and iterations.",
+            "additionalProperties": false,
+            "required": [
+              "allow_stage_expansion",
+              "allow_stage_contraction",
+              "min_iterations",
+              "max_iterations_cap",
+              "optional_stages",
+              "contractible_stages"
+            ],
+            "properties": {
+              "allow_stage_expansion": { "type": "boolean" },
+              "allow_stage_contraction": { "type": "boolean" },
+              "min_iterations": { "type": "integer", "minimum": 1 },
+              "max_iterations_cap": { "type": "integer", "minimum": 1 },
+              "optional_stages": {
+                "type": "array",
+                "items": { "type": "string", "minLength": 1 }
+              },
+              "contractible_stages": {
+                "type": "array",
+                "items": { "type": "string", "minLength": 1 }
+              }
+            }
+          },
+          "rl_tuning": {
+            "type": "object",
+            "description": "Hardened RL and ML loop tuning parameters bounded by deterministic safety invariants.",
+            "additionalProperties": false,
+            "required": [
+              "enabled",
+              "policy_mode",
+              "reward_weights",
+              "exploration_rate",
+              "min_samples_before_update",
+              "safety_bounds_locked"
+            ],
+            "properties": {
+              "enabled": { "type": "boolean" },
+              "policy_mode": {
+                "type": "string",
+                "enum": [
+                  "deterministic_only",
+                  "shadow_eval",
+                  "offline_bandit",
+                  "online_constrained_rl"
+                ]
+              },
+              "reward_weights": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "gate_pass_bonus",
+                  "iteration_cost_penalty",
+                  "escalation_penalty",
+                  "block_penalty"
+                ],
+                "properties": {
+                  "gate_pass_bonus": { "type": "number" },
+                  "iteration_cost_penalty": { "type": "number" },
+                  "escalation_penalty": { "type": "number" },
+                  "block_penalty": { "type": "number" }
+                }
+              },
+              "exploration_rate": { "type": "number", "minimum": 0, "maximum": 1 },
+              "min_samples_before_update": { "type": "integer", "minimum": 1 },
+              "safety_bounds_locked": { "type": "boolean" }
+            }
+          },
+          "default_router_id": { "type": "string", "minLength": 1 },
+          "default_resilience_policy_id": { "type": "string", "minLength": 1 },
+          "default_telemetry_id": { "type": "string", "minLength": 1 },
+          "default_memory_id": { "type": "string", "minLength": 1 },
           "status": {
             "type": "string",
             "enum": ["active", "planned"],

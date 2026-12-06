@@ -1,0 +1,27 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "File Relationships Catalog Schema",
+  "description": "Strict catalog schema listing authoritative source files and derived targets refreshed by reflection routines.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["relationships"],
+  "properties": {
+    "relationships": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["source", "targets", "action"],
+        "properties": {
+          "source": { "type": "string", "minLength": 1 },
+          "targets": {
+            "type": "array",
+            "items": { "type": "string", "minLength": 1 }
+          },
+          "action": { "type": "string", "minLength": 1 },
+          "status": { "type": "string", "enum": ["active", "planned"] }
+        }
+      }
+    }
+  }
+}

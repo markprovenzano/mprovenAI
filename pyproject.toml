@@ -1,24 +1,73 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
 [project]
 name = "mprovenAI"
 version = "0.1.0"
+description = "Stateless multi-agent harness, pure context projection, and catalog-driven deterministic gates."
+readme = "README.md"
 requires-python = ">=3.11"
+dependencies = []
+
+[dependency-groups]
+dev = [
+  "coverage>=7.6",
+  "deptry>=0.20",
+  "mypy>=1.11",
+  "pre-commit>=3.8",
+  "ruff>=0.6.9",
+  "vulture>=2.11",
+]
+
+[project.scripts]
+mproven-gates = "mprovenAI.harness.run_gates:main"
+mproven-reflect = "mprovenAI.harness.reflect_readme:main"
+
+[tool.setuptools]
+package-dir = {"" = "src"}
+
+[tool.setuptools.packages.find]
+where = ["src"]
 
 [tool.ruff]
 line-length = 100
+src = ["src", "tests"]
 
 [tool.ruff.lint]
 select = ["E", "F", "I", "N", "UP", "B", "C4", "SIM", "ARG", "PL"]
 
+[tool.ruff.lint.per-file-ignores]
+"src/mprovenAI/__init__.py" = ["N999"]
+"src/mprovenAI/**/__init__.py" = ["N999"]
+
 [tool.ruff.lint.mccabe]
 max-complexity = 10
+
+[tool.mypy]
+python_version = "3.11"
+mypy_path = "src"
+explicit_package_bases = true
 
 [tool.pyright]
 typeCheckingMode = "strict"
 reportMissingImports = true
+extraPaths = ["src"]
+
+[tool.pytest.ini_options]
+pythonpath = ["src"]
+testpaths = ["tests"]
+
+[tool.coverage.run]
+source = ["src/mprovenAI"]
+branch = true
+
+[tool.coverage.report]
+fail_under = 80
+show_missing = true
 
 [tool.vulture]
 min_confidence = 80
 
 [tool.deptry]
-known_first_party = ["mprovenAI", "harness", "projection"]
-
+known_first_party = ["mprovenAI"]

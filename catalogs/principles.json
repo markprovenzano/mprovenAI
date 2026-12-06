@@ -1,29 +1,88 @@
 {
   "principles": [
     {
-      "id": "positive_framing",
-      "status": "active"
-    },
-    {
-      "id": "deterministic_gates_first",
-      "status": "active"
-    },
-    {
-      "id": "one_primary_output",
-      "status": "active"
-    },
-    {
-      "id": "stateless_agents",
-      "status": "active"
-    },
-    {
-      "id": "source_of_truth_same_turn",
-      "status": "active"
-    },
-    {
-      "id": "multi_user_agnostic",
+      "principle_id": "positive_framing",
+      "statement": "Express instructions, prompts, skills, and documentation in affirmative language while keeping negative constraints inside deterministic gates.",
+      "context_tags": ["prompts", "skills", "docs", "gates"],
       "status": "active",
-      "description": "Personal settings belong only to the owning user; core remains tenant-neutral"
+      "enforcement_gate": "negative_framing_detector"
+    },
+    {
+      "principle_id": "deterministic_gates_first",
+      "statement": "Execute zero-token deterministic gates ahead of any model invocation and ahead of any Ledger commit.",
+      "context_tags": ["harness", "gates", "security"],
+      "status": "active",
+      "enforcement_gate": "structural_validator"
+    },
+    {
+      "principle_id": "one_primary_output",
+      "statement": "Emit one schema-valid primary output per harness microstep; route additional required actions to distinct downstream harnesses.",
+      "context_tags": ["harness", "schemas", "skills"],
+      "status": "active",
+      "enforcement_gate": "structural_validator"
+    },
+    {
+      "principle_id": "stateless_agents",
+      "statement": "Keep agents completely stateless across invocations; persist durable state exclusively in the external Ledger on disk.",
+      "context_tags": ["agents", "ledger", "projection"],
+      "status": "active",
+      "enforcement_gate": "stateful_drift_detector"
+    },
+    {
+      "principle_id": "source_of_truth_same_turn",
+      "statement": "Update authoritative architecture documentation, catalogs, and GLOSSARY.md in the same change whenever domain language, files, or architecture evolve.",
+      "context_tags": ["governance", "docs", "catalogs"],
+      "status": "active",
+      "enforcement_gate": "same_commit_source_of_truth_check"
+    },
+    {
+      "principle_id": "fallible_layers_surface_disagreement",
+      "statement": "Treat deterministic gates, models, and humans as fallible; actively detect and surface disagreements rather than assuming consensus.",
+      "context_tags": ["review", "council", "resilience"],
+      "status": "active",
+      "enforcement_gate": "disagreeable_harness_check"
+    },
+    {
+      "principle_id": "multi_user_agnostic",
+      "statement": "Keep core code tenant-neutral and model-agnostic; store personal settings and credentials solely in isolated user configuration.",
+      "context_tags": ["multi_user", "security", "models"],
+      "status": "active",
+      "enforcement_gate": "multi_user_agnostic_check"
+    },
+    {
+      "principle_id": "gate_rollout_rule",
+      "statement": "Scope every new deterministic gate to verified targets and bring existing source-of-truth files into compliance ahead of CI enforcement.",
+      "context_tags": ["gates", "ci", "governance"],
+      "status": "active",
+      "enforcement_gate": "catalog_integrity_check"
+    },
+    {
+      "principle_id": "adr_human_gate",
+      "statement": "Draft candidate ADRs whenever all three ADR trigger criteria hold and require explicit human approval ahead of acceptance.",
+      "context_tags": ["architecture", "adr", "governance"],
+      "status": "active",
+      "enforcement_gate": "adr_presence_check"
+    },
+    {
+      "principle_id": "catalogs_as_data",
+      "statement": "Store selectable options, tools, gates, harnesses, models, routers, and file relationships as strict schema-validated JSON catalogs.",
+      "context_tags": ["catalogs", "schemas", "architecture"],
+      "status": "active",
+      "enforcement_gate": "catalog_integrity_check"
+    },
+    {
+      "principle_id": "readme_derived_summary",
+      "statement": "Maintain README.md as a concise derived summary refreshed from authoritative catalogs and architecture documentation via the reflection loop.",
+      "context_tags": ["docs", "reflection"],
+      "status": "active",
+      "enforcement_gate": null
+    },
+    {
+      "principle_id": "adaptive_goal_driven_loops",
+      "statement": "Expand or contract harness execution stages and loop bounds dynamically based on goal complexity while locking core deterministic gate invariants for future RL tuning.",
+      "context_tags": ["harness", "rl", "adaptive_loops"],
+      "status": "active",
+      "enforcement_gate": "module_boundary_check"
     }
   ]
 }

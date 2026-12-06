@@ -13,6 +13,9 @@
       "on_parse_error": "block_step",
       "max_repair_attempts": 0,
       "hard_bound": true,
+      "context_tier": "any",
+      "max_output_tokens": 2048,
+      "status": "active",
       "milestone": 0
     },
     {
@@ -28,7 +31,46 @@
       "on_parse_error": "block_step",
       "max_repair_attempts": 0,
       "hard_bound": true,
+      "context_tier": "any",
+      "max_output_tokens": 1024,
+      "status": "active",
       "milestone": 0
+    },
+    {
+      "format_id": "step_decision_card",
+      "description": "Extended microstep decision payload carrying optional decision_status and next_step routing fields.",
+      "recipient_type": "machine",
+      "format_type": "json_delta",
+      "schema_ref": "catalogs/schemas/step_decision.json",
+      "parser_id": "json_strict",
+      "strip_markdown_fences": true,
+      "allow_prose_preamble": false,
+      "extract_thinking_tags": false,
+      "on_parse_error": "block_step",
+      "max_repair_attempts": 1,
+      "hard_bound": false,
+      "context_tier": "medium",
+      "max_output_tokens": 2048,
+      "status": "planned",
+      "milestone": 2
+    },
+    {
+      "format_id": "rl_trajectory_record",
+      "description": "Compact telemetry transition payload capturing stage selection, gate outcomes, and scalar reward signals for hardened RL loops.",
+      "recipient_type": "telemetry",
+      "format_type": "json_event",
+      "schema_ref": "catalogs/schemas/telemetry.json",
+      "parser_id": "json_strict",
+      "strip_markdown_fences": false,
+      "allow_prose_preamble": false,
+      "extract_thinking_tags": false,
+      "on_parse_error": "report_warning",
+      "max_repair_attempts": 0,
+      "hard_bound": false,
+      "context_tier": "small",
+      "max_output_tokens": 512,
+      "status": "planned",
+      "milestone": 4
     }
   ]
 }

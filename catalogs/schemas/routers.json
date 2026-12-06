@@ -1,7 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "title": "Routers Catalog Schema",
-  "description": "Strict catalog schema defining deterministic routing rules, optional coordination layers, fallback targets, and audit logging.",
+  "description": "Strict catalog schema defining deterministic routing rules, optional coordination layers, adapter types, RL bandit policies, and audit logging.",
   "type": "object",
   "additionalProperties": false,
   "required": ["routers"],
@@ -31,7 +31,19 @@
           "router_type": {
             "type": "string",
             "minLength": 1,
-            "description": "Routing architecture classification such as deterministic_rule, coordination_proxy, graph_orchestrator, crew_coordinator, or council_reducer."
+            "description": "Routing architecture classification such as deterministic_rule, coordination_proxy, graph_orchestrator, crew_coordinator, council_reducer, or contextual_bandit."
+          },
+          "adapter_type": {
+            "type": "string",
+            "enum": [
+              "builtin_python",
+              "litellm_proxy",
+              "langgraph_runtime",
+              "crewai_runtime",
+              "council_reducer",
+              "rl_bandit"
+            ],
+            "description": "Adapter class backing this router entry."
           },
           "confidence_threshold": {
             "type": "number",
@@ -47,7 +59,7 @@
           "tie_breaker_rule": {
             "type": "string",
             "minLength": 1,
-            "description": "Deterministic resolution rule applied when multiple candidates match equally such as first_catalog_order, lowest_cost, highest_reliability, or escalate_human."
+            "description": "Deterministic resolution rule applied when multiple candidates match equally."
           },
           "visible_fields": {
             "type": "array",
@@ -55,6 +67,42 @@
             "items": {
               "type": "string",
               "minLength": 1
+            }
+          },
+          "max_parallel_targets": {
+            "type": "integer",
+            "minimum": 1,
+            "description": "Maximum candidate targets invoked concurrently for parallel or council routing."
+          },
+          "budget_cap_usd": {
+            "type": "number",
+            "minimum": 0,
+            "description": "Maximum per-invocation spend ceiling in US dollars."
+          },
+          "context_tier_routing": {
+            "type": "boolean",
+            "description": "Indicates whether projected context size selects across model context tiers."
+          },
+          "rl_policy": {
+            "type": "object",
+            "description": "Optional RL or contextual-bandit optimization bounds for routing decisions.",
+            "additionalProperties": false,
+            "required": [
+              "enabled",
+              "algorithm",
+              "exploration_epsilon",
+              "reward_metric",
+              "update_cadence_steps"
+            ],
+            "properties": {
+              "enabled": { "type": "boolean" },
+              "algorithm": {
+                "type": "string",
+                "enum": ["none", "ucb1", "thompson_sampling", "linucb", "constrained_ppo"]
+              },
+              "exploration_epsilon": { "type": "number", "minimum": 0, "maximum": 1 },
+              "reward_metric": { "type": "string", "minLength": 1 },
+              "update_cadence_steps": { "type": "integer", "minimum": 1 }
             }
           },
           "log_routing_rationale": {
@@ -67,7 +115,7 @@
           },
           "optional": {
             "type": "boolean",
-            "description": "Indicates whether this external coordination layer stays optional for the core 6-step loop."
+            "description": "Indicates whether this external coordination layer stays optional for the core loop."
           },
           "status": {
             "type": "string",

@@ -6,10 +6,10 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
-from harness.harness import load_state, run_step
-from harness.run_gates import check_source_files
+from mprovenAI.harness.harness import load_state, run_step
+from mprovenAI.harness.run_gates import check_source_files
 
-SCHEMA_PATH = Path("ledger/schema.json")
+SCHEMA_PATH = Path("catalogs/schemas/ledger.json")
 
 
 class TestReplay(unittest.TestCase):
@@ -69,7 +69,10 @@ class TestReplay(unittest.TestCase):
             self.assertEqual(first["state"]["phase"], "INIT_COMPLETE")
 
             with (
-                patch("harness.harness.init_handler", side_effect=RuntimeError("simulated crash")),
+                patch(
+                    "mprovenAI.harness.harness.init_handler",
+                    side_effect=RuntimeError("simulated crash"),
+                ),
                 self.assertRaises(RuntimeError),
             ):
                 run_step(ledger_path=ledger)
@@ -87,7 +90,7 @@ class TestReplay(unittest.TestCase):
         """Deterministic gates block unsafe context before the handler executes."""
         with (
             tempfile.TemporaryDirectory() as tmp_dir,
-            patch("harness.harness.init_handler") as mock_handler,
+            patch("mprovenAI.harness.harness.init_handler") as mock_handler,
         ):
             ledger = Path(tmp_dir) / "current.json"
 
@@ -114,7 +117,7 @@ class TestReplay(unittest.TestCase):
                 "artifacts_added": [],
                 "handoff_summary": "",
             }
-            with patch("harness.harness.init_handler", return_value=empty_handoff):
+            with patch("mprovenAI.harness.harness.init_handler", return_value=empty_handoff):
                 blocked_empty = run_step(ledger_path=ledger)
             self.assertEqual(blocked_empty["status"], "blocked")
 
@@ -123,7 +126,7 @@ class TestReplay(unittest.TestCase):
                 "artifacts_added": [],
                 "handoff_summary": "Do not commit this step.",
             }
-            with patch("harness.harness.init_handler", return_value=negative_handoff):
+            with patch("mprovenAI.harness.harness.init_handler", return_value=negative_handoff):
                 blocked_framing = run_step(ledger_path=ledger)
             self.assertEqual(blocked_framing["status"], "blocked")
 

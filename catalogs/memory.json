@@ -1,0 +1,60 @@
+{
+  "memory": [
+    {
+      "memory_id": "disk_ledger_default",
+      "memory_backend": "disk_ledger",
+      "adapter_type": "local_json",
+      "access_mode": "read_write",
+      "namespace_scope": "repository",
+      "recency_weight": 1.0,
+      "min_similarity_score": 0.0,
+      "max_items": 50,
+      "ttl_seconds": 0,
+      "encryption_at_rest": false,
+      "status": "active",
+      "description": "Canonical atomic local JSON disk Ledger serving as the sole durable state for synchronous replay."
+    },
+    {
+      "memory_id": "postgres_checkpoint_store",
+      "memory_backend": "postgres",
+      "adapter_type": "postgres",
+      "access_mode": "read_write",
+      "namespace_scope": "workflow",
+      "recency_weight": 0.85,
+      "min_similarity_score": 0.0,
+      "max_items": 500,
+      "ttl_seconds": 0,
+      "encryption_at_rest": true,
+      "status": "planned",
+      "description": "Open-source Postgres durable checkpoint backend supporting multi-user mid-run workflow resumption."
+    },
+    {
+      "memory_id": "redis_ephemeral_cache",
+      "memory_backend": "redis",
+      "adapter_type": "redis",
+      "access_mode": "read_write",
+      "namespace_scope": "session",
+      "recency_weight": 0.95,
+      "min_similarity_score": 0.0,
+      "max_items": 100,
+      "ttl_seconds": 3600,
+      "encryption_at_rest": true,
+      "status": "planned",
+      "description": "Open-source Redis cache storing short-lived idempotency keys and deterministic routing decisions."
+    },
+    {
+      "memory_id": "user_isolated_vector_store",
+      "memory_backend": "vector_store",
+      "adapter_type": "pgvector",
+      "access_mode": "read_write",
+      "namespace_scope": "user",
+      "recency_weight": 0.5,
+      "min_similarity_score": 0.72,
+      "max_items": 20,
+      "ttl_seconds": 2592000,
+      "encryption_at_rest": true,
+      "status": "planned",
+      "description": "Tenant-isolated semantic retrieval store scoping user documents strictly to the owning user."
+    }
+  ]
+}

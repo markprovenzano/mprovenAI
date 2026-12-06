@@ -1,0 +1,61 @@
+{
+  "input_formats": [
+    {
+      "format_id": "minimal_ledger_slice",
+      "description": "Compact whitelisted Ledger slice projected for single-microstep stateless execution.",
+      "serialization": "json",
+      "hydration_strategy": "whitelisted_fields_only",
+      "max_context_tokens": 4096,
+      "context_tier": "small",
+      "allowed_ledger_fields": [
+        "phase",
+        "open_questions",
+        "artifacts",
+        "attempt_counts"
+      ],
+      "strip_comments": true,
+      "redact_secrets": true,
+      "truncation_policy": "tail_summary",
+      "include_handoff_summary": true,
+      "status": "active"
+    },
+    {
+      "format_id": "expanded_retry_slice",
+      "description": "Expanded projected slice attaching deterministic gate diagnostics on bounded retry turns.",
+      "serialization": "json",
+      "hydration_strategy": "ledger_plus_error_trace",
+      "max_context_tokens": 16384,
+      "context_tier": "medium",
+      "allowed_ledger_fields": [
+        "phase",
+        "open_questions",
+        "artifacts",
+        "attempt_counts"
+      ],
+      "strip_comments": false,
+      "redact_secrets": true,
+      "truncation_policy": "prioritize_errors",
+      "include_handoff_summary": true,
+      "status": "planned"
+    },
+    {
+      "format_id": "audit_review_slice",
+      "description": "Read-only repository and catalog context slice for crawling review and council audits.",
+      "serialization": "markdown_structured",
+      "hydration_strategy": "catalog_and_diff_projection",
+      "max_context_tokens": 65536,
+      "context_tier": "large",
+      "allowed_ledger_fields": [
+        "phase",
+        "open_questions",
+        "artifacts",
+        "attempt_counts"
+      ],
+      "strip_comments": false,
+      "redact_secrets": true,
+      "truncation_policy": "section_budget",
+      "include_handoff_summary": true,
+      "status": "planned"
+    }
+  ]
+}

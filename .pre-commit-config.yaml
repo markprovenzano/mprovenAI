@@ -10,6 +10,7 @@ repos:
     hooks:
       - id: mypy
         additional_dependencies: [pydantic]
+        args: [--config-file=pyproject.toml]
   - repo: local
     hooks:
       - id: vulture
@@ -20,5 +21,10 @@ repos:
       - id: deptry
         name: deptry
         entry: deptry .
+        language: system
+        pass_filenames: false
+      - id: deterministic-gates
+        name: deterministic-gates
+        entry: python -c "import sys; sys.path.insert(0, 'src'); from mprovenAI.harness.run_gates import main; raise SystemExit(main())"
         language: system
         pass_filenames: false

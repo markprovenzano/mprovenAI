@@ -1,6 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "title": "Roles Catalog Schema",
+  "description": "Strict catalog schema defining stateless execution and review roles, assigned checks, context limits, and bias mitigations.",
   "type": "object",
   "additionalProperties": false,
   "required": ["roles"],
@@ -11,9 +12,15 @@
         "type": "object",
         "additionalProperties": false,
         "required": [
-          "role_id", "role_name", "description", "perspective",
-          "assigned_checks", "tone_profile", "verbosity_level",
-          "thinking_protocol", "bias_mitigations"
+          "role_id",
+          "role_name",
+          "description",
+          "perspective",
+          "assigned_checks",
+          "tone_profile",
+          "verbosity_level",
+          "thinking_protocol",
+          "bias_mitigations"
         ],
         "properties": {
           "role_id": { "type": "string", "minLength": 1 },
@@ -30,7 +37,13 @@
           "bias_mitigations": {
             "type": "array",
             "items": { "type": "string", "minLength": 1 }
-          }
+          },
+          "allowed_harnesses": {
+            "type": "array",
+            "items": { "type": "string", "minLength": 1 }
+          },
+          "max_context_tokens": { "type": "integer", "minimum": 256 },
+          "status": { "type": "string", "enum": ["active", "planned"] }
         }
       }
     }

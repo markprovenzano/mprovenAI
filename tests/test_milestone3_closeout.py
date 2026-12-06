@@ -6,13 +6,13 @@ import unittest
 from pathlib import Path
 from typing import Any
 
-from harness.gates import (
+from mprovenAI.harness.gates import (
     build_gate_ratchet_record,
     evaluate_gate_ratchet,
     gate_ratchet_check,
 )
-from harness.harness import load_state, run_step
-from harness.validate import (
+from mprovenAI.harness.harness import load_state, run_step
+from mprovenAI.harness.validate import (
     build_step_decision,
     check_step_decision_text_gates,
     evaluate_step_decision,

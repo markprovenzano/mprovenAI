@@ -1,7 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "title": "Resilience Catalog Schema",
-  "description": "Strict catalog schema defining retry triggers, escalation sequences, error trace projection, and sampling adjustments.",
+  "description": "Strict catalog schema defining retry triggers, backoff bounds, circuit breakers, escalation sequences, idempotency, and RL reward penalties.",
   "type": "object",
   "additionalProperties": false,
   "required": ["resilience"],
@@ -41,6 +41,35 @@
               "type": "string",
               "minLength": 1
             }
+          },
+          "max_retries": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "Maximum automated retry attempts before escalating."
+          },
+          "backoff_strategy": {
+            "type": "string",
+            "enum": ["none", "fixed", "exponential", "jittered_exponential"],
+            "description": "Delay curve applied between consecutive retry attempts."
+          },
+          "base_delay_ms": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "Initial retry delay in milliseconds."
+          },
+          "circuit_breaker_threshold": {
+            "type": "integer",
+            "minimum": 1,
+            "description": "Consecutive failure count that trips the circuit breaker and halts retries."
+          },
+          "idempotency_required": {
+            "type": "boolean",
+            "description": "Indicates whether state-mutating retries require an explicit idempotency key."
+          },
+          "rl_reward_penalty": {
+            "type": "number",
+            "maximum": 0,
+            "description": "Negative reward adjustment emitted to RL trajectory logs when recovery activates."
           },
           "inject_error_trace": {
             "type": "boolean",

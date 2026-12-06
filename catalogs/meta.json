@@ -1,10 +1,12 @@
 {
   "required_now": [
-    "list of entries"
+    "list of entries",
+    "strict Draft 2020-12 JSON schema validation"
   ],
   "later": [
     "stable global identifier",
-    "optional local weights"
+    "optional local RL selection weights"
   ],
-  "preferred_format": "json"
+  "preferred_format": "json",
+  "schema_standard": "https://json-schema.org/draft/2020-12/schema"
 }

@@ -5,7 +5,9 @@
       "harness_type": "dev",
       "max_iterations": 25,
       "max_tool_calls_per_turn": 8,
+      "context_budget_tokens": 32768,
       "environment": "local",
+      "isolation_runtime": "host_process",
       "network_access": "restricted",
       "filesystem_mount": "workspace_rw",
       "stop_conditions": [
@@ -24,6 +26,41 @@
         "post_call_gates",
         "commit_state"
       ],
+      "adaptive_loop_policy": {
+        "allow_stage_expansion": true,
+        "allow_stage_contraction": true,
+        "min_iterations": 1,
+        "max_iterations_cap": 40,
+        "optional_stages": [
+          "adversarial_review",
+          "gate_ratchet_review",
+          "human_approval_gate",
+          "emit_telemetry"
+        ],
+        "contractible_stages": [
+          "commit_state",
+          "adversarial_review",
+          "gate_ratchet_review",
+          "emit_telemetry"
+        ]
+      },
+      "rl_tuning": {
+        "enabled": false,
+        "policy_mode": "deterministic_only",
+        "reward_weights": {
+          "gate_pass_bonus": 1.0,
+          "iteration_cost_penalty": -0.05,
+          "escalation_penalty": -0.5,
+          "block_penalty": -1.0
+        },
+        "exploration_rate": 0.0,
+        "min_samples_before_update": 50,
+        "safety_bounds_locked": true
+      },
+      "default_router_id": "deterministic_rule_router",
+      "default_resilience_policy_id": "deterministic_gate_block",
+      "default_telemetry_id": "local_stdout_minimal",
+      "default_memory_id": "disk_ledger_default",
       "status": "active",
       "description": "Development harness operating on the local workspace to maintain schemas, gates, skills, and source-of-truth files."
     },
@@ -32,7 +69,9 @@
       "harness_type": "prod",
       "max_iterations": 12,
       "max_tool_calls_per_turn": 4,
+      "context_budget_tokens": 16384,
       "environment": "cloud_computer",
+      "isolation_runtime": "gvisor",
       "network_access": "disabled",
       "filesystem_mount": "read_only",
       "stop_conditions": [
@@ -53,6 +92,35 @@
         "human_approval_gate",
         "commit_state"
       ],
+      "adaptive_loop_policy": {
+        "allow_stage_expansion": true,
+        "allow_stage_contraction": false,
+        "min_iterations": 1,
+        "max_iterations_cap": 20,
+        "optional_stages": [
+          "adversarial_review",
+          "gate_ratchet_review",
+          "emit_telemetry"
+        ],
+        "contractible_stages": []
+      },
+      "rl_tuning": {
+        "enabled": false,
+        "policy_mode": "shadow_eval",
+        "reward_weights": {
+          "gate_pass_bonus": 1.0,
+          "iteration_cost_penalty": -0.1,
+          "escalation_penalty": -0.25,
+          "block_penalty": -1.5
+        },
+        "exploration_rate": 0.0,
+        "min_samples_before_update": 100,
+        "safety_bounds_locked": true
+      },
+      "default_router_id": "deterministic_rule_router",
+      "default_resilience_policy_id": "loop_halt_human_escalation",
+      "default_telemetry_id": "otel_langfuse_prod",
+      "default_memory_id": "postgres_checkpoint_store",
       "status": "planned",
       "description": "Production harness operating inside established deterministic rules for non-technical end users in isolated compute."
     },
@@ -61,7 +129,9 @@
       "harness_type": "review",
       "max_iterations": 10,
       "max_tool_calls_per_turn": 4,
+      "context_budget_tokens": 16384,
       "environment": "github",
+      "isolation_runtime": "github_runner",
       "network_access": "allowlist_only",
       "filesystem_mount": "read_only",
       "stop_conditions": [
@@ -79,8 +149,159 @@
         "invoke_handler",
         "post_call_gates"
       ],
+      "adaptive_loop_policy": {
+        "allow_stage_expansion": true,
+        "allow_stage_contraction": true,
+        "min_iterations": 1,
+        "max_iterations_cap": 15,
+        "optional_stages": [
+          "adversarial_review",
+          "gate_ratchet_review",
+          "emit_telemetry"
+        ],
+        "contractible_stages": [
+          "adversarial_review",
+          "gate_ratchet_review",
+          "emit_telemetry"
+        ]
+      },
+      "rl_tuning": {
+        "enabled": false,
+        "policy_mode": "deterministic_only",
+        "reward_weights": {
+          "gate_pass_bonus": 1.0,
+          "iteration_cost_penalty": -0.05,
+          "escalation_penalty": -0.25,
+          "block_penalty": -1.0
+        },
+        "exploration_rate": 0.0,
+        "min_samples_before_update": 50,
+        "safety_bounds_locked": true
+      },
+      "default_router_id": "deterministic_rule_router",
+      "default_resilience_policy_id": "deterministic_gate_block",
+      "default_telemetry_id": "local_stdout_minimal",
+      "default_memory_id": "disk_ledger_default",
       "status": "planned",
       "description": "Repository review harness executing deterministic gates and pull request checks within GitHub workflows."
+    },
+    {
+      "harness_id": "crawling_review",
+      "harness_type": "crawler",
+      "max_iterations": 15,
+      "max_tool_calls_per_turn": 6,
+      "context_budget_tokens": 65536,
+      "environment": "ephemeral_sandbox",
+      "isolation_runtime": "docker",
+      "network_access": "disabled",
+      "filesystem_mount": "read_only",
+      "stop_conditions": [
+        "review_checks_complete",
+        "deterministic_gate_blocked",
+        "max_iterations_reached"
+      ],
+      "loop_detection_threshold": 2,
+      "max_wall_clock_seconds": 600,
+      "human_approval_gate": true,
+      "execution_stages": [
+        "load_state",
+        "project_context",
+        "pre_call_gates",
+        "invoke_handler",
+        "adversarial_review",
+        "post_call_gates",
+        "emit_telemetry"
+      ],
+      "adaptive_loop_policy": {
+        "allow_stage_expansion": true,
+        "allow_stage_contraction": true,
+        "min_iterations": 1,
+        "max_iterations_cap": 30,
+        "optional_stages": [
+          "gate_ratchet_review"
+        ],
+        "contractible_stages": [
+          "adversarial_review",
+          "emit_telemetry"
+        ]
+      },
+      "rl_tuning": {
+        "enabled": false,
+        "policy_mode": "offline_bandit",
+        "reward_weights": {
+          "gate_pass_bonus": 1.0,
+          "iteration_cost_penalty": -0.02,
+          "escalation_penalty": -0.2,
+          "block_penalty": -1.0
+        },
+        "exploration_rate": 0.0,
+        "min_samples_before_update": 100,
+        "safety_bounds_locked": true
+      },
+      "default_router_id": "deterministic_rule_router",
+      "default_resilience_policy_id": "adversarial_disagreement_escalation",
+      "default_telemetry_id": "otel_phoenix_eval",
+      "default_memory_id": "disk_ledger_default",
+      "status": "planned",
+      "description": "Background crawling review harness scanning Ledger snapshots, gates, and catalogs for stale rules and cross-layer drift."
+    },
+    {
+      "harness_id": "council_review",
+      "harness_type": "council",
+      "max_iterations": 8,
+      "max_tool_calls_per_turn": 4,
+      "context_budget_tokens": 32768,
+      "environment": "cloud_computer",
+      "isolation_runtime": "gvisor",
+      "network_access": "allowlist_only",
+      "filesystem_mount": "read_only",
+      "stop_conditions": [
+        "review_checks_complete",
+        "human_approval_required",
+        "deterministic_gate_blocked",
+        "max_iterations_reached"
+      ],
+      "loop_detection_threshold": 2,
+      "max_wall_clock_seconds": 600,
+      "human_approval_gate": true,
+      "execution_stages": [
+        "load_state",
+        "project_context",
+        "pre_call_gates",
+        "invoke_handler",
+        "adversarial_review",
+        "post_call_gates",
+        "gate_ratchet_review",
+        "human_approval_gate",
+        "emit_telemetry"
+      ],
+      "adaptive_loop_policy": {
+        "allow_stage_expansion": false,
+        "allow_stage_contraction": false,
+        "min_iterations": 1,
+        "max_iterations_cap": 10,
+        "optional_stages": [],
+        "contractible_stages": []
+      },
+      "rl_tuning": {
+        "enabled": false,
+        "policy_mode": "shadow_eval",
+        "reward_weights": {
+          "gate_pass_bonus": 1.5,
+          "iteration_cost_penalty": -0.1,
+          "escalation_penalty": -0.1,
+          "block_penalty": -1.5
+        },
+        "exploration_rate": 0.0,
+        "min_samples_before_update": 100,
+        "safety_bounds_locked": true
+      },
+      "default_router_id": "council_reducer",
+      "default_resilience_policy_id": "adversarial_disagreement_escalation",
+      "default_telemetry_id": "otel_langfuse_prod",
+      "default_memory_id": "postgres_checkpoint_store",
+      "status": "planned",
+      "description": "High-stakes multi-model Council harness reducing parallel model outputs deterministically and escalating unresolved disagreement."
     }
   ]
 }

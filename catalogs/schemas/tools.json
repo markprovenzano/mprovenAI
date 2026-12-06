@@ -1,7 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "title": "Tools Catalog Schema",
-  "description": "Strict catalog schema defining selectable tools, schemas, safety controls, and execution bounds.",
+  "description": "Strict catalog schema defining selectable tools, adapter types, licenses, schemas, safety controls, and execution bounds.",
   "type": "object",
   "additionalProperties": false,
   "required": ["tools"],
@@ -37,6 +37,11 @@
             "type": "string",
             "minLength": 1,
             "description": "Language-agnostic capability contract or functional category implemented by the tool."
+          },
+          "adapter_type": {
+            "type": "string",
+            "enum": ["cli", "python_library", "mcp_server", "github_action", "http_api", "container"],
+            "description": "Integration mechanism used to invoke this tool."
           },
           "mcp_server": {
             "type": ["string", "null"],
@@ -100,6 +105,20 @@
           "cacheable": {
             "type": "boolean",
             "description": "Indicates whether identical tool inputs yield deterministic cacheable outputs."
+          },
+          "supports_offline": {
+            "type": "boolean",
+            "description": "Indicates whether the tool runs without external network connectivity."
+          },
+          "license": {
+            "type": "string",
+            "minLength": 1,
+            "description": "SPDX open-source license identifier for supply-chain auditing."
+          },
+          "install_hint": {
+            "type": "string",
+            "minLength": 1,
+            "description": "Concise command or package reference to install the tool."
           },
           "rate_limit": {
             "type": "object",

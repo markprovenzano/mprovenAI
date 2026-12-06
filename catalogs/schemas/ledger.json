@@ -1,6 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "title": "mprovenAI Ledger",
+  "description": "Canonical durable disk Ledger schema recording phase, open questions, artifacts, attempt counts, and audit log.",
   "type": "object",
   "additionalProperties": false,
   "required": ["phase", "open_questions", "artifacts", "attempt_counts", "audit_log"],

@@ -6,7 +6,7 @@ import unittest
 from pathlib import Path
 from typing import Any
 
-from harness.harness import (
+from mprovenAI.harness.harness import (
     HARNESSES_CATALOG_PATH,
     VALID_EXECUTION_STAGES,
     ApprovalCallback,
@@ -17,8 +17,8 @@ from harness.harness import (
     run_loop,
     run_step,
 )
-from harness.run_gates import load_gates_catalog, run_gates_from_catalog
-from harness.validate import load_schema, validate_payload
+from mprovenAI.harness.run_gates import load_gates_catalog, run_gates_from_catalog
+from mprovenAI.harness.validate import load_schema, validate_payload
 
 
 def _sample_profile(**overrides: Any) -> dict[str, Any]:
@@ -414,15 +414,16 @@ class TestThinCIWorkflowAndCatalogGuardrails(unittest.TestCase):
     """Verify GitHub workflow stays a thin runner and CI tools live in JSON catalogs."""
 
     def test_github_workflow_is_thin_runner_backed_by_catalog_gates(self) -> None:
-        """Workflow YAML runs run_gates and unittest with zero hardcoded check names."""
+        """Workflow YAML runs catalog gates, coverage, gitleaks, and codecov cleanly."""
         workflow_path = Path(".github/workflows/gates.yml")
         workflow_text = workflow_path.read_text(encoding="utf-8")
 
-        self.assertIn("python -m harness.run_gates", workflow_text)
-        self.assertIn("python -m unittest discover -s tests -v", workflow_text)
+        self.assertIn("python -m mprovenAI.harness.run_gates", workflow_text)
+        self.assertIn("unittest discover -s tests -v", workflow_text)
+        self.assertIn("gitleaks/gitleaks-action", workflow_text)
+        self.assertIn("codecov/codecov-action", workflow_text)
         self.assertNotIn("negative-framing", workflow_text)
-        self.assertNotIn("gitleaks", workflow_text)
-        self.assertNotIn("codecov", workflow_text)
+        self.assertNotIn("stateful-drift", workflow_text)
 
         gates, errors = load_gates_catalog()
         self.assertEqual(errors, [])

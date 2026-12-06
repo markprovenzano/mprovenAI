@@ -1,7 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "title": "Telemetry Catalog Schema",
-  "description": "Strict catalog schema defining trace verbosity, export destinations, alert thresholds, and PII redaction.",
+  "description": "Strict catalog schema defining trace verbosity, adapter types, export destinations, RL trajectory emission, alert thresholds, and PII redaction.",
   "type": "object",
   "additionalProperties": false,
   "required": ["telemetry"],
@@ -26,6 +26,11 @@
             "minLength": 1,
             "description": "Unique stable identifier for the telemetry configuration."
           },
+          "adapter_type": {
+            "type": "string",
+            "enum": ["stdout_json", "otel_grpc", "otel_http", "langfuse_sdk", "phoenix_otel"],
+            "description": "Observability exporter adapter type."
+          },
           "trace_level": {
             "type": "string",
             "minLength": 1,
@@ -33,7 +38,7 @@
           },
           "export_targets": {
             "type": "array",
-            "description": "Ordered list of observability export destinations such as opentelemetry, langfuse, or arize-phoenix.",
+            "description": "Ordered list of observability export destinations.",
             "items": {
               "type": "string",
               "minLength": 1
@@ -52,6 +57,23 @@
           "redact_pii": {
             "type": "boolean",
             "description": "Indicates whether personally identifiable information is redacted ahead of trace export."
+          },
+          "emit_rl_trajectories": {
+            "type": "boolean",
+            "description": "Indicates whether compact RL step transition tuples are emitted alongside traces."
+          },
+          "retention_days": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "Audit log and trace retention period in days."
+          },
+          "status": {
+            "type": "string",
+            "enum": ["active", "planned"]
+          },
+          "description": {
+            "type": "string",
+            "minLength": 1
           }
         }
       }

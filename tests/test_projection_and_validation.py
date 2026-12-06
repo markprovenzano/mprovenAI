@@ -7,16 +7,16 @@ from pathlib import Path
 from typing import Any
 from unittest.mock import patch
 
-from harness.gates import negative_framing_detector, stateful_drift_detector
-from harness.harness import load_state, run_step
-from harness.run_gates import load_agnostic_contracts, projected_prompt_history_check
-from harness.validate import (
+from mprovenAI.harness.gates import negative_framing_detector, stateful_drift_detector
+from mprovenAI.harness.harness import load_state, run_step
+from mprovenAI.harness.run_gates import load_agnostic_contracts, projected_prompt_history_check
+from mprovenAI.harness.validate import (
     STEP_DECISION_SCHEMA_PATH,
     load_schema,
     validate_payload,
     validate_step_decision,
 )
-from projection import (
+from mprovenAI.projection import (
     LEDGER_SLICE_FIELDS,
     project_context,
     project_ledger_slice,
@@ -241,7 +241,7 @@ class TestValidation(unittest.TestCase):
                 "handoff_summary": "Valid text.",
                 "extra_field": "rejected",
             }
-            with patch("harness.harness.init_handler", return_value=extra_field_delta):
+            with patch("mprovenAI.harness.harness.init_handler", return_value=extra_field_delta):
                 blocked_extra = run_step(ledger_path=ledger)
             self.assertEqual(blocked_extra["status"], "blocked")
             self.assertIn("schema validation failed", blocked_extra["reason"])
@@ -251,7 +251,7 @@ class TestValidation(unittest.TestCase):
                 "artifacts_added": "not-a-list",
                 "handoff_summary": "Valid text.",
             }
-            with patch("harness.harness.init_handler", return_value=bad_type_delta):
+            with patch("mprovenAI.harness.harness.init_handler", return_value=bad_type_delta):
                 blocked_type = run_step(ledger_path=ledger)
             self.assertEqual(blocked_type["status"], "blocked")
             self.assertIn("schema validation failed", blocked_type["reason"])

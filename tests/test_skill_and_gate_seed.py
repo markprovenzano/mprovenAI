@@ -8,19 +8,19 @@ from pathlib import Path
 from typing import Any
 from unittest.mock import patch
 
-from harness.gates import (
+from mprovenAI.harness.gates import (
     gate_ratchet_check,
     negative_framing_detector,
     projected_payload_history_hits,
 )
-from harness.harness import load_state, run_step
-from harness.run_gates import (
+from mprovenAI.harness.harness import load_state, run_step
+from mprovenAI.harness.run_gates import (
     check_catalog_integrity,
     check_real_handoff_file,
     check_skill_contracts,
     gate_ratchet_review_check,
 )
-from harness.skills import (
+from mprovenAI.harness.skills import (
     SKILLS_CATALOG_PATH,
     core_skill_names,
     load_skill_summary,
@@ -29,12 +29,12 @@ from harness.skills import (
     validate_skill_contract,
     validate_skill_contract_file,
 )
-from harness.validate import (
+from mprovenAI.harness.validate import (
     validate_ledger_state,
     validate_payload,
     validate_step_decision,
 )
-from projection import project_ledger_slice
+from mprovenAI.projection import project_ledger_slice
 
 
 class TestSkillContracts(unittest.TestCase):
@@ -159,7 +159,7 @@ class TestSkillWiringAndLayerBoundaries(unittest.TestCase):
 
         with (
             tempfile.TemporaryDirectory() as tmp_dir,
-            patch("harness.harness.render_projected_prompt", side_effect=capture_prompt),
+            patch("mprovenAI.harness.harness.render_projected_prompt", side_effect=capture_prompt),
         ):
             ledger = Path(tmp_dir) / "current.json"
             result = run_step(ledger_path=ledger)
@@ -182,7 +182,7 @@ class TestSkillWiringAndLayerBoundaries(unittest.TestCase):
         """Missing, malformed, or unsafe skill text blocks ahead of step 4."""
         with (
             tempfile.TemporaryDirectory() as tmp_dir,
-            patch("harness.harness.init_handler") as mock_handler,
+            patch("mprovenAI.harness.harness.init_handler") as mock_handler,
         ):
             ledger = Path(tmp_dir) / "current.json"
 
@@ -208,15 +208,18 @@ class TestSkillWiringAndLayerBoundaries(unittest.TestCase):
     def test_projection_package_keeps_zero_harness_or_skills_imports(self) -> None:
         """Projection layer stays pure with zero direct imports from harness or skills."""
         forbidden_roots = {"harness", "skills", "adapters"}
-        for path in sorted(Path("projection").glob("*.py")):
+        for path in sorted(Path("src/mprovenAI/projection").glob("*.py")):
             tree = ast.parse(path.read_text(encoding="utf-8"))
             for node in ast.walk(tree):
                 if isinstance(node, ast.Import):
                     roots = {alias.name.split(".")[0] for alias in node.names}
                     self.assertTrue(roots.isdisjoint(forbidden_roots))
+                    for alias in node.names:
+                        self.assertFalse(alias.name.startswith("mprovenAI.harness"))
                 elif isinstance(node, ast.ImportFrom) and node.module:
                     root = node.module.split(".")[0]
                     self.assertNotIn(root, forbidden_roots)
+                    self.assertFalse(node.module.startswith("mprovenAI.harness"))
 
 
 class TestTightenedValidationAndGates(unittest.TestCase):
@@ -277,7 +280,7 @@ class TestTightenedValidationAndGates(unittest.TestCase):
                 "artifacts_added": [],
                 "handoff_summary": "I remember we previously decided to finish.",
             }
-            with patch("harness.harness.init_handler", return_value=drift_delta):
+            with patch("mprovenAI.harness.harness.init_handler", return_value=drift_delta):
                 blocked_drift = run_step(ledger_path=ledger)
             self.assertEqual(blocked_drift["status"], "blocked")
             self.assertIn("stateful drift in output", blocked_drift["reason"])
@@ -287,7 +290,7 @@ class TestTightenedValidationAndGates(unittest.TestCase):
                 "artifacts_added": [],
                 "handoff_summary": "Summary referencing conversation history directly.",
             }
-            with patch("harness.harness.init_handler", return_value=history_delta):
+            with patch("mprovenAI.harness.harness.init_handler", return_value=history_delta):
                 blocked_history = run_step(ledger_path=ledger)
             self.assertEqual(blocked_history["status"], "blocked")
             self.assertIn("conversation history in output", blocked_history["reason"])
