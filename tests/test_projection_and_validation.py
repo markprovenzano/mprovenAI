@@ -258,6 +258,28 @@ class TestValidation(unittest.TestCase):
             self.assertEqual(persisted["phase"], "INIT_COMPLETE")
             self.assertEqual(len(persisted["audit_log"]), 1)
 
+    def test_centralized_catalog_schemas_enforce_strict_draft_2020_12_structure(self) -> None:
+        """All centralized catalog schemas enforce Draft 2020-12 and strict object bounds."""
+        schemas_dir = Path("catalogs/schemas")
+        array_wrapper_schemas = {
+            "failures.json": "failures",
+            "input_formats.json": "input_formats",
+            "output_formats.json": "output_formats",
+            "principles.json": "principles",
+            "roles.json": "roles",
+            "skills.json": "skills",
+        }
+        for filename, wrapper_key in array_wrapper_schemas.items():
+            schema = load_schema(schemas_dir / filename)
+            self.assertEqual(schema["$schema"], "https://json-schema.org/draft/2020-12/schema")
+            self.assertIs(schema["additionalProperties"], False)
+            self.assertEqual(schema["required"], [wrapper_key])
+            item_schema = schema["properties"][wrapper_key]["items"]
+            self.assertIs(item_schema["additionalProperties"], False)
+            self.assertEqual(validate_payload({wrapper_key: []}, schema), [])
+            self.assertTrue(validate_payload({wrapper_key: [], "extra": 1}, schema))
+            self.assertTrue(validate_payload({wrapper_key: [{"extra": 1}]}, schema))
+
 
 if __name__ == "__main__":
     unittest.main()

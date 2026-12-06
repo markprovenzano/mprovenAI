@@ -1,18 +1,26 @@
-"""Deterministic JSON Schema validation for microstep decision payloads.
+"""Deterministic JSON Schema validation for microstep decisions and Ledger state.
 
 Validates candidate handler outputs against ``catalogs/schemas/step_decision.json``
-(aligned with ``catalogs/schemas/compact_ledger_delta.json``) before Ledger commit.
+(aligned with ``catalogs/schemas/compact_ledger_delta.json``) and validates Ledger state
+against ``ledger/schema.json`` before atomic commit.
 """
 
 import json
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Mapping, Sequence
 from pathlib import Path
 from typing import Any
 
-from harness.gates import structural_validator
+from harness.gates import (
+    conversation_history_hits,
+    negative_framing_detector,
+    stateful_drift_detector,
+    structural_validator,
+)
 
 STEP_DECISION_SCHEMA_PATH = Path("catalogs/schemas/step_decision.json")
+LEDGER_SCHEMA_PATH = Path("ledger/schema.json")
 NON_BLANK_FIELDS: tuple[str, ...] = ("phase_delta", "handoff_summary", "next_step")
+STEP_DECISION_TEXT_FIELDS: tuple[str, ...] = ("handoff_summary", "next_step")
 
 
 def load_schema(schema_path: Path = STEP_DECISION_SCHEMA_PATH) -> dict[str, Any]:
@@ -64,6 +72,13 @@ def _validate_value(field: str, value: Any, prop_schema: Mapping[str, Any]) -> l
         for index, item in enumerate(value):
             errors.extend(_validate_value(f"{field}[{index}]", item, item_schema))
 
+    has_object_rules = any(
+        key in prop_schema for key in ("properties", "required", "additionalProperties")
+    )
+    if isinstance(value, dict) and has_object_rules:
+        nested_errors = validate_payload(value, prop_schema)
+        errors.extend(f"{field}.{err}" for err in nested_errors)
+
     return errors
 
 
@@ -96,6 +111,27 @@ def validate_payload(payload: Any, schema: Mapping[str, Any]) -> list[str]:
     return errors
 
 
+def build_step_decision(
+    phase_delta: str,
+    handoff_summary: str,
+    *,
+    artifacts_added: Sequence[str] = (),
+    decision_status: str | None = None,
+    next_step: str | None = None,
+) -> dict[str, Any]:
+    """Build a canonical step-decision payload matching ``catalogs/schemas/step_decision.json``."""
+    decision: dict[str, Any] = {
+        "phase_delta": phase_delta,
+        "artifacts_added": list(artifacts_added),
+        "handoff_summary": handoff_summary,
+    }
+    if decision_status is not None:
+        decision["decision_status"] = decision_status
+    if next_step is not None:
+        decision["next_step"] = next_step
+    return decision
+
+
 def validate_step_decision(
     payload: Any,
     schema_path: Path = STEP_DECISION_SCHEMA_PATH,
@@ -108,4 +144,76 @@ def validate_step_decision(
             value = payload.get(field)
             if isinstance(value, str) and value and not value.strip():
                 errors.append(f"{field}: blank whitespace text")
+        artifacts = payload.get("artifacts_added")
+        if isinstance(artifacts, list):
+            for index, item in enumerate(artifacts):
+                if isinstance(item, str) and item and not item.strip():
+                    errors.append(f"artifacts_added[{index}]: blank whitespace text")
+    return errors
+
+
+def check_step_decision_text_gates(delta: Mapping[str, Any]) -> str | None:
+    """Run framing, drift, and history gates on step-decision text fields."""
+    output_text = " ".join(
+        str(delta[field])
+        for field in STEP_DECISION_TEXT_FIELDS
+        if field in delta and isinstance(delta[field], str)
+    )
+    output_checks = [
+        ("negative framing in output", negative_framing_detector(output_text)),
+        ("stateful drift in output", stateful_drift_detector(output_text)),
+        ("conversation history in output", conversation_history_hits(output_text)),
+    ]
+    for label, hits in output_checks:
+        if hits:
+            return f"{label}: {hits}"
+    return None
+
+
+def evaluate_step_decision(
+    delta: Any,
+    schema_path: Path = STEP_DECISION_SCHEMA_PATH,
+) -> dict[str, Any]:
+    """Run schema validation and deterministic output gates on a step decision."""
+    validation_errors = validate_step_decision(delta, schema_path=schema_path)
+    if validation_errors:
+        return {
+            "status": "blocked",
+            "reason": f"schema validation failed: {validation_errors}",
+            "errors": validation_errors,
+        }
+
+    text_gate_reason = check_step_decision_text_gates(delta)
+    if text_gate_reason is not None:
+        return {
+            "status": "blocked",
+            "reason": text_gate_reason,
+            "errors": [text_gate_reason],
+        }
+
+    return {"status": "valid", "reason": None, "errors": []}
+
+
+def validate_ledger_state(
+    payload: Any,
+    schema_path: Path = LEDGER_SCHEMA_PATH,
+) -> list[str]:
+    """Validate a Ledger state object against ``ledger/schema.json``."""
+    schema = load_schema(schema_path)
+    errors = validate_payload(payload, schema)
+    if not isinstance(payload, dict):
+        return errors
+
+    phase = payload.get("phase")
+    if isinstance(phase, str) and not phase.strip():
+        errors.append("phase: blank whitespace text")
+
+    attempt_counts = payload.get("attempt_counts")
+    if isinstance(attempt_counts, dict):
+        for step_key, count in attempt_counts.items():
+            if not isinstance(step_key, str) or not step_key.strip():
+                errors.append("attempt_counts: blank step key")
+            if not _is_json_integer(count) or count < 0:
+                errors.append(f"attempt_counts[{step_key!r}]: expected non-negative integer")
+
     return errors
