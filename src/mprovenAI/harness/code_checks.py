@@ -100,7 +100,7 @@ def secret_scan_repository(base_dir: Path = Path(".")) -> list[str]:
     gitleaks_bin = shutil.which("gitleaks")
     if gitleaks_bin is not None:
         proc = subprocess.run(
-            [gitleaks_bin, "detect", "--no-git", "--source", str(base_dir)],
+            [gitleaks_bin, "detect", "--no-git", "--redact", "--source", str(base_dir)],
             capture_output=True,
             text=True,
             check=False,

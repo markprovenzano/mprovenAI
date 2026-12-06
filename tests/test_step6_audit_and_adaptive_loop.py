@@ -184,9 +184,9 @@ class TestActivatedSecurityQualityAndGovernanceChecks(unittest.TestCase):
 
     def test_secret_scanner_detects_credentials_and_passes_clean_text(self) -> None:
         """Secret pattern scanner catches AWS keys, GitHub PATs, and private key headers."""
-        fake_aws = "AKIA" + "0123456789ABCDEF"
-        fake_gh = "ghp_" + "a" * 36
-        fake_pem = "-----BEGIN RSA " + "PRIVATE KEY-----"
+        fake_aws = "".join(["AKIA", "0123456789ABCDEF"])
+        fake_gh = "".join(["ghp_", "a" * 36])
+        fake_pem = "".join(["-----BEGIN RSA ", "PRIVATE KEY-----"])
         self.assertEqual(scan_text_for_secrets("Clean repository documentation."), [])
         self.assertIn("aws_access_key", scan_text_for_secrets(f"key={fake_aws}"))
         self.assertIn("github_pat", scan_text_for_secrets(f"token={fake_gh}"))
@@ -396,7 +396,7 @@ class TestEndToEndGateRunnerAndCodeCheckEdgeCases(unittest.TestCase):
 
     def test_secret_scan_repository_flags_leaks_and_handles_gitleaks_exit(self) -> None:
         """Repository secret scanner catches leaked tokens and surfaces gitleaks failures."""
-        fake_key = "AKIA" + "9876543210ABCDEF"
+        fake_key = "".join(["AKIA", "9876543210ABCDEF"])
         with tempfile.TemporaryDirectory() as tmp_dir:
             root = Path(tmp_dir)
             (root / "clean.txt").write_text("Affirmative clean text.\n", encoding="utf-8")
