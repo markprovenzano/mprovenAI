@@ -154,6 +154,18 @@ The set of deterministic anti-drift, quality, contract, observability, and orche
 **Gates catalog**:
 The structured catalog of active and planned **Deterministic gates** stored in `catalogs/gates.json` and validated by `catalogs/schemas/gates.json`, defining each check's execution type, blocking behavior, target scope, command template, failure action, and retry ceiling.
 
+**Models catalog**:
+The structured catalog of provider-agnostic model capability profiles, endpoints, fallback chains, rate ceilings, and sampling bounds stored in `catalogs/models.json` and validated by `catalogs/schemas/models.json`.
+
+**Harnesses catalog**:
+The structured catalog of harness execution variants (`dev`, `prod`, `review`), environments, isolation bounds, loop ceilings, and human approval gates stored in `catalogs/harnesses.json` and validated by `catalogs/schemas/harnesses.json`.
+
+**Routers catalog**:
+The structured catalog of deterministic-rules-first routers, optional **Coordination layer** proxies, fallback targets, tie-breakers, and audit controls stored in `catalogs/routers.json` and validated by `catalogs/schemas/routers.json`.
+
+**Resilience catalog**:
+The structured catalog of retry triggers, escalation sequences, error trace projection rules, and sampling adjustments stored in `catalogs/resilience.json` and validated by `catalogs/schemas/resilience.json`.
+
 **Catalog meta-description**:
 The description of how catalogs themselves are structured (required fields now, optional identifiers and weights later). Lives alongside the catalogs so the design of the catalog can evolve without changing code. Different catalog types (skills, models, handoffs, principles, secrets, tools, output formats) may have their own meta-entries.
 

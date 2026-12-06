@@ -847,6 +847,10 @@ def check_skill_contracts(skills_dir: Path = SKILLS_DIR) -> bool:
 SCHEMA_VALIDATED_CATALOGS: dict[str, str] = {
     "tools.json": "tools.json",
     "gates.json": "gates.json",
+    "models.json": "models.json",
+    "harnesses.json": "harnesses.json",
+    "routers.json": "routers.json",
+    "resilience.json": "resilience.json",
 }
 
 

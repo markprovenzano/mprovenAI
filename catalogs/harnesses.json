@@ -1,0 +1,62 @@
+{
+  "harnesses": [
+    {
+      "harness_id": "dev",
+      "harness_type": "dev",
+      "max_iterations": 25,
+      "max_tool_calls_per_turn": 8,
+      "environment": "local",
+      "network_access": "restricted",
+      "filesystem_mount": "workspace_rw",
+      "stop_conditions": [
+        "ledger_phase_complete",
+        "deterministic_gate_blocked",
+        "max_iterations_reached"
+      ],
+      "loop_detection_threshold": 3,
+      "max_wall_clock_seconds": 600,
+      "human_approval_gate": true,
+      "status": "active",
+      "description": "Development harness operating on the local workspace to maintain schemas, gates, skills, and source-of-truth files."
+    },
+    {
+      "harness_id": "prod",
+      "harness_type": "prod",
+      "max_iterations": 12,
+      "max_tool_calls_per_turn": 4,
+      "environment": "cloud_computer",
+      "network_access": "disabled",
+      "filesystem_mount": "read_only",
+      "stop_conditions": [
+        "ledger_phase_complete",
+        "deterministic_gate_blocked",
+        "human_approval_required",
+        "max_iterations_reached"
+      ],
+      "loop_detection_threshold": 2,
+      "max_wall_clock_seconds": 300,
+      "human_approval_gate": true,
+      "status": "planned",
+      "description": "Production harness operating inside established deterministic rules for non-technical end users in isolated compute."
+    },
+    {
+      "harness_id": "ci_review",
+      "harness_type": "review",
+      "max_iterations": 10,
+      "max_tool_calls_per_turn": 4,
+      "environment": "github",
+      "network_access": "allowlist_only",
+      "filesystem_mount": "read_only",
+      "stop_conditions": [
+        "review_checks_complete",
+        "deterministic_gate_blocked",
+        "max_iterations_reached"
+      ],
+      "loop_detection_threshold": 2,
+      "max_wall_clock_seconds": 300,
+      "human_approval_gate": true,
+      "status": "planned",
+      "description": "Repository review harness executing deterministic gates and pull request checks within GitHub workflows."
+    }
+  ]
+}

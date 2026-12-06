@@ -1,0 +1,92 @@
+{
+  "routers": [
+    {
+      "router_id": "deterministic_rule_router",
+      "router_type": "deterministic_rule",
+      "confidence_threshold": 1.0,
+      "default_fallback_target": "init_handler",
+      "tie_breaker_rule": "first_catalog_order",
+      "visible_fields": [
+        "phase",
+        "open_questions",
+        "artifacts",
+        "attempt_counts"
+      ],
+      "log_routing_rationale": true,
+      "cache_routing_decision": true,
+      "optional": false,
+      "status": "active",
+      "description": "Primary deterministic-rules-first router selecting the next step handler from projected Ledger state ahead of any model involvement."
+    },
+    {
+      "router_id": "litellm",
+      "router_type": "coordination_proxy",
+      "confidence_threshold": 0.85,
+      "default_fallback_target": "local_gpu_default",
+      "tie_breaker_rule": "lowest_cost",
+      "visible_fields": [
+        "phase",
+        "artifacts",
+        "attempt_counts"
+      ],
+      "log_routing_rationale": true,
+      "cache_routing_decision": true,
+      "optional": true,
+      "status": "planned",
+      "description": "Optional LiteLLM coordination layer providing model routing, retry fallback chains, budget limits, and usage tracking."
+    },
+    {
+      "router_id": "langgraph",
+      "router_type": "graph_orchestrator",
+      "confidence_threshold": 0.9,
+      "default_fallback_target": "deterministic_rule_router",
+      "tie_breaker_rule": "first_catalog_order",
+      "visible_fields": [
+        "phase",
+        "open_questions",
+        "artifacts",
+        "attempt_counts"
+      ],
+      "log_routing_rationale": true,
+      "cache_routing_decision": false,
+      "optional": true,
+      "status": "planned",
+      "description": "Optional LangGraph coordination layer supporting stateful multi-step graph routing backed by external checkpoints."
+    },
+    {
+      "router_id": "crewai",
+      "router_type": "crew_coordinator",
+      "confidence_threshold": 0.85,
+      "default_fallback_target": "deterministic_rule_router",
+      "tie_breaker_rule": "highest_reliability",
+      "visible_fields": [
+        "phase",
+        "open_questions",
+        "artifacts"
+      ],
+      "log_routing_rationale": true,
+      "cache_routing_decision": false,
+      "optional": true,
+      "status": "planned",
+      "description": "Optional CrewAI coordination layer dispatching distinct role-scoped tasks across separate stateless harnesses."
+    },
+    {
+      "router_id": "council_reducer",
+      "router_type": "council_reducer",
+      "confidence_threshold": 0.95,
+      "default_fallback_target": "escalate_human",
+      "tie_breaker_rule": "escalate_human",
+      "visible_fields": [
+        "phase",
+        "open_questions",
+        "artifacts",
+        "attempt_counts"
+      ],
+      "log_routing_rationale": true,
+      "cache_routing_decision": false,
+      "optional": true,
+      "status": "planned",
+      "description": "Planned multi-model Council reducer running one projected context across multiple models and surfacing disagreement deterministically."
+    }
+  ]
+}

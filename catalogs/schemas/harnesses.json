@@ -1,0 +1,100 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Harnesses Catalog Schema",
+  "description": "Strict catalog schema defining harness variants, execution environments, isolation policies, loop bounds, and approval gates.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["harnesses"],
+  "properties": {
+    "harnesses": {
+      "type": "array",
+      "description": "Ordered list of harness execution profiles and isolation bounds.",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "harness_id",
+          "harness_type",
+          "max_iterations",
+          "max_tool_calls_per_turn",
+          "environment",
+          "network_access",
+          "filesystem_mount",
+          "stop_conditions",
+          "loop_detection_threshold",
+          "max_wall_clock_seconds",
+          "human_approval_gate"
+        ],
+        "properties": {
+          "harness_id": {
+            "type": "string",
+            "minLength": 1,
+            "description": "Unique stable identifier for the harness variant."
+          },
+          "harness_type": {
+            "type": "string",
+            "minLength": 1,
+            "description": "Operational harness classification such as dev, prod, or review."
+          },
+          "max_iterations": {
+            "type": "integer",
+            "minimum": 1,
+            "description": "Upper bound on sequential microstep loop iterations per invocation."
+          },
+          "max_tool_calls_per_turn": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "Maximum tool invocations permitted within a single microstep turn."
+          },
+          "environment": {
+            "type": "string",
+            "minLength": 1,
+            "description": "Target execution environment such as local, cloud_computer, github, or ephemeral_sandbox."
+          },
+          "network_access": {
+            "type": "string",
+            "minLength": 1,
+            "description": "Network egress policy for the harness environment such as disabled, allowlist_only, or restricted."
+          },
+          "filesystem_mount": {
+            "type": "string",
+            "minLength": 1,
+            "description": "Filesystem access scope granted to the harness such as read_only, workspace_rw, or ephemeral_tmp."
+          },
+          "stop_conditions": {
+            "type": "array",
+            "description": "Ordered list of deterministic conditions that cleanly conclude the harness loop.",
+            "items": {
+              "type": "string",
+              "minLength": 1
+            }
+          },
+          "loop_detection_threshold": {
+            "type": "integer",
+            "minimum": 1,
+            "description": "Repeated identical state or failure count that triggers loop-halting intervention."
+          },
+          "max_wall_clock_seconds": {
+            "type": "integer",
+            "minimum": 1,
+            "description": "Maximum total wall-clock runtime in seconds permitted for a harness execution."
+          },
+          "human_approval_gate": {
+            "type": "boolean",
+            "description": "Indicates whether high-stakes or schema-modifying actions require explicit human confirmation ahead of execution."
+          },
+          "status": {
+            "type": "string",
+            "enum": ["active", "planned"],
+            "description": "Rollout lifecycle status of the harness entry."
+          },
+          "description": {
+            "type": "string",
+            "minLength": 1,
+            "description": "Concise affirmative summary of the harness variant and operating scope."
+          }
+        }
+      }
+    }
+  }
+}

@@ -1,0 +1,77 @@
+{
+  "resilience": [
+    {
+      "policy_id": "deterministic_gate_block",
+      "retry_triggers": [
+        "negative_framing",
+        "stateful_drift",
+        "conversation_history",
+        "schema_validation_failed"
+      ],
+      "escalation_sequence": [
+        "block_step",
+        "preserve_ledger",
+        "surface_disagreement"
+      ],
+      "inject_error_trace": true,
+      "expand_context_on_retry": false,
+      "temperature_bump": 0.0,
+      "status": "active",
+      "description": "Active baseline policy that halts candidate commits on deterministic gate or schema violations and preserves the last committed Ledger intact."
+    },
+    {
+      "policy_id": "schema_validation_retry",
+      "retry_triggers": [
+        "schema_extra_field",
+        "output_format_mismatch",
+        "missing_handoff"
+      ],
+      "escalation_sequence": [
+        "inject_schema_error_and_retry",
+        "switch_fallback_model",
+        "escalate_human"
+      ],
+      "inject_error_trace": true,
+      "expand_context_on_retry": false,
+      "temperature_bump": 0.0,
+      "status": "planned",
+      "description": "Planned structured-output recovery policy projecting deterministic schema validation errors into bounded retry turns."
+    },
+    {
+      "policy_id": "model_fallback_escalation",
+      "retry_triggers": [
+        "model_unavailable",
+        "provider_timeout",
+        "rate_limit_exceeded"
+      ],
+      "escalation_sequence": [
+        "retry_with_backoff",
+        "advance_fallback_chain",
+        "escalate_human"
+      ],
+      "inject_error_trace": false,
+      "expand_context_on_retry": false,
+      "temperature_bump": 0.1,
+      "status": "planned",
+      "description": "Planned provider resilience policy walking the cataloged fallback chain on transient availability errors ahead of human escalation."
+    },
+    {
+      "policy_id": "loop_halt_human_escalation",
+      "retry_triggers": [
+        "max_iterations_exceeded",
+        "loop_detected",
+        "true_blocker_gate"
+      ],
+      "escalation_sequence": [
+        "halt_loop",
+        "emit_compact_handoff",
+        "escalate_human"
+      ],
+      "inject_error_trace": true,
+      "expand_context_on_retry": true,
+      "temperature_bump": 0.0,
+      "status": "planned",
+      "description": "Planned circuit-breaker policy halting repeated iterations or blocking gates and escalating cleanly to human review."
+    }
+  ]
+}

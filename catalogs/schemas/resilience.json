@@ -1,0 +1,73 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Resilience Catalog Schema",
+  "description": "Strict catalog schema defining retry triggers, escalation sequences, error trace projection, and sampling adjustments.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["resilience"],
+  "properties": {
+    "resilience": {
+      "type": "array",
+      "description": "Ordered list of resilience, recovery, and escalation policy configurations.",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "policy_id",
+          "retry_triggers",
+          "escalation_sequence",
+          "inject_error_trace",
+          "expand_context_on_retry",
+          "temperature_bump"
+        ],
+        "properties": {
+          "policy_id": {
+            "type": "string",
+            "minLength": 1,
+            "description": "Unique stable identifier for the resilience policy."
+          },
+          "retry_triggers": {
+            "type": "array",
+            "description": "Ordered list of failure conditions or gate identifiers that trigger recovery under this policy.",
+            "items": {
+              "type": "string",
+              "minLength": 1
+            }
+          },
+          "escalation_sequence": {
+            "type": "array",
+            "description": "Ordered list of recovery and escalation actions executed sequentially until resolved or routed to human review.",
+            "items": {
+              "type": "string",
+              "minLength": 1
+            }
+          },
+          "inject_error_trace": {
+            "type": "boolean",
+            "description": "Indicates whether structured gate or schema validation errors are projected into a retry prompt."
+          },
+          "expand_context_on_retry": {
+            "type": "boolean",
+            "description": "Indicates whether additional whitelisted Ledger fields are projected on retry attempts."
+          },
+          "temperature_bump": {
+            "type": "number",
+            "minimum": 0,
+            "maximum": 1,
+            "description": "Incremental sampling temperature adjustment applied per retry attempt, with zero preserving deterministic sampling."
+          },
+          "status": {
+            "type": "string",
+            "enum": ["active", "planned"],
+            "description": "Rollout lifecycle status of the resilience policy."
+          },
+          "description": {
+            "type": "string",
+            "minLength": 1,
+            "description": "Concise affirmative summary of the resilience and escalation policy."
+          }
+        }
+      }
+    }
+  }
+}
