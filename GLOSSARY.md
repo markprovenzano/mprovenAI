@@ -35,13 +35,13 @@ A versioned, isolated contract (usually markdown) that tells an **Agent** how to
 A compact, self-contained document or structured card that an agent produces so a fresh agent can continue the work without conversation history. Every agent produces a handoff as part of its exit conditions. Specific handoff procedures (format, required fields, next skills) live in a catalog and are selected according to the current inputs, outputs, and harness.
 
 **Multi-source pipeline check**:
-A deterministic check in `harness/run_gates.py` that flags a multi-source payload lacking required source fields or a contiguous order sequence. The check returns True on hit and keeps the single 6-step loop unchanged.
+A deterministic check in `harness/run_gates.py` that flags a multi-source payload lacking required source fields or a contiguous order sequence. The check returns True on hit and adds zero new architecture layers.
 
 **Disagreeable crawl check**:
-A deterministic check in `harness/run_gates.py` that flags a fetched or crawled source input lacking required trust markers (`source_url`, `fetched_at`, `content_hash`). The check returns True on hit and keeps the single 6-step loop unchanged.
+A deterministic check in `harness/run_gates.py` that flags a fetched or crawled source input lacking required trust markers (`source_url`, `fetched_at`, `content_hash`). The check returns True on hit and adds zero new architecture layers.
 
 **Disagreeable harness check**:
-A deterministic check in `harness/run_gates.py` that flags a candidate claim or output lacking an adversarial challenge marker. The check returns True on hit and keeps the single 6-step loop unchanged.
+A deterministic check in `harness/run_gates.py` that flags a candidate claim or output lacking an adversarial challenge marker. The check returns True on hit and adds zero new architecture layers.
 
 **Agnostic tooling check**:
 A deterministic check in `harness/run_gates.py` that validates a tooling selection against the language-agnostic contracts recorded in the **Tools catalog**. A valid selection names a known contract and a listed implementation, keeping concrete tools replaceable.
@@ -59,7 +59,7 @@ A deterministic check in `harness/run_gates.py` that flags common failure-mode r
 A deterministic check in `harness/run_gates.py` verifying that every primary-output delta carries a non-empty `handoff_summary`.
 
 **README reflection loop**:
-A dedicated entry point or scheduled/on-merge routine outside the main 6-step loop that reads milestone status from `PLAN.md` and writes a concise summary into `README.md` as a derived view of the source of truth. No agent in the main loop updates `README.md`.
+A dedicated entry point or scheduled/on-merge routine outside the main **Harness** loop that reads milestone status from `PLAN.md` and writes a concise summary into `README.md` as a derived view of the source of truth. No agent in the main loop updates `README.md`.
 
 **Domain-term check**:
 A deterministic check in `harness/run_gates.py` verifying that newly introduced domain terms (bolded headers) in target files have a matching definition in `GLOSSARY.md`. Ordinary English words, file names, and catalog section names are left undefined. Terms defined in the same change count as defined.
@@ -164,7 +164,7 @@ The structured catalog of active and planned **Deterministic gates** stored in `
 The structured catalog of provider-agnostic model capability profiles, endpoints, fallback chains, rate ceilings, and sampling bounds stored in `catalogs/models.json` and validated by `catalogs/schemas/models.json`.
 
 **Harnesses catalog**:
-The structured catalog of harness execution variants (`dev`, `prod`, `review`), environments, isolation bounds, loop ceilings, and human approval gates stored in `catalogs/harnesses.json` and validated by `catalogs/schemas/harnesses.json`.
+The structured catalog of harness execution variants (`dev`, `prod`, `ci_review`), dynamic `execution_stages`, environments, isolation bounds, loop ceilings, and human approval gates stored in `catalogs/harnesses.json` and validated by `catalogs/schemas/harnesses.json`.
 
 **Routers catalog**:
 The structured catalog of deterministic-rules-first routers, optional **Coordination layer** proxies, fallback targets, tie-breakers, and audit controls stored in `catalogs/routers.json` and validated by `catalogs/schemas/routers.json`.
@@ -194,18 +194,18 @@ A background or on-change process that continuously looks for inconsistencies be
 
 - A **Harness** owns the step-by-step advance of the **Ledger** and invokes **Stateless agents** only when a gap cannot be crossed by existing **Deterministic gates**.
 - Every harness inherits **Core skills**. Orchestrator skills inherit core skills; subagent skills are loaded selectively from the catalog.
-- Output format and other selections are drawn from the **Choice catalog**.
+- Output format and other selections are drawn from granular catalogs under `catalogs/` (replacing the historical **Choice catalog**).
 - Every **Agent** invocation is driven by a **Skill** and receives only the output of a **Context projection**. Every agent produces a **Handoff**.
 - All **Deterministic gates** run before any model-based review.
 - **User configuration** is isolated per user; the core system remains agnostic.
 - **Dev harness** works on the system; **Prod harness** works in the system for end users.
 - One harness produces one primary output.
-- A **Coordination layer** is selected from the **Choice catalog** and remains optional for the core loop.
+- A **Coordination layer** is selected from the **Routers catalog** and remains optional for the core loop.
 - Principles live in a **Principles catalog** and are consulted as data.
 - Secrets and API keys live only in a user-specific **Secrets catalog** outside any public repository.
 - Anti-drift and governance checks are recorded as catalog entries and become required Deterministic gates when a later milestone activates them.
 - An **ADR** is created when the **ADR trigger criteria** are met. A harness or agent may draft the text; the **ADR human gate** requires explicit human approval before acceptance. Creating docs/adr/ stays in Milestone 2; CI enforcement stays in Milestone 4.
-- The **README reflection loop** runs outside the main 6-step loop and is the only writer of `README.md`. `README.md` is a derived summary of `PLAN.md`.
+- The **README reflection loop** runs outside the main **Harness** loop and is the only writer of `README.md`. `README.md` is a derived summary of `PLAN.md`.
 - The **Handoff presence gate** runs inside the main loop via `harness/run_gates.py`.
 - The **Domain-term check** runs inside `harness/run_gates.py` and flags bolded domain terms that lack a matching definition in `GLOSSARY.md`. Ordinary English words stay undefined.
 - Security, supply-chain, test-integrity, branch-hygiene, and deployment-gate checks are recorded as planned catalog entries and become required when a later milestone activates them.

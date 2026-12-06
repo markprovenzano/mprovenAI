@@ -8,7 +8,7 @@ Read `PLAN.md`, `GLOSSARY.md`, and `HANDOFF.md` first on every new conversation 
 
 ## Core Invariants
 
-- Keep the single 6-step **Harness** loop unchanged and add zero new architecture layers.
+- Drive the **Harness** execution sequence dynamically from `catalogs/harnesses.json` while keeping zero new architecture layers.
 - Keep **Agents** stateless; the **Ledger** on disk is the only durable state.
 - Keep zero `"active"` model entries in `catalogs/models.json` until a live adapter milestone activates model selection; place model names and router names only as selectable entries in catalogs.
 - Keep catalogs as the source of truth and remove superseded legacy files or mechanisms in the same change when a catalog replaces them.

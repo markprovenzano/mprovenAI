@@ -2,7 +2,7 @@
 
 Single source of truth for what we build and in what order. Files and directories are created only when a milestone requires them. The **GLOSSARY.md** must be updated in the same commit whenever a new term is introduced or an existing term changes. Architecture changes must be reflected here (or in the successor source of truth) in the same PR.
 
-Every layer (deterministic gates, models, humans) is assumed fallible. The system must contain mechanisms that actively look for disagreement rather than assume agreement. The system is multi-user and agnostic from the start: personal settings belong only to the user who owns them. Selections (output format, model, harness, skill, coordination layer, etc.) are drawn from granular JSON catalogs under `catalogs/` (replacing the early **Choice catalog**). Deterministic rules decide first; when the rules leave the choice open, the decision is recorded so future rules can use it. One harness produces one primary output; multiple required actions are routed to distinct downstream harnesses. A skill-writing step returns the skill text; a later step performs any repository write after review gates pass. Every harness inherits **Core skills** resolved via `catalogs/skills.json`. Negative constraints live in deterministic gates. The harness loop is dynamic in step sequence (driven by Ledger state, rules, and the **Failure catalog** at `catalogs/failures.json`) while remaining bounded: agents stay stateless and the harness remains the single driver. A wider card covering more than one step is allowed when explicitly chosen. Every agent produces a **Handoff**. Deterministic-gates-first is a Harness runtime invariant. Output format is selected dynamically from `catalogs/output_formats.json` according to recipient (human vs model) and model constraints (context size, preferred structure). Hard-bound baseline formats are `state_of_union_card` (human turns) and `compact_ledger_delta` (machine/handoff turns); context-tier branching is deferred until a second model exists. Anti-drift enforcement is a set of Deterministic gates drawn from the **Tools catalog** and the **Gates catalog**. Agents remain stateless; the Ledger on disk is the only durable state. External reviewers may use GitHub MCP to read/write the repository; future external sources enter only as untrusted payloads that pass deterministic gates. The single 6-step loop covers PR reviews, WebUI turns, and future external inputs. Language in skills, gates, and handoffs stays agnostic and stateless; model names appear only as selectable catalog entries.
+Every layer (deterministic gates, models, humans) is assumed fallible. The system must contain mechanisms that actively look for disagreement rather than assume agreement. The system is multi-user and agnostic from the start: personal settings belong only to the user who owns them. Selections (output format, model, harness, skill, coordination layer, etc.) are drawn from granular JSON catalogs under `catalogs/` (replacing the early **Choice catalog**). Deterministic rules decide first; when the rules leave the choice open, the decision is recorded so future rules can use it. One harness produces one primary output; multiple required actions are routed to distinct downstream harnesses. A skill-writing step returns the skill text; a later step performs any repository write after review gates pass. Every harness inherits **Core skills** resolved via `catalogs/skills.json`. Negative constraints live in deterministic gates. The harness loop is dynamic in step sequence (driven by Ledger state, rules, and the **Failure catalog** at `catalogs/failures.json`) while remaining bounded: agents stay stateless and the harness remains the single driver. A wider card covering more than one step is allowed when explicitly chosen. Every agent produces a **Handoff**. Deterministic-gates-first is a Harness runtime invariant. Output format is selected dynamically from `catalogs/output_formats.json` according to recipient (human vs model) and model constraints (context size, preferred structure). Hard-bound baseline formats are `state_of_union_card` (human turns) and `compact_ledger_delta` (machine/handoff turns); context-tier branching is deferred until a second model exists. Anti-drift enforcement is a set of Deterministic gates drawn from the **Tools catalog** and the **Gates catalog**. Agents remain stateless; the Ledger on disk is the only durable state. External reviewers may use GitHub MCP to read/write the repository; future external sources enter only as untrusted payloads that pass deterministic gates. The catalog-driven dynamic harness loop (configured in `catalogs/harnesses.json`) covers `dev`, `prod`, CI review, WebUI turns, and future external inputs. Language in skills, gates, and handoffs stays agnostic and stateless; model names appear only as selectable catalog entries.
 
 ## Gate rollout rule
 
@@ -58,66 +58,21 @@ The full checklist below remains the human-readable view until the catalog is th
 - Wire live harness step deltas into source_of_truth_drift_check and handoff_presence_gate (beyond the current synthetic examples).
 - Full enforcement of planned governance, security, lockfile, coverage, and multi-agent catalog items stays deferred.
 
-## README Reflection Loop and Handoff Presence Gate
+## Migrated Design Pointers
 
-README reflection loop: a dedicated entry point outside the main 6-step loop reads current milestone status from `PLAN.md` and writes a concise summary into `README.md` on schedule or before merge to `main`. Milestone names are parsed dynamically from `PLAN.md`; none are hardcoded. `README.md` stays a derived summary of `PLAN.md`, while `PLAN.md` remains the single source of truth. No agent in the main loop updates `README.md`.
-
-Handoff presence gate: a deterministic check in `harness/run_gates.py` and in the commit path of `harness/harness.py` verifies that every primary-output delta includes a non-empty `handoff_summary`. The check runs against real deltas produced by the harness and rejects empty or missing summaries. Dummy sample deltas are not used.
-
-Anti-hardcoding gate: a deterministic check flags hardcoded dummy delta literals and hardcoded milestone names in harness files.
-
-
-
-
-
-
-## Disagreeable harness (design)
-
-The disagreeable harness is a deterministic adversarial challenge on candidate outputs or claims. A payload that carries a claim or output must also carry at least one challenge marker (`challenge`, `second_opinion`, or `adversarial_review`). The check lives in `harness/run_gates.py` as `disagreeable_harness_check` and returns True on hit. No new architecture layer is added; the single 6-step loop remains unchanged.
-
-## Disagreeable crawl (design)
-
-The disagreeable crawl is a deterministic check on fetched or crawled source inputs. A payload that carries a source or url must also carry the trust markers `source_url`, `fetched_at`, and `content_hash`. The check lives in `harness/run_gates.py` as `disagreeable_crawl_check` and returns True on hit. No new architecture layer is added; the single 6-step loop remains unchanged.
-
-## Multi-source pipeline (design)
-
-The multi-source pipeline is a deterministic check on ordered source inputs. A payload that carries a sources list must include source_id, order, and content for each source, with orders forming a contiguous sequence starting at 0. The check lives in `harness/run_gates.py` as `multi_source_pipeline_check` and returns True on hit. No new architecture layer is added; the single 6-step loop remains unchanged.
+Design specifications for the **README reflection loop**, **Handoff presence gate**, anti-hardcoding gate, **Disagreeable harness check**, **Disagreeable crawl check**, **Multi-source pipeline check**, **File-relationship catalog**, **Tools catalog**, **Gates catalog**, and governance/quality-gate catalog entries are migrated into `docs/architecture.md`, `GLOSSARY.md`, `catalogs/*.json`, and `harness/run_gates.py`.
 
 ## Prioritization (dynamic)
 
-Open items are ordered by compounding value. High-compound items (deterministic gates, catalogs as data, single source of truth) come before lower-compound items (full model adapters, multi-source pipelines). The disagreeable harness and disagreeable crawl stay in Milestone 0. Simple design-to-data items may be combined in one change. Looking at other repositories for reusable pieces requires a deterministic gate pass before any code is copied.
+Open items are ordered by compounding value. High-compound items (deterministic gates, catalogs as data, single source of truth) come before lower-compound items (full model adapters, multi-source pipelines). Simple design-to-data items may be combined in one change. Looking at other repositories for reusable pieces requires a deterministic gate pass before any code is copied.
 
 ## Catalog-backed roadmap (planned)
 
 The plan will move from a prose checklist to a catalog of open items. Each item carries a priority score. The harness iterates the highest-priority open item. Milestones group related tools, checks, and catalog entries. Full scoring and the move of all milestones into catalog entries stay in a later slice.
 
-## Tools catalog (data)
+## Templates catalog (data)
 
-The **Tools catalog** is migrated to `catalogs/tools.json` and validated against the strict Draft 2020-12 schema at `catalogs/schemas/tools.json`. Active and planned tools (`ruff`, `mypy`, `vulture`, `deptry`, `pre-commit`, `pyright`, `pydantic`, `instructor`, `guardrails-ai`, `deepeval`, `ragas`, `langfuse`, `arize-phoenix`, `opentelemetry`, `langgraph`, `tenacity`, `litellm`, `crewai`, `import-linter`, `tach`, `radon`, `xenon`) live there as structured data with their capability categories, schemas, mutability, and execution bounds. Open-source and self-hostable options are preferred.
-
-## Templates catalog (planned / data)
-
-A catalog of structured templates lives at catalogs/templates.json. The pull request template is active. Remaining templates are planned entries so the list is not lost to conversation history. Full template files are created when a milestone requires them. Each entry carries a milestone.
-
-Categories:
-- Planning and architecture: RFC / technical design doc, ADR, spike / research investigation.
-- Execution and collaboration: task / agent handoff, AI agent context and guardrails, feature / user story issue, bug report issue.
-- Code review and release: pull request, release / changelog note, deprecation and sunset notice.
-- Operations, security, and reliability: operational runbook, incident postmortem / RCA, security threat model / review, onboarding and local setup checklist.
-
-## PR metadata standards
-
-A pull request template lives at .github/pull_request_template.md with required sections: Summary, Files Changed, Architecture & Framing Check, and Verified vs. Pending Checks. A deterministic check in harness/run_gates.py flags generic titles and missing required sections.
-
-## Reflection target lookup (generalized)
-
-The reflection entry point walks every relationship in catalogs/file_relationships.json and applies the listed action. Source and target come from the catalog; the action decides the reflection. The PLAN.md to README.md pair is one catalog entry.
-
-## File-relationship catalog (planned)
-
-A catalog of files and their related files. When a file changes, a loop looks up its related files and runs the appropriate reflection or review checks on them. The README/PLAN relationship is one entry in this catalog, not a hardcoded link in code. Implementation of the full catalog is deferred; the concept is recorded so future reflection targets can be added as data. vulture, deptry, and similar tools catch unused code and dependencies; this catalog catches “this file changed but its related files were not reviewed.”
-
-Scope boundary: general multi-file reflection routing stays deferred until the catalog exists as data. The single 6-step main loop remains unchanged. `docs/adr/` stays in Milestone 2. Automated ADR CI enforcement stays in Milestone 4.
+A catalog of structured templates lives at `catalogs/templates.json`. The pull request template (`.github/pull_request_template.md`, validated by `pr_metadata_check`) is active. Remaining templates are planned entries; full template files are created when a milestone requires them.
 
 ## ADR identification criteria and human-gate rule
 
@@ -126,22 +81,7 @@ A decision becomes an ADR when it meets all three conditions:
 - It introduces surprising behavior or scope.
 - It involves a real trade-off across alternatives.
 
-A harness or agent may draft candidate ADR text in a change. Explicit human approval is required before a proposed ADR becomes accepted. Creating the `docs/adr/` directory and the initial ADR stays in Milestone 2. Automated CI enforcement that an ADR exists when the criteria trigger stays in Milestone 4.
-
-## Governance & Quality-Gate Catalog Additions (planned / catalog entries only)
-
-These items are recorded as catalog and plan entries. Full enforcement is deferred until a later milestone requires it. Existing tools (vulture, deptry, ruff) already appear in the Tools catalog and pre-commit configuration; the entries below extend those baselines.
-
-- Supply chain and dependency hygiene: keep deptry in the Tools catalog and record lockfile verification plus dependency vulnerability and license checks as planned catalog entries.
-- Code bloat, drift, and complexity gates: keep vulture and ruff in the Tools catalog and record cyclomatic complexity caps, module boundary checks, and strict type checks as planned catalog entries.
-- Security and secret scanning: record secret scanning with push protection, validity and metadata checks for detected credentials, and static security analysis (SAST) as planned catalog and gate entries for future CI stages.
-- Software composition analysis: record dependency review that flags vulnerable open-source packages and restrictive licenses as a planned catalog entry.
-- Container and infrastructure-as-code scanning: record checks for Dockerfiles, Terraform, and Kubernetes manifests as planned catalog entries.
-- Test integrity and anti-cheating checks: record unit and integration test suites, code coverage thresholds on changed code, end-to-end and smoke tests, and build and artifact verification as planned catalog entries.
-- Protected path review rules: record CODEOWNERS-style approval for workflows, configurations, and core schemas as a planned catalog entry.
-- Branch hygiene and commit rules: record signed commits, up-to-date branch requirement, linear history, conventional commit titles, and linked issue references as planned catalog entries.
-- Deployment environment gates: record manual approval or post-deploy health checks before promotion as a planned catalog entry.
-- Secondary automated review checks: record additional automated review evaluating logical alignment and test completeness as a planned catalog entry.
+A harness or agent may draft candidate ADR text in a change. Explicit human approval is required before a proposed ADR becomes accepted. `docs/adr/` holds candidate ADRs; automated CI enforcement stays tracked in Milestone 4.
 
 ## Recommended layered structure (enforce from Day 1)
 
@@ -168,59 +108,16 @@ Notes from review: Deterministic-gates-first is a Harness invariant. Core skills
 ## Workspace files
 
 - `.gitignore` — ignores local Python bytecode/test caches (`__pycache__/`, `*.py[cod]`, `.pytest_cache/`) and runtime `ledger/current.json` artifacts.
-- `AGENTS.md` — root workspace rule file referencing the seven living files under `skills/core/` in place so new Antigravity conversations load them automatically while keeping the single 6-step loop and layered structure unchanged.
-- Superseded legacy `glossary-skill.md` at the repository root is removed, replaced by `skills/core/glossary-compliance.md` and `domain_term_check` in `harness/run_gates.py`.
+- `AGENTS.md` — root workspace rule file referencing the seven living files under `skills/core/` in place so new Antigravity conversations load them automatically while keeping the catalog-driven dynamic harness loop and layered structure aligned.
+- Superseded legacy `glossary-skill.md`, `catalogs/choice.json`, and `catalogs/failure.json` are removed and replaced by living skills and granular schema-validated catalogs under `catalogs/`.
 
-## External review notes (2026-12-03)
+Safe boundary: hard-bind only `state_of_union_card` and `compact_ledger_delta` in `catalogs/output_formats.json` and keep zero active models in `catalogs/models.json` until live adapter activation.
 
-- Dry-run harness is the correct vertical slice.
-- Next ordered steps:
-  1. [x] Persist Ledger commit to disk.
-  2. [x] Materialize the 7 Core skills.
-  3. [x] Wire minimal CI workflow.
-  4. [x] Add stateful_drift_detector.
-  5. [x] Record governance catalog additions.
-  6. [x] Record ADR identification criteria and human-gate rule.
-  7. [x] Add README reflection loop (dynamic) and handoff presence gate (real deltas).
-  8. [x] Record file-relationship catalog as a planned entry.
-  9. [x] Record plan catalog schema and starter entries.
-  10. [x] Record remaining security, quality, and governance checks as planned catalog entries.
-- Single 6-step loop only. README reflection runs outside that loop.
-- Load state remains strictly bound to local ledger/ files.
+## Anti-drift enforcement strategy
 
-## Immediate next steps (confirmed)
+Tools and gates live solely in `catalogs/tools.json` and `catalogs/gates.json` and execute as **Deterministic gates** on every commit and pull request via `harness/run_gates.py`. `.github/workflows/gates.yml` acts strictly as a thin runner installing dependencies and executing `python -m harness.run_gates` and `python -m unittest discover -s tests -v`.
 
-1. [x] Lock the Ledger & State-of-Union Card Schema.
-2. [x] Build the Dry-Run Harness Loop.
-3. [x] Persist Ledger commit to disk.
-4. [x] Materialize the 7 Core skills.
-5. [x] Wire minimal CI workflow.
-6. [ ] Introduce a Model Capability Catalog & First Live Model Adapter — deferred.
-7. [x] Add stateful_drift_detector.
-8. [x] Record governance catalog additions.
-9. [x] Record ADR identification criteria and human-gate rule.
-10. [x] Add README reflection loop (dynamic) and handoff presence gate (real deltas).
-11. [x] Record file-relationship catalog as a planned entry.
-12. [x] Record plan catalog schema and starter entries.
-13. [x] Record remaining security, quality, and governance checks as planned catalog entries.
-
-Safe boundary: hard-bind only `state_of_union_card` and `compact_ledger_delta` in `catalogs/output_formats.json` and keep zero active models in `catalogs/models.json` for now.
-
-## Anti-drift enforcement strategy (Day 1)
-
-Tools and gates live in catalogs and run as Deterministic gates on every commit / PR.
-
-- Dead code & orphaned files: vulture + deptry.
-- Strict module boundaries: import-linter or tach contracts (planned).
-- Contract & schema enforcement: pyright (strict) + Pydantic.
-- Complexity & bloat: ruff + radon / xenon (planned).
-- Automated integration: pyproject.toml + .pre-commit-config.yaml + .github/workflows/gates.yml.
-- Negative-framing detector, stateful_drift_detector, handoff presence gate, anti-hardcoding gate, and domain-term check live in the Gates catalog.
-- README reflection runs as a dedicated entry point and parses milestone status dynamically.
-- File-relationship catalog and plan catalog are recorded as planned entries so future targets and open items are data.
-- Security, supply-chain, test-integrity, branch-hygiene, and deployment-gate checks are recorded as planned catalog entries.
-
-## Starter catalogs (human-readable for now)
+## Starter catalogs (migrated to data)
 
 ### Plan catalog (starter)
 See the Plan catalog section above for schema and first open items.
@@ -370,7 +267,8 @@ Completed and active Milestone 4 slices:
 - Step 1 (Issue #37, merged via PR #51): centralized JSON schemas under `catalogs/schemas/` (`roles.json`, `principles.json`, `input_formats.json`, `output_formats.json`, `failures.json`, `skills.json`, `step_decision.json`, `compact_ledger_delta.json`, `state_of_union_card.json`).
 - Step 2 (Issue #35, merged via PR #52): added strict Draft 2020-12 schemas `catalogs/schemas/tools.json`, `catalogs/schemas/gates.json`, `catalogs/schemas/memory.json`, and `catalogs/schemas/telemetry.json`; migrated starter tool and gate data into `catalogs/tools.json` and `catalogs/gates.json` and stripped the migrated prose lists from `PLAN.md`.
 - Step 3 (Issue #34, merged via PR #53): added strict Draft 2020-12 schemas `catalogs/schemas/models.json`, `catalogs/schemas/harnesses.json`, `catalogs/schemas/routers.json`, and `catalogs/schemas/resilience.json`; migrated starter routing, execution, and resilience data into `catalogs/models.json`, `catalogs/harnesses.json`, `catalogs/routers.json`, and `catalogs/resilience.json`; trimmed migrated starter prose from `PLAN.md`.
-- Step 4 (Issue #38): refactored `harness/run_gates.py` to load and execute gates and failure rules defensively from `catalogs/gates.json` and `catalogs/failures.json`; refactored `harness/skills.py` to resolve core and step skills dynamically from `catalogs/skills.json`; migrated hard-bound output formats into `catalogs/output_formats.json`; dismantled legacy `catalogs/choice.json` and `catalogs/failure.json` and repointed references to granular catalogs (`output_formats.json`, `harnesses.json`, `routers.json`, `models.json`, `skills.json`, `failures.json`); added defensive execution unit tests in `tests/test_data_driven_execution.py` while keeping the single 6-step loop in `harness/harness.py` and crash-recovery safety unchanged.
+- Step 4 (Issue #38, merged via PR #54): refactored `harness/run_gates.py` to load and execute gates and failure rules defensively from `catalogs/gates.json` and `catalogs/failures.json`; refactored `harness/skills.py` to resolve core and step skills dynamically from `catalogs/skills.json`; migrated hard-bound output formats into `catalogs/output_formats.json`; dismantled legacy `catalogs/choice.json` and `catalogs/failure.json` and repointed references to granular catalogs; added defensive execution unit tests in `tests/test_data_driven_execution.py`.
+- Step 5 (Issue #39): refactored `.github/workflows/gates.yml` into a thin CI runner executing `python -m harness.run_gates` and `python -m unittest discover -s tests -v`; added active `ci_workflow_guardrail_check` plus planned CI tool and gate entries (`gitleaks`, `codecov`, `codecov_coverage_upload`) into `catalogs/tools.json` and `catalogs/gates.json`; lifted the hardcoded 6-step loop restriction and refactored `harness/harness.py` to construct dynamic stage sequences and bounded loops defensively from `catalogs/harnesses.json` (divergent `dev`, `prod`, and `ci_review` profiles); trimmed migrated design prose from `PLAN.md` and updated `docs/architecture.md`; added defensive unit tests in `tests/test_dynamic_loop_and_ci.py`.
 
 This file becomes a short pointer upon Step 6 completion. CI enforces that architecture changes update the new source of truth. Human gate required for any new ADR. Automated CI enforcement that an ADR exists when the identification criteria are met is added here.
 
@@ -399,4 +297,4 @@ These items are recorded as planned catalog entries. Full implementation is defe
 - Full anti-drift and governance suite running in CI
 - Security, supply-chain, test-integrity, branch-hygiene, and deployment-gate checks activated from the catalog
 
-All future files must be listed here before they are created (until Milestone 4). Any new domain term must land in **GLOSSARY.md** in the same PR. Agents are stateless; the Ledger on disk is the only durable state. Language stays agnostic and stateless. The plan is a catalog; open items are iterable. README reflection is a dedicated entry point that parses status dynamically. Handoff presence is enforced on real deltas. File relationships will live in a catalog. docs/adr/ stays in Milestone 2; ADR CI enforcement stays in Milestone 4. Gate rollout rule remains in force. Security, quality, and governance checks are recorded as planned catalog entries.
+All future files are recorded in the authoritative architecture and catalogs ahead of creation. Any new domain term lands in **GLOSSARY.md** in the same PR. Agents stay stateless; the Ledger on disk is the sole durable state. Language stays agnostic and stateless. README reflection is a dedicated entry point consulting `catalogs/file_relationships.json`. Handoff presence is enforced on real deltas. Gate rollout rule remains in force. Security, quality, and governance checks live in `catalogs/tools.json` and `catalogs/gates.json`.

@@ -372,6 +372,24 @@
       "description": "Validates gap-crossing review records deciding whether to promote a model-resolved rule into a deterministic gate."
     },
     {
+      "check_id": "ci_workflow_guardrail_check",
+      "gate_type": "regex_exclusion",
+      "blocking": true,
+      "target_scope": [
+        ".github/workflows/*.yml"
+      ],
+      "command_template": "python -m harness.run_gates",
+      "on_fail_action": "block_merge",
+      "max_gate_retries": 0,
+      "status": "active",
+      "patterns": [
+        "negative-framing",
+        "gitleaks",
+        "codecov"
+      ],
+      "description": "Confirms GitHub workflow files stay thin runners delegating checks to harness.run_gates and JSON catalogs."
+    },
+    {
       "check_id": "lockfile_check",
       "gate_type": "cli_tool",
       "blocking": false,
@@ -645,6 +663,21 @@
       "max_gate_retries": 0,
       "status": "planned",
       "description": "Confirms an accepted or proposed ADR exists whenever changes satisfy the three ADR trigger criteria."
+    },
+    {
+      "check_id": "codecov_coverage_upload",
+      "gate_type": "ci_policy",
+      "blocking": false,
+      "target_scope": [
+        "harness/**/*.py",
+        "projection/**/*.py",
+        "tests/**/*.py"
+      ],
+      "command_template": "codecov --file coverage.xml",
+      "on_fail_action": "report_warning",
+      "max_gate_retries": 1,
+      "status": "planned",
+      "description": "Publishes deterministic test coverage reports and verifies pull request coverage thresholds via Codecov."
     }
   ]
 }

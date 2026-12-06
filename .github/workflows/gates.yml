@@ -1,4 +1,4 @@
-name: Gates
+name: CI
 
 on:
   push:
@@ -7,35 +7,20 @@ on:
     branches: [main]
 
 jobs:
-  negative-framing:
+  gates-and-tests:
     runs-on: ubuntu-latest
+    env:
+      PYTHONUTF8: "1"
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with:
           python-version: "3.11"
-      - name: Run negative-framing detector
-        run: python -m harness.run_gates
-
-  readme-reflection:
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
-        with:
-          python-version: "3.11"
-      - name: Reflect PLAN.md into README.md
-        run: python -m harness.reflect_readme
-
-  pre-commit:
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
-        with:
-          python-version: "3.11"
-      - name: Install pre-commit and tools
+      - name: Install dependencies
         run: |
-          pip install pre-commit ruff vulture deptry
-      - name: Run pre-commit hooks
-        run: pre-commit run --all-files
+          python -m pip install --upgrade pip
+          if [ -f requirements.txt ]; then pip install -r requirements.txt; fi
+      - name: Run catalog-driven deterministic gates
+        run: python -m harness.run_gates
+      - name: Run unit tests
+        run: python -m unittest discover -s tests -v
