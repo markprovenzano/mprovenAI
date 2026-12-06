@@ -1,7 +1,12 @@
-# Python bytecode and test caches
+# Python bytecode, packaging, and test caches
 __pycache__/
 *.py[cod]
+*.egg-info/
 .pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.coverage
+coverage.xml
 
 # Runtime Ledger state persisted during local harness runs
 ledger/current.json

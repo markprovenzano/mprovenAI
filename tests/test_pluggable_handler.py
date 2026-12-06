@@ -6,7 +6,7 @@ from pathlib import Path
 from typing import Any
 from unittest.mock import patch
 
-from harness.harness import StepHandler, load_state, run_step
+from mprovenAI.harness.harness import StepHandler, load_state, run_step
 
 
 class TestPluggableStepHandler(unittest.TestCase):
@@ -51,7 +51,7 @@ class TestPluggableStepHandler(unittest.TestCase):
 
         with (
             tempfile.TemporaryDirectory() as tmp_dir,
-            patch("harness.harness.init_handler") as default_mock,
+            patch("mprovenAI.harness.harness.init_handler") as default_mock,
         ):
             ledger = Path(tmp_dir) / "current.json"
             result = run_step(

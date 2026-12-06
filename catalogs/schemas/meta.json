@@ -1,0 +1,20 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Catalog Meta-Description Schema",
+  "description": "Strict schema governing catalogs/meta.json shared catalog conventions.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["required_now", "later", "preferred_format"],
+  "properties": {
+    "required_now": {
+      "type": "array",
+      "items": { "type": "string", "minLength": 1 }
+    },
+    "later": {
+      "type": "array",
+      "items": { "type": "string", "minLength": 1 }
+    },
+    "preferred_format": { "type": "string", "enum": ["json"] },
+    "schema_standard": { "type": "string", "minLength": 1 }
+  }
+}

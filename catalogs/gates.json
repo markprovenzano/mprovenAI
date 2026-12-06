@@ -3,11 +3,13 @@
     {
       "check_id": "negative_framing_detector",
       "gate_type": "regex_exclusion",
+      "execution_phase": "pre_call",
       "blocking": true,
       "target_scope": [
         "PLAN.md",
         "GLOSSARY.md",
         "HANDOFF.md",
+        "README.md",
         "docs/architecture.md",
         "docs/adr/*.md",
         "skills/core/*.md",
@@ -15,9 +17,10 @@
         "projected_context",
         "step_decision"
       ],
-      "command_template": "python -m harness.run_gates",
+      "command_template": "python -m mprovenAI.harness.run_gates",
       "on_fail_action": "block_step",
       "max_gate_retries": 0,
+      "rl_penalty_weight": -0.5,
       "status": "active",
       "detector_ref": "negative_framing_detector",
       "failure_id": "negative_framing",
@@ -26,14 +29,16 @@
     {
       "check_id": "structural_validator",
       "gate_type": "schema_validation",
+      "execution_phase": "post_call",
       "blocking": true,
       "target_scope": [
         "step_decision",
         "ledger/current.json"
       ],
-      "command_template": "python -m harness.run_gates",
+      "command_template": "python -m mprovenAI.harness.run_gates",
       "on_fail_action": "block_step",
       "max_gate_retries": 0,
+      "rl_penalty_weight": -0.75,
       "status": "active",
       "schema_ref": "catalogs/schemas/step_decision.json",
       "failure_id": "schema_extra_field",
@@ -42,11 +47,13 @@
     {
       "check_id": "stateful_drift_detector",
       "gate_type": "regex_exclusion",
+      "execution_phase": "pre_call",
       "blocking": true,
       "target_scope": [
         "PLAN.md",
         "GLOSSARY.md",
         "HANDOFF.md",
+        "README.md",
         "docs/architecture.md",
         "docs/adr/*.md",
         "skills/core/*.md",
@@ -54,9 +61,10 @@
         "projected_context",
         "step_decision"
       ],
-      "command_template": "python -m harness.run_gates",
+      "command_template": "python -m mprovenAI.harness.run_gates",
       "on_fail_action": "block_step",
       "max_gate_retries": 0,
+      "rl_penalty_weight": -1.0,
       "status": "active",
       "detector_ref": "stateful_drift_detector",
       "failure_id": "drift",
@@ -65,13 +73,15 @@
     {
       "check_id": "handoff_presence_gate",
       "gate_type": "python_check",
+      "execution_phase": "post_call",
       "blocking": true,
       "target_scope": [
         "step_decision"
       ],
-      "command_template": "python -m harness.run_gates",
+      "command_template": "python -m mprovenAI.harness.run_gates",
       "on_fail_action": "block_commit",
       "max_gate_retries": 0,
+      "rl_penalty_weight": -1.0,
       "status": "active",
       "failure_id": "missing_handoff",
       "description": "Confirms every primary-output step delta carries a populated handoff_summary."
@@ -79,18 +89,21 @@
     {
       "check_id": "anti_hardcoding_gate",
       "gate_type": "regex_exclusion",
+      "execution_phase": "pre_commit",
       "blocking": true,
       "target_scope": [
-        "harness/reflect_readme.py",
-        "harness/run_gates.py",
-        "harness/harness.py",
-        "harness/gates.py",
-        "harness/validate.py",
-        "harness/skills.py"
+        "src/mprovenAI/harness/reflect_readme.py",
+        "src/mprovenAI/harness/run_gates.py",
+        "src/mprovenAI/harness/harness.py",
+        "src/mprovenAI/harness/gates.py",
+        "src/mprovenAI/harness/validate.py",
+        "src/mprovenAI/harness/skills.py",
+        "src/mprovenAI/harness/code_checks.py"
       ],
-      "command_template": "python -m harness.run_gates",
+      "command_template": "python -m mprovenAI.harness.run_gates",
       "on_fail_action": "block_commit",
       "max_gate_retries": 0,
+      "rl_penalty_weight": -1.0,
       "status": "active",
       "patterns": [
         "sample_delta\\s*=",
@@ -103,6 +116,7 @@
     {
       "check_id": "domain_term_check",
       "gate_type": "python_check",
+      "execution_phase": "pre_commit",
       "blocking": true,
       "target_scope": [
         "PLAN.md",
@@ -113,9 +127,10 @@
         "skills/core/*.md",
         "skills/*.md"
       ],
-      "command_template": "python -m harness.run_gates",
+      "command_template": "python -m mprovenAI.harness.run_gates",
       "on_fail_action": "block_commit",
       "max_gate_retries": 0,
+      "rl_penalty_weight": -0.5,
       "status": "active",
       "glossary_path": "GLOSSARY.md",
       "failure_id": "glossary_term_missing",
@@ -124,6 +139,7 @@
     {
       "check_id": "conversation_history_check",
       "gate_type": "regex_exclusion",
+      "execution_phase": "pre_call",
       "blocking": true,
       "target_scope": [
         "projected_context",
@@ -131,9 +147,10 @@
         "skills/*.md",
         "skills/core/*.md"
       ],
-      "command_template": "python -m harness.run_gates",
+      "command_template": "python -m mprovenAI.harness.run_gates",
       "on_fail_action": "block_step",
       "max_gate_retries": 0,
+      "rl_penalty_weight": -1.5,
       "status": "active",
       "patterns": [
         "conversation history",
@@ -148,13 +165,15 @@
     {
       "check_id": "projected_prompt_history_check",
       "gate_type": "python_check",
+      "execution_phase": "pre_call",
       "blocking": true,
       "target_scope": [
         "projected_context"
       ],
-      "command_template": "python -m harness.run_gates",
+      "command_template": "python -m mprovenAI.harness.run_gates",
       "on_fail_action": "block_step",
       "max_gate_retries": 0,
+      "rl_penalty_weight": -1.5,
       "status": "active",
       "failure_id": "raw_conversation_history",
       "description": "Confirms projected prompt payloads exclude raw history keys and remain bound to minimal Ledger slices."
@@ -162,13 +181,15 @@
     {
       "check_id": "source_of_truth_drift_check",
       "gate_type": "python_check",
+      "execution_phase": "post_call",
       "blocking": true,
       "target_scope": [
         "step_decision"
       ],
-      "command_template": "python -m harness.run_gates",
+      "command_template": "python -m mprovenAI.harness.run_gates",
       "on_fail_action": "block_commit",
       "max_gate_retries": 0,
+      "rl_penalty_weight": -1.0,
       "status": "active",
       "failure_id": "source_of_truth_mismatch",
       "description": "Confirms domain language or architecture updates include a matching source-of-truth update marker."
@@ -176,14 +197,17 @@
     {
       "check_id": "same_commit_source_of_truth_check",
       "gate_type": "python_check",
+      "execution_phase": "pre_commit",
       "blocking": true,
       "target_scope": [
-        "PLAN.md",
-        "GLOSSARY.md"
+        "docs/architecture.md",
+        "GLOSSARY.md",
+        "catalogs/*.json"
       ],
-      "command_template": "python -m harness.run_gates",
+      "command_template": "python -m mprovenAI.harness.run_gates",
       "on_fail_action": "block_commit",
       "max_gate_retries": 0,
+      "rl_penalty_weight": -1.0,
       "status": "active",
       "failure_id": "source_of_truth_mismatch",
       "description": "Confirms new workspace files or domain terms land with a same-commit source-of-truth update."
@@ -191,27 +215,31 @@
     {
       "check_id": "pr_metadata_check",
       "gate_type": "python_check",
+      "execution_phase": "ci_merge",
       "blocking": true,
       "target_scope": [
         ".github/pull_request_template.md",
         "pull_request_metadata"
       ],
-      "command_template": "python -m harness.run_gates",
+      "command_template": "python -m mprovenAI.harness.run_gates",
       "on_fail_action": "block_merge",
       "max_gate_retries": 0,
+      "rl_penalty_weight": -0.25,
       "status": "active",
       "description": "Confirms pull request titles are descriptive and pull request bodies include all required template sections."
     },
     {
       "check_id": "handoff_check",
       "gate_type": "python_check",
+      "execution_phase": "pre_commit",
       "blocking": true,
       "target_scope": [
         "HANDOFF.md"
       ],
-      "command_template": "python -m harness.run_gates",
+      "command_template": "python -m mprovenAI.harness.run_gates",
       "on_fail_action": "block_commit",
       "max_gate_retries": 0,
+      "rl_penalty_weight": -1.0,
       "status": "active",
       "failure_id": "missing_handoff",
       "description": "Confirms HANDOFF.md contains every required section and cold-start marker for fresh stateless resumption."
@@ -219,56 +247,71 @@
     {
       "check_id": "skill_contracts_check",
       "gate_type": "python_check",
+      "execution_phase": "pre_commit",
       "blocking": true,
       "target_scope": [
         "catalogs/skills.json",
         "skills/core/*.md",
         "skills/*.md"
       ],
-      "command_template": "python -m harness.run_gates",
+      "command_template": "python -m mprovenAI.harness.run_gates",
       "on_fail_action": "block_commit",
       "max_gate_retries": 0,
+      "rl_penalty_weight": -0.75,
       "status": "active",
       "catalog_ref": "catalogs/skills.json",
-      "description": "Validates cataloged core and step skill contracts for required metadata, sections, and policy compliance."
+      "description": "Validates active cataloged core and step skill contracts for required metadata, sections, and policy compliance."
     },
     {
       "check_id": "catalog_integrity_check",
       "gate_type": "schema_validation",
+      "execution_phase": "pre_commit",
       "blocking": true,
       "target_scope": [
         "catalogs/*.json",
         "catalogs/schemas/*.json"
       ],
-      "command_template": "python -m harness.run_gates",
+      "command_template": "python -m mprovenAI.harness.run_gates",
       "on_fail_action": "block_commit",
       "max_gate_retries": 0,
+      "rl_penalty_weight": -1.0,
       "status": "active",
       "schema_map": {
         "failures.json": "catalogs/schemas/failures.json",
+        "file_relationships.json": "catalogs/schemas/file_relationships.json",
         "gates.json": "catalogs/schemas/gates.json",
         "harnesses.json": "catalogs/schemas/harnesses.json",
+        "input_formats.json": "catalogs/schemas/input_formats.json",
+        "memory.json": "catalogs/schemas/memory.json",
+        "meta.json": "catalogs/schemas/meta.json",
         "models.json": "catalogs/schemas/models.json",
         "output_formats.json": "catalogs/schemas/output_formats.json",
+        "principles.json": "catalogs/schemas/principles.json",
         "resilience.json": "catalogs/schemas/resilience.json",
+        "roles.json": "catalogs/schemas/roles.json",
         "routers.json": "catalogs/schemas/routers.json",
+        "secrets.json": "catalogs/schemas/secrets.json",
         "skills.json": "catalogs/schemas/skills.json",
+        "telemetry.json": "catalogs/schemas/telemetry.json",
+        "templates.json": "catalogs/schemas/templates.json",
         "tools.json": "catalogs/schemas/tools.json"
       },
       "failure_id": "schema_extra_field",
-      "description": "Validates catalog JSON syntax and strict Draft 2020-12 schema compliance across migrated catalogs."
+      "description": "Validates catalog JSON syntax and strict Draft 2020-12 schema compliance across every catalog."
     },
     {
       "check_id": "failure_mode_safeguard_check",
       "gate_type": "python_check",
+      "execution_phase": "post_call",
       "blocking": true,
       "target_scope": [
         "step_decision",
         "catalogs/failures.json"
       ],
-      "command_template": "python -m harness.run_gates",
+      "command_template": "python -m mprovenAI.harness.run_gates",
       "on_fail_action": "block_step",
       "max_gate_retries": 0,
+      "rl_penalty_weight": -1.0,
       "status": "active",
       "catalog_ref": "catalogs/failures.json",
       "description": "Checks candidate payloads dynamically against active failure-mode rules loaded from catalogs/failures.json."
@@ -276,14 +319,16 @@
     {
       "check_id": "output_format_selection_check",
       "gate_type": "python_check",
+      "execution_phase": "post_call",
       "blocking": true,
       "target_scope": [
         "catalogs/output_formats.json",
         "output_selection"
       ],
-      "command_template": "python -m harness.run_gates",
+      "command_template": "python -m mprovenAI.harness.run_gates",
       "on_fail_action": "block_step",
       "max_gate_retries": 0,
+      "rl_penalty_weight": -0.75,
       "status": "active",
       "catalog_ref": "catalogs/output_formats.json",
       "failure_id": "output_format_mismatch",
@@ -292,27 +337,31 @@
     {
       "check_id": "multi_user_agnostic_check",
       "gate_type": "python_check",
+      "execution_phase": "pre_call",
       "blocking": true,
       "target_scope": [
         "user_configuration"
       ],
-      "command_template": "python -m harness.run_gates",
+      "command_template": "python -m mprovenAI.harness.run_gates",
       "on_fail_action": "block_step",
       "max_gate_retries": 0,
+      "rl_penalty_weight": -1.0,
       "status": "active",
       "description": "Confirms shared configuration payloads carry an owner identifier and isolate personal settings."
     },
     {
       "check_id": "agnostic_tooling_check",
       "gate_type": "python_check",
+      "execution_phase": "pre_call",
       "blocking": true,
       "target_scope": [
         "catalogs/tools.json",
         "tooling_selection"
       ],
-      "command_template": "python -m harness.run_gates",
+      "command_template": "python -m mprovenAI.harness.run_gates",
       "on_fail_action": "block_step",
       "max_gate_retries": 0,
+      "rl_penalty_weight": -0.5,
       "status": "active",
       "catalog_ref": "catalogs/tools.json",
       "description": "Confirms tooling selections reference a cataloged capability contract and listed implementation."
@@ -320,40 +369,46 @@
     {
       "check_id": "disagreeable_harness_check",
       "gate_type": "python_check",
+      "execution_phase": "post_call",
       "blocking": true,
       "target_scope": [
         "candidate_claim"
       ],
-      "command_template": "python -m harness.run_gates",
+      "command_template": "python -m mprovenAI.harness.run_gates",
       "on_fail_action": "block_step",
       "max_gate_retries": 0,
+      "rl_penalty_weight": -0.5,
       "status": "active",
       "description": "Confirms candidate claims or outputs carry an explicit adversarial challenge marker."
     },
     {
       "check_id": "disagreeable_crawl_check",
       "gate_type": "python_check",
+      "execution_phase": "pre_call",
       "blocking": true,
       "target_scope": [
         "external_source_payload"
       ],
-      "command_template": "python -m harness.run_gates",
+      "command_template": "python -m mprovenAI.harness.run_gates",
       "on_fail_action": "block_step",
       "max_gate_retries": 0,
+      "rl_penalty_weight": -0.75,
       "status": "active",
       "description": "Confirms fetched or crawled source payloads carry source_url, fetched_at, and content_hash trust markers."
     },
     {
       "check_id": "multi_source_pipeline_check",
       "gate_type": "python_check",
+      "execution_phase": "pre_call",
       "blocking": true,
       "target_scope": [
         "multi_source_payload",
         "catalogs/routers.json"
       ],
-      "command_template": "python -m harness.run_gates",
+      "command_template": "python -m mprovenAI.harness.run_gates",
       "on_fail_action": "block_step",
       "max_gate_retries": 0,
+      "rl_penalty_weight": -0.75,
       "status": "active",
       "catalog_ref": "catalogs/routers.json",
       "description": "Confirms ordered multi-source inputs provide contiguous indices, populated fields, and cataloged routers from catalogs/routers.json."
@@ -361,50 +416,217 @@
     {
       "check_id": "gate_ratchet_check",
       "gate_type": "python_check",
+      "execution_phase": "post_call",
       "blocking": true,
       "target_scope": [
         "gate_ratchet_record"
       ],
-      "command_template": "python -m harness.run_gates",
+      "command_template": "python -m mprovenAI.harness.run_gates",
       "on_fail_action": "block_step",
       "max_gate_retries": 0,
+      "rl_penalty_weight": -0.5,
       "status": "active",
       "description": "Validates gap-crossing review records deciding whether to promote a model-resolved rule into a deterministic gate."
     },
     {
       "check_id": "ci_workflow_guardrail_check",
       "gate_type": "regex_exclusion",
+      "execution_phase": "ci_merge",
       "blocking": true,
       "target_scope": [
         ".github/workflows/*.yml"
       ],
-      "command_template": "python -m harness.run_gates",
+      "command_template": "python -m mprovenAI.harness.run_gates",
       "on_fail_action": "block_merge",
       "max_gate_retries": 0,
+      "rl_penalty_weight": -0.5,
       "status": "active",
       "patterns": [
         "negative-framing",
-        "gitleaks",
-        "codecov"
+        "stateful-drift",
+        "domain-term"
       ],
-      "description": "Confirms GitHub workflow files stay thin runners delegating checks to harness.run_gates and JSON catalogs."
+      "description": "Confirms GitHub workflow files stay thin runners delegating business-logic checks to mprovenAI.harness.run_gates and JSON catalogs."
+    },
+    {
+      "check_id": "secret_scan",
+      "gate_type": "python_check",
+      "execution_phase": "pre_commit",
+      "blocking": true,
+      "target_scope": [
+        "**/*"
+      ],
+      "command_template": "python -m mprovenAI.harness.run_gates",
+      "on_fail_action": "block_commit",
+      "max_gate_retries": 0,
+      "tool_id": "gitleaks",
+      "failure_id": "secret_leak_detected",
+      "rl_penalty_weight": -2.0,
+      "status": "active",
+      "description": "Scans tracked files deterministically for credentials and API keys locally and executes gitleaks when available or in CI."
     },
     {
       "check_id": "lockfile_check",
-      "gate_type": "cli_tool",
-      "blocking": false,
+      "gate_type": "python_check",
+      "execution_phase": "pre_commit",
+      "blocking": true,
       "target_scope": [
-        "pyproject.toml"
+        "pyproject.toml",
+        "src/**/*.py"
       ],
-      "command_template": "python -m pip check",
-      "on_fail_action": "report_warning",
+      "command_template": "python -m mprovenAI.harness.run_gates",
+      "on_fail_action": "block_commit",
       "max_gate_retries": 0,
-      "status": "planned",
-      "description": "Verifies declared project dependencies align with locked dependency versions."
+      "tool_id": "deptry",
+      "rl_penalty_weight": -0.75,
+      "status": "active",
+      "description": "Verifies pyproject.toml build metadata and confirms all core Python imports match stdlib or declared dependencies."
+    },
+    {
+      "check_id": "complexity_cap",
+      "gate_type": "python_check",
+      "execution_phase": "pre_commit",
+      "blocking": true,
+      "target_scope": [
+        "src/mprovenAI/**/*.py"
+      ],
+      "command_template": "python -m mprovenAI.harness.run_gates",
+      "on_fail_action": "block_commit",
+      "max_gate_retries": 0,
+      "tool_id": "ruff",
+      "failure_id": "complexity_cap_exceeded",
+      "rl_penalty_weight": -0.5,
+      "status": "active",
+      "description": "Enforces McCabe cyclomatic complexity limits (<= 10) across all core Python modules."
+    },
+    {
+      "check_id": "module_boundary_check",
+      "gate_type": "python_check",
+      "execution_phase": "pre_commit",
+      "blocking": true,
+      "target_scope": [
+        "src/mprovenAI/**/*.py"
+      ],
+      "command_template": "python -m mprovenAI.harness.run_gates",
+      "on_fail_action": "block_commit",
+      "max_gate_retries": 0,
+      "failure_id": "module_boundary_violation",
+      "rl_penalty_weight": -1.0,
+      "status": "active",
+      "description": "Enforces layered package import boundaries keeping projection pure and external adapters outside core."
+    },
+    {
+      "check_id": "static_security_scan",
+      "gate_type": "python_check",
+      "execution_phase": "pre_commit",
+      "blocking": true,
+      "target_scope": [
+        "src/mprovenAI/**/*.py"
+      ],
+      "command_template": "python -m mprovenAI.harness.run_gates",
+      "on_fail_action": "block_commit",
+      "max_gate_retries": 0,
+      "rl_penalty_weight": -1.5,
+      "status": "active",
+      "description": "Performs deterministic AST security scanning across core Python modules to catch unsafe dynamic execution and shell calls."
+    },
+    {
+      "check_id": "build_and_artifact_verification",
+      "gate_type": "cli_tool",
+      "execution_phase": "pre_commit",
+      "blocking": true,
+      "target_scope": [
+        "pyproject.toml",
+        "src/mprovenAI/**/*.py",
+        "tests/**/*.py"
+      ],
+      "command_template": "python -m compileall -q src tests",
+      "on_fail_action": "block_commit",
+      "max_gate_retries": 0,
+      "rl_penalty_weight": -1.0,
+      "status": "active",
+      "description": "Verifies all src/mprovenAI and test Python modules compile cleanly with complete syntax."
+    },
+    {
+      "check_id": "adr_presence_check",
+      "gate_type": "python_check",
+      "execution_phase": "ci_merge",
+      "blocking": true,
+      "target_scope": [
+        "docs/adr/*.md",
+        "docs/architecture.md"
+      ],
+      "command_template": "python -m mprovenAI.harness.run_gates",
+      "on_fail_action": "block_merge",
+      "max_gate_retries": 0,
+      "failure_id": "adr_missing",
+      "rl_penalty_weight": -0.75,
+      "status": "active",
+      "description": "Validates ADR documents under docs/adr/ and confirms ADR-triggering changes carry an adr_ref."
+    },
+    {
+      "check_id": "unit_and_integration_test_suite",
+      "gate_type": "ci_policy",
+      "execution_phase": "ci_merge",
+      "blocking": true,
+      "target_scope": [
+        "tests/**/*.py"
+      ],
+      "command_template": "python -m unittest discover -s tests -v",
+      "on_fail_action": "block_merge",
+      "max_gate_retries": 0,
+      "required_workflow_markers": [
+        "unittest discover -s tests -v"
+      ],
+      "rl_penalty_weight": -1.0,
+      "status": "active",
+      "description": "Confirms GitHub Actions executes the full deterministic unit test suite on every push and pull request."
+    },
+    {
+      "check_id": "test_coverage_threshold",
+      "gate_type": "ci_policy",
+      "execution_phase": "ci_merge",
+      "blocking": true,
+      "target_scope": [
+        "src/mprovenAI/**/*.py"
+      ],
+      "command_template": "coverage run -m unittest discover -s tests -v && coverage report --fail-under=80",
+      "on_fail_action": "block_merge",
+      "max_gate_retries": 0,
+      "tool_id": "coverage",
+      "required_workflow_markers": [
+        "coverage run",
+        "--fail-under=80"
+      ],
+      "rl_penalty_weight": -0.75,
+      "status": "active",
+      "description": "Confirms CI enforces an 80 percent minimum test coverage threshold across src/mprovenAI."
+    },
+    {
+      "check_id": "codecov_coverage_upload",
+      "gate_type": "ci_policy",
+      "execution_phase": "ci_merge",
+      "blocking": true,
+      "target_scope": [
+        "src/mprovenAI/**/*.py",
+        "tests/**/*.py"
+      ],
+      "command_template": "codecov/codecov-action@v5",
+      "on_fail_action": "block_merge",
+      "max_gate_retries": 1,
+      "tool_id": "codecov",
+      "required_workflow_markers": [
+        "gitleaks/gitleaks-action",
+        "codecov/codecov-action"
+      ],
+      "rl_penalty_weight": -0.25,
+      "status": "active",
+      "description": "Confirms CI wires Gitleaks secret scanning and Codecov XML coverage report publishing."
     },
     {
       "check_id": "vulnerability_and_license_check",
       "gate_type": "cli_tool",
+      "execution_phase": "ci_merge",
       "blocking": false,
       "target_scope": [
         "pyproject.toml"
@@ -412,68 +634,30 @@
       "command_template": "pip-audit",
       "on_fail_action": "report_warning",
       "max_gate_retries": 1,
+      "tool_id": "pip-audit",
       "status": "planned",
       "description": "Verifies project dependencies comply with approved open-source licenses and security advisories."
     },
     {
-      "check_id": "complexity_cap",
-      "gate_type": "cli_tool",
-      "blocking": false,
-      "target_scope": [
-        "harness/**/*.py",
-        "projection/**/*.py"
-      ],
-      "command_template": "xenon --max-absolute B harness projection",
-      "on_fail_action": "report_warning",
-      "max_gate_retries": 0,
-      "status": "planned",
-      "description": "Enforces cyclomatic complexity limits across core Python modules."
-    },
-    {
-      "check_id": "module_boundary_check",
-      "gate_type": "cli_tool",
-      "blocking": false,
-      "target_scope": [
-        "harness/**/*.py",
-        "projection/**/*.py"
-      ],
-      "command_template": "tach check",
-      "on_fail_action": "report_warning",
-      "max_gate_retries": 0,
-      "status": "planned",
-      "description": "Verifies module imports respect the declared layered package architecture."
-    },
-    {
       "check_id": "strict_type_check",
       "gate_type": "cli_tool",
+      "execution_phase": "ci_merge",
       "blocking": false,
       "target_scope": [
-        "harness/**/*.py",
-        "projection/**/*.py",
+        "src/mprovenAI/**/*.py",
         "tests/**/*.py"
       ],
       "command_template": "pyright",
       "on_fail_action": "report_warning",
       "max_gate_retries": 0,
+      "tool_id": "pyright",
       "status": "planned",
       "description": "Runs strict static type verification across all Python source and test modules."
     },
     {
-      "check_id": "secret_scan",
-      "gate_type": "cli_tool",
-      "blocking": false,
-      "target_scope": [
-        "**/*"
-      ],
-      "command_template": "gitleaks detect --no-git",
-      "on_fail_action": "block_commit",
-      "max_gate_retries": 0,
-      "status": "planned",
-      "description": "Scans tracked files for accidental credentials or API keys ahead of commit or push."
-    },
-    {
       "check_id": "secret_validity_and_metadata_check",
       "gate_type": "ci_policy",
+      "execution_phase": "ci_merge",
       "blocking": false,
       "target_scope": [
         "**/*"
@@ -481,26 +665,14 @@
       "command_template": "gitleaks detect --verbose",
       "on_fail_action": "report_warning",
       "max_gate_retries": 0,
+      "tool_id": "gitleaks",
       "status": "planned",
       "description": "Checks credential liveness and surfaces leak metadata to prioritize remediation."
     },
     {
-      "check_id": "static_security_scan",
-      "gate_type": "cli_tool",
-      "blocking": false,
-      "target_scope": [
-        "harness/**/*.py",
-        "projection/**/*.py"
-      ],
-      "command_template": "ruff check --select S harness projection",
-      "on_fail_action": "report_warning",
-      "max_gate_retries": 0,
-      "status": "planned",
-      "description": "Performs static security analysis to detect unsafe coding patterns and input handling gaps."
-    },
-    {
       "check_id": "software_composition_analysis",
       "gate_type": "ci_policy",
+      "execution_phase": "ci_merge",
       "blocking": false,
       "target_scope": [
         "pyproject.toml"
@@ -514,6 +686,7 @@
     {
       "check_id": "container_and_iac_scan",
       "gate_type": "cli_tool",
+      "execution_phase": "ci_merge",
       "blocking": false,
       "target_scope": [
         "Dockerfile*",
@@ -523,42 +696,17 @@
       "command_template": "trivy config .",
       "on_fail_action": "report_warning",
       "max_gate_retries": 0,
+      "tool_id": "trivy",
       "status": "planned",
       "description": "Inspects container images and infrastructure-as-code manifests for security misconfigurations."
     },
     {
-      "check_id": "test_coverage_threshold",
-      "gate_type": "cli_tool",
-      "blocking": false,
-      "target_scope": [
-        "harness/**/*.py",
-        "projection/**/*.py"
-      ],
-      "command_template": "coverage run -m unittest discover -s tests && coverage report --fail-under=80",
-      "on_fail_action": "report_warning",
-      "max_gate_retries": 0,
-      "status": "planned",
-      "description": "Verifies minimum automated test coverage across modified Python modules."
-    },
-    {
-      "check_id": "unit_and_integration_test_suite",
-      "gate_type": "cli_tool",
-      "blocking": false,
-      "target_scope": [
-        "tests/**/*.py"
-      ],
-      "command_template": "python -m unittest discover -s tests -v",
-      "on_fail_action": "block_merge",
-      "max_gate_retries": 0,
-      "status": "planned",
-      "description": "Executes the deterministic unit and integration test suite on every pull request."
-    },
-    {
       "check_id": "end_to_end_and_smoke_test",
       "gate_type": "ci_policy",
+      "execution_phase": "ci_merge",
       "blocking": false,
       "target_scope": [
-        "harness/**/*.py",
+        "src/mprovenAI/**/*.py",
         "tests/**/*.py"
       ],
       "command_template": "python -m unittest discover -s tests -p test_e2e_*.py -v",
@@ -568,28 +716,13 @@
       "description": "Validates end-to-end harness workflows in an isolated ephemeral environment ahead of merge."
     },
     {
-      "check_id": "build_and_artifact_verification",
-      "gate_type": "cli_tool",
-      "blocking": false,
-      "target_scope": [
-        "pyproject.toml",
-        "harness/**/*.py",
-        "projection/**/*.py"
-      ],
-      "command_template": "python -m compileall -q harness projection tests",
-      "on_fail_action": "report_warning",
-      "max_gate_retries": 0,
-      "status": "planned",
-      "description": "Verifies packages and build artifacts compile cleanly with complete imports."
-    },
-    {
       "check_id": "protected_path_review_rule",
       "gate_type": "ci_policy",
+      "execution_phase": "ci_merge",
       "blocking": false,
       "target_scope": [
         ".github/workflows/*.yml",
-        "catalogs/schemas/*.json",
-        "ledger/schema.json"
+        "catalogs/schemas/*.json"
       ],
       "command_template": "gh pr view --json reviewDecision",
       "on_fail_action": "block_merge",
@@ -600,6 +733,7 @@
     {
       "check_id": "signed_commit_check",
       "gate_type": "ci_policy",
+      "execution_phase": "ci_merge",
       "blocking": false,
       "target_scope": [
         "git_commits"
@@ -613,6 +747,7 @@
     {
       "check_id": "linear_history_and_pr_metadata_check",
       "gate_type": "ci_policy",
+      "execution_phase": "ci_merge",
       "blocking": false,
       "target_scope": [
         "git_history",
@@ -627,6 +762,7 @@
     {
       "check_id": "deployment_environment_gate",
       "gate_type": "ci_policy",
+      "execution_phase": "deploy",
       "blocking": false,
       "target_scope": [
         "deployment_environment"
@@ -640,6 +776,7 @@
     {
       "check_id": "secondary_automated_review",
       "gate_type": "ci_policy",
+      "execution_phase": "ci_merge",
       "blocking": false,
       "target_scope": [
         "pull_request_diff"
@@ -649,35 +786,6 @@
       "max_gate_retries": 0,
       "status": "planned",
       "description": "Runs secondary automated review verifying logical alignment and test completeness alongside deterministic gates."
-    },
-    {
-      "check_id": "adr_presence_check",
-      "gate_type": "ci_policy",
-      "blocking": false,
-      "target_scope": [
-        "docs/adr/*.md",
-        "docs/architecture.md"
-      ],
-      "command_template": "python -m harness.run_gates",
-      "on_fail_action": "report_warning",
-      "max_gate_retries": 0,
-      "status": "planned",
-      "description": "Confirms an accepted or proposed ADR exists whenever changes satisfy the three ADR trigger criteria."
-    },
-    {
-      "check_id": "codecov_coverage_upload",
-      "gate_type": "ci_policy",
-      "blocking": false,
-      "target_scope": [
-        "harness/**/*.py",
-        "projection/**/*.py",
-        "tests/**/*.py"
-      ],
-      "command_template": "codecov --file coverage.xml",
-      "on_fail_action": "report_warning",
-      "max_gate_retries": 1,
-      "status": "planned",
-      "description": "Publishes deterministic test coverage reports and verifies pull request coverage thresholds via Codecov."
     }
   ]
 }

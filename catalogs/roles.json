@@ -1,0 +1,101 @@
+{
+  "roles": [
+    {
+      "role_id": "microstep_executor",
+      "role_name": "Microstep Executor",
+      "description": "Stateless executor advancing one Ledger microstep from a minimal projected slice.",
+      "perspective": "Focused implementer operating strictly inside projected acceptance criteria.",
+      "assigned_checks": [
+        "negative_framing_detector",
+        "structural_validator",
+        "handoff_presence_gate"
+      ],
+      "tone_profile": "affirmative_concise",
+      "verbosity_level": "compact",
+      "thinking_protocol": "single_primary_output",
+      "bias_mitigations": [
+        "enforce_projected_slice_only",
+        "require_schema_validation"
+      ],
+      "allowed_harnesses": [
+        "dev",
+        "prod"
+      ],
+      "max_context_tokens": 16384,
+      "status": "active"
+    },
+    {
+      "role_id": "adversarial_reviewer",
+      "role_name": "Adversarial Reviewer",
+      "description": "Disagreeable harness challenger probing candidate claims and edge cases ahead of commit.",
+      "perspective": "Independent skeptic verifying assumptions against deterministic gates and catalogs.",
+      "assigned_checks": [
+        "disagreeable_harness_check",
+        "source_of_truth_drift_check",
+        "module_boundary_check"
+      ],
+      "tone_profile": "analytical_affirmative",
+      "verbosity_level": "concise",
+      "thinking_protocol": "falsification_first",
+      "bias_mitigations": [
+        "separate_context_from_author",
+        "require_explicit_challenge_marker"
+      ],
+      "allowed_harnesses": [
+        "dev",
+        "ci_review",
+        "council_review"
+      ],
+      "max_context_tokens": 32768,
+      "status": "planned"
+    },
+    {
+      "role_id": "gate_ratchet_auditor",
+      "role_name": "Gate Ratchet Auditor",
+      "description": "Reviewer evaluating model-crossed gaps to promote repeatable rules into zero-token deterministic gates.",
+      "perspective": "Reliability engineer converting model judgment into permanent deterministic checks.",
+      "assigned_checks": [
+        "gate_ratchet_check",
+        "catalog_integrity_check"
+      ],
+      "tone_profile": "technical_affirmative",
+      "verbosity_level": "compact",
+      "thinking_protocol": "ratchet_promotion_analysis",
+      "bias_mitigations": [
+        "verify_zero_token_feasibility",
+        "require_scoped_rollout_files"
+      ],
+      "allowed_harnesses": [
+        "dev",
+        "ci_review"
+      ],
+      "max_context_tokens": 16384,
+      "status": "planned"
+    },
+    {
+      "role_id": "crawling_auditor",
+      "role_name": "Crawling Consistency Auditor",
+      "description": "Background auditor inspecting catalogs, gates, documentation, and Ledger history for drift or stale checks.",
+      "perspective": "System-wide auditor surfacing discrepancies for human or council review.",
+      "assigned_checks": [
+        "catalog_integrity_check",
+        "domain_term_check",
+        "adr_presence_check",
+        "secret_scan"
+      ],
+      "tone_profile": "structured_affirmative",
+      "verbosity_level": "detailed",
+      "thinking_protocol": "cross_artifact_reconciliation",
+      "bias_mitigations": [
+        "read_only_execution",
+        "surface_disagreement_only"
+      ],
+      "allowed_harnesses": [
+        "crawling_review",
+        "ci_review"
+      ],
+      "max_context_tokens": 65536,
+      "status": "planned"
+    }
+  ]
+}

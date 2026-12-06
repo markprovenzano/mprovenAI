@@ -6,6 +6,8 @@
       "recovery_action": "block_step",
       "severity": "high",
       "status": "active",
+      "resilience_policy_id": "deterministic_gate_block",
+      "rl_penalty": -1.0,
       "check_type": "required_field",
       "field": "handoff_summary"
     },
@@ -15,6 +17,8 @@
       "recovery_action": "block_commit",
       "severity": "high",
       "status": "active",
+      "resilience_policy_id": "deterministic_gate_block",
+      "rl_penalty": -1.0,
       "check_type": "conditional_required_field",
       "condition_field": "new_domain_term",
       "required_field": "source_of_truth_updated"
@@ -25,6 +29,8 @@
       "recovery_action": "block_step",
       "severity": "critical",
       "status": "active",
+      "resilience_policy_id": "deterministic_gate_block",
+      "rl_penalty": -1.5,
       "check_type": "forbidden_keys",
       "forbidden_keys": [
         "conversation_history",
@@ -38,6 +44,8 @@
       "recovery_action": "block_step",
       "severity": "medium",
       "status": "active",
+      "resilience_policy_id": "deterministic_gate_block",
+      "rl_penalty": -0.5,
       "check_type": "regex_exclusion",
       "detector_ref": "negative_framing_detector"
     },
@@ -46,63 +54,135 @@
       "trigger_condition": "Candidate text implies persistent agent memory or hardcoded model identity outside selectable catalogs.",
       "recovery_action": "block_step",
       "severity": "high",
-      "status": "planned"
-    },
-    {
-      "failure_id": "hallucination",
-      "trigger_condition": "Candidate output asserts unverified files, symbols, or facts absent from the projected slice.",
-      "recovery_action": "escalate_review",
-      "severity": "high",
-      "status": "planned"
-    },
-    {
-      "failure_id": "bloat",
-      "trigger_condition": "Change adds dead code, unused dependencies, or structural complexity beyond catalog thresholds.",
-      "recovery_action": "block_commit",
-      "severity": "medium",
-      "status": "planned"
-    },
-    {
-      "failure_id": "model_unavailable",
-      "trigger_condition": "Selected model endpoint times out or returns a provider unavailability response.",
-      "recovery_action": "fallback_model_or_halt",
-      "severity": "high",
-      "status": "planned"
-    },
-    {
-      "failure_id": "max_iterations_exceeded",
-      "trigger_condition": "Harness step attempt count reaches the configured loop ceiling.",
-      "recovery_action": "halt_and_escalate_human",
-      "severity": "critical",
-      "status": "planned"
+      "status": "active",
+      "resilience_policy_id": "deterministic_gate_block",
+      "rl_penalty": -1.0
     },
     {
       "failure_id": "glossary_term_missing",
       "trigger_condition": "Source-of-truth document introduces a bolded domain term absent from GLOSSARY.md.",
       "recovery_action": "block_commit",
       "severity": "medium",
-      "status": "planned"
+      "status": "active",
+      "resilience_policy_id": "deterministic_gate_block",
+      "rl_penalty": -0.5
     },
     {
       "failure_id": "output_format_mismatch",
       "trigger_condition": "Selected output format conflicts with recipient rules in catalogs/output_formats.json.",
       "recovery_action": "block_step",
       "severity": "high",
-      "status": "planned"
+      "status": "active",
+      "resilience_policy_id": "schema_validation_retry",
+      "rl_penalty": -0.75
     },
     {
       "failure_id": "schema_extra_field",
       "trigger_condition": "Candidate payload includes undeclared keys rejected by strict JSON Schema validation.",
       "recovery_action": "block_step",
       "severity": "high",
-      "status": "planned"
+      "status": "active",
+      "resilience_policy_id": "schema_validation_retry",
+      "rl_penalty": -0.75
     },
     {
       "failure_id": "hardcoded_literal",
       "trigger_condition": "Harness module contains hardcoded dummy delta literals or fixed milestone assumptions.",
       "recovery_action": "block_commit",
       "severity": "high",
-      "status": "planned"
+      "status": "active",
+      "resilience_policy_id": "deterministic_gate_block",
+      "rl_penalty": -1.0
+    },
+    {
+      "failure_id": "secret_leak_detected",
+      "trigger_condition": "Tracked repository file contains a credential, private key, or API token pattern.",
+      "recovery_action": "block_commit",
+      "severity": "critical",
+      "status": "active",
+      "resilience_policy_id": "deterministic_gate_block",
+      "rl_penalty": -2.0
+    },
+    {
+      "failure_id": "module_boundary_violation",
+      "trigger_condition": "Core or projection Python module imports from a restricted layer outside allowed boundaries.",
+      "recovery_action": "block_commit",
+      "severity": "high",
+      "status": "active",
+      "resilience_policy_id": "deterministic_gate_block",
+      "rl_penalty": -1.0
+    },
+    {
+      "failure_id": "complexity_cap_exceeded",
+      "trigger_condition": "Python function exceeds configured McCabe cyclomatic complexity cap.",
+      "recovery_action": "block_commit",
+      "severity": "medium",
+      "status": "active",
+      "resilience_policy_id": "deterministic_gate_block",
+      "rl_penalty": -0.5
+    },
+    {
+      "failure_id": "adr_missing",
+      "trigger_condition": "Change satisfies all three ADR trigger criteria without referencing an ADR file under docs/adr/.",
+      "recovery_action": "block_merge",
+      "severity": "high",
+      "status": "active",
+      "resilience_policy_id": "deterministic_gate_block",
+      "rl_penalty": -0.75
+    },
+    {
+      "failure_id": "hallucination",
+      "trigger_condition": "Candidate output asserts unverified files, symbols, or facts absent from the projected slice.",
+      "recovery_action": "escalate_review",
+      "severity": "high",
+      "status": "planned",
+      "resilience_policy_id": "adversarial_disagreement_escalation",
+      "rl_penalty": -1.25
+    },
+    {
+      "failure_id": "bloat",
+      "trigger_condition": "Change adds dead code, unused dependencies, or structural complexity beyond catalog thresholds.",
+      "recovery_action": "block_commit",
+      "severity": "medium",
+      "status": "planned",
+      "resilience_policy_id": "deterministic_gate_block",
+      "rl_penalty": -0.5
+    },
+    {
+      "failure_id": "model_unavailable",
+      "trigger_condition": "Selected model endpoint times out or returns a provider unavailability response.",
+      "recovery_action": "fallback_model_or_halt",
+      "severity": "high",
+      "status": "planned",
+      "resilience_policy_id": "model_fallback_escalation",
+      "rl_penalty": -0.25
+    },
+    {
+      "failure_id": "max_iterations_exceeded",
+      "trigger_condition": "Harness step attempt count reaches the configured loop ceiling.",
+      "recovery_action": "halt_and_escalate_human",
+      "severity": "critical",
+      "status": "planned",
+      "resilience_policy_id": "loop_halt_human_escalation",
+      "rl_penalty": -1.0
+    },
+    {
+      "failure_id": "prompt_injection_detected",
+      "trigger_condition": "Untrusted external input embeds instruction-override payloads targeting system prompts.",
+      "recovery_action": "block_step",
+      "severity": "critical",
+      "status": "planned",
+      "resilience_policy_id": "deterministic_gate_block",
+      "rl_penalty": -2.0
+    },
+    {
+      "failure_id": "pii_leak_detected",
+      "trigger_condition": "Projected prompt or trace payload exposes unredacted personally identifiable information.",
+      "recovery_action": "block_step",
+      "severity": "critical",
+      "status": "planned",
+      "resilience_policy_id": "deterministic_gate_block",
+      "rl_penalty": -2.0
     }
   ]
 }

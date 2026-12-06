@@ -6,7 +6,7 @@ import unittest
 from pathlib import Path
 from typing import Any
 
-from harness.run_gates import (
+from mprovenAI.harness.run_gates import (
     check_skill_contracts,
     evaluate_gate_on_payload,
     evaluate_regex_exclusion,
@@ -19,7 +19,7 @@ from harness.run_gates import (
     output_format_selection_check,
     run_gates_from_catalog,
 )
-from harness.skills import (
+from mprovenAI.harness.skills import (
     core_skill_names,
     load_skill_summary,
     load_skills_catalog_with_errors,

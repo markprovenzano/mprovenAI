@@ -4,51 +4,126 @@
       "skill_id": "compact-handoff",
       "description": "Conclude every micro-step with a structured, self-contained summary of outcome, artifacts, and next state.",
       "file_path": "skills/core/compact-handoff.md",
-      "is_core": true
+      "is_core": true,
+      "status": "active",
+      "version": "1.0.0",
+      "min_context_tokens": 512,
+      "rl_priority_weight": 1.0
     },
     {
       "skill_id": "glossary-compliance",
       "description": "Use established repository terms consistently and define any newly introduced domain term in the same turn.",
       "file_path": "skills/core/glossary-compliance.md",
-      "is_core": true
+      "is_core": true,
+      "status": "active",
+      "version": "1.0.0",
+      "min_context_tokens": 512,
+      "rl_priority_weight": 1.0
     },
     {
       "skill_id": "one-primary-output",
       "description": "Produce a single primary deliverable matching the step target schema.",
       "file_path": "skills/core/one-primary-output.md",
-      "is_core": true
+      "is_core": true,
+      "status": "active",
+      "version": "1.0.0",
+      "min_context_tokens": 512,
+      "rl_priority_weight": 1.0
     },
     {
       "skill_id": "positive-framing",
       "description": "Describe target states and required actions in affirmative language free of negative constraints.",
       "file_path": "skills/core/positive-framing.md",
-      "is_core": true
+      "is_core": true,
+      "status": "active",
+      "version": "1.0.0",
+      "min_context_tokens": 512,
+      "rl_priority_weight": 1.0
     },
     {
       "skill_id": "scope-to-projected-slice",
       "description": "Operate strictly on the minimal Ledger slice and acceptance criteria projected for the current micro-step.",
       "file_path": "skills/core/scope-to-projected-slice.md",
-      "is_core": true
+      "is_core": true,
+      "status": "active",
+      "version": "1.0.0",
+      "min_context_tokens": 512,
+      "rl_priority_weight": 1.0
     },
     {
       "skill_id": "source-of-truth-alignment",
       "description": "Emit explicit state updates whenever a micro-step changes domain language, architecture, or planned files.",
       "file_path": "skills/core/source-of-truth-alignment.md",
-      "is_core": true
+      "is_core": true,
+      "status": "active",
+      "version": "1.0.0",
+      "min_context_tokens": 512,
+      "rl_priority_weight": 1.0
     },
     {
       "skill_id": "surface-disagreement",
       "description": "Flag conflicts, missing prerequisites, or suspected errors across gates, models, or inputs explicitly.",
       "file_path": "skills/core/surface-disagreement.md",
-      "is_core": true
+      "is_core": true,
+      "status": "active",
+      "version": "1.0.0",
+      "min_context_tokens": 512,
+      "rl_priority_weight": 1.0
     },
     {
       "skill_id": "init-microstep",
       "description": "Advance the Ledger phase deterministically for the init microstep and emit one schema-valid step decision.",
       "file_path": "skills/init-microstep.md",
       "is_core": false,
+      "status": "active",
+      "version": "1.0.0",
+      "output_schema": "catalogs/schemas/step_decision.json",
+      "min_context_tokens": 1024,
+      "rl_priority_weight": 0.9,
       "steps": [
         "init"
+      ]
+    },
+    {
+      "skill_id": "gate-ratchet-review",
+      "description": "Evaluate a model-crossed gap and decide whether to promote a new deterministic gate or retain model judgment.",
+      "file_path": "skills/gate-ratchet-review.md",
+      "is_core": false,
+      "status": "planned",
+      "version": "0.1.0",
+      "output_schema": "catalogs/schemas/step_decision.json",
+      "min_context_tokens": 2048,
+      "rl_priority_weight": 0.8,
+      "steps": [
+        "gate_ratchet"
+      ]
+    },
+    {
+      "skill_id": "adversarial-challenge",
+      "description": "Challenge candidate outputs with targeted edge-case checks ahead of commit under the disagreeable harness pattern.",
+      "file_path": "skills/adversarial-challenge.md",
+      "is_core": false,
+      "status": "planned",
+      "version": "0.1.0",
+      "output_schema": "catalogs/schemas/step_decision.json",
+      "min_context_tokens": 4096,
+      "rl_priority_weight": 0.85,
+      "steps": [
+        "adversarial_review"
+      ]
+    },
+    {
+      "skill_id": "crawling-consistency-audit",
+      "description": "Inspect Ledger snapshots, catalogs, and deterministic gates for stale rules or cross-document inconsistencies.",
+      "file_path": "skills/crawling-consistency-audit.md",
+      "is_core": false,
+      "status": "planned",
+      "version": "0.1.0",
+      "output_schema": "catalogs/schemas/step_decision.json",
+      "min_context_tokens": 8192,
+      "rl_priority_weight": 0.75,
+      "steps": [
+        "crawling_review"
       ]
     }
   ]

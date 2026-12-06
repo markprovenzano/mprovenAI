@@ -1,7 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "title": "Models Catalog Schema",
-  "description": "Strict catalog schema defining selectable model capability profiles, endpoints, fallback chains, rate ceilings, and sampling bounds.",
+  "description": "Strict catalog schema defining selectable model capability profiles, adapter types, context tiers, fallback chains, rate ceilings, RL priors, and sampling bounds.",
   "type": "object",
   "additionalProperties": false,
   "required": ["models"],
@@ -44,6 +44,19 @@
             "minLength": 1,
             "description": "Model provider or local inference runtime identifier such as local_gpu or litellm."
           },
+          "adapter_type": {
+            "type": "string",
+            "enum": [
+              "openai_compatible",
+              "ollama",
+              "litellm",
+              "anthropic_native",
+              "google_genai",
+              "vllm",
+              "local_subprocess"
+            ],
+            "description": "Adapter protocol class connecting the harness to this model slot."
+          },
           "endpoint_url": {
             "type": ["string", "null"],
             "minLength": 1,
@@ -62,10 +75,20 @@
             "minimum": 1,
             "description": "Maximum combined input and output token capacity supported by the model."
           },
+          "max_input_tokens": {
+            "type": "integer",
+            "minimum": 1,
+            "description": "Maximum prompt input token capacity accepted in a single request."
+          },
           "max_output_tokens": {
             "type": "integer",
             "minimum": 1,
             "description": "Maximum output token count permitted in a single completion."
+          },
+          "context_tier": {
+            "type": "string",
+            "enum": ["small", "medium", "large", "extended"],
+            "description": "Context window tier used for output-format and projection branching."
           },
           "supports_structured_outputs": {
             "type": "boolean",
@@ -78,6 +101,14 @@
           "supports_vision": {
             "type": "boolean",
             "description": "Indicates whether the model processes image inputs alongside text."
+          },
+          "supports_streaming": {
+            "type": "boolean",
+            "description": "Indicates whether the model adapter supports incremental token streaming."
+          },
+          "supports_prompt_caching": {
+            "type": "boolean",
+            "description": "Indicates whether repeated prefix contexts qualify for provider-side prompt caching."
           },
           "reasoning_effort": {
             "type": ["string", "null"],
@@ -94,10 +125,26 @@
             "minimum": 0,
             "description": "Estimated cost in US dollars per one million output tokens, with zero for local inference."
           },
+          "latency_p95_ms": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "Expected 95th-percentile response latency in milliseconds for routing estimates."
+          },
           "tier": {
             "type": "string",
             "minLength": 1,
             "description": "Capability and cost tier classification such as local, fast, balanced, flagship, or reasoning."
+          },
+          "privacy_tier": {
+            "type": "string",
+            "enum": ["local_only", "vpc_isolated", "cloud_zero_retention", "cloud_standard"],
+            "description": "Data residency and retention tier governing tenant eligibility."
+          },
+          "rl_prior_weight": {
+            "type": "number",
+            "minimum": 0,
+            "maximum": 1,
+            "description": "Initial selection prior weight between 0 and 1 for future RL and bandit routing."
           },
           "rpm_limit": {
             "type": "integer",

@@ -7,13 +7,24 @@ routers from their granular catalogs. Used by local runs and GitHub Actions.
 
 import json
 import re
+import shlex
+import subprocess
 import sys
 import tempfile
 from collections.abc import Callable, Mapping, Sequence
 from pathlib import Path
 from typing import Any
 
-from harness.gates import (
+from mprovenAI.harness.code_checks import (
+    adr_presence_check,
+    complexity_cap_check,
+    lockfile_and_dependency_check,
+    module_boundary_check,
+    secret_scan_repository,
+    static_security_scan,
+    validate_adr_file,
+)
+from mprovenAI.harness.gates import (
     build_gate_ratchet_record,
     conversation_history_hits,
     evaluate_gate_ratchet,
@@ -21,13 +32,13 @@ from harness.gates import (
     negative_framing_detector,
     stateful_drift_detector,
 )
-from harness.harness import run_step
-from harness.skills import (
+from mprovenAI.harness.harness import run_step
+from mprovenAI.harness.skills import (
     SKILLS_CATALOG_PATH,
     load_skills_catalog_with_errors,
     validate_skill_contract_file,
 )
-from harness.validate import (
+from mprovenAI.harness.validate import (
     load_schema,
     validate_ledger_state,
     validate_payload,
@@ -44,6 +55,7 @@ SKIP_TERMS = {
     "GLOSSARY.md",
     "PLAN.md",
     "README.md",
+    "HANDOFF.md",
     "main",
     "handoff_summary",
     "state_of_union_card",
@@ -73,7 +85,7 @@ REQUIRED_HANDOFF_MARKERS = [
     "Current repository state",
     "Checks",
     "Fresh-session starter",
-    "python -m harness.run_gates",
+    "python -m mprovenAI.harness.run_gates",
     "pre-commit run --all-files",
     "verified",
     "pending",
@@ -172,9 +184,7 @@ def load_output_format_rules(
         return {}
     rules: dict[str, str] = {}
     for entry in entries:
-        if not isinstance(entry, dict):
-            continue
-        if entry.get("hard_bound") is False:
+        if not isinstance(entry, dict) or entry.get("hard_bound") is False:
             continue
         recipient = entry.get("recipient_type")
         format_id = entry.get("format_id")
@@ -382,9 +392,12 @@ def source_of_truth_drift_check(delta: dict[str, Any]) -> bool:
 
 
 def same_commit_source_of_truth_check(changed_files: list[str]) -> bool:
-    """Return True (hit) when a new planned file lands without a PLAN.md or GLOSSARY.md update."""
+    """Return True (hit) when a new file lands without a source-of-truth update."""
     new_indicators = [f for f in changed_files if f.startswith("new:") or "/new_" in f]
-    updates_sot = "PLAN.md" in changed_files or "GLOSSARY.md" in changed_files
+    updates_sot = any(
+        f in {"PLAN.md", "GLOSSARY.md", "docs/architecture.md"} or f.startswith("catalogs/")
+        for f in changed_files
+    )
     return bool(new_indicators) and not updates_sot
 
 
@@ -530,6 +543,7 @@ PAYLOAD_CHECK_REGISTRY: dict[str, Callable[[dict[str, Any]], bool]] = {
     "disagreeable_crawl_check": disagreeable_crawl_check,
     "multi_source_pipeline_check": multi_source_pipeline_check,
     "gate_ratchet_check": gate_ratchet_review_check,
+    "adr_presence_check": adr_presence_check,
 }
 
 
@@ -608,24 +622,30 @@ def check_real_handoff_file(handoff_path: Path = Path("HANDOFF.md")) -> bool:
     return False
 
 
+def _has_active_core_and_step(entries: Sequence[Mapping[str, Any]]) -> bool:
+    """Return True when active entries include at least one core skill and one step skill."""
+    has_core = any(entry["is_core"] for entry in entries)
+    has_step = any(not entry["is_core"] for entry in entries)
+    return has_core and has_step
+
+
 def check_skill_contracts(
     catalog_path: Path = SKILLS_CATALOG_PATH,
     base_dir: Path = Path("."),
 ) -> bool:
-    """Validate every core and step skill contract registered in ``catalogs/skills.json``."""
+    """Validate every active core and step skill contract in ``catalogs/skills.json``."""
     entries, catalog_errors = load_skills_catalog_with_errors(catalog_path)
     if catalog_errors:
         print(f"HIT skill_contracts_check: {catalog_errors}")
         return True
 
-    core_entries = [entry for entry in entries if entry["is_core"]]
-    step_entries = [entry for entry in entries if not entry["is_core"]]
-    if not core_entries or not step_entries:
-        print("HIT skill_contracts_check: catalog requires core and step skill entries")
+    active_entries = [entry for entry in entries if entry.get("status", "active") == "active"]
+    if not _has_active_core_and_step(active_entries):
+        print("HIT skill_contracts_check: catalog requires active core and step skill entries")
         return True
 
     hits_found = False
-    for entry in entries:
+    for entry in active_entries:
         skill_path = base_dir / entry["file_path"]
         errors = validate_skill_contract_file(
             skill_path,
@@ -803,8 +823,14 @@ def _run_same_commit_sot_gate(
     return _run_sample_cases(
         "same_commit_source_of_truth_check",
         same_commit_source_of_truth_check,
-        [("clean", ["new:skills/core/new.md", "GLOSSARY.md"])],
-        [("missing update", ["new:harness/new_gate.py"])],
+        [
+            ("clean glossary", ["new:skills/core/new.md", "GLOSSARY.md"]),
+            (
+                "clean architecture",
+                ["new:src/mprovenAI/harness/new_gate.py", "docs/architecture.md"],
+            ),
+        ],
+        [("missing update", ["new:src/mprovenAI/harness/new_gate.py"])],
     )
 
 
@@ -1064,7 +1090,7 @@ def _run_gate_ratchet_gate(
         decision="promote_to_gate",
         rationale="Deterministic recipient check enforces catalog alignment at zero token cost.",
         target_gate="output_format_selection_check",
-        scope_files=["harness/run_gates.py", "tests/test_skill_and_gate_seed.py"],
+        scope_files=["src/mprovenAI/harness/run_gates.py", "tests/test_skill_and_gate_seed.py"],
     )
     clean_model_only = build_gate_ratchet_record(
         gap_description="Model synthesized novel wording for an open architectural question.",
@@ -1090,7 +1116,7 @@ def _run_gate_ratchet_gate(
                 "gap_description": "Repeated formatting drift.",
                 "decision": "promote_to_gate",
                 "rationale": "Deterministic check is viable.",
-                "scope_files": ["harness/run_gates.py"],
+                "scope_files": ["src/mprovenAI/harness/run_gates.py"],
             },
         ),
         (
@@ -1136,6 +1162,129 @@ def _run_gate_ratchet_gate(
     return hits_found
 
 
+def _run_secret_scan_gate(
+    _gate: Mapping[str, Any],
+    base_dir: Path,
+    _failures_path: Path,
+) -> bool:
+    """Scan repository files for hardcoded secrets and run gitleaks when available."""
+    findings = secret_scan_repository(base_dir)
+    if findings:
+        print(f"HIT secret_scan: {findings}")
+        return True
+    print("PASS secret_scan")
+    return False
+
+
+def _run_lockfile_gate(
+    _gate: Mapping[str, Any],
+    base_dir: Path,
+    _failures_path: Path,
+) -> bool:
+    """Verify pyproject.toml metadata and confirm src imports match declared dependencies."""
+    errors = lockfile_and_dependency_check(base_dir)
+    if errors:
+        print(f"HIT lockfile_check: {errors}")
+        return True
+    print("PASS lockfile_check")
+    return False
+
+
+def _run_module_boundary_gate(
+    _gate: Mapping[str, Any],
+    base_dir: Path,
+    _failures_path: Path,
+) -> bool:
+    """Verify layered import boundaries across projection and harness packages."""
+    violations = module_boundary_check(base_dir)
+    if violations:
+        print(f"HIT module_boundary_check: {violations}")
+        return True
+    print("PASS module_boundary_check")
+    return False
+
+
+def _run_complexity_cap_gate(
+    gate: Mapping[str, Any],
+    base_dir: Path,
+    _failures_path: Path,
+) -> bool:
+    """Verify McCabe cyclomatic complexity stays within cap across scoped Python files."""
+    paths = resolve_scope_paths(gate.get("target_scope", []), base_dir=base_dir)
+    violations = complexity_cap_check(paths, max_complexity=10)
+    if violations:
+        print(f"HIT complexity_cap: {violations}")
+        return True
+    print(f"PASS complexity_cap ({len(paths)} files)")
+    return False
+
+
+def _run_static_security_gate(
+    gate: Mapping[str, Any],
+    base_dir: Path,
+    _failures_path: Path,
+) -> bool:
+    """Inspect scoped Python files via AST for unsafe execution or deserialization calls."""
+    paths = resolve_scope_paths(gate.get("target_scope", []), base_dir=base_dir)
+    findings = static_security_scan(paths)
+    if findings:
+        print(f"HIT static_security_scan: {findings}")
+        return True
+    print(f"PASS static_security_scan ({len(paths)} files)")
+    return False
+
+
+def _run_adr_presence_gate(
+    gate: Mapping[str, Any],
+    base_dir: Path,
+    _failures_path: Path,
+) -> bool:
+    """Validate ADR files on disk and verify ADR trigger payload enforcement."""
+    adr_paths = [
+        path
+        for path in resolve_scope_paths(gate.get("target_scope", []), base_dir=base_dir)
+        if path.parent.name == "adr"
+    ]
+    hits_found = False
+    if not adr_paths:
+        print("HIT adr_presence_check: zero ADR files found under docs/adr/")
+        hits_found = True
+    for adr_path in adr_paths:
+        errors = validate_adr_file(adr_path)
+        if errors:
+            print(f"HIT adr_presence_check ({adr_path}): {errors}")
+            hits_found = True
+        else:
+            print(f"PASS adr_presence_check ({adr_path})")
+
+    sample_hit = _run_sample_cases(
+        "adr_presence_check",
+        adr_presence_check,
+        [
+            (
+                "clean with adr_ref",
+                {
+                    "hard_to_reverse": True,
+                    "surprising_behavior": True,
+                    "real_tradeoff": True,
+                    "adr_ref": "docs/adr/0001-deterministic-six-step-harness.md",
+                },
+            ),
+            (
+                "clean partial criteria",
+                {"hard_to_reverse": True, "surprising_behavior": False, "real_tradeoff": True},
+            ),
+        ],
+        [
+            (
+                "missing adr_ref on triggered decision",
+                {"hard_to_reverse": True, "surprising_behavior": True, "real_tradeoff": True},
+            )
+        ],
+    )
+    return hits_found or sample_hit
+
+
 GateRunner = Callable[[Mapping[str, Any], Path, Path], bool]
 
 PYTHON_GATE_RUNNERS: dict[str, GateRunner] = {
@@ -1155,6 +1304,12 @@ PYTHON_GATE_RUNNERS: dict[str, GateRunner] = {
     "disagreeable_crawl_check": _run_disagreeable_crawl_gate,
     "multi_source_pipeline_check": _run_multi_source_pipeline_gate,
     "gate_ratchet_check": _run_gate_ratchet_gate,
+    "secret_scan": _run_secret_scan_gate,
+    "lockfile_check": _run_lockfile_gate,
+    "module_boundary_check": _run_module_boundary_gate,
+    "complexity_cap": _run_complexity_cap_gate,
+    "static_security_scan": _run_static_security_gate,
+    "adr_presence_check": _run_adr_presence_gate,
 }
 
 
@@ -1188,23 +1343,24 @@ def _run_regex_exclusion_gate(gate: Mapping[str, Any], base_dir: Path) -> bool:
     return hits_found
 
 
+def _extract_schema_map(raw_map: Any) -> dict[str, str] | None:
+    """Normalize a raw schema_map dict from a catalog_integrity_check gate entry."""
+    if not isinstance(raw_map, dict):
+        return None
+    return {
+        str(name): str(ref)
+        for name, ref in raw_map.items()
+        if isinstance(name, str) and isinstance(ref, str)
+    }
+
+
 def _run_schema_validation_gate(gate: Mapping[str, Any], base_dir: Path) -> bool:
     """Execute a schema_validation gate dynamically against catalog or target JSON files."""
     check_id = str(gate.get("check_id", "schema_validation"))
     if check_id == "catalog_integrity_check":
-        raw_map = gate.get("schema_map")
-        schema_map = (
-            {
-                str(name): str(ref)
-                for name, ref in raw_map.items()
-                if isinstance(name, str) and isinstance(ref, str)
-            }
-            if isinstance(raw_map, dict)
-            else None
-        )
         return check_catalog_integrity(
             catalogs_dir=base_dir / "catalogs",
-            schema_map=schema_map,
+            schema_map=_extract_schema_map(gate.get("schema_map")),
             base_dir=base_dir,
         )
 
@@ -1239,6 +1395,71 @@ def _run_schema_validation_gate(gate: Mapping[str, Any], base_dir: Path) -> bool
     return hits_found
 
 
+def _run_cli_tool_gate(gate: Mapping[str, Any], base_dir: Path) -> bool:
+    """Execute a safe catalog-declared CLI command without shell interpolation."""
+    check_id = str(gate.get("check_id", "cli_tool"))
+    template = gate.get("command_template")
+    if not isinstance(template, str) or not template.strip():
+        print(f"HIT {check_id}: missing command_template")
+        return True
+    try:
+        tokens = shlex.split(template.strip())
+    except ValueError as exc:
+        print(f"HIT {check_id}: invalid command_template ({exc})")
+        return True
+    if not tokens:
+        print(f"HIT {check_id}: empty command_template")
+        return True
+    if tokens[0] in {"python", "python3"}:
+        tokens[0] = sys.executable
+
+    try:
+        proc = subprocess.run(
+            tokens,
+            cwd=str(base_dir),
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+    except OSError as exc:
+        print(f"HIT {check_id}: command execution failed ({exc})")
+        return True
+
+    if proc.returncode != 0:
+        detail = (proc.stderr or proc.stdout).strip()[:300]
+        print(f"HIT {check_id}: exit={proc.returncode} {detail}")
+        return True
+    print(f"PASS {check_id}")
+    return False
+
+
+def _run_ci_policy_gate(gate: Mapping[str, Any], base_dir: Path) -> bool:
+    """Verify active CI policy markers are wired into repository GitHub Actions workflows."""
+    check_id = str(gate.get("check_id", "ci_policy"))
+    markers = gate.get("required_workflow_markers")
+    if not isinstance(markers, list) or not markers:
+        print(f"HIT {check_id}: active ci_policy requires required_workflow_markers")
+        return True
+
+    workflow_dir = base_dir / ".github" / "workflows"
+    workflow_files = sorted(workflow_dir.glob("*.yml")) if workflow_dir.is_dir() else []
+    if not workflow_files:
+        print(f"HIT {check_id}: zero workflow YAML files found under {workflow_dir}")
+        return True
+
+    combined = "\n".join(path.read_text(encoding="utf-8") for path in workflow_files)
+    missing = [
+        str(marker)
+        for marker in markers
+        if isinstance(marker, str) and marker.strip() and marker not in combined
+    ]
+    if missing:
+        print(f"HIT {check_id}: missing workflow markers {missing}")
+        return True
+    print(f"PASS {check_id}")
+    return False
+
+
 def _execute_single_gate(
     gate: Mapping[str, Any],
     base_dir: Path,
@@ -1247,10 +1468,15 @@ def _execute_single_gate(
     """Dispatch a single active gate defensively by its declared gate_type."""
     gate_type = gate.get("gate_type")
     check_id = str(gate.get("check_id", "unknown"))
-    if gate_type == "regex_exclusion":
-        return _run_regex_exclusion_gate(gate, base_dir)
-    if gate_type == "schema_validation":
-        return _run_schema_validation_gate(gate, base_dir)
+    direct_runners: dict[str, Callable[[Mapping[str, Any], Path], bool]] = {
+        "regex_exclusion": _run_regex_exclusion_gate,
+        "schema_validation": _run_schema_validation_gate,
+        "cli_tool": _run_cli_tool_gate,
+        "ci_policy": _run_ci_policy_gate,
+    }
+    direct = direct_runners.get(str(gate_type))
+    if direct is not None:
+        return direct(gate, base_dir)
     if gate_type == "python_check":
         runner = PYTHON_GATE_RUNNERS.get(check_id)
         if runner is None:
@@ -1259,6 +1485,26 @@ def _execute_single_gate(
         return runner(gate, base_dir, failures_path)
     print(f"HIT {check_id}: unsupported active gate_type {gate_type!r}")
     return True
+
+
+def _log_gate_hit_context(
+    gate: Mapping[str, Any],
+    failure_index: Mapping[str, Mapping[str, Any]],
+) -> bool:
+    """Emit failure catalog context for a gate hit and return True when blocking."""
+    check_id = str(gate.get("check_id", "unknown"))
+    failure_id = gate.get("failure_id")
+    if isinstance(failure_id, str) and failure_id in failure_index:
+        failure = failure_index[failure_id]
+        print(
+            f"FAILURE_CONTEXT {check_id}: failure_id={failure_id} "
+            f"severity={failure.get('severity')} "
+            f"recovery_action={failure.get('recovery_action')}"
+        )
+    if bool(gate.get("blocking", True)):
+        return True
+    print(f"WARN {check_id}: non-blocking gate hit")
+    return False
 
 
 def run_gates_from_catalog(
@@ -1283,26 +1529,13 @@ def run_gates_from_catalog(
 
     for gate in active_gates:
         check_id = str(gate.get("check_id", "unknown"))
-        blocking = bool(gate.get("blocking", True))
         try:
             gate_hit = _execute_single_gate(gate, base_dir, failures_path)
         except Exception as exc:  # noqa: BLE001
             print(f"HIT {check_id}: unexpected error ({exc})")
             gate_hit = True
-
-        if gate_hit:
-            failure_id = gate.get("failure_id")
-            if isinstance(failure_id, str) and failure_id in failure_index:
-                failure = failure_index[failure_id]
-                print(
-                    f"FAILURE_CONTEXT {check_id}: failure_id={failure_id} "
-                    f"severity={failure.get('severity')} "
-                    f"recovery_action={failure.get('recovery_action')}"
-                )
-            if blocking:
-                hits_found = True
-            else:
-                print(f"WARN {check_id}: non-blocking gate hit")
+        if gate_hit and _log_gate_hit_context(gate, failure_index):
+            hits_found = True
 
     return 1 if hits_found else 0
 

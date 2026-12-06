@@ -1,0 +1,51 @@
+{
+  "telemetry": [
+    {
+      "telemetry_id": "local_stdout_minimal",
+      "adapter_type": "stdout_json",
+      "trace_level": "minimal",
+      "export_targets": [
+        "stdout"
+      ],
+      "alert_on_cost_usd": 0.0,
+      "alert_on_latency_ms": 5000,
+      "redact_pii": true,
+      "emit_rl_trajectories": true,
+      "retention_days": 7,
+      "status": "active",
+      "description": "Zero-dependency local deterministic logging emitting gate outcomes and RL-ready trajectory tuples."
+    },
+    {
+      "telemetry_id": "otel_langfuse_prod",
+      "adapter_type": "langfuse_sdk",
+      "trace_level": "standard",
+      "export_targets": [
+        "opentelemetry",
+        "langfuse"
+      ],
+      "alert_on_cost_usd": 10.0,
+      "alert_on_latency_ms": 15000,
+      "redact_pii": true,
+      "emit_rl_trajectories": true,
+      "retention_days": 90,
+      "status": "planned",
+      "description": "Open-source OpenTelemetry plus Langfuse observability pipeline tracking per-tenant cost, latency, and audit trails."
+    },
+    {
+      "telemetry_id": "otel_phoenix_eval",
+      "adapter_type": "phoenix_otel",
+      "trace_level": "verbose",
+      "export_targets": [
+        "opentelemetry",
+        "arize-phoenix"
+      ],
+      "alert_on_cost_usd": 5.0,
+      "alert_on_latency_ms": 10000,
+      "redact_pii": true,
+      "emit_rl_trajectories": true,
+      "retention_days": 30,
+      "status": "planned",
+      "description": "Open-source Arize Phoenix evaluation tracing pipeline supporting offline RL policy analysis and regression suites."
+    }
+  ]
+}

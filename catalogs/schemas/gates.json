@@ -1,7 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "title": "Gates Catalog Schema",
-  "description": "Strict catalog schema defining deterministic gates, target scopes, command templates, and failure actions.",
+  "description": "Strict catalog schema defining deterministic gates, target scopes, command templates, CI policy markers, RL penalties, and failure actions.",
   "type": "object",
   "additionalProperties": false,
   "required": ["gates"],
@@ -32,6 +32,11 @@
             "minLength": 1,
             "description": "Execution category of the gate such as regex_exclusion, python_check, schema_validation, cli_tool, or ci_policy."
           },
+          "execution_phase": {
+            "type": "string",
+            "enum": ["pre_call", "post_call", "pre_commit", "ci_merge", "deploy"],
+            "description": "Lifecycle phase where this deterministic gate executes."
+          },
           "blocking": {
             "type": "boolean",
             "description": "Indicates whether a gate failure halts step progression, commit, or merge."
@@ -59,6 +64,16 @@
             "minimum": 0,
             "description": "Maximum automated retry attempts permitted ahead of halting on gate failure."
           },
+          "tool_id": {
+            "type": "string",
+            "minLength": 1,
+            "description": "Optional tool_id cross-referenced in catalogs/tools.json."
+          },
+          "rl_penalty_weight": {
+            "type": "number",
+            "maximum": 0,
+            "description": "Negative reward weight applied in RL trajectory scoring when this gate triggers."
+          },
           "status": {
             "type": "string",
             "enum": ["active", "planned"],
@@ -72,6 +87,14 @@
           "patterns": {
             "type": "array",
             "description": "Optional regex patterns evaluated dynamically by regex_exclusion gates.",
+            "items": {
+              "type": "string",
+              "minLength": 1
+            }
+          },
+          "required_workflow_markers": {
+            "type": "array",
+            "description": "Optional substring markers verified in GitHub Actions workflow files by ci_policy gates.",
             "items": {
               "type": "string",
               "minLength": 1

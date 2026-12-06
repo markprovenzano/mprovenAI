@@ -1,6 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "title": "Failures Catalog Schema",
+  "description": "Strict catalog schema defining known failure conditions, deterministic checks, recovery actions, resilience links, and RL reward penalties.",
   "type": "object",
   "additionalProperties": false,
   "required": ["failures"],
@@ -17,6 +18,8 @@
           "recovery_action": { "type": "string", "minLength": 1 },
           "severity": { "type": "string", "minLength": 1 },
           "status": { "type": "string", "enum": ["active", "planned"] },
+          "resilience_policy_id": { "type": "string", "minLength": 1 },
+          "rl_penalty": { "type": "number", "maximum": 0 },
           "check_type": {
             "type": "string",
             "enum": [

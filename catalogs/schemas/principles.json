@@ -1,6 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "title": "Principles Catalog Schema",
+  "description": "Strict catalog schema defining enduring system design principles, tags, rollout status, and enforcing deterministic gates.",
   "type": "object",
   "additionalProperties": false,
   "required": ["principles"],
@@ -17,7 +18,9 @@
           "context_tags": {
             "type": "array",
             "items": { "type": "string", "minLength": 1 }
-          }
+          },
+          "status": { "type": "string", "enum": ["active", "planned"] },
+          "enforcement_gate": { "type": ["string", "null"], "minLength": 1 }
         }
       }
     }

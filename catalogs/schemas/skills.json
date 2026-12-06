@@ -1,6 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "title": "Skills Catalog Schema",
+  "description": "Strict catalog schema defining living core and step skills, bindings, context thresholds, and RL priority weights.",
   "type": "object",
   "additionalProperties": false,
   "required": ["skills"],
@@ -16,6 +17,11 @@
           "description": { "type": "string", "minLength": 1 },
           "file_path": { "type": "string", "minLength": 1 },
           "is_core": { "type": "boolean" },
+          "status": { "type": "string", "enum": ["active", "planned"] },
+          "version": { "type": "string", "minLength": 1 },
+          "output_schema": { "type": "string", "minLength": 1 },
+          "min_context_tokens": { "type": "integer", "minimum": 1 },
+          "rl_priority_weight": { "type": "number", "minimum": 0, "maximum": 1 },
           "steps": {
             "type": "array",
             "items": { "type": "string", "minLength": 1 }

@@ -6,7 +6,7 @@ can walk from INIT to COMPLETE without calling a model.
 
 from typing import Any
 
-from harness.validate import build_step_decision
+from mprovenAI.harness.validate import build_step_decision
 
 PHASE_TRANSITIONS: dict[str, tuple[str, str]] = {
     "INIT": ("INIT_COMPLETE", "Dry-run init completed deterministically."),

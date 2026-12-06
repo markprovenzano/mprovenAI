@@ -1,6 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "title": "Input Formats Catalog Schema",
+  "description": "Strict catalog schema defining projected input serialization, context token caps, redaction, and hydration strategies.",
   "type": "object",
   "additionalProperties": false,
   "required": ["input_formats"],
@@ -11,20 +12,35 @@
         "type": "object",
         "additionalProperties": false,
         "required": [
-          "format_id", "description", "serialization", "hydration_strategy",
-          "max_context_tokens", "strip_comments", "redact_secrets",
-          "truncation_policy", "include_handoff_summary"
+          "format_id",
+          "description",
+          "serialization",
+          "hydration_strategy",
+          "max_context_tokens",
+          "strip_comments",
+          "redact_secrets",
+          "truncation_policy",
+          "include_handoff_summary"
         ],
         "properties": {
           "format_id": { "type": "string", "minLength": 1 },
           "description": { "type": "string", "minLength": 1 },
           "serialization": { "type": "string", "minLength": 1 },
           "hydration_strategy": { "type": "string", "minLength": 1 },
-          "max_context_tokens": { "type": "integer" },
+          "max_context_tokens": { "type": "integer", "minimum": 256 },
+          "context_tier": {
+            "type": "string",
+            "enum": ["small", "medium", "large", "extended"]
+          },
+          "allowed_ledger_fields": {
+            "type": "array",
+            "items": { "type": "string", "minLength": 1 }
+          },
           "strip_comments": { "type": "boolean" },
           "redact_secrets": { "type": "boolean" },
           "truncation_policy": { "type": "string", "minLength": 1 },
-          "include_handoff_summary": { "type": "boolean" }
+          "include_handoff_summary": { "type": "boolean" },
+          "status": { "type": "string", "enum": ["active", "planned"] }
         }
       }
     }

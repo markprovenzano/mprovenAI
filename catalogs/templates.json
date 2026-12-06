@@ -5,98 +5,112 @@
       "path": "docs/rfcs/0000-template.md",
       "category": "planning",
       "status": "planned",
-      "milestone": 2
+      "milestone": 2,
+      "description": "Request-for-comments template for major cross-cutting proposals."
     },
     {
       "id": "adr",
       "path": "docs/adr/0000-template.md",
       "category": "planning",
       "status": "planned",
-      "milestone": 2
+      "milestone": 2,
+      "description": "Architecture Decision Record template enforcing trigger criteria and human approval metadata."
     },
     {
       "id": "spike",
       "path": "docs/spikes/0000-template.md",
       "category": "planning",
       "status": "planned",
-      "milestone": 2
+      "milestone": 2,
+      "description": "Time-boxed technical investigation template."
     },
     {
       "id": "handoff",
       "path": "HANDOFF.md",
       "category": "execution",
-      "status": "planned",
-      "milestone": 1
+      "status": "active",
+      "milestone": 1,
+      "description": "Active cold-start repository handoff document verified by handoff_check."
     },
     {
       "id": "agent-context",
       "path": "AGENTS.md",
       "category": "execution",
-      "status": "planned",
-      "milestone": 1
+      "status": "active",
+      "milestone": 1,
+      "description": "Active workspace rules file loading core invariants and seven living Core skills."
     },
     {
       "id": "feature-issue",
       "path": ".github/ISSUE_TEMPLATE/feature.yml",
       "category": "execution",
       "status": "planned",
-      "milestone": 1
+      "milestone": 1,
+      "description": "Structured GitHub issue form for proposing new capabilities."
     },
     {
       "id": "bug-issue",
       "path": ".github/ISSUE_TEMPLATE/bug.yml",
       "category": "execution",
       "status": "planned",
-      "milestone": 1
+      "milestone": 1,
+      "description": "Structured GitHub issue form for defect reproduction and gate regressions."
     },
     {
       "id": "pull-request",
       "path": ".github/pull_request_template.md",
       "category": "review",
       "status": "active",
-      "milestone": 0
+      "milestone": 0,
+      "description": "Active pull request template verified by pr_metadata_check."
     },
     {
       "id": "release",
       "path": ".github/release.yml",
       "category": "review",
       "status": "planned",
-      "milestone": 3
+      "milestone": 3,
+      "description": "Automated GitHub release notes categorization configuration."
     },
     {
       "id": "deprecation",
       "path": "docs/deprecations/0000-template.md",
       "category": "review",
       "status": "planned",
-      "milestone": 3
+      "milestone": 3,
+      "description": "Deprecation and migration notice template."
     },
     {
       "id": "runbook",
       "path": "docs/runbooks/template.md",
       "category": "operations",
       "status": "planned",
-      "milestone": 3
+      "milestone": 3,
+      "description": "Operational troubleshooting and incident response runbook template."
     },
     {
       "id": "postmortem",
       "path": "docs/postmortems/YYYY-MM-DD-template.md",
       "category": "operations",
       "status": "planned",
-      "milestone": 3
+      "milestone": 3,
+      "description": "Blameless incident postmortem and gate-ratchet follow-up template."
     },
     {
       "id": "threat-model",
       "path": "docs/security/template.md",
       "category": "operations",
       "status": "planned",
-      "milestone": 3
+      "milestone": 3,
+      "description": "Security threat model template for sandbox and external injection surfaces."
     },
     {
       "id": "onboarding",
       "path": "ONBOARDING.md",
       "category": "operations",
       "status": "planned",
-      "milestone": 1
+      "milestone": 1,
+      "description": "Guided contributor and user onboarding checklist."
     }
   ]
 }

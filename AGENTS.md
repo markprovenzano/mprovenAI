@@ -4,17 +4,18 @@ description: Workspace rules for mprovenAI — loads source-of-truth guidance an
 
 # mprovenAI Workspace Rules
 
-Read `PLAN.md`, `GLOSSARY.md`, and `HANDOFF.md` first on every new conversation as the authoritative source of truth on disk.
+Read `docs/architecture.md`, `GLOSSARY.md`, `HANDOFF.md`, and `PLAN.md` (pointer to `catalogs/` and GitHub Issues) first on every new conversation as the authoritative source of truth on disk.
 
 ## Core Invariants
 
-- Drive the **Harness** execution sequence dynamically from `catalogs/harnesses.json` while keeping zero new architecture layers.
-- Keep **Agents** stateless; the **Ledger** on disk is the only durable state.
+- Drive the **Harness** execution sequence dynamically from `catalogs/harnesses.json` (with goal-adaptive expansion/contraction and locked deterministic gate invariants) while keeping zero new architecture layers.
+- Keep **Agents** stateless; the **Ledger** on disk (`ledger/current.json`, shaped by `catalogs/schemas/ledger.json`) is the sole durable state.
+- Keep core Python modules organized under `src/mprovenAI/` (`harness/` and `projection/`) respecting layered import boundaries enforced by `module_boundary_check`.
 - Keep zero `"active"` model entries in `catalogs/models.json` until a live adapter milestone activates model selection; place model names and router names only as selectable entries in catalogs.
 - Keep catalogs as the source of truth and remove superseded legacy files or mechanisms in the same change when a catalog replaces them.
-- Update `PLAN.md` and `GLOSSARY.md` in the same change whenever introducing a new domain term or workspace file.
-- Use positive framing in instructions, prompts, and outputs; negative constraints live in **Deterministic gates**.
-- Run `PYTHONUTF8=1 python -m harness.run_gates` and `python -m unittest discover -s tests -v` before finishing local work, and report verified local checks separately from pending remote CI checks.
+- Update `docs/architecture.md`, `catalogs/`, and `GLOSSARY.md` in the same change whenever introducing a new domain term or workspace file.
+- Use positive framing in instructions, prompts, catalogs, and outputs; negative constraints live in **Deterministic gates**.
+- Run `PYTHONPATH=src PYTHONUTF8=1 python -m mprovenAI.harness.run_gates`, `PYTHONPATH=src PYTHONUTF8=1 python -m unittest discover -s tests -v`, and `pre-commit run --all-files` ahead of finishing local work, and report verified local checks separately from pending remote CI checks.
 
 ## Core Skills (Inherited Automatically)
 

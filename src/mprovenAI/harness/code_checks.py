@@ -1,0 +1,319 @@
+"""Deterministic code, security, boundary, dependency, and ADR checks.
+
+Zero-dependency AST and pattern checks executed by ``mprovenAI.harness.run_gates``
+for secret scanning, dependency hygiene, module boundaries, cyclomatic complexity,
+static security analysis, and ADR presence enforcement.
+"""
+
+import ast
+import re
+import shutil
+import subprocess
+import sys
+import tomllib
+from collections.abc import Mapping, Sequence
+from pathlib import Path
+from typing import Any
+
+SECRET_PATTERNS: tuple[tuple[str, str], ...] = (
+    ("aws_access_key", r"\bAKIA[0-9A-Z]{16}\b"),
+    ("github_pat", r"\bgh[pousr]_[A-Za-z0-9]{36}\b"),
+    ("github_fine_grained_pat", r"\bgithub_pat_[A-Za-z0-9_]{22,}\b"),
+    ("slack_token", r"\bxox[baprs]-[0-9A-Za-z-]{10,}\b"),
+    ("google_api_key", r"\bAIza[0-9A-Za-z_-]{35}\b"),
+    ("private_key_block", r"-----BEGIN (?:RSA |EC |OPENSSH |DSA )?PRIVATE KEY-----"),
+)
+
+SKIP_SCAN_DIRS: frozenset[str] = frozenset(
+    {
+        ".git",
+        "__pycache__",
+        ".mypy_cache",
+        ".pytest_cache",
+        ".ruff_cache",
+        ".venv",
+        "venv",
+        "node_modules",
+    }
+)
+
+UNSAFE_CALL_NAMES: frozenset[str] = frozenset({"eval", "exec"})
+UNSAFE_ATTR_CALLS: frozenset[tuple[str, str]] = frozenset(
+    {
+        ("pickle", "load"),
+        ("pickle", "loads"),
+        ("marshal", "loads"),
+        ("os", "system"),
+        ("os", "popen"),
+    }
+)
+
+REQUIRED_ADR_SECTIONS: tuple[str, ...] = (
+    "## ADR Trigger Criteria Assessment",
+    "## Context",
+    "## Alternatives Considered",
+    "## Consequences",
+)
+
+VALID_ADR_STATUSES: frozenset[str] = frozenset({"proposed", "accepted", "superseded", "deprecated"})
+ADR_FILENAME_PATTERN = re.compile(r"^\d{4}-[a-z0-9-]+\.md$")
+FIRST_PARTY_ROOTS: frozenset[str] = frozenset({"mprovenAI"})
+
+
+def scan_text_for_secrets(text: str) -> list[str]:
+    """Return matched secret pattern labels found in ``text``. Empty list means clean."""
+    hits: list[str] = []
+    for label, pattern in SECRET_PATTERNS:
+        if re.search(pattern, text):
+            hits.append(label)
+    return hits
+
+
+def _iter_scannable_files(base_dir: Path) -> list[Path]:
+    """Return sorted repository text files excluding VCS and cache directories."""
+    files: list[Path] = []
+    for path in sorted(base_dir.rglob("*")):
+        if not path.is_file():
+            continue
+        rel_parts = path.relative_to(base_dir).parts
+        if any(part in SKIP_SCAN_DIRS for part in rel_parts):
+            continue
+        if path.suffix.lower() in {".pyc", ".pyo", ".png", ".jpg", ".jpeg", ".gif", ".ico", ".whl"}:
+            continue
+        files.append(path)
+    return files
+
+
+def secret_scan_repository(base_dir: Path = Path(".")) -> list[str]:
+    """Scan repository files for hardcoded secrets and invoke gitleaks when available."""
+    findings: list[str] = []
+    for path in _iter_scannable_files(base_dir):
+        try:
+            text = path.read_text(encoding="utf-8")
+        except (OSError, UnicodeDecodeError):
+            continue
+        matched = scan_text_for_secrets(text)
+        if matched:
+            rel = path.relative_to(base_dir).as_posix()
+            findings.append(f"{rel}: {matched}")
+
+    gitleaks_bin = shutil.which("gitleaks")
+    if gitleaks_bin is not None:
+        proc = subprocess.run(
+            [gitleaks_bin, "detect", "--no-git", "--redact", "--source", str(base_dir)],
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        if proc.returncode != 0:
+            detail = (proc.stderr or proc.stdout).strip()[:300]
+            findings.append(f"gitleaks: exit={proc.returncode} {detail}")
+    return findings
+
+
+def _extract_import_roots(tree: ast.AST) -> set[str]:
+    """Extract top-level imported module names from a Python AST."""
+    roots: set[str] = set()
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Import):
+            roots.update(alias.name.split(".")[0] for alias in node.names)
+        elif isinstance(node, ast.ImportFrom) and node.module and node.level == 0:
+            roots.add(node.module.split(".")[0])
+    return roots
+
+
+def _extract_full_imports(tree: ast.AST) -> set[str]:
+    """Extract full module paths imported in a Python AST."""
+    modules: set[str] = set()
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Import):
+            modules.update(alias.name for alias in node.names)
+        elif isinstance(node, ast.ImportFrom) and node.module and node.level == 0:
+            modules.add(node.module)
+    return modules
+
+
+def _collect_string_specs(values: Any) -> list[str]:
+    """Extract string dependency specifiers from a list."""
+    if not isinstance(values, list):
+        return []
+    return [item for item in values if isinstance(item, str)]
+
+
+def _declared_dependencies(pyproject: Mapping[str, Any]) -> set[str]:
+    """Extract normalized package names declared in pyproject.toml dependencies."""
+    project = pyproject.get("project", {})
+    if not isinstance(project, Mapping):
+        return set()
+    raw_deps = _collect_string_specs(project.get("dependencies"))
+    optional = project.get("optional-dependencies")
+    if isinstance(optional, Mapping):
+        for group in optional.values():
+            raw_deps.extend(_collect_string_specs(group))
+    names: set[str] = set()
+    for spec in raw_deps:
+        match = re.match(r"^[A-Za-z0-9_.-]+", spec.strip())
+        if match:
+            names.add(match.group(0).lower().replace("-", "_"))
+    return names
+
+
+def lockfile_and_dependency_check(base_dir: Path = Path(".")) -> list[str]:
+    """Verify pyproject.toml metadata and confirm all src imports are stdlib or declared."""
+    pyproject_path = base_dir / "pyproject.toml"
+    if not pyproject_path.is_file():
+        return [f"missing pyproject.toml at {pyproject_path}"]
+    try:
+        pyproject = tomllib.loads(pyproject_path.read_text(encoding="utf-8"))
+    except (OSError, tomllib.TOMLDecodeError) as exc:
+        return [f"invalid pyproject.toml: {exc}"]
+
+    errors: list[str] = []
+    project = pyproject.get("project")
+    if not isinstance(project, dict) or not project.get("name") or not project.get("version"):
+        errors.append("pyproject.toml: missing [project] name or version")
+    if "build-system" not in pyproject:
+        errors.append("pyproject.toml: missing [build-system] section")
+
+    declared = _declared_dependencies(pyproject)
+    stdlib = set(sys.stdlib_module_names)
+    allowed = stdlib | declared | FIRST_PARTY_ROOTS
+
+    src_dir = base_dir / "src"
+    if src_dir.is_dir():
+        for py_file in sorted(src_dir.rglob("*.py")):
+            tree = ast.parse(py_file.read_text(encoding="utf-8"))
+            for root in sorted(_extract_import_roots(tree)):
+                if root.lower().replace("-", "_") not in {name.lower() for name in allowed}:
+                    rel = py_file.relative_to(base_dir).as_posix()
+                    errors.append(f"{rel}: undeclared third-party import {root!r}")
+    return errors
+
+
+def module_boundary_check(base_dir: Path = Path(".")) -> list[str]:
+    """Enforce layered package import boundaries across projection and harness modules."""
+    violations: list[str] = []
+    projection_dir = base_dir / "src" / "mprovenAI" / "projection"
+    if projection_dir.is_dir():
+        for py_file in sorted(projection_dir.rglob("*.py")):
+            tree = ast.parse(py_file.read_text(encoding="utf-8"))
+            for module in sorted(_extract_full_imports(tree)):
+                if (
+                    module.startswith("mprovenAI.harness")
+                    or module.split(".")[0] in {"harness", "skills", "adapters"}
+                    or module.startswith("mprovenAI.adapters")
+                ):
+                    rel = py_file.relative_to(base_dir).as_posix()
+                    violations.append(f"{rel}: forbidden projection import {module!r}")
+
+    harness_dir = base_dir / "src" / "mprovenAI" / "harness"
+    if harness_dir.is_dir():
+        for py_file in sorted(harness_dir.rglob("*.py")):
+            tree = ast.parse(py_file.read_text(encoding="utf-8"))
+            for module in sorted(_extract_full_imports(tree)):
+                if module.split(".")[0] == "adapters" or module.startswith("mprovenAI.adapters"):
+                    rel = py_file.relative_to(base_dir).as_posix()
+                    violations.append(f"{rel}: forbidden adapter import in core {module!r}")
+    return violations
+
+
+def _function_complexity(node: ast.FunctionDef | ast.AsyncFunctionDef) -> int:
+    """Compute standard McCabe cyclomatic complexity for one function AST node."""
+    complexity = 1
+    branch_types = (
+        ast.If,
+        ast.For,
+        ast.AsyncFor,
+        ast.While,
+        ast.ExceptHandler,
+        ast.IfExp,
+        ast.match_case,
+    )
+    for child in ast.walk(node):
+        if isinstance(child, branch_types):
+            complexity += 1
+        elif isinstance(child, ast.comprehension):
+            complexity += 1 + len(child.ifs)
+    return complexity
+
+
+def complexity_cap_check(
+    paths: Sequence[Path],
+    *,
+    max_complexity: int = 10,
+) -> list[str]:
+    """Return functions whose McCabe cyclomatic complexity exceeds ``max_complexity``."""
+    violations: list[str] = []
+    for py_file in paths:
+        if not py_file.is_file() or py_file.suffix != ".py":
+            continue
+        tree = ast.parse(py_file.read_text(encoding="utf-8"))
+        for node in ast.walk(tree):
+            if isinstance(node, ast.FunctionDef | ast.AsyncFunctionDef):
+                score = _function_complexity(node)
+                if score > max_complexity:
+                    violations.append(
+                        f"{py_file.as_posix()}:{node.lineno} {node.name} "
+                        f"complexity={score} > {max_complexity}"
+                    )
+    return violations
+
+
+def _is_unsafe_call(node: ast.Call) -> str | None:
+    """Return an issue label if an AST Call node uses an unsafe execution primitive."""
+    if isinstance(node.func, ast.Name) and node.func.id in UNSAFE_CALL_NAMES:
+        return f"unsafe call {node.func.id}()"
+    if isinstance(node.func, ast.Attribute) and isinstance(node.func.value, ast.Name):
+        pair = (node.func.value.id, node.func.attr)
+        if pair in UNSAFE_ATTR_CALLS:
+            return f"unsafe call {pair[0]}.{pair[1]}()"
+        if pair == ("yaml", "load") and not any(kw.arg == "Loader" for kw in node.keywords):
+            return "unsafe yaml.load() without explicit safe Loader"
+        if pair[0] == "subprocess":
+            for kw in node.keywords:
+                if (
+                    kw.arg == "shell"
+                    and isinstance(kw.value, ast.Constant)
+                    and kw.value.value is True
+                ):
+                    return f"unsafe subprocess.{pair[1]}(shell=True)"
+    return None
+
+
+def static_security_scan(paths: Sequence[Path]) -> list[str]:
+    """Inspect Python ASTs for unsafe dynamic execution, deserialization, or shell calls."""
+    findings: list[str] = []
+    for py_file in paths:
+        if not py_file.is_file() or py_file.suffix != ".py":
+            continue
+        tree = ast.parse(py_file.read_text(encoding="utf-8"))
+        for node in ast.walk(tree):
+            if isinstance(node, ast.Call):
+                issue = _is_unsafe_call(node)
+                if issue is not None:
+                    findings.append(f"{py_file.as_posix()}:{node.lineno} {issue}")
+    return findings
+
+
+def validate_adr_file(adr_path: Path) -> list[str]:
+    """Validate one ADR markdown file for naming, status metadata, and required sections."""
+    errors: list[str] = []
+    if not ADR_FILENAME_PATTERN.fullmatch(adr_path.name):
+        errors.append(f"{adr_path.name}: filename must match NNNN-slug.md")
+    text = adr_path.read_text(encoding="utf-8")
+    status_match = re.search(r"^- Status:\s*([A-Za-z]+)", text, re.MULTILINE)
+    if not status_match or status_match.group(1).lower() not in VALID_ADR_STATUSES:
+        errors.append(f"{adr_path.name}: missing valid '- Status:' metadata")
+    for section in REQUIRED_ADR_SECTIONS:
+        if section not in text:
+            errors.append(f"{adr_path.name}: missing required section '{section}'")
+    return errors
+
+
+def adr_presence_check(payload: Mapping[str, Any]) -> bool:
+    """Return True (hit) when all three ADR trigger criteria hold without an ``adr_ref``."""
+    criteria = ("hard_to_reverse", "surprising_behavior", "real_tradeoff")
+    triggered = all(bool(payload.get(key)) for key in criteria)
+    adr_ref = payload.get("adr_ref")
+    has_ref = isinstance(adr_ref, str) and bool(adr_ref.strip())
+    return triggered and not has_ref

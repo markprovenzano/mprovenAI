@@ -3,6 +3,7 @@
     {
       "router_id": "deterministic_rule_router",
       "router_type": "deterministic_rule",
+      "adapter_type": "builtin_python",
       "confidence_threshold": 1.0,
       "default_fallback_target": "init_handler",
       "tie_breaker_rule": "first_catalog_order",
@@ -12,6 +13,16 @@
         "artifacts",
         "attempt_counts"
       ],
+      "max_parallel_targets": 1,
+      "budget_cap_usd": 0.0,
+      "context_tier_routing": false,
+      "rl_policy": {
+        "enabled": false,
+        "algorithm": "none",
+        "exploration_epsilon": 0.0,
+        "reward_metric": "gate_pass_rate",
+        "update_cadence_steps": 100
+      },
       "log_routing_rationale": true,
       "cache_routing_decision": true,
       "optional": false,
@@ -21,6 +32,7 @@
     {
       "router_id": "litellm",
       "router_type": "coordination_proxy",
+      "adapter_type": "litellm_proxy",
       "confidence_threshold": 0.85,
       "default_fallback_target": "local_gpu_default",
       "tie_breaker_rule": "lowest_cost",
@@ -29,6 +41,16 @@
         "artifacts",
         "attempt_counts"
       ],
+      "max_parallel_targets": 2,
+      "budget_cap_usd": 5.0,
+      "context_tier_routing": true,
+      "rl_policy": {
+        "enabled": false,
+        "algorithm": "ucb1",
+        "exploration_epsilon": 0.0,
+        "reward_metric": "quality_per_dollar",
+        "update_cadence_steps": 50
+      },
       "log_routing_rationale": true,
       "cache_routing_decision": true,
       "optional": true,
@@ -38,6 +60,7 @@
     {
       "router_id": "langgraph",
       "router_type": "graph_orchestrator",
+      "adapter_type": "langgraph_runtime",
       "confidence_threshold": 0.9,
       "default_fallback_target": "deterministic_rule_router",
       "tie_breaker_rule": "first_catalog_order",
@@ -47,6 +70,16 @@
         "artifacts",
         "attempt_counts"
       ],
+      "max_parallel_targets": 2,
+      "budget_cap_usd": 5.0,
+      "context_tier_routing": true,
+      "rl_policy": {
+        "enabled": false,
+        "algorithm": "none",
+        "exploration_epsilon": 0.0,
+        "reward_metric": "completion_rate",
+        "update_cadence_steps": 100
+      },
       "log_routing_rationale": true,
       "cache_routing_decision": false,
       "optional": true,
@@ -56,6 +89,7 @@
     {
       "router_id": "crewai",
       "router_type": "crew_coordinator",
+      "adapter_type": "crewai_runtime",
       "confidence_threshold": 0.85,
       "default_fallback_target": "deterministic_rule_router",
       "tie_breaker_rule": "highest_reliability",
@@ -64,6 +98,16 @@
         "open_questions",
         "artifacts"
       ],
+      "max_parallel_targets": 4,
+      "budget_cap_usd": 10.0,
+      "context_tier_routing": false,
+      "rl_policy": {
+        "enabled": false,
+        "algorithm": "none",
+        "exploration_epsilon": 0.0,
+        "reward_metric": "completion_rate",
+        "update_cadence_steps": 100
+      },
       "log_routing_rationale": true,
       "cache_routing_decision": false,
       "optional": true,
@@ -73,6 +117,7 @@
     {
       "router_id": "council_reducer",
       "router_type": "council_reducer",
+      "adapter_type": "council_reducer",
       "confidence_threshold": 0.95,
       "default_fallback_target": "escalate_human",
       "tie_breaker_rule": "escalate_human",
@@ -82,11 +127,49 @@
         "artifacts",
         "attempt_counts"
       ],
+      "max_parallel_targets": 5,
+      "budget_cap_usd": 15.0,
+      "context_tier_routing": true,
+      "rl_policy": {
+        "enabled": false,
+        "algorithm": "thompson_sampling",
+        "exploration_epsilon": 0.0,
+        "reward_metric": "consensus_accuracy",
+        "update_cadence_steps": 50
+      },
       "log_routing_rationale": true,
       "cache_routing_decision": false,
       "optional": true,
       "status": "planned",
       "description": "Planned multi-model Council reducer running one projected context across multiple models and surfacing disagreement deterministically."
+    },
+    {
+      "router_id": "contextual_bandit_router",
+      "router_type": "contextual_bandit",
+      "adapter_type": "rl_bandit",
+      "confidence_threshold": 0.9,
+      "default_fallback_target": "deterministic_rule_router",
+      "tie_breaker_rule": "highest_reliability",
+      "visible_fields": [
+        "phase",
+        "artifacts",
+        "attempt_counts"
+      ],
+      "max_parallel_targets": 1,
+      "budget_cap_usd": 5.0,
+      "context_tier_routing": true,
+      "rl_policy": {
+        "enabled": false,
+        "algorithm": "linucb",
+        "exploration_epsilon": 0.05,
+        "reward_metric": "net_gate_pass_reward",
+        "update_cadence_steps": 25
+      },
+      "log_routing_rationale": true,
+      "cache_routing_decision": false,
+      "optional": true,
+      "status": "planned",
+      "description": "Planned hardened contextual-bandit router tuning model and stage selection from verified trajectory rewards within deterministic safety bounds."
     }
   ]
 }

@@ -1,0 +1,26 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Templates Catalog Schema",
+  "description": "Strict catalog schema listing repository planning, execution, review, and operations templates.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["templates"],
+  "properties": {
+    "templates": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["id", "path", "category", "status", "milestone"],
+        "properties": {
+          "id": { "type": "string", "minLength": 1 },
+          "path": { "type": "string", "minLength": 1 },
+          "category": { "type": "string", "enum": ["planning", "execution", "review", "operations"] },
+          "status": { "type": "string", "enum": ["active", "planned"] },
+          "milestone": { "type": "integer", "minimum": 0 },
+          "description": { "type": "string", "minLength": 1 }
+        }
+      }
+    }
+  }
+}

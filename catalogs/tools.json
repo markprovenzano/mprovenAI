@@ -3,14 +3,12 @@
     {
       "tool_id": "ruff",
       "category": "lint",
+      "adapter_type": "cli",
       "mcp_server": null,
       "input_schema": {
         "type": "object",
         "properties": {
-          "paths": {
-            "type": "array",
-            "items": { "type": "string" }
-          },
+          "paths": { "type": "array", "items": { "type": "string" } },
           "fix": { "type": "boolean" }
         }
       },
@@ -26,30 +24,24 @@
       "reversible": true,
       "requires_confirmation": false,
       "timeout_ms": 30000,
-      "retry_policy": {
-        "max_retries": 0,
-        "backoff_strategy": "none",
-        "base_delay_ms": 0
-      },
+      "retry_policy": { "max_retries": 0, "backoff_strategy": "none", "base_delay_ms": 0 },
       "cacheable": true,
-      "rate_limit": {
-        "requests_per_minute": 0,
-        "burst_limit": 0
-      },
+      "supports_offline": true,
+      "license": "MIT",
+      "install_hint": "pip install ruff",
+      "rate_limit": { "requests_per_minute": 0, "burst_limit": 0 },
       "status": "active",
       "description": "Fast Python linter and formatter enforcing style, import sorting, and complexity limits."
     },
     {
       "tool_id": "mypy",
       "category": "type_check",
+      "adapter_type": "cli",
       "mcp_server": null,
       "input_schema": {
         "type": "object",
         "properties": {
-          "paths": {
-            "type": "array",
-            "items": { "type": "string" }
-          }
+          "paths": { "type": "array", "items": { "type": "string" } }
         }
       },
       "output_schema": {
@@ -64,30 +56,24 @@
       "reversible": true,
       "requires_confirmation": false,
       "timeout_ms": 60000,
-      "retry_policy": {
-        "max_retries": 0,
-        "backoff_strategy": "none",
-        "base_delay_ms": 0
-      },
+      "retry_policy": { "max_retries": 0, "backoff_strategy": "none", "base_delay_ms": 0 },
       "cacheable": true,
-      "rate_limit": {
-        "requests_per_minute": 0,
-        "burst_limit": 0
-      },
+      "supports_offline": true,
+      "license": "MIT",
+      "install_hint": "pip install mypy",
+      "rate_limit": { "requests_per_minute": 0, "burst_limit": 0 },
       "status": "active",
       "description": "Static type checker verifying Python type annotations across repository modules."
     },
     {
       "tool_id": "vulture",
       "category": "dead_code",
+      "adapter_type": "cli",
       "mcp_server": null,
       "input_schema": {
         "type": "object",
         "properties": {
-          "paths": {
-            "type": "array",
-            "items": { "type": "string" }
-          },
+          "paths": { "type": "array", "items": { "type": "string" } },
           "min_confidence": { "type": "integer" }
         }
       },
@@ -103,28 +89,23 @@
       "reversible": true,
       "requires_confirmation": false,
       "timeout_ms": 30000,
-      "retry_policy": {
-        "max_retries": 0,
-        "backoff_strategy": "none",
-        "base_delay_ms": 0
-      },
+      "retry_policy": { "max_retries": 0, "backoff_strategy": "none", "base_delay_ms": 0 },
       "cacheable": true,
-      "rate_limit": {
-        "requests_per_minute": 0,
-        "burst_limit": 0
-      },
+      "supports_offline": true,
+      "license": "MIT",
+      "install_hint": "pip install vulture",
+      "rate_limit": { "requests_per_minute": 0, "burst_limit": 0 },
       "status": "active",
       "description": "Static analyzer detecting unused functions, variables, imports, and dead code."
     },
     {
       "tool_id": "deptry",
       "category": "dependencies",
+      "adapter_type": "cli",
       "mcp_server": null,
       "input_schema": {
         "type": "object",
-        "properties": {
-          "root_path": { "type": "string" }
-        }
+        "properties": { "root_path": { "type": "string" } }
       },
       "output_schema": {
         "type": "object",
@@ -138,22 +119,19 @@
       "reversible": true,
       "requires_confirmation": false,
       "timeout_ms": 30000,
-      "retry_policy": {
-        "max_retries": 0,
-        "backoff_strategy": "none",
-        "base_delay_ms": 0
-      },
+      "retry_policy": { "max_retries": 0, "backoff_strategy": "none", "base_delay_ms": 0 },
       "cacheable": true,
-      "rate_limit": {
-        "requests_per_minute": 0,
-        "burst_limit": 0
-      },
+      "supports_offline": true,
+      "license": "MIT",
+      "install_hint": "pip install deptry",
+      "rate_limit": { "requests_per_minute": 0, "burst_limit": 0 },
       "status": "active",
       "description": "Dependency hygiene checker detecting unused, missing, or transitive Python dependencies."
     },
     {
       "tool_id": "pre-commit",
       "category": "hooks",
+      "adapter_type": "cli",
       "mcp_server": null,
       "input_schema": {
         "type": "object",
@@ -174,640 +152,19 @@
       "reversible": true,
       "requires_confirmation": false,
       "timeout_ms": 120000,
-      "retry_policy": {
-        "max_retries": 0,
-        "backoff_strategy": "none",
-        "base_delay_ms": 0
-      },
+      "retry_policy": { "max_retries": 0, "backoff_strategy": "none", "base_delay_ms": 0 },
       "cacheable": false,
-      "rate_limit": {
-        "requests_per_minute": 0,
-        "burst_limit": 0
-      },
+      "supports_offline": true,
+      "license": "MIT",
+      "install_hint": "pip install pre-commit",
+      "rate_limit": { "requests_per_minute": 0, "burst_limit": 0 },
       "status": "active",
-      "description": "Local and CI hook orchestrator running formatting, linting, type, and hygiene hooks."
-    },
-    {
-      "tool_id": "pyright",
-      "category": "type_check",
-      "mcp_server": null,
-      "input_schema": {
-        "type": "object",
-        "properties": {
-          "paths": {
-            "type": "array",
-            "items": { "type": "string" }
-          }
-        }
-      },
-      "output_schema": {
-        "type": "object",
-        "properties": {
-          "exit_code": { "type": "integer" },
-          "diagnostics": { "type": "array" }
-        }
-      },
-      "return_truncation_limit": 8192,
-      "mutability": "read_only",
-      "reversible": true,
-      "requires_confirmation": false,
-      "timeout_ms": 60000,
-      "retry_policy": {
-        "max_retries": 0,
-        "backoff_strategy": "none",
-        "base_delay_ms": 0
-      },
-      "cacheable": true,
-      "rate_limit": {
-        "requests_per_minute": 0,
-        "burst_limit": 0
-      },
-      "status": "planned",
-      "description": "Strict static type checker enforcing complete Python type coverage."
-    },
-    {
-      "tool_id": "pydantic",
-      "category": "contracts",
-      "mcp_server": null,
-      "input_schema": {
-        "type": "object",
-        "properties": {
-          "model_name": { "type": "string" },
-          "payload": { "type": "object" }
-        }
-      },
-      "output_schema": {
-        "type": "object",
-        "properties": {
-          "valid": { "type": "boolean" },
-          "validated_data": { "type": "object" }
-        }
-      },
-      "return_truncation_limit": 8192,
-      "mutability": "read_only",
-      "reversible": true,
-      "requires_confirmation": false,
-      "timeout_ms": 10000,
-      "retry_policy": {
-        "max_retries": 0,
-        "backoff_strategy": "none",
-        "base_delay_ms": 0
-      },
-      "cacheable": true,
-      "rate_limit": {
-        "requests_per_minute": 0,
-        "burst_limit": 0
-      },
-      "status": "planned",
-      "description": "Typed runtime validation models for structured handoffs and boundary contracts."
-    },
-    {
-      "tool_id": "instructor",
-      "category": "contracts",
-      "mcp_server": null,
-      "input_schema": {
-        "type": "object",
-        "properties": {
-          "response_model": { "type": "string" },
-          "prompt": { "type": "string" }
-        }
-      },
-      "output_schema": {
-        "type": "object",
-        "properties": {
-          "structured_output": { "type": "object" }
-        }
-      },
-      "return_truncation_limit": 8192,
-      "mutability": "read_only",
-      "reversible": true,
-      "requires_confirmation": false,
-      "timeout_ms": 30000,
-      "retry_policy": {
-        "max_retries": 2,
-        "backoff_strategy": "exponential",
-        "base_delay_ms": 500
-      },
-      "cacheable": false,
-      "rate_limit": {
-        "requests_per_minute": 60,
-        "burst_limit": 10
-      },
-      "status": "planned",
-      "description": "Structured output wrapper enforcing validated typed responses from model calls."
-    },
-    {
-      "tool_id": "guardrails-ai",
-      "category": "evaluation",
-      "mcp_server": null,
-      "input_schema": {
-        "type": "object",
-        "properties": {
-          "payload": { "type": "string" },
-          "validators": {
-            "type": "array",
-            "items": { "type": "string" }
-          }
-        }
-      },
-      "output_schema": {
-        "type": "object",
-        "properties": {
-          "passed": { "type": "boolean" },
-          "findings": { "type": "array" }
-        }
-      },
-      "return_truncation_limit": 8192,
-      "mutability": "read_only",
-      "reversible": true,
-      "requires_confirmation": false,
-      "timeout_ms": 30000,
-      "retry_policy": {
-        "max_retries": 1,
-        "backoff_strategy": "fixed",
-        "base_delay_ms": 500
-      },
-      "cacheable": true,
-      "rate_limit": {
-        "requests_per_minute": 60,
-        "burst_limit": 10
-      },
-      "status": "planned",
-      "description": "Semantic policy and PII validation checks for model inputs and outputs."
-    },
-    {
-      "tool_id": "deepeval",
-      "category": "evaluation",
-      "mcp_server": null,
-      "input_schema": {
-        "type": "object",
-        "properties": {
-          "test_cases": { "type": "array" },
-          "metrics": {
-            "type": "array",
-            "items": { "type": "string" }
-          }
-        }
-      },
-      "output_schema": {
-        "type": "object",
-        "properties": {
-          "scores": { "type": "object" },
-          "passed": { "type": "boolean" }
-        }
-      },
-      "return_truncation_limit": 8192,
-      "mutability": "read_only",
-      "reversible": true,
-      "requires_confirmation": false,
-      "timeout_ms": 60000,
-      "retry_policy": {
-        "max_retries": 1,
-        "backoff_strategy": "exponential",
-        "base_delay_ms": 1000
-      },
-      "cacheable": true,
-      "rate_limit": {
-        "requests_per_minute": 30,
-        "burst_limit": 5
-      },
-      "status": "planned",
-      "description": "Automated evaluation suite for faithfulness and hallucination scoring."
-    },
-    {
-      "tool_id": "ragas",
-      "category": "evaluation",
-      "mcp_server": null,
-      "input_schema": {
-        "type": "object",
-        "properties": {
-          "dataset": { "type": "array" }
-        }
-      },
-      "output_schema": {
-        "type": "object",
-        "properties": {
-          "faithfulness": { "type": "number" },
-          "relevance": { "type": "number" }
-        }
-      },
-      "return_truncation_limit": 8192,
-      "mutability": "read_only",
-      "reversible": true,
-      "requires_confirmation": false,
-      "timeout_ms": 60000,
-      "retry_policy": {
-        "max_retries": 1,
-        "backoff_strategy": "exponential",
-        "base_delay_ms": 1000
-      },
-      "cacheable": true,
-      "rate_limit": {
-        "requests_per_minute": 30,
-        "burst_limit": 5
-      },
-      "status": "planned",
-      "description": "Retrieval faithfulness and groundedness evaluation metrics."
-    },
-    {
-      "tool_id": "langfuse",
-      "category": "tracing",
-      "mcp_server": null,
-      "input_schema": {
-        "type": "object",
-        "properties": {
-          "trace_id": { "type": "string" },
-          "spans": { "type": "array" }
-        }
-      },
-      "output_schema": {
-        "type": "object",
-        "properties": {
-          "ingested": { "type": "boolean" }
-        }
-      },
-      "return_truncation_limit": 4096,
-      "mutability": "write",
-      "reversible": false,
-      "requires_confirmation": false,
-      "timeout_ms": 15000,
-      "retry_policy": {
-        "max_retries": 3,
-        "backoff_strategy": "exponential",
-        "base_delay_ms": 500
-      },
-      "cacheable": false,
-      "rate_limit": {
-        "requests_per_minute": 120,
-        "burst_limit": 20
-      },
-      "status": "planned",
-      "description": "Self-hostable LLM trace, cost, and prompt observability platform."
-    },
-    {
-      "tool_id": "arize-phoenix",
-      "category": "tracing",
-      "mcp_server": null,
-      "input_schema": {
-        "type": "object",
-        "properties": {
-          "trace_id": { "type": "string" },
-          "spans": { "type": "array" }
-        }
-      },
-      "output_schema": {
-        "type": "object",
-        "properties": {
-          "ingested": { "type": "boolean" }
-        }
-      },
-      "return_truncation_limit": 4096,
-      "mutability": "write",
-      "reversible": false,
-      "requires_confirmation": false,
-      "timeout_ms": 15000,
-      "retry_policy": {
-        "max_retries": 3,
-        "backoff_strategy": "exponential",
-        "base_delay_ms": 500
-      },
-      "cacheable": false,
-      "rate_limit": {
-        "requests_per_minute": 120,
-        "burst_limit": 20
-      },
-      "status": "planned",
-      "description": "Self-hostable open-source tracing and evaluation observability backend."
-    },
-    {
-      "tool_id": "opentelemetry",
-      "category": "tracing",
-      "mcp_server": null,
-      "input_schema": {
-        "type": "object",
-        "properties": {
-          "span_name": { "type": "string" },
-          "attributes": { "type": "object" }
-        }
-      },
-      "output_schema": {
-        "type": "object",
-        "properties": {
-          "exported": { "type": "boolean" }
-        }
-      },
-      "return_truncation_limit": 4096,
-      "mutability": "write",
-      "reversible": false,
-      "requires_confirmation": false,
-      "timeout_ms": 10000,
-      "retry_policy": {
-        "max_retries": 3,
-        "backoff_strategy": "exponential",
-        "base_delay_ms": 250
-      },
-      "cacheable": false,
-      "rate_limit": {
-        "requests_per_minute": 300,
-        "burst_limit": 50
-      },
-      "status": "planned",
-      "description": "Vendor-neutral distributed tracing, metrics, and telemetry instrumentation."
-    },
-    {
-      "tool_id": "langgraph",
-      "category": "state",
-      "mcp_server": null,
-      "input_schema": {
-        "type": "object",
-        "properties": {
-          "graph_id": { "type": "string" },
-          "state": { "type": "object" }
-        }
-      },
-      "output_schema": {
-        "type": "object",
-        "properties": {
-          "next_state": { "type": "object" }
-        }
-      },
-      "return_truncation_limit": 8192,
-      "mutability": "write",
-      "reversible": true,
-      "requires_confirmation": false,
-      "timeout_ms": 60000,
-      "retry_policy": {
-        "max_retries": 1,
-        "backoff_strategy": "fixed",
-        "base_delay_ms": 500
-      },
-      "cacheable": false,
-      "rate_limit": {
-        "requests_per_minute": 60,
-        "burst_limit": 10
-      },
-      "status": "planned",
-      "description": "Optional graph-based state machine coordination layer."
-    },
-    {
-      "tool_id": "tenacity",
-      "category": "retry",
-      "mcp_server": null,
-      "input_schema": {
-        "type": "object",
-        "properties": {
-          "max_attempts": { "type": "integer" },
-          "wait_seconds": { "type": "number" }
-        }
-      },
-      "output_schema": {
-        "type": "object",
-        "properties": {
-          "attempts": { "type": "integer" },
-          "succeeded": { "type": "boolean" }
-        }
-      },
-      "return_truncation_limit": 4096,
-      "mutability": "read_only",
-      "reversible": true,
-      "requires_confirmation": false,
-      "timeout_ms": 30000,
-      "retry_policy": {
-        "max_retries": 3,
-        "backoff_strategy": "exponential",
-        "base_delay_ms": 500
-      },
-      "cacheable": false,
-      "rate_limit": {
-        "requests_per_minute": 0,
-        "burst_limit": 0
-      },
-      "status": "planned",
-      "description": "Deterministic retry and backoff execution helper for transient operations."
-    },
-    {
-      "tool_id": "litellm",
-      "category": "routing",
-      "mcp_server": null,
-      "input_schema": {
-        "type": "object",
-        "properties": {
-          "model_id": { "type": "string" },
-          "prompt": { "type": "string" }
-        }
-      },
-      "output_schema": {
-        "type": "object",
-        "properties": {
-          "response": { "type": "string" },
-          "usage": { "type": "object" }
-        }
-      },
-      "return_truncation_limit": 16384,
-      "mutability": "read_only",
-      "reversible": true,
-      "requires_confirmation": false,
-      "timeout_ms": 60000,
-      "retry_policy": {
-        "max_retries": 2,
-        "backoff_strategy": "exponential",
-        "base_delay_ms": 1000
-      },
-      "cacheable": false,
-      "rate_limit": {
-        "requests_per_minute": 60,
-        "burst_limit": 10
-      },
-      "status": "planned",
-      "description": "Optional provider-agnostic model routing, fallback, and usage tracking layer."
-    },
-    {
-      "tool_id": "crewai",
-      "category": "orchestration",
-      "mcp_server": null,
-      "input_schema": {
-        "type": "object",
-        "properties": {
-          "crew_id": { "type": "string" },
-          "inputs": { "type": "object" }
-        }
-      },
-      "output_schema": {
-        "type": "object",
-        "properties": {
-          "result": { "type": "object" }
-        }
-      },
-      "return_truncation_limit": 16384,
-      "mutability": "write",
-      "reversible": false,
-      "requires_confirmation": true,
-      "timeout_ms": 120000,
-      "retry_policy": {
-        "max_retries": 1,
-        "backoff_strategy": "fixed",
-        "base_delay_ms": 1000
-      },
-      "cacheable": false,
-      "rate_limit": {
-        "requests_per_minute": 30,
-        "burst_limit": 5
-      },
-      "status": "planned",
-      "description": "Optional multi-agent orchestration adapter selectable from catalogs."
-    },
-    {
-      "tool_id": "import-linter",
-      "category": "module_boundary",
-      "mcp_server": null,
-      "input_schema": {
-        "type": "object",
-        "properties": {
-          "config_path": { "type": "string" }
-        }
-      },
-      "output_schema": {
-        "type": "object",
-        "properties": {
-          "exit_code": { "type": "integer" },
-          "violations": { "type": "array" }
-        }
-      },
-      "return_truncation_limit": 8192,
-      "mutability": "read_only",
-      "reversible": true,
-      "requires_confirmation": false,
-      "timeout_ms": 30000,
-      "retry_policy": {
-        "max_retries": 0,
-        "backoff_strategy": "none",
-        "base_delay_ms": 0
-      },
-      "cacheable": true,
-      "rate_limit": {
-        "requests_per_minute": 0,
-        "burst_limit": 0
-      },
-      "status": "planned",
-      "description": "Architectural contract checker verifying Python package import boundaries."
-    },
-    {
-      "tool_id": "tach",
-      "category": "module_boundary",
-      "mcp_server": null,
-      "input_schema": {
-        "type": "object",
-        "properties": {
-          "paths": {
-            "type": "array",
-            "items": { "type": "string" }
-          }
-        }
-      },
-      "output_schema": {
-        "type": "object",
-        "properties": {
-          "exit_code": { "type": "integer" },
-          "violations": { "type": "array" }
-        }
-      },
-      "return_truncation_limit": 8192,
-      "mutability": "read_only",
-      "reversible": true,
-      "requires_confirmation": false,
-      "timeout_ms": 30000,
-      "retry_policy": {
-        "max_retries": 0,
-        "backoff_strategy": "none",
-        "base_delay_ms": 0
-      },
-      "cacheable": true,
-      "rate_limit": {
-        "requests_per_minute": 0,
-        "burst_limit": 0
-      },
-      "status": "planned",
-      "description": "Fast module boundary enforcement tool for layered Python packages."
-    },
-    {
-      "tool_id": "radon",
-      "category": "complexity",
-      "mcp_server": null,
-      "input_schema": {
-        "type": "object",
-        "properties": {
-          "paths": {
-            "type": "array",
-            "items": { "type": "string" }
-          }
-        }
-      },
-      "output_schema": {
-        "type": "object",
-        "properties": {
-          "scores": { "type": "object" }
-        }
-      },
-      "return_truncation_limit": 8192,
-      "mutability": "read_only",
-      "reversible": true,
-      "requires_confirmation": false,
-      "timeout_ms": 30000,
-      "retry_policy": {
-        "max_retries": 0,
-        "backoff_strategy": "none",
-        "base_delay_ms": 0
-      },
-      "cacheable": true,
-      "rate_limit": {
-        "requests_per_minute": 0,
-        "burst_limit": 0
-      },
-      "status": "planned",
-      "description": "Code complexity analyzer reporting cyclomatic complexity and maintainability metrics."
-    },
-    {
-      "tool_id": "xenon",
-      "category": "complexity",
-      "mcp_server": null,
-      "input_schema": {
-        "type": "object",
-        "properties": {
-          "paths": {
-            "type": "array",
-            "items": { "type": "string" }
-          },
-          "max_absolute": { "type": "string" }
-        }
-      },
-      "output_schema": {
-        "type": "object",
-        "properties": {
-          "exit_code": { "type": "integer" },
-          "violations": { "type": "array" }
-        }
-      },
-      "return_truncation_limit": 8192,
-      "mutability": "read_only",
-      "reversible": true,
-      "requires_confirmation": false,
-      "timeout_ms": 30000,
-      "retry_policy": {
-        "max_retries": 0,
-        "backoff_strategy": "none",
-        "base_delay_ms": 0
-      },
-      "cacheable": true,
-      "rate_limit": {
-        "requests_per_minute": 0,
-        "burst_limit": 0
-      },
-      "status": "planned",
-      "description": "Threshold-based complexity monitor enforcing upper bounds on code complexity."
+      "description": "Local and CI hook orchestrator running formatting, linting, type, hygiene, and deterministic gate hooks."
     },
     {
       "tool_id": "gitleaks",
       "category": "secret_scanning",
+      "adapter_type": "github_action",
       "mcp_server": null,
       "input_schema": {
         "type": "object",
@@ -828,22 +185,52 @@
       "reversible": true,
       "requires_confirmation": false,
       "timeout_ms": 60000,
-      "retry_policy": {
-        "max_retries": 0,
-        "backoff_strategy": "none",
-        "base_delay_ms": 0
-      },
+      "retry_policy": { "max_retries": 0, "backoff_strategy": "none", "base_delay_ms": 0 },
       "cacheable": true,
-      "rate_limit": {
-        "requests_per_minute": 0,
-        "burst_limit": 0
+      "supports_offline": true,
+      "license": "MIT",
+      "install_hint": "gitleaks/gitleaks-action@v2",
+      "rate_limit": { "requests_per_minute": 0, "burst_limit": 0 },
+      "status": "active",
+      "description": "Active secret scanner detecting accidental credentials and tokens across tracked files and git history."
+    },
+    {
+      "tool_id": "coverage",
+      "category": "coverage",
+      "adapter_type": "cli",
+      "mcp_server": null,
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "source": { "type": "string" },
+          "fail_under": { "type": "number" }
+        }
       },
-      "status": "planned",
-      "description": "Secret scanner detecting accidental credentials and tokens across tracked files and git history."
+      "output_schema": {
+        "type": "object",
+        "properties": {
+          "exit_code": { "type": "integer" },
+          "coverage_percent": { "type": "number" }
+        }
+      },
+      "return_truncation_limit": 8192,
+      "mutability": "read_only",
+      "reversible": true,
+      "requires_confirmation": false,
+      "timeout_ms": 60000,
+      "retry_policy": { "max_retries": 0, "backoff_strategy": "none", "base_delay_ms": 0 },
+      "cacheable": false,
+      "supports_offline": true,
+      "license": "Apache-2.0",
+      "install_hint": "pip install coverage",
+      "rate_limit": { "requests_per_minute": 0, "burst_limit": 0 },
+      "status": "active",
+      "description": "Active Python branch and line coverage measurement tool enforcing minimum test coverage thresholds."
     },
     {
       "tool_id": "codecov",
       "category": "coverage",
+      "adapter_type": "github_action",
       "mcp_server": null,
       "input_schema": {
         "type": "object",
@@ -864,18 +251,734 @@
       "reversible": true,
       "requires_confirmation": false,
       "timeout_ms": 60000,
-      "retry_policy": {
-        "max_retries": 1,
-        "backoff_strategy": "fixed",
-        "base_delay_ms": 1000
-      },
+      "retry_policy": { "max_retries": 1, "backoff_strategy": "fixed", "base_delay_ms": 1000 },
       "cacheable": false,
-      "rate_limit": {
-        "requests_per_minute": 30,
-        "burst_limit": 5
+      "supports_offline": false,
+      "license": "Apache-2.0",
+      "install_hint": "codecov/codecov-action@v5",
+      "rate_limit": { "requests_per_minute": 30, "burst_limit": 5 },
+      "status": "active",
+      "description": "Active coverage reporting integration uploading deterministic XML coverage reports on pull requests."
+    },
+    {
+      "tool_id": "pyright",
+      "category": "type_check",
+      "adapter_type": "cli",
+      "mcp_server": null,
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "paths": { "type": "array", "items": { "type": "string" } }
+        }
       },
+      "output_schema": {
+        "type": "object",
+        "properties": {
+          "exit_code": { "type": "integer" },
+          "diagnostics": { "type": "array" }
+        }
+      },
+      "return_truncation_limit": 8192,
+      "mutability": "read_only",
+      "reversible": true,
+      "requires_confirmation": false,
+      "timeout_ms": 60000,
+      "retry_policy": { "max_retries": 0, "backoff_strategy": "none", "base_delay_ms": 0 },
+      "cacheable": true,
+      "supports_offline": true,
+      "license": "MIT",
+      "install_hint": "pip install pyright",
+      "rate_limit": { "requests_per_minute": 0, "burst_limit": 0 },
       "status": "planned",
-      "description": "Coverage reporting and threshold verification tool tracking test coverage across pull requests."
+      "description": "Strict static type checker enforcing complete Python type coverage."
+    },
+    {
+      "tool_id": "pydantic",
+      "category": "contracts",
+      "adapter_type": "python_library",
+      "mcp_server": null,
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "model_name": { "type": "string" },
+          "payload": { "type": "object" }
+        }
+      },
+      "output_schema": {
+        "type": "object",
+        "properties": {
+          "valid": { "type": "boolean" },
+          "validated_data": { "type": "object" }
+        }
+      },
+      "return_truncation_limit": 8192,
+      "mutability": "read_only",
+      "reversible": true,
+      "requires_confirmation": false,
+      "timeout_ms": 10000,
+      "retry_policy": { "max_retries": 0, "backoff_strategy": "none", "base_delay_ms": 0 },
+      "cacheable": true,
+      "supports_offline": true,
+      "license": "MIT",
+      "install_hint": "pip install pydantic",
+      "rate_limit": { "requests_per_minute": 0, "burst_limit": 0 },
+      "status": "planned",
+      "description": "Typed runtime validation models for structured handoffs and boundary contracts."
+    },
+    {
+      "tool_id": "instructor",
+      "category": "contracts",
+      "adapter_type": "python_library",
+      "mcp_server": null,
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "response_model": { "type": "string" },
+          "prompt": { "type": "string" }
+        }
+      },
+      "output_schema": {
+        "type": "object",
+        "properties": { "structured_output": { "type": "object" } }
+      },
+      "return_truncation_limit": 8192,
+      "mutability": "read_only",
+      "reversible": true,
+      "requires_confirmation": false,
+      "timeout_ms": 30000,
+      "retry_policy": { "max_retries": 2, "backoff_strategy": "exponential", "base_delay_ms": 500 },
+      "cacheable": false,
+      "supports_offline": false,
+      "license": "MIT",
+      "install_hint": "pip install instructor",
+      "rate_limit": { "requests_per_minute": 60, "burst_limit": 10 },
+      "status": "planned",
+      "description": "Structured output wrapper enforcing validated typed responses from model calls."
+    },
+    {
+      "tool_id": "guardrails-ai",
+      "category": "evaluation",
+      "adapter_type": "python_library",
+      "mcp_server": null,
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "payload": { "type": "string" },
+          "validators": { "type": "array", "items": { "type": "string" } }
+        }
+      },
+      "output_schema": {
+        "type": "object",
+        "properties": {
+          "passed": { "type": "boolean" },
+          "findings": { "type": "array" }
+        }
+      },
+      "return_truncation_limit": 8192,
+      "mutability": "read_only",
+      "reversible": true,
+      "requires_confirmation": false,
+      "timeout_ms": 30000,
+      "retry_policy": { "max_retries": 1, "backoff_strategy": "fixed", "base_delay_ms": 500 },
+      "cacheable": true,
+      "supports_offline": true,
+      "license": "Apache-2.0",
+      "install_hint": "pip install guardrails-ai",
+      "rate_limit": { "requests_per_minute": 60, "burst_limit": 10 },
+      "status": "planned",
+      "description": "Semantic policy and PII validation checks for model inputs and outputs."
+    },
+    {
+      "tool_id": "deepeval",
+      "category": "evaluation",
+      "adapter_type": "python_library",
+      "mcp_server": null,
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "test_cases": { "type": "array" },
+          "metrics": { "type": "array", "items": { "type": "string" } }
+        }
+      },
+      "output_schema": {
+        "type": "object",
+        "properties": {
+          "scores": { "type": "object" },
+          "passed": { "type": "boolean" }
+        }
+      },
+      "return_truncation_limit": 8192,
+      "mutability": "read_only",
+      "reversible": true,
+      "requires_confirmation": false,
+      "timeout_ms": 60000,
+      "retry_policy": { "max_retries": 1, "backoff_strategy": "exponential", "base_delay_ms": 1000 },
+      "cacheable": true,
+      "supports_offline": false,
+      "license": "Apache-2.0",
+      "install_hint": "pip install deepeval",
+      "rate_limit": { "requests_per_minute": 30, "burst_limit": 5 },
+      "status": "planned",
+      "description": "Automated evaluation suite for faithfulness and hallucination scoring."
+    },
+    {
+      "tool_id": "ragas",
+      "category": "evaluation",
+      "adapter_type": "python_library",
+      "mcp_server": null,
+      "input_schema": {
+        "type": "object",
+        "properties": { "dataset": { "type": "array" } }
+      },
+      "output_schema": {
+        "type": "object",
+        "properties": {
+          "faithfulness": { "type": "number" },
+          "relevance": { "type": "number" }
+        }
+      },
+      "return_truncation_limit": 8192,
+      "mutability": "read_only",
+      "reversible": true,
+      "requires_confirmation": false,
+      "timeout_ms": 60000,
+      "retry_policy": { "max_retries": 1, "backoff_strategy": "exponential", "base_delay_ms": 1000 },
+      "cacheable": true,
+      "supports_offline": false,
+      "license": "Apache-2.0",
+      "install_hint": "pip install ragas",
+      "rate_limit": { "requests_per_minute": 30, "burst_limit": 5 },
+      "status": "planned",
+      "description": "Retrieval faithfulness and groundedness evaluation metrics."
+    },
+    {
+      "tool_id": "langfuse",
+      "category": "tracing",
+      "adapter_type": "http_api",
+      "mcp_server": null,
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "trace_id": { "type": "string" },
+          "spans": { "type": "array" }
+        }
+      },
+      "output_schema": {
+        "type": "object",
+        "properties": { "ingested": { "type": "boolean" } }
+      },
+      "return_truncation_limit": 4096,
+      "mutability": "write",
+      "reversible": false,
+      "requires_confirmation": false,
+      "timeout_ms": 15000,
+      "retry_policy": { "max_retries": 3, "backoff_strategy": "exponential", "base_delay_ms": 500 },
+      "cacheable": false,
+      "supports_offline": true,
+      "license": "MIT",
+      "install_hint": "pip install langfuse",
+      "rate_limit": { "requests_per_minute": 120, "burst_limit": 20 },
+      "status": "planned",
+      "description": "Self-hostable LLM trace, cost, and prompt observability platform."
+    },
+    {
+      "tool_id": "arize-phoenix",
+      "category": "tracing",
+      "adapter_type": "http_api",
+      "mcp_server": null,
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "trace_id": { "type": "string" },
+          "spans": { "type": "array" }
+        }
+      },
+      "output_schema": {
+        "type": "object",
+        "properties": { "ingested": { "type": "boolean" } }
+      },
+      "return_truncation_limit": 4096,
+      "mutability": "write",
+      "reversible": false,
+      "requires_confirmation": false,
+      "timeout_ms": 15000,
+      "retry_policy": { "max_retries": 3, "backoff_strategy": "exponential", "base_delay_ms": 500 },
+      "cacheable": false,
+      "supports_offline": true,
+      "license": "ELv2",
+      "install_hint": "pip install arize-phoenix",
+      "rate_limit": { "requests_per_minute": 120, "burst_limit": 20 },
+      "status": "planned",
+      "description": "Self-hostable open-source tracing and evaluation observability backend."
+    },
+    {
+      "tool_id": "opentelemetry",
+      "category": "tracing",
+      "adapter_type": "python_library",
+      "mcp_server": null,
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "span_name": { "type": "string" },
+          "attributes": { "type": "object" }
+        }
+      },
+      "output_schema": {
+        "type": "object",
+        "properties": { "exported": { "type": "boolean" } }
+      },
+      "return_truncation_limit": 4096,
+      "mutability": "write",
+      "reversible": false,
+      "requires_confirmation": false,
+      "timeout_ms": 10000,
+      "retry_policy": { "max_retries": 3, "backoff_strategy": "exponential", "base_delay_ms": 250 },
+      "cacheable": false,
+      "supports_offline": true,
+      "license": "Apache-2.0",
+      "install_hint": "pip install opentelemetry-sdk",
+      "rate_limit": { "requests_per_minute": 300, "burst_limit": 50 },
+      "status": "planned",
+      "description": "Vendor-neutral distributed tracing, metrics, and telemetry instrumentation."
+    },
+    {
+      "tool_id": "langgraph",
+      "category": "state",
+      "adapter_type": "python_library",
+      "mcp_server": null,
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "graph_id": { "type": "string" },
+          "state": { "type": "object" }
+        }
+      },
+      "output_schema": {
+        "type": "object",
+        "properties": { "next_state": { "type": "object" } }
+      },
+      "return_truncation_limit": 8192,
+      "mutability": "write",
+      "reversible": true,
+      "requires_confirmation": false,
+      "timeout_ms": 60000,
+      "retry_policy": { "max_retries": 1, "backoff_strategy": "fixed", "base_delay_ms": 500 },
+      "cacheable": false,
+      "supports_offline": true,
+      "license": "MIT",
+      "install_hint": "pip install langgraph",
+      "rate_limit": { "requests_per_minute": 60, "burst_limit": 10 },
+      "status": "planned",
+      "description": "Optional graph-based state machine coordination layer."
+    },
+    {
+      "tool_id": "tenacity",
+      "category": "retry",
+      "adapter_type": "python_library",
+      "mcp_server": null,
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "max_attempts": { "type": "integer" },
+          "wait_seconds": { "type": "number" }
+        }
+      },
+      "output_schema": {
+        "type": "object",
+        "properties": {
+          "attempts": { "type": "integer" },
+          "succeeded": { "type": "boolean" }
+        }
+      },
+      "return_truncation_limit": 4096,
+      "mutability": "read_only",
+      "reversible": true,
+      "requires_confirmation": false,
+      "timeout_ms": 30000,
+      "retry_policy": { "max_retries": 3, "backoff_strategy": "exponential", "base_delay_ms": 500 },
+      "cacheable": false,
+      "supports_offline": true,
+      "license": "Apache-2.0",
+      "install_hint": "pip install tenacity",
+      "rate_limit": { "requests_per_minute": 0, "burst_limit": 0 },
+      "status": "planned",
+      "description": "Deterministic retry and backoff execution helper for transient operations."
+    },
+    {
+      "tool_id": "litellm",
+      "category": "routing",
+      "adapter_type": "python_library",
+      "mcp_server": null,
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "model_id": { "type": "string" },
+          "prompt": { "type": "string" }
+        }
+      },
+      "output_schema": {
+        "type": "object",
+        "properties": {
+          "response": { "type": "string" },
+          "usage": { "type": "object" }
+        }
+      },
+      "return_truncation_limit": 16384,
+      "mutability": "read_only",
+      "reversible": true,
+      "requires_confirmation": false,
+      "timeout_ms": 60000,
+      "retry_policy": { "max_retries": 2, "backoff_strategy": "exponential", "base_delay_ms": 1000 },
+      "cacheable": false,
+      "supports_offline": true,
+      "license": "MIT",
+      "install_hint": "pip install litellm",
+      "rate_limit": { "requests_per_minute": 60, "burst_limit": 10 },
+      "status": "planned",
+      "description": "Optional provider-agnostic model routing, fallback, and usage tracking layer."
+    },
+    {
+      "tool_id": "crewai",
+      "category": "orchestration",
+      "adapter_type": "python_library",
+      "mcp_server": null,
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "crew_id": { "type": "string" },
+          "inputs": { "type": "object" }
+        }
+      },
+      "output_schema": {
+        "type": "object",
+        "properties": { "result": { "type": "object" } }
+      },
+      "return_truncation_limit": 16384,
+      "mutability": "write",
+      "reversible": false,
+      "requires_confirmation": true,
+      "timeout_ms": 120000,
+      "retry_policy": { "max_retries": 1, "backoff_strategy": "fixed", "base_delay_ms": 1000 },
+      "cacheable": false,
+      "supports_offline": false,
+      "license": "MIT",
+      "install_hint": "pip install crewai",
+      "rate_limit": { "requests_per_minute": 30, "burst_limit": 5 },
+      "status": "planned",
+      "description": "Optional multi-agent orchestration adapter selectable from catalogs."
+    },
+    {
+      "tool_id": "import-linter",
+      "category": "module_boundary",
+      "adapter_type": "cli",
+      "mcp_server": null,
+      "input_schema": {
+        "type": "object",
+        "properties": { "config_path": { "type": "string" } }
+      },
+      "output_schema": {
+        "type": "object",
+        "properties": {
+          "exit_code": { "type": "integer" },
+          "violations": { "type": "array" }
+        }
+      },
+      "return_truncation_limit": 8192,
+      "mutability": "read_only",
+      "reversible": true,
+      "requires_confirmation": false,
+      "timeout_ms": 30000,
+      "retry_policy": { "max_retries": 0, "backoff_strategy": "none", "base_delay_ms": 0 },
+      "cacheable": true,
+      "supports_offline": true,
+      "license": "BSD-2-Clause",
+      "install_hint": "pip install import-linter",
+      "rate_limit": { "requests_per_minute": 0, "burst_limit": 0 },
+      "status": "planned",
+      "description": "Architectural contract checker verifying Python package import boundaries."
+    },
+    {
+      "tool_id": "tach",
+      "category": "module_boundary",
+      "adapter_type": "cli",
+      "mcp_server": null,
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "paths": { "type": "array", "items": { "type": "string" } }
+        }
+      },
+      "output_schema": {
+        "type": "object",
+        "properties": {
+          "exit_code": { "type": "integer" },
+          "violations": { "type": "array" }
+        }
+      },
+      "return_truncation_limit": 8192,
+      "mutability": "read_only",
+      "reversible": true,
+      "requires_confirmation": false,
+      "timeout_ms": 30000,
+      "retry_policy": { "max_retries": 0, "backoff_strategy": "none", "base_delay_ms": 0 },
+      "cacheable": true,
+      "supports_offline": true,
+      "license": "MIT",
+      "install_hint": "pip install tach",
+      "rate_limit": { "requests_per_minute": 0, "burst_limit": 0 },
+      "status": "planned",
+      "description": "Fast module boundary enforcement tool for layered Python packages."
+    },
+    {
+      "tool_id": "radon",
+      "category": "complexity",
+      "adapter_type": "cli",
+      "mcp_server": null,
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "paths": { "type": "array", "items": { "type": "string" } }
+        }
+      },
+      "output_schema": {
+        "type": "object",
+        "properties": { "scores": { "type": "object" } }
+      },
+      "return_truncation_limit": 8192,
+      "mutability": "read_only",
+      "reversible": true,
+      "requires_confirmation": false,
+      "timeout_ms": 30000,
+      "retry_policy": { "max_retries": 0, "backoff_strategy": "none", "base_delay_ms": 0 },
+      "cacheable": true,
+      "supports_offline": true,
+      "license": "MIT",
+      "install_hint": "pip install radon",
+      "rate_limit": { "requests_per_minute": 0, "burst_limit": 0 },
+      "status": "planned",
+      "description": "Code complexity analyzer reporting cyclomatic complexity and maintainability metrics."
+    },
+    {
+      "tool_id": "xenon",
+      "category": "complexity",
+      "adapter_type": "cli",
+      "mcp_server": null,
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "paths": { "type": "array", "items": { "type": "string" } },
+          "max_absolute": { "type": "string" }
+        }
+      },
+      "output_schema": {
+        "type": "object",
+        "properties": {
+          "exit_code": { "type": "integer" },
+          "violations": { "type": "array" }
+        }
+      },
+      "return_truncation_limit": 8192,
+      "mutability": "read_only",
+      "reversible": true,
+      "requires_confirmation": false,
+      "timeout_ms": 30000,
+      "retry_policy": { "max_retries": 0, "backoff_strategy": "none", "base_delay_ms": 0 },
+      "cacheable": true,
+      "supports_offline": true,
+      "license": "MIT",
+      "install_hint": "pip install xenon",
+      "rate_limit": { "requests_per_minute": 0, "burst_limit": 0 },
+      "status": "planned",
+      "description": "Threshold-based complexity monitor enforcing upper bounds on code complexity."
+    },
+    {
+      "tool_id": "pip-audit",
+      "category": "vulnerability_scan",
+      "adapter_type": "cli",
+      "mcp_server": null,
+      "input_schema": {
+        "type": "object",
+        "properties": { "requirement_file": { "type": "string" } }
+      },
+      "output_schema": {
+        "type": "object",
+        "properties": {
+          "exit_code": { "type": "integer" },
+          "vulnerabilities": { "type": "array" }
+        }
+      },
+      "return_truncation_limit": 8192,
+      "mutability": "read_only",
+      "reversible": true,
+      "requires_confirmation": false,
+      "timeout_ms": 60000,
+      "retry_policy": { "max_retries": 1, "backoff_strategy": "fixed", "base_delay_ms": 1000 },
+      "cacheable": true,
+      "supports_offline": false,
+      "license": "Apache-2.0",
+      "install_hint": "pip install pip-audit",
+      "rate_limit": { "requests_per_minute": 30, "burst_limit": 5 },
+      "status": "planned",
+      "description": "Open-source Python dependency vulnerability scanner checking PyPI advisories."
+    },
+    {
+      "tool_id": "trivy",
+      "category": "container_iac_scan",
+      "adapter_type": "cli",
+      "mcp_server": null,
+      "input_schema": {
+        "type": "object",
+        "properties": { "target_path": { "type": "string" } }
+      },
+      "output_schema": {
+        "type": "object",
+        "properties": {
+          "exit_code": { "type": "integer" },
+          "misconfigurations": { "type": "array" }
+        }
+      },
+      "return_truncation_limit": 8192,
+      "mutability": "read_only",
+      "reversible": true,
+      "requires_confirmation": false,
+      "timeout_ms": 120000,
+      "retry_policy": { "max_retries": 0, "backoff_strategy": "none", "base_delay_ms": 0 },
+      "cacheable": true,
+      "supports_offline": true,
+      "license": "Apache-2.0",
+      "install_hint": "aquasecurity/trivy",
+      "rate_limit": { "requests_per_minute": 0, "burst_limit": 0 },
+      "status": "planned",
+      "description": "Open-source container image and IaC manifest vulnerability and misconfiguration scanner."
+    },
+    {
+      "tool_id": "keycloak",
+      "category": "identity_sso",
+      "adapter_type": "http_api",
+      "mcp_server": null,
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "realm": { "type": "string" },
+          "token": { "type": "string" }
+        }
+      },
+      "output_schema": {
+        "type": "object",
+        "properties": {
+          "subject": { "type": "string" },
+          "roles": { "type": "array", "items": { "type": "string" } }
+        }
+      },
+      "return_truncation_limit": 4096,
+      "mutability": "read_only",
+      "reversible": true,
+      "requires_confirmation": false,
+      "timeout_ms": 10000,
+      "retry_policy": { "max_retries": 2, "backoff_strategy": "exponential", "base_delay_ms": 250 },
+      "cacheable": true,
+      "supports_offline": true,
+      "license": "Apache-2.0",
+      "install_hint": "quay.io/keycloak/keycloak",
+      "rate_limit": { "requests_per_minute": 300, "burst_limit": 50 },
+      "status": "planned",
+      "description": "Open-source SSO/OIDC and RBAC/ABAC identity provider enforcing multi-tenant access isolation."
+    },
+    {
+      "tool_id": "docker-sandbox",
+      "category": "sandbox_isolation",
+      "adapter_type": "container",
+      "mcp_server": null,
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "image": { "type": "string" },
+          "network_mode": { "type": "string" }
+        }
+      },
+      "output_schema": {
+        "type": "object",
+        "properties": {
+          "exit_code": { "type": "integer" },
+          "stdout": { "type": "string" }
+        }
+      },
+      "return_truncation_limit": 16384,
+      "mutability": "write",
+      "reversible": true,
+      "requires_confirmation": false,
+      "timeout_ms": 120000,
+      "retry_policy": { "max_retries": 0, "backoff_strategy": "none", "base_delay_ms": 0 },
+      "cacheable": false,
+      "supports_offline": true,
+      "license": "Apache-2.0",
+      "install_hint": "docker / gvisor runtime",
+      "rate_limit": { "requests_per_minute": 30, "burst_limit": 5 },
+      "status": "planned",
+      "description": "Ephemeral container sandbox enforcing network egress and path-traversal isolation for untrusted code."
+    },
+    {
+      "tool_id": "temporal",
+      "category": "workflow_queue",
+      "adapter_type": "http_api",
+      "mcp_server": null,
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "workflow_id": { "type": "string" },
+          "task_queue": { "type": "string" }
+        }
+      },
+      "output_schema": {
+        "type": "object",
+        "properties": {
+          "run_id": { "type": "string" },
+          "status": { "type": "string" }
+        }
+      },
+      "return_truncation_limit": 4096,
+      "mutability": "write",
+      "reversible": true,
+      "requires_confirmation": false,
+      "timeout_ms": 30000,
+      "retry_policy": { "max_retries": 3, "backoff_strategy": "exponential", "base_delay_ms": 500 },
+      "cacheable": false,
+      "supports_offline": true,
+      "license": "MIT",
+      "install_hint": "pip install temporalio",
+      "rate_limit": { "requests_per_minute": 120, "burst_limit": 20 },
+      "status": "planned",
+      "description": "Open-source durable execution queue enabling horizontal worker scaling and crash-safe resumption."
+    },
+    {
+      "tool_id": "presidio",
+      "category": "pii_filter",
+      "adapter_type": "python_library",
+      "mcp_server": null,
+      "input_schema": {
+        "type": "object",
+        "properties": { "text": { "type": "string" } }
+      },
+      "output_schema": {
+        "type": "object",
+        "properties": {
+          "redacted_text": { "type": "string" },
+          "entities": { "type": "array" }
+        }
+      },
+      "return_truncation_limit": 16384,
+      "mutability": "read_only",
+      "reversible": true,
+      "requires_confirmation": false,
+      "timeout_ms": 15000,
+      "retry_policy": { "max_retries": 0, "backoff_strategy": "none", "base_delay_ms": 0 },
+      "cacheable": true,
+      "supports_offline": true,
+      "license": "MIT",
+      "install_hint": "pip install presidio-analyzer presidio-anonymizer",
+      "rate_limit": { "requests_per_minute": 0, "burst_limit": 0 },
+      "status": "planned",
+      "description": "Open-source PII detection and redaction engine protecting projected prompts and exported traces."
     }
   ]
 }

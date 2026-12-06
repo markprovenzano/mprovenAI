@@ -1,7 +1,8 @@
-"""Pure context projection package for minimal stateless agent prompts."""
+"""Pure Ledger-to-context projection package."""
 
-from projection.project import (
+from mprovenAI.projection.project import (
     LEDGER_SLICE_FIELDS,
+    SkillLoader,
     project_context,
     project_ledger_slice,
     render_projected_prompt,
@@ -9,6 +10,7 @@ from projection.project import (
 
 __all__ = [
     "LEDGER_SLICE_FIELDS",
+    "SkillLoader",
     "project_context",
     "project_ledger_slice",
     "render_projected_prompt",

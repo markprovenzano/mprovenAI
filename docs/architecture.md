@@ -1,90 +1,112 @@
 # mprovenAI Architecture
 
-Authoritative architecture overview for mprovenAI. During Milestones 2 and 3 this document grew alongside `PLAN.md` and `GLOSSARY.md`; across Milestone 4, design specifications migrate here and into `catalogs/` so `PLAN.md` retires to a short pointer while this document and `docs/adr/` carry the enduring architecture record.
+Authoritative architecture overview for mprovenAI. Upon Milestone 4 completion, `PLAN.md` retires to a concise pointer while this document, `docs/adr/`, `GLOSSARY.md`, `catalogs/`, and GitHub Issues serve as the enduring source of truth for human end-users, contributors, and AI development harnesses alike.
 
 ## System Invariants
 
 - Every layer (deterministic checks, models, and humans) is assumed fallible; the architecture actively surfaces disagreement for review.
-- Full statelessness across invocations — each call driven solely from a minimal **Ledger** projection and relying exclusively on its projected slice — is the explicit future goal; current incremental slices and deterministic stubs build step by step toward that target while keeping the **Ledger** on disk (`ledger/current.json`, shaped by `ledger/schema.json`) as the sole durable state.
-- One **Harness** invocation produces one primary output matching a validated schema.
+- Full statelessness across invocations — each call driven solely from a minimal **Ledger** projection and relying exclusively on its projected slice — is the core execution target; the **Ledger** on disk (`ledger/current.json`, shaped by `catalogs/schemas/ledger.json`) is the sole durable state.
+- One **Harness** invocation produces one primary output matching a validated schema; additional required actions route to distinct downstream harnesses.
 - **Deterministic gates** execute ahead of any model call and ahead of any state commit.
-- Language in prompts, skills, and documentation uses positive framing; enforcement rules live in **Deterministic gates**.
-- The core system stays multi-user and model-agnostic: per-user preferences live in isolated **User configuration**, and model or router identifiers appear solely as selectable catalog entries.
+- Language in prompts, skills, catalogs, and documentation uses positive framing; negative constraints live exclusively in **Deterministic gates**.
+- The core system stays multi-user and model-agnostic: per-user preferences and credentials live in isolated **User configuration** and external secret stores, and model or router identifiers appear solely as selectable catalog entries.
+- Zero `"active"` model entries remain in `catalogs/models.json` until a live adapter milestone activates model execution.
 
-## Dynamic Catalog-Driven Harness Loop
+## Repository & Layered Package Layout (`src/mprovenAI/`)
 
-`harness/harness.py` dynamically constructs its microstep execution sequence and bounded loop policy from the active profile in `catalogs/harnesses.json` (`load_harnesses_catalog`, `resolve_harness_profile`, `build_execution_sequence`). Missing or malformed harness catalog configurations fail closed with a structured `blocked` outcome while preserving the disk **Ledger** intact.
+Core Python source lives in a standard, installable `src/` layout configured via `pyproject.toml`:
+
+- `src/mprovenAI/harness/`: **Harness** loop (`harness.py`), **Deterministic gates** (`gates.py`, `code_checks.py`, `run_gates.py`), strict JSON Schema validator (`validate.py`), catalog-driven skill resolver (`skills.py`), **README reflection loop** (`reflect_readme.py`), and built-in deterministic handlers (`handlers/init.py`).
+- `src/mprovenAI/projection/`: pure **Context projection** (`project.py`) accepting skill metadata solely through explicit caller-supplied interfaces (`skill_names`, `skill_loader`) with zero imports from `mprovenAI.harness`, `skills`, or `adapters`.
+- `catalogs/` & `catalogs/schemas/`: single source of truth for all active and `"planned"` capabilities plus centralized Draft 2020-12 JSON schemas (including `catalogs/schemas/ledger.json` and `catalogs/schemas/step_decision.json`).
+- `skills/` & `skills/core/`: living markdown **Skill** contracts inherited or selected dynamically from `catalogs/skills.json`.
+- `docs/` & `docs/adr/`: enduring architecture specification and numbered **ADR** files.
+- `tests/`: deterministic unit, replay, schema, boundary, and adaptive-loop verification suite.
+- `adapters/` (planned): optional **Coordination layer**, secrets, model, and external-injection adapters strictly isolated outside core imports and enforced by the active **Module boundary check**.
+
+## Dynamic Adaptive Harness Loop & RL Readiness
+
+`src/mprovenAI/harness/harness.py` dynamically resolves the active profile from `catalogs/harnesses.json` (`load_harnesses_catalog`, `resolve_harness_profile`) and adapts both execution stages and iteration bounds to the active goal (`build_execution_sequence`, `resolve_effective_max_iterations`). Missing or malformed catalog configurations fail closed with a structured `blocked` outcome while preserving the disk **Ledger** intact.
 
 ### Registered Execution Stages
 
-Each profile declares an ordered `execution_stages` sequence (or derives one deterministically from profile attributes) composed from registered stages:
+Profiles compose ordered sequences from ten registered stages:
 
-1. `load_state`: reconstruct active state solely from the local **Ledger** file (`load_state`).
-2. `project_context`: resolve and validate the step **Skill** contract dynamically via `catalogs/skills.json` through `harness/skills.py` (starting with `skills/init-microstep.md`) and build a fresh, whitelisted slice and deterministic prompt via pure **Context projection** (`projection/project.py`).
-3. `pre_call_gates`: run zero-token **Deterministic gates** verifying projected payload keys and rendered context satisfy history-isolation checks (`projected_payload_history_hits`, `conversation_history_hits`), positive-framing checks (`negative_framing_detector`), and stateless-drift checks (`stateful_drift_detector`).
-4. `invoke_handler`: pass only the projected slice to an injectable `StepHandler` callable (defaulting to the deterministic stub `harness/handlers/init.py`).
-5. `post_call_gates`: validate the candidate delta against `catalogs/schemas/step_decision.json` via `harness/validate.py` (`evaluate_step_decision`), verify positive framing, stateless drift, and history isolation on output text, and validate the resulting **Ledger** snapshot against `ledger/schema.json` (`validate_ledger_state`).
-6. `human_approval_gate`: verify explicit approval via a caller-supplied `approval_callback` ahead of committing when enabled on the active profile.
-7. `commit_state`: write the updated **Ledger** to a temporary file and replace `ledger/current.json` atomically so mid-step interruptions preserve the last committed state for clean replay.
+1. `load_state` (core): reconstruct active state solely from the local **Ledger** file (`load_state`).
+2. `project_context` (core): resolve and validate step **Skill** contracts dynamically via `catalogs/skills.json` through `src/mprovenAI/harness/skills.py` and build a fresh whitelisted slice and deterministic prompt via pure **Context projection** (`src/mprovenAI/projection/project.py`).
+3. `pre_call_gates` (core): run zero-token **Deterministic gates** verifying projected payload keys and rendered context satisfy history-isolation, positive-framing, and stateless-drift checks.
+4. `invoke_handler` (core): pass only the projected slice to an injectable `StepHandler` callable (defaulting to the deterministic stub `src/mprovenAI/harness/handlers/init.py`).
+5. `adversarial_review` (optional expansion): run an adversarial challenge check (`adversarial_reviewer` callback or baseline check) under the disagreeable-harness pattern ahead of final validation.
+6. `post_call_gates` (core): validate the candidate delta against `catalogs/schemas/step_decision.json` via `src/mprovenAI/harness/validate.py`, verify output text gates, and validate the resulting **Ledger** snapshot against `catalogs/schemas/ledger.json`.
+7. `gate_ratchet_review` (optional expansion): evaluate a gap-crossing review record via `evaluate_gate_ratchet` to decide whether a model-resolved rule promotes into a zero-token **Deterministic gate**.
+8. `human_approval_gate` (optional expansion): require explicit approval via `approval_callback` ahead of committing for `prod` profiles or high-stakes goals.
+9. `commit_state` (contractible): write the updated **Ledger** atomically via temporary file replacement so mid-step interruptions preserve the last committed state for clean replay.
+10. `emit_telemetry` (optional expansion): emit a compact, RL-ready transition record (`phase_before`, `phase_after`, `status`, `reward_signal`, `goal_complexity`) to external observability callbacks.
 
-Runtime stage-ordering validation guarantees that `load_state`, `project_context`, and `pre_call_gates` precede `invoke_handler`, and that `invoke_handler`, `post_call_gates`, and any configured `human_approval_gate` precede `commit_state`.
+### Goal-Driven Expansion, Contraction & Hardened RL Hooks
 
-### Divergent Harness Profiles & Bounded Loops
+Each harness profile declares an **Adaptive loop policy** (`adaptive_loop_policy`) and an **RL tuning policy** (`rl_tuning`):
 
-`catalogs/harnesses.json` separates operational loops by profile without adding new architecture layers:
+- Stage expansion: complex or `high_stakes` goals (or explicit flags `require_adversarial_review`, `require_gate_ratchet`, `require_human_approval`, `record_trajectory`) dynamically insert permitted optional stages in canonical invariant-preserving order and scale iteration budgets up to `max_iterations_cap`.
+- Stage contraction: `minimal` or `read_only` goals dynamically drop permitted contractible stages (such as `commit_state` for read-only reviews or optional telemetry/review stages) and tighten iteration budgets down to `min_iterations`.
+- Locked safety invariants: `_check_ordering_constraints` guarantees that `load_state -> project_context -> pre_call_gates -> invoke_handler -> post_call_gates` remain locked and ordered ahead of any commit; future hardened ML/RL policy loops (`shadow_eval`, `offline_bandit`, `online_constrained_rl`) tune only within catalog-declared bounds using deterministic scalar reward trajectories (`compute_step_reward`).
 
-- **Dev harness** (`dev`, active default): `load_state -> project_context -> pre_call_gates -> invoke_handler -> post_call_gates -> commit_state` for local workspace development.
-- **Prod harness** (`prod`): `load_state -> project_context -> pre_call_gates -> invoke_handler -> post_call_gates -> human_approval_gate -> commit_state`, requiring explicit approval ahead of every disk commit.
-- Review harness (`ci_review`): `load_state -> project_context -> pre_call_gates -> invoke_handler -> post_call_gates`, returning a `reviewed` result with zero disk **Ledger** mutation.
+### Harness Profiles
 
-`run_loop` executes repeated microsteps bounded directly by the active profile's `max_iterations`, `stop_conditions` (`ledger_phase_complete`, `review_checks_complete`, `deterministic_gate_blocked`, `human_approval_required`, `max_iterations_reached`), `loop_detection_threshold`, and `max_wall_clock_seconds`.
+- **Dev harness** (`dev`, active default): adaptive local workspace loop supporting expansion and contraction across development tasks.
+- **Prod harness** (`prod`, planned): isolated compute loop with mandatory `human_approval_gate` and zero contraction of safety stages.
+- Review harness (`ci_review`, planned): read-only GitHub review loop omitting `commit_state`.
+- Crawling harness (`crawling_review`, planned): read-only **Crawling review** loop scanning catalogs, gates, and Ledger history for drift.
+- Council harness (`council_review`, planned): high-stakes multi-model **Council** review loop combining `adversarial_review`, `gate_ratchet_review`, and `human_approval_gate`.
 
-The **README reflection loop** (`harness/reflect_readme.py`) runs outside the main harness loop as a dedicated entry point consulting `catalogs/file_relationships.json` to refresh derived status in `README.md`.
+## Stateless Agents, Core Skills & Disk Ledger
 
-## Stateless Agents & Disk Ledger
+- Every **Harness** and **Agent** inherits the seven living **Core skills** under `skills/core/` (`compact-handoff.md`, `glossary-compliance.md`, `one-primary-output.md`, `positive-framing.md`, `scope-to-projected-slice.md`, `source-of-truth-alignment.md`, `surface-disagreement.md`), loaded automatically through root `AGENTS.md` and cataloged in `catalogs/skills.json`.
+- The **Ledger** on disk (`ledger/current.json`, gitignored runtime artifact) records `phase`, `open_questions`, `artifacts`, `attempt_counts`, and `audit_log` conforming to `catalogs/schemas/ledger.json`.
+- Only the **Harness** commits to the **Ledger** after `post_call_gates` (and any configured `human_approval_gate`) pass; blocked deltas preserve the committed **Ledger** intact.
+- The **README reflection loop** (`src/mprovenAI/harness/reflect_readme.py`) runs outside the main harness loop, reading `catalogs/file_relationships.json` to keep `README.md` synchronized with live catalog state.
 
-- Full statelessness across invocations is the explicit architectural goal: each future **Stateless agent** invocation receives one complete projected prompt and returns one schema-valid **Handoff** / step-decision payload driven solely by its projected **Ledger** slice. Current incremental slices (`projection/project.py`, `harness/validate.py`, and the deterministic stub `harness/handlers/init.py`) build progressively toward that live-model end-state.
-- The **Ledger** on disk records `phase`, `open_questions`, `artifacts`, `attempt_counts`, and `audit_log` under `ledger/schema.json`.
-- Only the **Harness** commits to the **Ledger** after `post_call_gates` (and any configured `human_approval_gate`) pass; blocked deltas preserve the existing committed **Ledger** intact.
-- Every **Harness** and **Agent** inherits the seven living **Core skills** under `skills/core/` (`compact-handoff.md`, `glossary-compliance.md`, `one-primary-output.md`, `positive-framing.md`, `scope-to-projected-slice.md`, `source-of-truth-alignment.md`, `surface-disagreement.md`), loaded automatically for workspace sessions through root `AGENTS.md`.
+## Deterministic Gates, Local Hooks & CI
 
-## Deterministic Gates & Thin CI Runner
+Zero-token checks verify code, schemas, catalogs, skills, security, and workflows ahead of commit and merge:
 
-Zero-token checks verify inputs, outputs, workflows, and source-of-truth files ahead of any model call or commit:
-
-- Runtime harness checks: `harness/gates.py` (`negative_framing_detector`, `stateful_drift_detector`, `conversation_history_hits`, `projected_payload_history_hits`, `structural_validator`, `build_gate_ratchet_record`, `gate_ratchet_check`, `evaluate_gate_ratchet`), `harness/skills.py` (`validate_skill_contract`, `validate_skill_contract_file`, `load_skill_summary`), and `harness/validate.py` (`validate_payload`, `build_step_decision`, `validate_step_decision`, `check_step_decision_text_gates`, `evaluate_step_decision`, `validate_ledger_state`).
-- Shared local and CI gate runner: `harness/run_gates.py`, loading active gates defensively from `catalogs/gates.json` and failure rules from `catalogs/failures.json`, dynamically evaluating `regex_exclusion`, `schema_validation`, and `python_check` entries across declared target scopes in one pass covering framing, drift, **Handoff presence gate**, real `HANDOFF.md` **Handoff check**, catalog-driven skill-contract validation, catalog integrity, anti-hardcoding, **Domain-term check**, history checks, source-of-truth drift, **Same-commit source-of-truth check**, **PR metadata check**, **Failure-mode safeguard check**, **Output-format selection check**, **Multi-user agnostic check**, **Agnostic tooling check**, **Disagreeable harness check**, **Disagreeable crawl check**, **Multi-source pipeline check**, **Gate ratchet check**, and workflow guardrails (`ci_workflow_guardrail_check`).
-- Thin CI runner invariant: `.github/workflows/gates.yml` acts solely as a minimal runner that installs dependencies and executes `python -m harness.run_gates` and `python -m unittest discover -s tests -v`. All check definitions and CI tools (including planned `gitleaks` and `codecov` entries) live in `catalogs/tools.json` and `catalogs/gates.json` as the single source of truth.
-- Gate rollout rule: each new gate starts scoped to verified targets, and existing source-of-truth files pass before CI requires it.
+- Shared catalog-driven gate runner: `PYTHONPATH=src PYTHONUTF8=1 python -m mprovenAI.harness.run_gates` loads every `"active"` entry from `catalogs/gates.json` and `catalogs/failures.json`, supporting `regex_exclusion`, `schema_validation`, `python_check`, `cli_tool`, and `ci_policy` gate types.
+- Active quality, security, and governance gates include: `negative_framing_detector`, `stateful_drift_detector`, `structural_validator`, `handoff_presence_gate`, `anti_hardcoding_gate`, `domain_term_check`, `conversation_history_check`, `projected_prompt_history_check`, `source_of_truth_drift_check`, `same_commit_source_of_truth_check`, `pr_metadata_check`, `handoff_check`, `skill_contracts_check`, `catalog_integrity_check`, `failure_mode_safeguard_check`, `output_format_selection_check`, `multi_user_agnostic_check`, `agnostic_tooling_check`, `disagreeable_harness_check`, `disagreeable_crawl_check`, `multi_source_pipeline_check`, `gate_ratchet_check`, `ci_workflow_guardrail_check`, `secret_scan` (deterministic local scanner + Gitleaks), `lockfile_check` (`pyproject.toml` + stdlib/declared dependency verification), `complexity_cap` (AST McCabe `<= 10`), `module_boundary_check` (AST layered boundary check), `static_security_scan` (AST unsafe call scanner), `build_and_artifact_verification` (`compileall`), `adr_presence_check`, `unit_and_integration_test_suite`, `test_coverage_threshold` (`coverage --fail-under=80`), and `codecov_coverage_upload`.
+- CI workflow (`.github/workflows/gates.yml`) stays a thin runner executing `gitleaks/gitleaks-action@v2`, `python -m mprovenAI.harness.run_gates`, `coverage run -m unittest discover -s tests -v` (`--fail-under=80`), and `codecov/codecov-action@v5`, while `ci_workflow_guardrail_check` guards against duplicating business-logic checks inside YAML.
+- Local hooks (`.pre-commit-config.yaml`) run `ruff`, `ruff-format`, `mypy`, `vulture`, `deptry`, and the full `deterministic-gates` suite on every commit.
+- Gate rollout rule: every new gate starts scoped to verified targets, existing source-of-truth files pass ahead of CI enforcement, and any exception records an exact target identifier and rationale in the same change.
 
 ## Catalogs as Data
 
-Selectable options, rules, and relationships live as JSON data files under `catalogs/` (matching `catalogs/meta.json`) so options evolve through data updates:
+Every selectable capability and planned enterprise guardrail lives as strict Draft 2020-12 schema-validated JSON under `catalogs/` (with matching schemas in `catalogs/schemas/` verified by `catalog_integrity_check`):
 
-- `catalogs/output_formats.json` (**Output formats catalog**): strict schema-validated (`catalogs/schemas/output_formats.json`) hard-bound recipient output formats (`state_of_union_card` for humans, `compact_ledger_delta` for machines) and parser policies (replacing legacy `catalogs/choice.json`).
-- `catalogs/skills.json` (**Skills catalog**): strict schema-validated (`catalogs/schemas/skills.json`) registry of all seven **Core skills** and step **Skills** with file paths and step bindings consulted dynamically by `harness/skills.py`.
-- `catalogs/tools.json` (**Tools catalog**): strict schema-validated (`catalogs/schemas/tools.json`) active and planned tools grouped by language-agnostic capability categories (`lint`, `type_check`, `dead_code`, `dependencies`, `secret_scanning`, `coverage`, `tracing`, `retry`, `contracts`, etc.).
-- `catalogs/gates.json` (**Gates catalog**): strict schema-validated (`catalogs/schemas/gates.json`) active and planned **Deterministic gates** declaring `gate_type`, blocking behavior, `target_scope`, regex patterns or detector references, schema mappings, failure references, `command_template`, `on_fail_action`, and `max_gate_retries`.
-- `catalogs/failures.json` (**Failure catalog**): strict schema-validated (`catalogs/schemas/failures.json`) active failure-mode safeguard rules and planned failure conditions evaluated dynamically by `harness/run_gates.py` (replacing legacy `catalogs/failure.json`).
-- `catalogs/models.json` (**Models catalog**): strict schema-validated (`catalogs/schemas/models.json`) planned provider-agnostic model capability profiles, fallback chains, rate ceilings, and sampling bounds (keeping zero `"active"` model entries until live adapter activation).
-- `catalogs/harnesses.json` (**Harnesses catalog**): strict schema-validated (`catalogs/schemas/harnesses.json`) harness variants (`dev`, `prod`, `ci_review`), dynamic `execution_stages`, environment isolation policies, loop bounds, and approval gates consumed dynamically by `harness/harness.py`.
-- `catalogs/routers.json` (**Routers catalog**): strict schema-validated (`catalogs/schemas/routers.json`) deterministic-rules-first routing, optional **Coordination layer** entries (`litellm`, `langgraph`, `crewai`), and planned `council_reducer` rules.
-- `catalogs/resilience.json` (**Resilience catalog**): strict schema-validated (`catalogs/schemas/resilience.json`) retry triggers, escalation sequences, error trace projection rules, and sampling adjustments.
-- `catalogs/schemas/`: centralized strict Draft 2020-12 JSON schemas for core system catalogs (`roles.json`, `principles.json`, `input_formats.json`, `output_formats.json`, `failures.json`, `skills.json`, `tools.json`, `gates.json`, `memory.json`, `telemetry.json`, `models.json`, `harnesses.json`, `routers.json`, `resilience.json`) and step/card contracts (`step_decision.json`, `compact_ledger_delta.json`, `state_of_union_card.json`).
-- `catalogs/principles.json` (**Principles catalog**): durable system design principles stored as data.
-- `catalogs/secrets.json` (**Secrets catalog**): schema and reference metadata keeping actual credentials strictly outside public repositories.
-- `catalogs/templates.json` (**Templates catalog**): structured templates catalog (pull request template active; remaining entries planned).
-- `catalogs/file_relationships.json` (**File-relationship catalog**): source-to-target reflection rules consulted by `harness/reflect_readme.py`.
-- `catalogs/meta.json` (**Catalog meta-description**): shared catalog schema expectations and JSON format convention.
-
-## Layered Boundaries & Harness Variants
-
-- Core (`harness/`, `ledger/`, `catalogs/schemas/`): **Ledger**, **Harness**, and **Deterministic gates** within the established layered structure.
-- Skills (`skills/`, `skills/core/`): living markdown contracts inherited or selected by role.
-- Projection (`projection/`): pure **Context projection** accepting skill metadata solely through explicit caller-supplied interfaces (`skill_names`, `skill_loader`).
-- Adapters (planned `adapters/`): optional **Coordination layer**, secrets, model, and external-injection integrations isolated outside core imports.
-- **Dev harness** modifies system definitions (`PLAN.md`, `GLOSSARY.md`, gates, skills, code); **Prod harness** operates inside those established rules for end users under explicit approval controls; review harnesses validate changes in read-only mode.
+- `catalogs/gates.json` (**Gates catalog**): active and planned **Deterministic gates** with `execution_phase`, `tool_id`, `rl_penalty_weight`, and `required_workflow_markers`.
+- `catalogs/tools.json` (**Tools catalog**): active and planned open-source tools across linting, typing, dead-code, dependencies, secret scanning, coverage, evaluation, tracing, routing, identity, sandboxing, queues, and PII redaction.
+- `catalogs/harnesses.json` (**Harnesses catalog**): `dev`, `prod`, `ci_review`, `crawling_review`, and `council_review` profiles with `adaptive_loop_policy` and `rl_tuning`.
+- `catalogs/models.json` (**Models catalog**): planned provider-agnostic slots (`local_gpu_default`, `local_cpu_fast`, `coordination_routed_default`, `cloud_reasoning_high_stakes`, `cloud_long_context_synthesis`) carrying `adapter_type`, `context_tier`, `max_input_tokens`, `privacy_tier`, and `rl_prior_weight` (zero active entries).
+- `catalogs/routers.json` (**Routers catalog**): active `deterministic_rule_router` plus planned `litellm`, `langgraph`, `crewai`, `council_reducer`, and `contextual_bandit_router`.
+- `catalogs/resilience.json` (**Resilience catalog**): active `deterministic_gate_block` plus planned retry, fallback, circuit-breaker, adversarial-escalation, and idempotent-checkpoint policies.
+- `catalogs/failures.json` (**Failure catalog**): active and planned failure rules linked to resilience policies and RL penalties.
+- `catalogs/skills.json` (**Skills catalog**): active core and step skills plus planned review/ratchet/crawling skills with context budgets and RL priority weights.
+- `catalogs/output_formats.json` (**Output formats catalog**): hard-bound `state_of_union_card` and `compact_ledger_delta` plus planned `step_decision_card` and `rl_trajectory_record`.
+- `catalogs/input_formats.json` (**Input formats catalog**): active `minimal_ledger_slice` plus planned `expanded_retry_slice` and `audit_review_slice`.
+- `catalogs/memory.json` (**Memory catalog**): active `disk_ledger_default` plus planned `postgres_checkpoint_store`, `redis_ephemeral_cache`, and `user_isolated_vector_store`.
+- `catalogs/telemetry.json` (**Telemetry catalog**): active `local_stdout_minimal` plus planned `otel_langfuse_prod` and `otel_phoenix_eval`.
+- `catalogs/roles.json` (**Roles catalog**): active `microstep_executor` plus planned `adversarial_reviewer`, `gate_ratchet_auditor`, and `crawling_auditor`.
+- `catalogs/principles.json` (**Principles catalog**): twelve active enduring system principles linked to enforcing gates.
+- `catalogs/secrets.json` (**Secrets catalog**): abstract secret-store adapters (`bitwarden`, `os_keyring`, `openbao`, `infisical`) keeping actual secrets outside public repositories.
+- `catalogs/templates.json` (**Templates catalog**), `catalogs/file_relationships.json` (**File-relationship catalog**), and `catalogs/meta.json` (**Catalog meta-description**).
 
 ## Architecture Decision Records
 
-Decisions meeting all three **ADR trigger criteria** (hard-to-reverse impact across modules or workflows, surprising behavior or scope, and a real trade-off across alternatives) are drafted under `docs/adr/`. A **Harness** or **Agent** may draft candidate ADR text; acceptance requires explicit approval under the **ADR human gate**. Automated ADR CI enforcement enters in Milestone 4.
+Decisions meeting all three **ADR trigger criteria** (hard-to-reverse impact across modules or workflows, surprising behavior or scope, and a real trade-off across alternatives) are drafted under `docs/adr/` (`NNNN-slug.md`). A **Harness** or **Agent** may draft candidate ADR text; acceptance requires explicit human approval under the **ADR human gate**. Automated validation of ADR files and ADR-triggering change payloads runs actively via the **ADR presence check** (`adr_presence_check`).
+
+## Future Roadmap & Enterprise Guardrails Governance
+
+Future work is prioritized by compounding value via GitHub Issues (`markprovenzano/mprovenAI`) and tracked as `"status": "planned"` catalog entries across five tracks:
+
+1. Live Model & Coordination Adapters: activate provider-agnostic adapters (`ollama`, `litellm`, `openai_compatible`), `adapters/` package boundary, context-tier format branching, and live cost/latency estimates.
+2. Multi-Agent Review & Ratchet Automation: activate **Council** arbitration (`council_review`), **Crawling review** stale-gate detection (`crawling_review`), automated **Gate ratchet check** promotion workflows, and human escalation flows.
+3. Hardened ML / RL Policy Tuning: collect verified trajectory records (`emit_telemetry`) in `shadow_eval` mode, train offline contextual bandits (`contextual_bandit_router`) and stage/skill priority weights strictly inside locked deterministic safety bounds.
+4. Enterprise Guardrails (Open-Source First): activate SSO/OIDC and RBAC/ABAC (`keycloak`), rotating secrets (`openbao`, `infisical`), ephemeral container sandboxes (`docker-sandbox`), PII filtering (`presidio`), Postgres/Redis checkpointing, distributed tracing (`opentelemetry`, `langfuse`, `arize-phoenix`), durable workflow queues (`temporal`), and supply-chain checks (`pip-audit`, `trivy`, SBOM, signed commits).
+5. Product Separation: separate developer-focused **Dev harness** workflows from non-technical end-user **Prod harness** experiences with strict tenant isolation.

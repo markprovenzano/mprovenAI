@@ -2,7 +2,7 @@
 
 Validates candidate handler outputs against ``catalogs/schemas/step_decision.json``
 (aligned with ``catalogs/schemas/compact_ledger_delta.json``) and validates Ledger state
-against ``ledger/schema.json`` before atomic commit.
+against ``catalogs/schemas/ledger.json`` ahead of atomic commit.
 """
 
 import json
@@ -10,7 +10,7 @@ from collections.abc import Callable, Mapping, Sequence
 from pathlib import Path
 from typing import Any
 
-from harness.gates import (
+from mprovenAI.harness.gates import (
     conversation_history_hits,
     negative_framing_detector,
     stateful_drift_detector,
@@ -18,7 +18,7 @@ from harness.gates import (
 )
 
 STEP_DECISION_SCHEMA_PATH = Path("catalogs/schemas/step_decision.json")
-LEDGER_SCHEMA_PATH = Path("ledger/schema.json")
+LEDGER_SCHEMA_PATH = Path("catalogs/schemas/ledger.json")
 NON_BLANK_FIELDS: tuple[str, ...] = ("phase_delta", "handoff_summary", "next_step")
 STEP_DECISION_TEXT_FIELDS: tuple[str, ...] = ("handoff_summary", "next_step")
 
@@ -116,6 +116,16 @@ def _validate_value(field: str, value: Any, prop_schema: Mapping[str, Any]) -> l
     return errors
 
 
+def _collect_field_errors(payload: Mapping[str, Any], properties: Mapping[str, Any]) -> list[str]:
+    """Validate declared property values against their property schemas."""
+    errors: list[str] = []
+    for field, value in payload.items():
+        prop_schema = properties.get(field)
+        if isinstance(prop_schema, Mapping):
+            errors.extend(_validate_value(field, value, prop_schema))
+    return errors
+
+
 def validate_payload(payload: Any, schema: Mapping[str, Any]) -> list[str]:
     """Validate a payload dictionary against a JSON Schema mapping.
 
@@ -131,16 +141,11 @@ def validate_payload(payload: Any, schema: Mapping[str, Any]) -> list[str]:
         errors.extend(f"missing required field: {field}" for field in missing)
 
     properties = schema.get("properties", {})
-    allow_extra = schema.get("additionalProperties", True)
-    if allow_extra is False and isinstance(properties, Mapping):
-        extra = sorted(key for key in payload if key not in properties)
-        errors.extend(f"unexpected extra field: {field}" for field in extra)
-
     if isinstance(properties, Mapping):
-        for field, value in payload.items():
-            prop_schema = properties.get(field)
-            if isinstance(prop_schema, Mapping):
-                errors.extend(_validate_value(field, value, prop_schema))
+        if schema.get("additionalProperties", True) is False:
+            extra = sorted(key for key in payload if key not in properties)
+            errors.extend(f"unexpected extra field: {field}" for field in extra)
+        errors.extend(_collect_field_errors(payload, properties))
 
     return errors
 
@@ -232,7 +237,7 @@ def validate_ledger_state(
     payload: Any,
     schema_path: Path = LEDGER_SCHEMA_PATH,
 ) -> list[str]:
-    """Validate a Ledger state object against ``ledger/schema.json``."""
+    """Validate a Ledger state object against ``catalogs/schemas/ledger.json``."""
     schema = load_schema(schema_path)
     errors = validate_payload(payload, schema)
     if not isinstance(payload, dict):

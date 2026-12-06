@@ -1,7 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "title": "Memory Catalog Schema",
-  "description": "Strict catalog schema defining external memory backends, retrieval thresholds, and retention bounds.",
+  "description": "Strict catalog schema defining external memory backends, adapter types, retrieval thresholds, encryption, and retention bounds.",
   "type": "object",
   "additionalProperties": false,
   "required": ["memory"],
@@ -32,6 +32,11 @@
             "type": "string",
             "minLength": 1,
             "description": "Underlying storage engine such as disk_ledger, sqlite, postgres, redis, or vector_store."
+          },
+          "adapter_type": {
+            "type": "string",
+            "enum": ["local_json", "sqlite", "postgres", "redis", "qdrant", "pgvector"],
+            "description": "Storage adapter implementation backing this memory configuration."
           },
           "access_mode": {
             "type": "string",
@@ -64,6 +69,18 @@
             "type": "integer",
             "minimum": 0,
             "description": "Time-to-live duration in seconds ahead of expiration, with zero indicating durable retention."
+          },
+          "encryption_at_rest": {
+            "type": "boolean",
+            "description": "Indicates whether persisted state requires encryption at rest."
+          },
+          "status": {
+            "type": "string",
+            "enum": ["active", "planned"]
+          },
+          "description": {
+            "type": "string",
+            "minLength": 1
           }
         }
       }

@@ -1,9 +1,20 @@
 {
   "relationships": [
     {
-      "source": "PLAN.md",
-      "targets": ["README.md"],
-      "action": "reflect_status"
+      "source": "catalogs/gates.json",
+      "targets": [
+        "README.md"
+      ],
+      "action": "reflect_status",
+      "status": "active"
+    },
+    {
+      "source": "docs/architecture.md",
+      "targets": [
+        "GLOSSARY.md"
+      ],
+      "action": "verify_glossary_sync",
+      "status": "active"
     }
   ]
 }

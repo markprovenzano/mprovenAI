@@ -8,11 +8,11 @@ context projection.
 
 import json
 import re
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from pathlib import Path
 from typing import Any
 
-from harness.gates import (
+from mprovenAI.harness.gates import (
     conversation_history_hits,
     negative_framing_detector,
     stateful_drift_detector,
@@ -36,35 +36,41 @@ REQUIRED_STEP_METADATA: tuple[str, ...] = (
 )
 
 
-def _normalize_skill_entry(item: Any, index: int) -> tuple[dict[str, Any] | None, str | None]:
-    """Validate and normalize a single raw catalog entry defensively."""
-    if not isinstance(item, dict):
-        return None, f"skills[{index}]: expected JSON object"
-
+def _validate_skill_fields(item: Mapping[str, Any], index: int) -> str | None:
+    """Validate required fields and types on a skill catalog mapping."""
     skill_id = item.get("skill_id")
     if not isinstance(skill_id, str) or not SKILL_ID_PATTERN.fullmatch(skill_id.strip()):
-        return None, f"skills[{index}]: invalid or missing skill_id"
-
+        return f"skills[{index}]: invalid or missing skill_id"
     file_path = item.get("file_path")
     if not isinstance(file_path, str) or not file_path.strip():
-        return None, f"skills[{index}] ({skill_id}): missing file_path"
-
-    is_core = item.get("is_core")
-    if not isinstance(is_core, bool):
-        return None, f"skills[{index}] ({skill_id}): is_core must be boolean"
-
+        return f"skills[{index}] ({skill_id}): missing file_path"
+    if not isinstance(item.get("is_core"), bool):
+        return f"skills[{index}] ({skill_id}): is_core must be boolean"
     raw_steps = item.get("steps", [])
     if not isinstance(raw_steps, list) or any(
         not isinstance(step, str) or not step.strip() for step in raw_steps
     ):
-        return None, f"skills[{index}] ({skill_id}): steps must be a list of non-blank strings"
+        return f"skills[{index}] ({skill_id}): steps must be a list of non-blank strings"
+    status = item.get("status", "active")
+    if not isinstance(status, str) or status not in {"active", "planned"}:
+        return f"skills[{index}] ({skill_id}): status must be active or planned"
+    return None
 
+
+def _normalize_skill_entry(item: Any, index: int) -> tuple[dict[str, Any] | None, str | None]:
+    """Validate and normalize a single raw catalog entry defensively."""
+    if not isinstance(item, dict):
+        return None, f"skills[{index}]: expected JSON object"
+    error = _validate_skill_fields(item, index)
+    if error is not None:
+        return None, error
     return {
-        "skill_id": skill_id.strip(),
+        "skill_id": str(item["skill_id"]).strip(),
         "description": str(item.get("description", "")).strip(),
-        "file_path": file_path.strip(),
-        "is_core": is_core,
-        "steps": [step.strip() for step in raw_steps],
+        "file_path": str(item["file_path"]).strip(),
+        "is_core": bool(item["is_core"]),
+        "steps": [str(step).strip() for step in item.get("steps", [])],
+        "status": str(item.get("status", "active")),
     }, None
 
 
@@ -106,16 +112,22 @@ def load_skills_catalog(catalog_path: Path = SKILLS_CATALOG_PATH) -> list[dict[s
 
 
 def core_skill_names(catalog_path: Path = SKILLS_CATALOG_PATH) -> tuple[str, ...]:
-    """Return sorted core skill identifiers declared in ``catalogs/skills.json``."""
+    """Return sorted active core skill identifiers declared in ``catalogs/skills.json``."""
     entries = load_skills_catalog(catalog_path)
-    return tuple(sorted(entry["skill_id"] for entry in entries if entry["is_core"]))
+    return tuple(
+        sorted(
+            entry["skill_id"]
+            for entry in entries
+            if entry["is_core"] and entry["status"] == "active"
+        )
+    )
 
 
 def resolve_step_skills(
     step_name: str,
     catalog_path: Path = SKILLS_CATALOG_PATH,
 ) -> tuple[str, ...]:
-    """Return cataloged step skill identifiers bound to a microstep name."""
+    """Return cataloged active step skill identifiers bound to a microstep name."""
     normalized = step_name.strip()
     if not normalized:
         return ()
@@ -123,7 +135,7 @@ def resolve_step_skills(
     return tuple(
         entry["skill_id"]
         for entry in entries
-        if not entry["is_core"] and normalized in entry["steps"]
+        if not entry["is_core"] and entry["status"] == "active" and normalized in entry["steps"]
     )
 
 

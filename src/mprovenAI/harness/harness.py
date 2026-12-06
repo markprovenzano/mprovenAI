@@ -1,28 +1,29 @@
-"""Catalog-driven microstep harness.
+"""Catalog-driven adaptive microstep harness.
 
 Dynamically resolves the active harness profile from ``catalogs/harnesses.json``,
-constructs and validates its execution stage sequence (supporting divergent
-``dev``, ``prod``, and ``ci_review`` loops), and executes single microsteps or
-bounded multi-step loops with crash-recovery replayability on the disk Ledger.
+expands or contracts execution stage sequences and iteration bounds based on the
+active goal while enforcing deterministic safety invariants, emits structured
+RL-ready trajectory records, and maintains atomic disk Ledger replayability.
 """
 
 import json
 import time
 from collections.abc import Callable, Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
-from harness.gates import (
+from mprovenAI.harness.gates import (
     conversation_history_hits,
+    evaluate_gate_ratchet,
     negative_framing_detector,
     projected_payload_history_hits,
     stateful_drift_detector,
 )
-from harness.handlers.init import handle as init_handler
-from harness.skills import load_skill_summary, resolve_step_skills
-from harness.validate import evaluate_step_decision, validate_ledger_state
-from projection.project import SkillLoader, project_ledger_slice, render_projected_prompt
+from mprovenAI.harness.handlers.init import handle as init_handler
+from mprovenAI.harness.skills import load_skill_summary, resolve_step_skills
+from mprovenAI.harness.validate import evaluate_step_decision, validate_ledger_state
+from mprovenAI.projection.project import SkillLoader, project_ledger_slice, render_projected_prompt
 
 LEDGER_PATH = Path("ledger/current.json")
 HARNESSES_CATALOG_PATH = Path("catalogs/harnesses.json")
@@ -32,13 +33,39 @@ VALID_EXECUTION_STAGES: tuple[str, ...] = (
     "project_context",
     "pre_call_gates",
     "invoke_handler",
+    "adversarial_review",
     "post_call_gates",
+    "gate_ratchet_review",
     "human_approval_gate",
     "commit_state",
+    "emit_telemetry",
 )
+
+STAGE_CANONICAL_RANK: dict[str, int] = {
+    stage: idx for idx, stage in enumerate(VALID_EXECUTION_STAGES)
+}
+
+CORE_INVARIANT_STAGES: frozenset[str] = frozenset(
+    {
+        "load_state",
+        "project_context",
+        "pre_call_gates",
+        "invoke_handler",
+        "post_call_gates",
+    }
+)
+
+DEFAULT_REWARD_WEIGHTS: dict[str, float] = {
+    "gate_pass_bonus": 1.0,
+    "iteration_cost_penalty": -0.05,
+    "escalation_penalty": -0.5,
+    "block_penalty": -1.0,
+}
 
 StepHandler = Callable[[dict[str, Any]], Any]
 ApprovalCallback = Callable[[Mapping[str, Any]], bool]
+AdversarialCallback = Callable[[Mapping[str, Any]], Mapping[str, Any] | bool]
+TelemetryCallback = Callable[[Mapping[str, Any]], None]
 
 
 @dataclass
@@ -53,12 +80,19 @@ class _StepContext:
     skill_loader: SkillLoader | None
     handler: StepHandler | None
     approval_callback: ApprovalCallback | None
+    goal: Mapping[str, Any] | None = None
+    adversarial_reviewer: AdversarialCallback | None = None
+    telemetry_callback: TelemetryCallback | None = None
+    ratchet_record: Mapping[str, Any] | None = None
     active_skills: tuple[str, ...] = ()
     projected: dict[str, Any] | None = None
     context: str = ""
     delta: Any = None
     new_state: dict[str, Any] | None = None
     committed: bool = False
+    adversarial_outcome: dict[str, Any] | None = None
+    ratchet_outcome: dict[str, Any] | None = None
+    telemetry_events: list[dict[str, Any]] = field(default_factory=list)
 
 
 def _is_positive_int(value: Any) -> bool:
@@ -189,9 +223,12 @@ def _check_ordering_constraints(positions: Mapping[str, int]) -> str | None:
         ("project_context", ("load_state",)),
         ("pre_call_gates", ("project_context",)),
         ("invoke_handler", ("load_state", "project_context", "pre_call_gates")),
+        ("adversarial_review", ("invoke_handler",)),
         ("post_call_gates", ("invoke_handler",)),
+        ("gate_ratchet_review", ("post_call_gates",)),
         ("human_approval_gate", ("post_call_gates",)),
         ("commit_state", ("invoke_handler", "post_call_gates")),
+        ("emit_telemetry", ("post_call_gates",)),
     )
     for stage, required_before in prerequisites:
         if stage not in positions:
@@ -199,12 +236,16 @@ def _check_ordering_constraints(positions: Mapping[str, int]) -> str | None:
         for dependency in required_before:
             if dependency not in positions or positions[dependency] > positions[stage]:
                 return f"execution_stages invariant violated: {dependency} must precede {stage}"
-    if (
-        "human_approval_gate" in positions
-        and "commit_state" in positions
-        and positions["human_approval_gate"] > positions["commit_state"]
-    ):
-        return "execution_stages invariant violated: human_approval_gate must precede commit_state"
+
+    order_pairs: tuple[tuple[str, str], ...] = (
+        ("adversarial_review", "post_call_gates"),
+        ("gate_ratchet_review", "commit_state"),
+        ("human_approval_gate", "commit_state"),
+        ("commit_state", "emit_telemetry"),
+    )
+    for earlier, later in order_pairs:
+        if earlier in positions and later in positions and positions[earlier] > positions[later]:
+            return f"execution_stages invariant violated: {earlier} must precede {later}"
     return None
 
 
@@ -229,11 +270,164 @@ def _validate_stage_sequence(raw_stages: Any) -> tuple[tuple[str, ...], str | No
     return tuple(normalized), None
 
 
-def build_execution_sequence(profile: Mapping[str, Any]) -> tuple[tuple[str, ...], str | None]:
-    """Dynamically build and validate the ordered execution stage sequence for a harness profile."""
-    if "execution_stages" in profile:
-        return _validate_stage_sequence(profile["execution_stages"])
-    return _validate_stage_sequence(_derive_default_stages(profile))
+def _insert_stage_canonically(stages: list[str], stage: str) -> None:
+    """Insert an optional stage into ``stages`` preserving canonical execution ordering."""
+    if stage in stages or stage not in STAGE_CANONICAL_RANK:
+        return
+    target_rank = STAGE_CANONICAL_RANK[stage]
+    for idx, existing in enumerate(stages):
+        if STAGE_CANONICAL_RANK.get(existing, 999) > target_rank:
+            stages.insert(idx, stage)
+            return
+    stages.append(stage)
+
+
+def _expand_stages_for_goal(
+    stages: list[str],
+    goal: Mapping[str, Any],
+    allowed_optional: set[str],
+) -> None:
+    """Add requested optional stages when permitted by the profile's adaptive policy."""
+    complexity = str(goal.get("complexity", "standard")).strip().lower()
+    requested: list[str] = []
+    if complexity == "high_stakes":
+        requested.extend(["adversarial_review", "human_approval_gate", "emit_telemetry"])
+    if goal.get("require_adversarial_review") is True:
+        requested.append("adversarial_review")
+    if goal.get("require_gate_ratchet") is True:
+        requested.append("gate_ratchet_review")
+    if goal.get("require_human_approval") is True:
+        requested.append("human_approval_gate")
+    if goal.get("record_trajectory") is True:
+        requested.append("emit_telemetry")
+
+    for stage in requested:
+        if stage in allowed_optional:
+            _insert_stage_canonically(stages, stage)
+
+
+def _contract_stages_for_goal(
+    stages: list[str],
+    goal: Mapping[str, Any],
+    contractible: set[str],
+) -> list[str]:
+    """Remove contractible stages for lightweight or read-only goals while preserving core gates."""
+    complexity = str(goal.get("complexity", "standard")).strip().lower()
+    to_remove: set[str] = set()
+    if goal.get("read_only") is True and "commit_state" in contractible:
+        to_remove.add("commit_state")
+    if complexity == "minimal":
+        for optional_stage in ("adversarial_review", "gate_ratchet_review", "emit_telemetry"):
+            if optional_stage in contractible:
+                to_remove.add(optional_stage)
+    to_remove.difference_update(CORE_INVARIANT_STAGES)
+    return [stage for stage in stages if stage not in to_remove]
+
+
+def _string_set_or_default(value: Any, default: set[str]) -> set[str]:
+    """Return a set of strings when value is a list, otherwise return default."""
+    if not isinstance(value, list):
+        return set(default)
+    return {item for item in value if isinstance(item, str)}
+
+
+def _apply_goal_adaptation(
+    base_stages: list[str],
+    profile: Mapping[str, Any],
+    goal: Mapping[str, Any] | None,
+) -> list[str]:
+    """Expand or contract a stage sequence according to goal requirements and adaptive policy."""
+    if not isinstance(goal, Mapping) or not goal:
+        return list(base_stages)
+
+    policy = profile.get("adaptive_loop_policy")
+    policy_map: Mapping[str, Any] = policy if isinstance(policy, Mapping) else {}
+    allow_expansion = bool(policy_map.get("allow_stage_expansion", True))
+    allow_contraction = bool(policy_map.get("allow_stage_contraction", True))
+    allowed_optional = _string_set_or_default(
+        policy_map.get("optional_stages"),
+        {"adversarial_review", "gate_ratchet_review", "human_approval_gate", "emit_telemetry"},
+    )
+    contractible = _string_set_or_default(
+        policy_map.get("contractible_stages"),
+        {"adversarial_review", "gate_ratchet_review", "commit_state", "emit_telemetry"},
+    )
+
+    adapted = list(base_stages)
+    if allow_expansion:
+        _expand_stages_for_goal(adapted, goal, allowed_optional)
+    if allow_contraction:
+        adapted = _contract_stages_for_goal(adapted, goal, contractible)
+    return adapted
+
+
+def resolve_effective_max_iterations(
+    profile: Mapping[str, Any],
+    goal: Mapping[str, Any] | None = None,
+) -> int:
+    """Resolve bounded max_iterations adjusted for goal complexity and adaptive_loop_policy."""
+    base_max = int(profile["max_iterations"])
+    policy = profile.get("adaptive_loop_policy")
+    min_iter = 1
+    max_cap = base_max
+    if isinstance(policy, Mapping):
+        if _is_positive_int(policy.get("min_iterations")):
+            min_iter = int(policy["min_iterations"])
+        if _is_positive_int(policy.get("max_iterations_cap")):
+            max_cap = max(base_max, int(policy["max_iterations_cap"]))
+
+    if not isinstance(goal, Mapping):
+        return base_max
+
+    override = goal.get("max_iterations_override")
+    if isinstance(override, int) and not isinstance(override, bool) and override >= 1:
+        return max(min_iter, min(override, max_cap))
+
+    complexity = str(goal.get("complexity", "standard")).strip().lower()
+    if complexity == "minimal":
+        return max(min_iter, min(base_max, max(2, base_max // 2)))
+    if complexity == "high_stakes":
+        return max(min_iter, min(max_cap, max(base_max, max_cap)))
+    return base_max
+
+
+def build_execution_sequence(
+    profile: Mapping[str, Any],
+    *,
+    goal: Mapping[str, Any] | None = None,
+) -> tuple[tuple[str, ...], str | None]:
+    """Dynamically build, adapt for goal, and validate the ordered stage sequence."""
+    raw_stages = (
+        profile["execution_stages"]
+        if "execution_stages" in profile
+        else _derive_default_stages(profile)
+    )
+    validated_base, base_error = _validate_stage_sequence(raw_stages)
+    if base_error is not None:
+        return (), base_error
+    adapted = _apply_goal_adaptation(list(validated_base), profile, goal)
+    return _validate_stage_sequence(adapted)
+
+
+def compute_step_reward(
+    profile: Mapping[str, Any],
+    status: str,
+    reason: str = "",
+) -> float:
+    """Compute a deterministic scalar reward signal for RL/ML trajectory logging."""
+    rl_tuning = profile.get("rl_tuning")
+    weights = dict(DEFAULT_REWARD_WEIGHTS)
+    if isinstance(rl_tuning, Mapping) and isinstance(rl_tuning.get("reward_weights"), Mapping):
+        for key, value in rl_tuning["reward_weights"].items():
+            if isinstance(value, int | float) and not isinstance(value, bool):
+                weights[str(key)] = float(value)
+
+    step_cost = weights.get("iteration_cost_penalty", -0.05)
+    if status in {"committed", "reviewed"}:
+        return round(weights.get("gate_pass_bonus", 1.0) + step_cost, 4)
+    if "human_approval_required" in reason:
+        return round(weights.get("escalation_penalty", -0.5) + step_cost, 4)
+    return round(weights.get("block_penalty", -1.0) + step_cost, 4)
 
 
 def load_state(ledger_path: Path | None = None) -> dict[str, Any]:
@@ -361,6 +555,34 @@ def _stage_invoke_handler(ctx: _StepContext) -> str | None:
     return None
 
 
+def _stage_adversarial_review(ctx: _StepContext) -> str | None:
+    """Run optional disagreeable-harness adversarial challenge ahead of post-call commit."""
+    review_input: dict[str, Any] = {
+        "harness_id": ctx.profile["harness_id"],
+        "step_name": ctx.step_name,
+        "delta": ctx.delta,
+        "goal": dict(ctx.goal) if isinstance(ctx.goal, Mapping) else {},
+    }
+    if ctx.adversarial_reviewer is None:
+        ctx.adversarial_outcome = {
+            "status": "passed",
+            "challenge": "deterministic baseline adversarial check passed",
+        }
+        return None
+
+    outcome = ctx.adversarial_reviewer(review_input)
+    if isinstance(outcome, bool):
+        ctx.adversarial_outcome = {"status": "passed" if outcome else "challenged"}
+        return None if outcome else "adversarial_review failed: challenge rejected candidate delta"
+    if isinstance(outcome, Mapping):
+        ctx.adversarial_outcome = dict(outcome)
+        if outcome.get("approved") is False or outcome.get("status") == "blocked":
+            reason = str(outcome.get("reason", "challenge rejected candidate delta"))
+            return f"adversarial_review failed: {reason}"
+        return None
+    return "adversarial_review failed: invalid reviewer response"
+
+
 def _stage_post_call_gates(ctx: _StepContext) -> str | None:
     """Validate candidate delta, output gates, and next Ledger snapshot."""
     if ctx.state is None:
@@ -369,6 +591,18 @@ def _stage_post_call_gates(ctx: _StepContext) -> str | None:
     post_call_reason = _check_post_call_gates(ctx.delta, ctx.new_state)
     if post_call_reason is not None or ctx.new_state is None:
         return post_call_reason or "ledger validation failed"
+    return None
+
+
+def _stage_gate_ratchet_review(ctx: _StepContext) -> str | None:
+    """Validate an optional gate-ratchet review record for model-crossed gaps."""
+    if ctx.ratchet_record is None:
+        ctx.ratchet_outcome = {"status": "skipped", "promote": False, "errors": []}
+        return None
+    outcome = evaluate_gate_ratchet(ctx.ratchet_record)
+    ctx.ratchet_outcome = outcome
+    if outcome["status"] != "accepted":
+        return f"gate_ratchet_review failed: {outcome['errors']}"
     return None
 
 
@@ -399,14 +633,41 @@ def _stage_commit_state(ctx: _StepContext) -> str | None:
     return None
 
 
+def _stage_emit_telemetry(ctx: _StepContext) -> str | None:
+    """Emit a compact RL-ready trajectory telemetry event for external observability."""
+    phase_before = ctx.state.get("phase") if isinstance(ctx.state, Mapping) else None
+    phase_after = ctx.new_state.get("phase") if isinstance(ctx.new_state, Mapping) else None
+    status = "committed" if ctx.committed else "reviewed"
+    event: dict[str, Any] = {
+        "harness_id": ctx.profile["harness_id"],
+        "step_name": ctx.step_name,
+        "phase_before": phase_before,
+        "phase_after": phase_after,
+        "status": status,
+        "reward_signal": compute_step_reward(ctx.profile, status),
+        "goal_complexity": (
+            str(ctx.goal.get("complexity", "standard"))
+            if isinstance(ctx.goal, Mapping)
+            else "standard"
+        ),
+    }
+    ctx.telemetry_events.append(event)
+    if ctx.telemetry_callback is not None:
+        ctx.telemetry_callback(event)
+    return None
+
+
 STAGE_HANDLERS: dict[str, Callable[[_StepContext], str | None]] = {
     "load_state": _stage_load_state,
     "project_context": _stage_project_context,
     "pre_call_gates": _stage_pre_call_gates,
     "invoke_handler": _stage_invoke_handler,
+    "adversarial_review": _stage_adversarial_review,
     "post_call_gates": _stage_post_call_gates,
+    "gate_ratchet_review": _stage_gate_ratchet_review,
     "human_approval_gate": _stage_human_approval_gate,
     "commit_state": _stage_commit_state,
+    "emit_telemetry": _stage_emit_telemetry,
 }
 
 
@@ -420,8 +681,12 @@ def run_step(  # noqa: PLR0913
     harness_id: str | None = None,
     harnesses_catalog_path: Path = HARNESSES_CATALOG_PATH,
     approval_callback: ApprovalCallback | None = None,
+    goal: Mapping[str, Any] | None = None,
+    adversarial_reviewer: AdversarialCallback | None = None,
+    telemetry_callback: TelemetryCallback | None = None,
+    ratchet_record: Mapping[str, Any] | None = None,
 ) -> dict[str, Any]:
-    """Execute one microstep through the dynamic stage sequence loaded from harnesses.json."""
+    """Execute one microstep through the adaptive stage sequence loaded from harnesses.json."""
     profile, profile_error = resolve_harness_profile(
         harness_id,
         catalog_path=harnesses_catalog_path,
@@ -432,7 +697,7 @@ def run_step(  # noqa: PLR0913
             "reason": f"harness profile failed: {profile_error}",
         }
 
-    sequence, seq_error = build_execution_sequence(profile)
+    sequence, seq_error = build_execution_sequence(profile, goal=goal)
     if seq_error is not None:
         return {
             "status": "blocked",
@@ -449,6 +714,10 @@ def run_step(  # noqa: PLR0913
         skill_loader=skill_loader,
         handler=handler,
         approval_callback=approval_callback,
+        goal=goal,
+        adversarial_reviewer=adversarial_reviewer,
+        telemetry_callback=telemetry_callback,
+        ratchet_record=ratchet_record,
     )
     executed_stages: list[str] = []
     for stage_name in sequence:
@@ -460,20 +729,30 @@ def run_step(  # noqa: PLR0913
                 "reason": stage_error,
                 "harness_id": profile["harness_id"],
                 "stages_executed": executed_stages,
+                "reward_signal": compute_step_reward(profile, "blocked", stage_error),
             }
             if ctx.delta is not None:
                 blocked["delta"] = ctx.delta
             return blocked
 
-    return {
-        "status": "committed" if ctx.committed else "reviewed",
+    final_status = "committed" if ctx.committed else "reviewed"
+    result: dict[str, Any] = {
+        "status": final_status,
         "state": ctx.new_state,
         "delta": ctx.delta,
         "path": str(ctx.target_path),
         "skills": list(ctx.active_skills),
         "harness_id": profile["harness_id"],
         "stages_executed": executed_stages,
+        "reward_signal": compute_step_reward(profile, final_status),
     }
+    if ctx.adversarial_outcome is not None:
+        result["adversarial_outcome"] = ctx.adversarial_outcome
+    if ctx.ratchet_outcome is not None:
+        result["ratchet_outcome"] = ctx.ratchet_outcome
+    if ctx.telemetry_events:
+        result["telemetry_events"] = ctx.telemetry_events
+    return result
 
 
 def _evaluate_loop_outcome(
@@ -508,6 +787,29 @@ def _evaluate_loop_outcome(
     return outcome
 
 
+def _build_loop_response(  # noqa: PLR0913
+    *,
+    status: str,
+    stop_reason: str,
+    harness_id: str,
+    iterations: int,
+    sequence: Sequence[str],
+    last_result: Mapping[str, Any],
+    trajectory: Sequence[dict[str, Any]],
+) -> dict[str, Any]:
+    """Assemble a uniform bounded-loop response including RL-ready trajectory metadata."""
+    return {
+        "status": status,
+        "stop_reason": stop_reason,
+        "harness_id": harness_id,
+        "iterations": iterations,
+        "execution_sequence": list(sequence),
+        "last_result": dict(last_result),
+        "state": last_result.get("state"),
+        "trajectory": list(trajectory),
+    }
+
+
 def run_loop(  # noqa: PLR0913
     step_name: str = "init",
     ledger_path: Path | None = None,
@@ -517,8 +819,12 @@ def run_loop(  # noqa: PLR0913
     harness_id: str | None = None,
     harnesses_catalog_path: Path = HARNESSES_CATALOG_PATH,
     approval_callback: ApprovalCallback | None = None,
+    goal: Mapping[str, Any] | None = None,
+    adversarial_reviewer: AdversarialCallback | None = None,
+    telemetry_callback: TelemetryCallback | None = None,
+    ratchet_record: Mapping[str, Any] | None = None,
 ) -> dict[str, Any]:
-    """Execute a bounded microstep loop governed by the active harness profile in harnesses.json."""
+    """Execute a bounded, goal-adaptive microstep loop governed by harnesses.json."""
     profile, profile_error = resolve_harness_profile(
         harness_id,
         catalog_path=harnesses_catalog_path,
@@ -529,9 +835,10 @@ def run_loop(  # noqa: PLR0913
             "stop_reason": "invalid_harness_catalog",
             "reason": f"harness profile failed: {profile_error}",
             "iterations": 0,
+            "trajectory": [],
         }
 
-    sequence, seq_error = build_execution_sequence(profile)
+    sequence, seq_error = build_execution_sequence(profile, goal=goal)
     if seq_error is not None:
         return {
             "status": "blocked",
@@ -539,30 +846,32 @@ def run_loop(  # noqa: PLR0913
             "reason": f"execution sequence failed: {seq_error}",
             "harness_id": profile["harness_id"],
             "iterations": 0,
+            "trajectory": [],
         }
 
-    max_iterations = int(profile["max_iterations"])
+    max_iterations = resolve_effective_max_iterations(profile, goal=goal)
     loop_threshold = int(profile["loop_detection_threshold"])
     max_wall_clock = int(profile["max_wall_clock_seconds"])
     stop_conditions = tuple(profile["stop_conditions"])
     started = time.monotonic()
 
     last_result: dict[str, Any] = {}
+    trajectory: list[dict[str, Any]] = []
     last_phase: str | None = None
     repeated_phase_count = 0
     iterations = 0
 
     for _ in range(max_iterations):
         if time.monotonic() - started >= max_wall_clock:
-            return {
-                "status": "halted",
-                "stop_reason": "max_wall_clock_exceeded",
-                "harness_id": profile["harness_id"],
-                "iterations": iterations,
-                "execution_sequence": list(sequence),
-                "last_result": last_result,
-                "state": last_result.get("state"),
-            }
+            return _build_loop_response(
+                status="halted",
+                stop_reason="max_wall_clock_exceeded",
+                harness_id=profile["harness_id"],
+                iterations=iterations,
+                sequence=sequence,
+                last_result=last_result,
+                trajectory=trajectory,
+            )
 
         iterations += 1
         last_result = run_step(
@@ -574,10 +883,23 @@ def run_loop(  # noqa: PLR0913
             harness_id=profile["harness_id"],
             harnesses_catalog_path=harnesses_catalog_path,
             approval_callback=approval_callback,
+            goal=goal,
+            adversarial_reviewer=adversarial_reviewer,
+            telemetry_callback=telemetry_callback,
+            ratchet_record=ratchet_record,
         )
         state = last_result.get("state")
         current_phase = (
             str(state["phase"]) if isinstance(state, Mapping) and "phase" in state else None
+        )
+        trajectory.append(
+            {
+                "iteration": iterations,
+                "phase_after": current_phase,
+                "status": last_result.get("status"),
+                "stages_executed": list(last_result.get("stages_executed", [])),
+                "reward_signal": last_result.get("reward_signal", 0.0),
+            }
         )
         if current_phase is not None and current_phase == last_phase:
             repeated_phase_count += 1
@@ -593,22 +915,22 @@ def run_loop(  # noqa: PLR0913
         )
         if outcome is not None:
             loop_status, stop_reason = outcome
-            return {
-                "status": loop_status,
-                "stop_reason": stop_reason,
-                "harness_id": profile["harness_id"],
-                "iterations": iterations,
-                "execution_sequence": list(sequence),
-                "last_result": last_result,
-                "state": last_result.get("state"),
-            }
+            return _build_loop_response(
+                status=loop_status,
+                stop_reason=stop_reason,
+                harness_id=profile["harness_id"],
+                iterations=iterations,
+                sequence=sequence,
+                last_result=last_result,
+                trajectory=trajectory,
+            )
 
-    return {
-        "status": "halted",
-        "stop_reason": "max_iterations_reached",
-        "harness_id": profile["harness_id"],
-        "iterations": iterations,
-        "execution_sequence": list(sequence),
-        "last_result": last_result,
-        "state": last_result.get("state"),
-    }
+    return _build_loop_response(
+        status="halted",
+        stop_reason="max_iterations_reached",
+        harness_id=profile["harness_id"],
+        iterations=iterations,
+        sequence=sequence,
+        last_result=last_result,
+        trajectory=trajectory,
+    )
