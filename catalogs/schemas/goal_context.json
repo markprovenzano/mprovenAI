@@ -87,6 +87,31 @@
       "minLength": 1,
       "description": "Provisional tenant or user-configuration boundary identifier preserving multi-user isolation."
     },
+    "input_format_id": {
+      "type": "string",
+      "minLength": 1,
+      "description": "Provisional format_id in catalogs/input_formats.json selecting the projection slice profile for this goal."
+    },
+    "router_id": {
+      "type": "string",
+      "minLength": 1,
+      "description": "Provisional router_id in catalogs/routers.json selecting the routing policy for this goal."
+    },
+    "roadblock_persistence_mode": {
+      "type": "string",
+      "enum": [
+        "ledger_embedded",
+        "companion_jsonl",
+        "dual_ledger_and_jsonl",
+        "callback_only"
+      ],
+      "description": "Provisional selectable roadblock persistence mode overriding the profile default within cataloged options."
+    },
+    "estimated_input_tokens": {
+      "type": "integer",
+      "minimum": 0,
+      "description": "Provisional estimated projected input token count guiding context-tier routing and quota checks."
+    },
     "schema_maturity": {
       "type": "string",
       "enum": ["stable", "provisional"],

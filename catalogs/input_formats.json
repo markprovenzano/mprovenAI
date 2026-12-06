@@ -1,6 +1,26 @@
 {
   "input_formats": [
     {
+      "format_id": "compact_phase_slice",
+      "description": "Ultra-minimal single-field Ledger phase projection for lean stateless microsteps.",
+      "serialization": "json",
+      "hydration_strategy": "whitelisted_fields_only",
+      "max_context_tokens": 1024,
+      "context_tier": "small",
+      "allowed_ledger_fields": [
+        "phase"
+      ],
+      "strip_comments": true,
+      "redact_secrets": true,
+      "truncation_policy": "drop_oldest",
+      "include_handoff_summary": false,
+      "include_retry_context": false,
+      "max_list_items": 5,
+      "rl_prior_weight": 0.6,
+      "schema_maturity": "provisional",
+      "status": "active"
+    },
+    {
       "format_id": "minimal_ledger_slice",
       "description": "Compact whitelisted Ledger slice projected for single-microstep stateless execution.",
       "serialization": "json",
@@ -17,6 +37,10 @@
       "redact_secrets": true,
       "truncation_policy": "tail_summary",
       "include_handoff_summary": true,
+      "include_retry_context": false,
+      "max_list_items": 10,
+      "rl_prior_weight": 0.55,
+      "schema_maturity": "provisional",
       "status": "active"
     },
     {
@@ -36,7 +60,11 @@
       "redact_secrets": true,
       "truncation_policy": "prioritize_errors",
       "include_handoff_summary": true,
-      "status": "planned"
+      "include_retry_context": true,
+      "max_list_items": 25,
+      "rl_prior_weight": 0.5,
+      "schema_maturity": "provisional",
+      "status": "active"
     },
     {
       "format_id": "audit_review_slice",
@@ -55,6 +83,10 @@
       "redact_secrets": true,
       "truncation_policy": "section_budget",
       "include_handoff_summary": true,
+      "include_retry_context": false,
+      "max_list_items": 50,
+      "rl_prior_weight": 0.45,
+      "schema_maturity": "provisional",
       "status": "planned"
     }
   ]

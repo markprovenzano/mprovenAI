@@ -114,6 +114,55 @@
       "type": "number",
       "minimum": 0,
       "description": "Provisional estimated inference cost in US dollars, with zero for local or deterministic steps."
+    },
+    "input_format_id": {
+      "type": ["string", "null"],
+      "minLength": 1,
+      "description": "Provisional format_id from catalogs/input_formats.json selected for projecting this step."
+    },
+    "roadblock_persistence_mode": {
+      "type": ["string", "null"],
+      "enum": [
+        "ledger_embedded",
+        "companion_jsonl",
+        "dual_ledger_and_jsonl",
+        "callback_only",
+        null
+      ],
+      "description": "Provisional roadblock persistence mode active during this step."
+    },
+    "shadow_evaluation": {
+      "type": ["object", "null"],
+      "description": "Provisional counterfactual shadow-evaluation summary recorded alongside deterministic routing.",
+      "additionalProperties": false,
+      "required": [
+        "shadow_router_id",
+        "shadow_model_id",
+        "propensity_score",
+        "agreed",
+        "candidates_considered",
+        "degraded_for_quota",
+        "context_tier",
+        "policy_version"
+      ],
+      "properties": {
+        "shadow_router_id": { "type": "string", "minLength": 1 },
+        "shadow_model_id": { "type": ["string", "null"], "minLength": 1 },
+        "selected_score": { "type": "number", "minimum": 0, "maximum": 1 },
+        "shadow_score": { "type": "number", "minimum": 0, "maximum": 1 },
+        "propensity_score": { "type": "number", "minimum": 0, "maximum": 1 },
+        "agreed": { "type": "boolean" },
+        "candidates_considered": {
+          "type": "array",
+          "items": { "type": "string", "minLength": 1 }
+        },
+        "degraded_for_quota": { "type": "boolean" },
+        "context_tier": {
+          "type": "string",
+          "enum": ["small", "medium", "large", "extended"]
+        },
+        "policy_version": { "type": "string", "minLength": 1 }
+      }
     }
   }
 }

@@ -42,7 +42,7 @@
       "title": "Provisional RL, Goal, Usage/Quota, and Roadblock/Ratchet Schemas plus Dev Preflight",
       "status": "completed",
       "branch_name": "feat/milestone5-slice-5-2-schemas-and-plan",
-      "pr_ref": null,
+      "pr_ref": "#58",
       "objective": "Record the modular Milestone 5 roadmap catalog, introduce provisional Draft 2020-12 schemas and catalog refinements for RL selection, task priority, usage/quotas, and roadblock-to-gate ratcheting, and add a deterministic dev preflight check verifying environment and tool prerequisites.",
       "deliverables": [
         "Modular Roadmap catalog (catalogs/roadmap.json + catalogs/schemas/roadmap.json) registered in catalog_integrity_check.",
@@ -90,9 +90,9 @@
       "slice_id": "5.3",
       "milestone": 5,
       "title": "Harness Loop Hardening and Automated Roadblock-to-Gate Loop",
-      "status": "in_progress",
+      "status": "completed",
       "branch_name": "feat/milestone5-slice-5-3-harness-roadblock-loop",
-      "pr_ref": null,
+      "pr_ref": "#59",
       "objective": "Close the runtime roadblock-to-gate feedback loop inside harness.py by evaluating active pre/post-call catalog gates dynamically, emitting redacted trajectory and roadblock records on every outcome, weighting rewards from catalog penalties, wiring resilience retries/circuit breaking, and enforcing explicit dev vs. prod approval boundaries.",
       "deliverables": [
         "Dynamic pre_call and post_call catalog gate execution inside src/mprovenAI/harness/harness.py alongside locked core invariants.",
@@ -121,43 +121,54 @@
       ],
       "adr_required": false,
       "live_models_active": false,
-      "notes": "In progress on feat/milestone5-slice-5-3-harness-roadblock-loop; keeps zero live model calls and exercises every runtime gate, roadblock, approval, resilience, and telemetry path deterministically."
+      "notes": "Merged to main via PR #59 (commit be5c806)."
     },
     {
       "slice_id": "5.4",
       "milestone": 5,
       "title": "Pure Projection Config Passing and Catalog-Driven Routing with Shadow Evaluation",
-      "status": "planned",
-      "branch_name": "feat/milestone5-slice-5-4-projection-and-routing",
+      "status": "in_progress",
+      "branch_name": "feat/milestone5-slice-5-4-catalog-routing-and-projection",
       "pr_ref": null,
-      "objective": "Drive context projection slice bounds explicitly from catalogs/input_formats.json while keeping src/mprovenAI/projection/ strictly pure, and implement deterministic catalog-driven model/handler routing over task priority, remaining usage/quotas, context tiers, capabilities, and cost/latency bounds with shadow_eval counterfactual logging.",
+      "objective": "Drive context projection slice bounds explicitly from catalogs/input_formats.json while keeping src/mprovenAI/projection/ strictly pure, expose trade-offs such as roadblock persistence modes and retry/projection profiles as selectable catalog options, and implement deterministic catalog-driven model/handler routing over task priority, remaining usage/quotas, context tiers, capabilities, and cost/latency bounds with shadow_eval counterfactual logging.",
       "deliverables": [
-        "Explicit caller-supplied input_format slice configuration interface in src/mprovenAI/projection/project.py preserving zero harness, adapter, or I/O/network imports.",
-        "Pure deterministic_rule_router evaluation scoring candidate slots from catalogs/models.json against goal_context and usage_snapshot.",
-        "Context-tier branching, capability tag matching, privacy-tier filtering, and quota-headroom degradation rules declared in catalogs/routers.json.",
-        "Shadow evaluation logging capturing counterfactual selections and propensity scores ahead of live adapter activation."
+        "Explicit caller-supplied input_format slice configuration interface in src/mprovenAI/projection/project.py (including retry context projection, token/list bounds, and redactor hook) preserving zero harness, adapter, or I/O/network imports.",
+        "Selectable catalog trade-off options for roadblock persistence modes (ledger_embedded, companion_jsonl, dual_ledger_and_jsonl, callback_only) and projection/retry profiles across catalogs/harnesses.json, catalogs/memory.json, and catalogs/input_formats.json.",
+        "Pure deterministic catalog-driven routing in src/mprovenAI/harness/routing.py scoring candidate slots from catalogs/models.json and catalogs/routers.json against goal_context and usage_snapshot.",
+        "Context-tier branching, capability tag matching, privacy-tier filtering, latency/cost bounds, fallback-chain traversal, and quota-headroom degradation rules declared in catalogs/routers.json.",
+        "Shadow evaluation logging capturing counterfactual selections, agreement flags, and propensity scores inside routing outcomes and rl_trajectory_record ahead of live adapter activation."
       ],
       "dependencies": [
         "5.3"
       ],
       "exit_criteria": [
         "module_boundary_check confirms src/mprovenAI/projection/ remains free of harness, adapter, and I/O or network stdlib imports.",
-        "Deterministic router selects catalog slots purely from JSON rules with zero hardcoded model names in Python.",
-        "Quota degradation and priority-routing unit tests verify deterministic fallback and shadow_eval trajectory output."
+        "Deterministic router selects catalog slots purely from JSON rules with zero hardcoded model or router names in Python.",
+        "Selectable roadblock persistence modes and input_formats projection profiles operate declaratively from catalogs without hardcoding a single trade-off choice.",
+        "Quota degradation, priority-routing, projection-config, and shadow_eval unit tests pass with >= 80% coverage."
       ],
       "catalog_impacts": [
+        "catalogs/roadmap.json",
         "catalogs/input_formats.json",
-        "catalogs/output_formats.json",
+        "catalogs/schemas/input_formats.json",
+        "catalogs/harnesses.json",
+        "catalogs/schemas/harnesses.json",
+        "catalogs/memory.json",
+        "catalogs/schemas/memory.json",
+        "catalogs/schemas/goal_context.json",
+        "catalogs/schemas/rl_trajectory_record.json",
+        "catalogs/gates.json",
         "catalogs/routers.json",
         "catalogs/models.json"
       ],
       "adaptation_hooks": [
         "Recalibrate context_tier token thresholds, scoring_weights, and quota_degradation_policy directly in catalogs/routers.json from shadow_eval runs.",
+        "Tune roadblock_persistence_policy modes and input_formats projection budgets directly in catalogs/harnesses.json and catalogs/input_formats.json via caller or RL policy selection.",
         "Enable offline bandit evaluation in Slice 5.6+ once verified trajectory volume exceeds min_samples_before_update."
       ],
       "adr_required": false,
       "live_models_active": false,
-      "notes": "Validates routing economics and selection accuracy deterministically ahead of live network or GPU inference."
+      "notes": "Implemented on feat/milestone5-slice-5-4-catalog-routing-and-projection (ready for PR review and merge into main); validates pure projection config passing, selectable catalog trade-offs (with ledger/*.jsonl gitignored), and catalog-driven routing with shadow evaluation deterministically ahead of ADR-gated Slice 5.5 adapters/ isolation."
     },
     {
       "slice_id": "5.5",

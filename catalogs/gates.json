@@ -110,6 +110,7 @@
         "src/mprovenAI/harness/run_gates.py",
         "src/mprovenAI/harness/harness.py",
         "src/mprovenAI/harness/runtime_policy.py",
+        "src/mprovenAI/harness/routing.py",
         "src/mprovenAI/harness/gates.py",
         "src/mprovenAI/harness/validate.py",
         "src/mprovenAI/harness/skills.py",

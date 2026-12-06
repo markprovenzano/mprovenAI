@@ -40,6 +40,25 @@
           "redact_secrets": { "type": "boolean" },
           "truncation_policy": { "type": "string", "minLength": 1 },
           "include_handoff_summary": { "type": "boolean" },
+          "include_retry_context": {
+            "type": "boolean",
+            "description": "Provisional flag indicating whether bounded retry error context is hydrated into the projected slice."
+          },
+          "max_list_items": {
+            "type": "integer",
+            "minimum": 1,
+            "description": "Provisional upper bound on list items retained per projected Ledger list field."
+          },
+          "rl_prior_weight": {
+            "type": "number",
+            "minimum": 0,
+            "maximum": 1,
+            "description": "Provisional initial prior weight for selecting this projection profile in RL or bandit loops."
+          },
+          "schema_maturity": {
+            "type": "string",
+            "enum": ["stable", "provisional"]
+          },
           "status": { "type": "string", "enum": ["active", "planned"] }
         }
       }

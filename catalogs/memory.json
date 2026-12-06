@@ -15,6 +15,20 @@
       "description": "Canonical atomic local JSON disk Ledger serving as the sole durable state for synchronous replay."
     },
     {
+      "memory_id": "roadblock_jsonl_queue",
+      "memory_backend": "jsonl_log",
+      "adapter_type": "local_jsonl",
+      "access_mode": "append_only",
+      "namespace_scope": "repository",
+      "recency_weight": 1.0,
+      "min_similarity_score": 0.0,
+      "max_items": 500,
+      "ttl_seconds": 0,
+      "encryption_at_rest": false,
+      "status": "active",
+      "description": "Append-only companion JSONL queue capturing redacted roadblock records outside the compact disk Ledger."
+    },
+    {
       "memory_id": "postgres_checkpoint_store",
       "memory_backend": "postgres",
       "adapter_type": "postgres",

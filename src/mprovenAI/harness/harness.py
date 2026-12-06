@@ -16,28 +16,39 @@ from typing import Any
 
 from mprovenAI.harness.gates import evaluate_gate_ratchet
 from mprovenAI.harness.handlers.init import handle as init_handler
+from mprovenAI.harness.routing import (
+    MODELS_CATALOG_PATH,
+    ROUTERS_CATALOG_PATH,
+    route_from_catalogs,
+)
 from mprovenAI.harness.runtime_policy import (
     FAILURES_CATALOG_PATH,
     GATES_CATALOG_PATH,
+    INPUT_FORMATS_CATALOG_PATH,
     MAX_LEDGER_ROADBLOCKS,
     RESILIENCE_CATALOG_PATH,
     GateEvaluationResult,
+    append_roadblock_to_jsonl,
+    apply_roadblock_persistence_to_ledger,
     build_roadblock_record,
     build_trajectory_record,
     compute_backoff_ms,
     evaluate_approval_policy,
     evaluate_post_call_catalog_gates,
     evaluate_pre_call_catalog_gates,
+    load_input_formats_catalog,
     load_resilience_catalog,
-    record_roadblock_in_ledger,
+    redact_secret_text,
+    resolve_input_format,
     resolve_resilience_policy,
+    resolve_roadblock_persistence_policy,
     should_retry_failure,
 )
 from mprovenAI.harness.skills import load_skill_summary, resolve_step_skills
 from mprovenAI.harness.validate import validate_ledger_state
 from mprovenAI.projection.project import (
-    LEDGER_SLICE_FIELDS,
     SkillLoader,
+    estimate_token_count,
     project_ledger_slice,
     render_projected_prompt,
 )
@@ -115,11 +126,30 @@ class _StepContext:
     gates_catalog_path: Path = GATES_CATALOG_PATH
     failures_catalog_path: Path = FAILURES_CATALOG_PATH
     resilience_catalog_path: Path = RESILIENCE_CATALOG_PATH
+    input_formats_catalog_path: Path = INPUT_FORMATS_CATALOG_PATH
+    models_catalog_path: Path = MODELS_CATALOG_PATH
+    routers_catalog_path: Path = ROUTERS_CATALOG_PATH
     resilience_policy_id: str | None = None
+    input_format_id: str | None = None
+    router_id: str | None = None
+    shadow_router_id: str | None = None
+    usage_snapshot: Mapping[str, Any] | None = None
+    allow_planned_models: bool = False
     base_dir: Path = Path(".")
     episode_id: str | None = None
     step_index: int | None = None
-    max_ledger_roadblocks: int = MAX_LEDGER_ROADBLOCKS
+    input_formats: dict[str, dict[str, Any]] = field(default_factory=dict)
+    active_input_format: dict[str, Any] | None = None
+    roadblock_policy: dict[str, Any] = field(
+        default_factory=lambda: {
+            "mode": "ledger_embedded",
+            "max_ledger_entries": MAX_LEDGER_ROADBLOCKS,
+            "companion_log_path": "roadblocks.jsonl",
+            "redact_secrets": True,
+        }
+    )
+    resolved_roadblock_log_path: Path | None = None
+    routing_decision: dict[str, Any] | None = None
     started_monotonic: float = field(default_factory=time.monotonic)
     active_skills: tuple[str, ...] = ()
     projected: dict[str, Any] | None = None
@@ -549,9 +579,10 @@ def _build_candidate_ledger(  # noqa: PLR0913
     step_name: str,
     attempts_increment: int = 1,
     roadblocks: Sequence[Mapping[str, Any]] = (),
-    max_roadblocks: int = MAX_LEDGER_ROADBLOCKS,
+    roadblock_policy: Mapping[str, Any] | None = None,
+    roadblock_log_ref: str | None = None,
 ) -> dict[str, Any] | None:
-    """Build the next Ledger snapshot with durable attempt_counts and bounded roadblocks."""
+    """Build the next Ledger snapshot with durable attempt_counts and selectable roadblocks."""
     if not isinstance(delta, dict) or "phase_delta" not in delta:
         return None
     artifacts = state.get("artifacts", [])
@@ -580,9 +611,17 @@ def _build_candidate_ledger(  # noqa: PLR0913
         "attempt_counts": attempt_counts,
         "audit_log": audit_log + [delta],
     }
-    for record in roadblocks:
-        candidate = record_roadblock_in_ledger(candidate, record, max_entries=max_roadblocks)
-    return candidate
+    effective_policy = (
+        roadblock_policy
+        if isinstance(roadblock_policy, Mapping)
+        else {"mode": "ledger_embedded", "max_ledger_entries": MAX_LEDGER_ROADBLOCKS}
+    )
+    return apply_roadblock_persistence_to_ledger(
+        candidate,
+        roadblocks,
+        policy=effective_policy,
+        log_ref=roadblock_log_ref,
+    )
 
 
 def _default_skill_loader(skill_name: str) -> str:
@@ -618,7 +657,7 @@ def _capture_roadblock(  # noqa: PLR0913
     gate_id: str | None = None,
     failure_id: str | None = None,
 ) -> dict[str, Any]:
-    """Create, deduplicate, store, and emit a schema-valid roadblock_record."""
+    """Create, deduplicate, persist per catalog mode, and emit a schema-valid roadblock_record."""
     probe = build_roadblock_record(
         source=source,
         harness_id=str(ctx.profile["harness_id"]),
@@ -634,6 +673,12 @@ def _capture_roadblock(  # noqa: PLR0913
     record = {**probe, "occurrence_count": next_count}
     ctx.roadblocks = [item for item in ctx.roadblocks if item.get("roadblock_id") != rb_id]
     ctx.roadblocks.append(record)
+    mode = str(ctx.roadblock_policy.get("mode", "ledger_embedded"))
+    if (
+        mode in {"companion_jsonl", "dual_ledger_and_jsonl"}
+        and ctx.resolved_roadblock_log_path is not None
+    ):
+        append_roadblock_to_jsonl(ctx.resolved_roadblock_log_path, record)
     if ctx.roadblock_callback is not None:
         ctx.roadblock_callback(record)
     return record
@@ -653,6 +698,13 @@ def _emit_step_trajectory(
         else None
     )
     elapsed_ms = max(0, int((time.monotonic() - ctx.started_monotonic) * 1000))
+    routing = ctx.routing_decision if isinstance(ctx.routing_decision, Mapping) else {}
+    input_fmt_id = (
+        str(ctx.active_input_format["format_id"])
+        if isinstance(ctx.active_input_format, Mapping)
+        and isinstance(ctx.active_input_format.get("format_id"), str)
+        else None
+    )
     event = build_trajectory_record(
         profile=ctx.profile,
         step_name=ctx.step_name,
@@ -666,6 +718,13 @@ def _emit_step_trajectory(
         latency_ms=elapsed_ms,
         episode_id=ctx.episode_id,
         step_index=ctx.step_index,
+        router_id=routing.get("router_id"),
+        selected_model_id=routing.get("selected_model_id"),
+        propensity_score=routing.get("propensity_score"),
+        estimated_cost_usd=float(routing.get("estimated_cost_usd", 0.0)),
+        input_format_id=input_fmt_id,
+        roadblock_persistence_mode=str(ctx.roadblock_policy.get("mode", "ledger_embedded")),
+        shadow_evaluation=routing.get("shadow_evaluation"),
     )
     ctx.telemetry_events.append(event)
     if ctx.telemetry_callback is not None:
@@ -681,7 +740,7 @@ def _stage_load_state(ctx: _StepContext) -> str | None:
 
 
 def _stage_project_context(ctx: _StepContext) -> str | None:
-    """Resolve step skills and project a pure minimal Ledger slice and prompt."""
+    """Resolve step skills, project pure Ledger slice from input_formats, and evaluate routing."""
     if ctx.state is None:
         return "projection failed: state unavailable"
     ctx.active_skills = (
@@ -694,10 +753,39 @@ def _stage_project_context(ctx: _StepContext) -> str | None:
             ctx.step_name,
             skill_names=ctx.active_skills,
             skill_loader=loader,
+            input_format=ctx.active_input_format,
+            retry_context=ctx.retry_context,
+            redactor=redact_secret_text,
         )
     except (FileNotFoundError, ValueError) as exc:
         return f"skill contract failed: {exc}"
     ctx.context = render_projected_prompt(ctx.projected)
+
+    allowed_statuses = ("active", "planned") if ctx.allow_planned_models else ("active",)
+    shadow_statuses = (
+        ("active", "planned")
+        if (
+            ctx.allow_planned_models
+            or ctx.shadow_router_id is not None
+            or ctx.usage_snapshot is not None
+        )
+        else ("active",)
+    )
+    decision, route_err = route_from_catalogs(
+        models_catalog_path=ctx.models_catalog_path,
+        routers_catalog_path=ctx.routers_catalog_path,
+        router_id=ctx.router_id,
+        shadow_router_id=ctx.shadow_router_id,
+        goal=ctx.goal,
+        usage_snapshot=ctx.usage_snapshot,
+        harness_profile=ctx.profile,
+        estimated_input_tokens=estimate_token_count(ctx.context),
+        allowed_model_statuses=allowed_statuses,
+        shadow_allowed_statuses=shadow_statuses,
+    )
+    if route_err is not None or decision is None:
+        return f"routing failed: {route_err}"
+    ctx.routing_decision = decision
     return None
 
 
@@ -723,7 +811,9 @@ def _stage_invoke_handler(ctx: _StepContext) -> str | None:
         return "handler invocation failed: projected payload unavailable"
     active_handler = _resolve_step_handler(ctx.handler)
     payload_slice = dict(ctx.projected["ledger_slice"])
-    if ctx.retry_context is not None:
+    if isinstance(ctx.projected.get("retry_context"), Mapping):
+        payload_slice["retry_context"] = dict(ctx.projected["retry_context"])
+    elif ctx.retry_context is not None:
         payload_slice["retry_context"] = dict(ctx.retry_context)
     ctx.delta = active_handler(payload_slice)
     return None
@@ -788,27 +878,36 @@ def _capture_delta_disagreements(ctx: _StepContext) -> None:
             summary=summary,
         )
     if ctx.new_state is not None:
-        updated = ctx.new_state
-        for record in ctx.roadblocks:
-            updated = record_roadblock_in_ledger(
-                updated,
-                record,
-                max_entries=ctx.max_ledger_roadblocks,
-            )
-        ctx.new_state = updated
+        log_ref = (
+            str(ctx.resolved_roadblock_log_path)
+            if ctx.resolved_roadblock_log_path is not None
+            else None
+        )
+        ctx.new_state = apply_roadblock_persistence_to_ledger(
+            ctx.new_state,
+            ctx.roadblocks,
+            policy=ctx.roadblock_policy,
+            log_ref=log_ref,
+        )
 
 
 def _stage_post_call_gates(ctx: _StepContext) -> str | None:
     """Validate candidate delta, dynamic post_call catalog gates, failures, and Ledger state."""
     if ctx.state is None:
         return "post-call gates failed: state unavailable"
+    log_ref = (
+        str(ctx.resolved_roadblock_log_path)
+        if ctx.resolved_roadblock_log_path is not None
+        else None
+    )
     ctx.new_state = _build_candidate_ledger(
         ctx.state,
         ctx.delta,
         step_name=ctx.step_name,
         attempts_increment=ctx.attempts,
         roadblocks=ctx.roadblocks,
-        max_roadblocks=ctx.max_ledger_roadblocks,
+        roadblock_policy=ctx.roadblock_policy,
+        roadblock_log_ref=log_ref,
     )
     outcome = evaluate_post_call_catalog_gates(
         ctx.delta,
@@ -911,34 +1010,69 @@ def _prepare_retry_context(
     stage_error: str,
     retry_attempt: int,
 ) -> None:
-    """Prepare bounded retry context and optional expanded Ledger slice for the next attempt."""
+    """Prepare bounded retry context and catalog-configured retry slice for the next attempt."""
     ctx.attempts = retry_attempt + 1
     ctx.backoff_schedule_ms.append(compute_backoff_ms(policy, retry_attempt))
-    if policy.get("expand_context_on_retry") is True and ctx.state is not None:
-        loader: SkillLoader = (
-            _default_skill_loader if ctx.skill_loader is None else ctx.skill_loader
-        )
-        ctx.projected = project_ledger_slice(
-            ctx.state,
-            ctx.step_name,
-            include_fields=LEDGER_SLICE_FIELDS,
-            skill_names=ctx.active_skills,
-            skill_loader=loader,
-        )
-        ctx.context = render_projected_prompt(ctx.projected)
     if policy.get("inject_error_trace", True) is True:
         ctx.retry_context = {
             "attempt": ctx.attempts,
             "previous_error": stage_error,
             "failure_ids": list(dict.fromkeys(ctx.failure_ids)),
             "input_format_id": policy.get("retry_input_format_id"),
+            "retry_policy_id": ctx.active_resilience_policy_id,
         }
     else:
         ctx.retry_context = None
+
+    retry_format, _err = resolve_input_format(
+        ctx.input_formats,
+        explicit_format_id=ctx.input_format_id,
+        profile=ctx.profile,
+        goal=ctx.goal,
+        retry_policy=policy,
+        is_retry=True,
+    )
+    should_reproject = ctx.state is not None and (
+        policy.get("expand_context_on_retry") is True
+        or (isinstance(retry_format, Mapping) and bool(retry_format.get("include_retry_context")))
+    )
+    if should_reproject and ctx.state is not None:
+        ctx.active_input_format = retry_format
+        loader: SkillLoader = (
+            _default_skill_loader if ctx.skill_loader is None else ctx.skill_loader
+        )
+        ctx.projected = project_ledger_slice(
+            ctx.state,
+            ctx.step_name,
+            skill_names=ctx.active_skills,
+            skill_loader=loader,
+            input_format=retry_format,
+            retry_context=ctx.retry_context,
+            redactor=redact_secret_text,
+        )
+        ctx.context = render_projected_prompt(ctx.projected)
+
     ctx.last_gate_id = None
     ctx.last_failure_id = None
     ctx.last_retryable = False
     ctx.last_failure_policy_id = None
+
+
+def _attach_catalog_response_metadata(
+    payload: dict[str, Any],
+    ctx: _StepContext,
+) -> dict[str, Any]:
+    """Attach optional warnings, routing, input-format, and roadblock-mode metadata."""
+    if ctx.backoff_schedule_ms:
+        payload["backoff_schedule_ms"] = list(ctx.backoff_schedule_ms)
+    if ctx.gate_warnings:
+        payload["gate_warnings"] = list(ctx.gate_warnings)
+    if ctx.routing_decision is not None:
+        payload["routing_decision"] = dict(ctx.routing_decision)
+    if isinstance(ctx.active_input_format, Mapping):
+        payload["input_format_id"] = ctx.active_input_format.get("format_id")
+    payload["roadblock_persistence_mode"] = str(ctx.roadblock_policy.get("mode", "ledger_embedded"))
+    return payload
 
 
 def _build_blocked_step_response(ctx: _StepContext, stage_error: str) -> dict[str, Any]:
@@ -971,11 +1105,7 @@ def _build_blocked_step_response(ctx: _StepContext, stage_error: str) -> dict[st
         blocked["circuit_breaker_tripped"] = True
     if ctx.active_resilience_policy_id is not None:
         blocked["resilience_policy_id"] = ctx.active_resilience_policy_id
-    if ctx.backoff_schedule_ms:
-        blocked["backoff_schedule_ms"] = list(ctx.backoff_schedule_ms)
-    if ctx.gate_warnings:
-        blocked["gate_warnings"] = list(ctx.gate_warnings)
-    return blocked
+    return _attach_catalog_response_metadata(blocked, ctx)
 
 
 def _build_success_step_response(ctx: _StepContext) -> dict[str, Any]:
@@ -1015,11 +1145,7 @@ def _build_success_step_response(ctx: _StepContext) -> dict[str, Any]:
         result["ratchet_outcome"] = ctx.ratchet_outcome
     if ctx.roadblocks:
         result["roadblocks"] = list(ctx.roadblocks)
-    if ctx.backoff_schedule_ms:
-        result["backoff_schedule_ms"] = list(ctx.backoff_schedule_ms)
-    if ctx.gate_warnings:
-        result["gate_warnings"] = list(ctx.gate_warnings)
-    return result
+    return _attach_catalog_response_metadata(result, ctx)
 
 
 def _handle_stage_failure(
@@ -1110,6 +1236,64 @@ def _execute_stage_sequence(
     return None
 
 
+def _resolve_companion_log_path(
+    target_path: Path,
+    roadblock_policy: Mapping[str, Any],
+    explicit_log_path: Path | None,
+) -> Path:
+    """Resolve companion JSONL roadblock log path relative to the Ledger directory."""
+    if explicit_log_path is not None:
+        return explicit_log_path
+    raw = str(roadblock_policy.get("companion_log_path") or "roadblocks.jsonl")
+    candidate = Path(raw)
+    return candidate if candidate.is_absolute() else (target_path.parent / candidate)
+
+
+def _load_step_catalog_policies(  # noqa: PLR0913
+    profile: Mapping[str, Any],
+    *,
+    goal: Mapping[str, Any] | None,
+    resilience_catalog_path: Path,
+    input_formats_catalog_path: Path,
+    input_format_id: str | None,
+    roadblock_persistence_mode: str | None,
+    roadblock_log_path: Path | None,
+) -> tuple[dict[str, Any] | None, str | None]:
+    """Load resilience, input_formats, and roadblock persistence policies fail-closed."""
+    resilience_policies, res_errors = load_resilience_catalog(resilience_catalog_path)
+    if res_errors:
+        return None, f"resilience catalog failed: {'; '.join(res_errors)}"
+
+    input_formats, fmt_errors = load_input_formats_catalog(input_formats_catalog_path)
+    if fmt_errors:
+        return None, f"input_formats catalog failed: {'; '.join(fmt_errors)}"
+
+    active_format, fmt_sel_error = resolve_input_format(
+        input_formats,
+        explicit_format_id=input_format_id,
+        profile=profile,
+        goal=goal,
+    )
+    if fmt_sel_error is not None:
+        return None, f"input_format selection failed: {fmt_sel_error}"
+
+    rb_policy, rb_error = resolve_roadblock_persistence_policy(
+        profile,
+        goal=goal,
+        explicit_mode=roadblock_persistence_mode,
+        explicit_log_path=roadblock_log_path,
+    )
+    if rb_error is not None or rb_policy is None:
+        return None, f"roadblock persistence policy failed: {rb_error}"
+
+    return {
+        "resilience_policies": resilience_policies,
+        "input_formats": input_formats,
+        "active_input_format": active_format,
+        "roadblock_policy": rb_policy,
+    }, None
+
+
 def run_step(  # noqa: PLR0913
     state: dict[str, Any] | None = None,
     step_name: str = "init",
@@ -1132,6 +1316,16 @@ def run_step(  # noqa: PLR0913
     base_dir: Path = Path("."),
     episode_id: str | None = None,
     step_index: int | None = None,
+    input_formats_catalog_path: Path = INPUT_FORMATS_CATALOG_PATH,
+    input_format_id: str | None = None,
+    models_catalog_path: Path = MODELS_CATALOG_PATH,
+    routers_catalog_path: Path = ROUTERS_CATALOG_PATH,
+    router_id: str | None = None,
+    shadow_router_id: str | None = None,
+    usage_snapshot: Mapping[str, Any] | None = None,
+    roadblock_persistence_mode: str | None = None,
+    roadblock_log_path: Path | None = None,
+    allow_planned_models: bool = False,
 ) -> dict[str, Any]:
     """Execute one microstep through the adaptive stage sequence loaded from catalogs."""
     profile, profile_error = resolve_harness_profile(
@@ -1152,16 +1346,26 @@ def run_step(  # noqa: PLR0913
             "harness_id": profile["harness_id"],
         }
 
-    resilience_policies, res_errors = load_resilience_catalog(resilience_catalog_path)
-    if res_errors:
+    loaded, policy_error = _load_step_catalog_policies(
+        profile,
+        goal=goal,
+        resilience_catalog_path=resilience_catalog_path,
+        input_formats_catalog_path=input_formats_catalog_path,
+        input_format_id=input_format_id,
+        roadblock_persistence_mode=roadblock_persistence_mode,
+        roadblock_log_path=roadblock_log_path,
+    )
+    if policy_error is not None or loaded is None:
         return {
             "status": "blocked",
-            "reason": f"resilience catalog failed: {'; '.join(res_errors)}",
+            "reason": policy_error or "step policy load failed",
             "harness_id": profile["harness_id"],
         }
 
+    target_path = ledger_path or LEDGER_PATH
+    rb_policy = loaded["roadblock_policy"]
     ctx = _StepContext(
-        target_path=ledger_path or LEDGER_PATH,
+        target_path=target_path,
         step_name=step_name,
         profile=profile,
         state=state,
@@ -1177,13 +1381,27 @@ def run_step(  # noqa: PLR0913
         gates_catalog_path=gates_catalog_path,
         failures_catalog_path=failures_catalog_path,
         resilience_catalog_path=resilience_catalog_path,
+        input_formats_catalog_path=input_formats_catalog_path,
+        models_catalog_path=models_catalog_path,
+        routers_catalog_path=routers_catalog_path,
         resilience_policy_id=resilience_policy_id,
+        input_format_id=input_format_id,
+        router_id=router_id,
+        shadow_router_id=shadow_router_id,
+        usage_snapshot=usage_snapshot,
+        allow_planned_models=allow_planned_models,
         base_dir=base_dir,
         episode_id=episode_id,
         step_index=step_index,
+        input_formats=loaded["input_formats"],
+        active_input_format=loaded["active_input_format"],
+        roadblock_policy=rb_policy,
+        resolved_roadblock_log_path=_resolve_companion_log_path(
+            target_path, rb_policy, roadblock_log_path
+        ),
         approval_decision=evaluate_approval_policy(profile, goal),
     )
-    stage_error = _execute_stage_sequence(ctx, sequence, resilience_policies)
+    stage_error = _execute_stage_sequence(ctx, sequence, loaded["resilience_policies"])
     if stage_error is not None:
         return _build_blocked_step_response(ctx, stage_error)
     return _build_success_step_response(ctx)
@@ -1277,6 +1495,16 @@ def run_loop(  # noqa: PLR0913
     resilience_policy_id: str | None = None,
     roadblock_callback: RoadblockCallback | None = None,
     base_dir: Path = Path("."),
+    input_formats_catalog_path: Path = INPUT_FORMATS_CATALOG_PATH,
+    input_format_id: str | None = None,
+    models_catalog_path: Path = MODELS_CATALOG_PATH,
+    routers_catalog_path: Path = ROUTERS_CATALOG_PATH,
+    router_id: str | None = None,
+    shadow_router_id: str | None = None,
+    usage_snapshot: Mapping[str, Any] | None = None,
+    roadblock_persistence_mode: str | None = None,
+    roadblock_log_path: Path | None = None,
+    allow_planned_models: bool = False,
 ) -> dict[str, Any]:
     """Execute a bounded, goal-adaptive microstep loop governed by JSON catalogs."""
     profile, profile_error = resolve_harness_profile(
@@ -1352,6 +1580,16 @@ def run_loop(  # noqa: PLR0913
             base_dir=base_dir,
             episode_id=episode_id,
             step_index=iterations,
+            input_formats_catalog_path=input_formats_catalog_path,
+            input_format_id=input_format_id,
+            models_catalog_path=models_catalog_path,
+            routers_catalog_path=routers_catalog_path,
+            router_id=router_id,
+            shadow_router_id=shadow_router_id,
+            usage_snapshot=usage_snapshot,
+            roadblock_persistence_mode=roadblock_persistence_mode,
+            roadblock_log_path=roadblock_log_path,
+            allow_planned_models=allow_planned_models,
         )
         state = last_result.get("state")
         current_phase = (

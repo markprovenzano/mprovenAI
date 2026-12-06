@@ -32,11 +32,21 @@ from mprovenAI.harness.validate import (
 GATES_CATALOG_PATH = Path("catalogs/gates.json")
 FAILURES_CATALOG_PATH = Path("catalogs/failures.json")
 RESILIENCE_CATALOG_PATH = Path("catalogs/resilience.json")
+INPUT_FORMATS_CATALOG_PATH = Path("catalogs/input_formats.json")
 ROADBLOCK_SCHEMA_PATH = Path("catalogs/schemas/roadblock_record.json")
 RL_TRAJECTORY_SCHEMA_PATH = Path("catalogs/schemas/rl_trajectory_record.json")
 
 MAX_LEDGER_ROADBLOCKS = 25
 MAX_ROADBLOCK_SUMMARY_CHARS = 240
+
+VALID_ROADBLOCK_PERSISTENCE_MODES: frozenset[str] = frozenset(
+    {
+        "ledger_embedded",
+        "companion_jsonl",
+        "dual_ledger_and_jsonl",
+        "callback_only",
+    }
+)
 
 VALID_GOAL_COMPLEXITIES: frozenset[str] = frozenset({"minimal", "standard", "high_stakes"})
 VALID_APPROVAL_MODES: frozenset[str] = frozenset(
@@ -223,6 +233,66 @@ def load_resilience_catalog(
             continue
         policies[policy_id.strip()] = entry
     return policies, errors
+
+
+def load_input_formats_catalog(
+    path: Path = INPUT_FORMATS_CATALOG_PATH,
+) -> tuple[dict[str, dict[str, Any]], list[str]]:
+    """Defensively load projection profiles keyed by ``format_id``."""
+    data, load_error = _load_json_dict(path)
+    if load_error is not None or data is None:
+        return {}, [load_error or f"unable to load {path}"]
+
+    raw_formats = data.get("input_formats")
+    if not isinstance(raw_formats, list):
+        return {}, [f"{path}: missing or invalid 'input_formats' array"]
+
+    formats: dict[str, dict[str, Any]] = {}
+    errors: list[str] = []
+    for index, entry in enumerate(raw_formats):
+        if not isinstance(entry, dict):
+            errors.append(f"{path}: input_formats[{index}] expected JSON object")
+            continue
+        format_id = entry.get("format_id")
+        if not isinstance(format_id, str) or not format_id.strip():
+            errors.append(f"{path}: input_formats[{index}] missing valid format_id")
+            continue
+        formats[format_id.strip()] = entry
+    return formats, errors
+
+
+def resolve_input_format(  # noqa: PLR0913
+    formats: Mapping[str, Mapping[str, Any]],
+    *,
+    explicit_format_id: str | None = None,
+    profile: Mapping[str, Any] | None = None,
+    goal: Mapping[str, Any] | None = None,
+    retry_policy: Mapping[str, Any] | None = None,
+    is_retry: bool = False,
+) -> tuple[dict[str, Any] | None, str | None]:
+    """Select an input-format projection profile declaratively from catalog entries."""
+    if is_retry and isinstance(retry_policy, Mapping):
+        retry_fmt = _non_blank_str(retry_policy.get("retry_input_format_id"))
+        if retry_fmt is not None and retry_fmt in formats:
+            return dict(formats[retry_fmt]), None
+
+    requested = _non_blank_str(explicit_format_id)
+    if requested is None and isinstance(goal, Mapping):
+        requested = _non_blank_str(goal.get("input_format_id"))
+    if requested is not None:
+        if requested in formats:
+            return dict(formats[requested]), None
+        return None, f"input_format missing from catalog: {requested}"
+
+    if isinstance(profile, Mapping):
+        default_id = _non_blank_str(profile.get("default_input_format_id"))
+        if default_id is not None and default_id in formats:
+            return dict(formats[default_id]), None
+
+    for entry in formats.values():
+        if entry.get("status") == "active":
+            return dict(entry), None
+    return None, None
 
 
 def _flatten_payload_text(payload: Any) -> str:
@@ -968,16 +1038,105 @@ def compute_backoff_ms(policy: Mapping[str, Any], retry_attempt: int) -> int:
     return int(base * (2 ** (retry_attempt - 1)))
 
 
-def _redact_summary(summary: str) -> str:
-    """Redact any secret patterns and bound summary length cleanly."""
-    cleaned = " ".join(summary.split()).strip()
+def redact_secret_text(text: str) -> str:
+    """Redact known credential patterns from arbitrary text."""
+    cleaned = text
     for _label, pattern in SECRET_PATTERNS:
         cleaned = re.sub(pattern, "[REDACTED]", cleaned)
+    return cleaned
+
+
+def _redact_summary(summary: str) -> str:
+    """Redact any secret patterns and bound summary length cleanly."""
+    cleaned = redact_secret_text(" ".join(summary.split()).strip())
     if not cleaned:
         return "Blocked microstep surfaced for deterministic review."
     if len(cleaned) <= MAX_ROADBLOCK_SUMMARY_CHARS:
         return cleaned
     return f"{cleaned[: MAX_ROADBLOCK_SUMMARY_CHARS - 3]}..."
+
+
+def resolve_roadblock_persistence_policy(
+    profile: Mapping[str, Any],
+    *,
+    goal: Mapping[str, Any] | None = None,
+    explicit_mode: str | None = None,
+    explicit_log_path: Path | None = None,
+) -> tuple[dict[str, Any] | None, str | None]:
+    """Resolve selectable roadblock persistence mode and bounds from catalog policy."""
+    raw_policy = profile.get("roadblock_persistence_policy")
+    policy_map: Mapping[str, Any] = raw_policy if isinstance(raw_policy, Mapping) else {}
+    raw_available = policy_map.get("available_modes")
+    available = (
+        [
+            str(item).strip()
+            for item in raw_available
+            if isinstance(item, str) and item.strip() in VALID_ROADBLOCK_PERSISTENCE_MODES
+        ]
+        if isinstance(raw_available, list) and raw_available
+        else sorted(VALID_ROADBLOCK_PERSISTENCE_MODES)
+    )
+    default_mode = _non_blank_str(policy_map.get("mode")) or "ledger_embedded"
+    requested = _non_blank_str(explicit_mode)
+    if requested is None and isinstance(goal, Mapping):
+        requested = _non_blank_str(goal.get("roadblock_persistence_mode"))
+    active_mode = requested or default_mode
+    if active_mode not in VALID_ROADBLOCK_PERSISTENCE_MODES or active_mode not in available:
+        return (
+            None,
+            f"roadblock_persistence_mode {active_mode!r} outside allowed modes {available}",
+        )
+
+    raw_max = policy_map.get("max_ledger_entries", MAX_LEDGER_ROADBLOCKS)
+    max_entries = (
+        int(raw_max)
+        if isinstance(raw_max, int) and not isinstance(raw_max, bool) and raw_max >= 1
+        else MAX_LEDGER_ROADBLOCKS
+    )
+    companion_ref = (
+        str(explicit_log_path)
+        if explicit_log_path is not None
+        else (_non_blank_str(policy_map.get("companion_log_path")) or "roadblocks.jsonl")
+    )
+    return (
+        {
+            "mode": active_mode,
+            "available_modes": available,
+            "max_ledger_entries": max_entries,
+            "companion_log_path": companion_ref,
+            "redact_secrets": bool(policy_map.get("redact_secrets", True)),
+        },
+        None,
+    )
+
+
+def append_roadblock_to_jsonl(log_path: Path, record: Mapping[str, Any]) -> None:
+    """Append one redacted schema-valid ``roadblock_record`` JSON line to disk."""
+    log_path.parent.mkdir(parents=True, exist_ok=True)
+    line = json.dumps(dict(record), sort_keys=True) + "\n"
+    with log_path.open("a", encoding="utf-8") as handle:
+        handle.write(line)
+
+
+def apply_roadblock_persistence_to_ledger(
+    state: Mapping[str, Any],
+    roadblocks: Sequence[Mapping[str, Any]],
+    *,
+    policy: Mapping[str, Any],
+    log_ref: str | None = None,
+) -> dict[str, Any]:
+    """Apply catalog-selected roadblock persistence mode to a candidate Ledger copy."""
+    if not roadblocks:
+        return dict(state)
+    mode = str(policy.get("mode", "ledger_embedded"))
+    max_entries = int(policy.get("max_ledger_entries", MAX_LEDGER_ROADBLOCKS))
+    updated = dict(state)
+    if mode in {"ledger_embedded", "dual_ledger_and_jsonl"}:
+        for record in roadblocks:
+            updated = record_roadblock_in_ledger(updated, record, max_entries=max_entries)
+    if mode in {"companion_jsonl", "dual_ledger_and_jsonl"} and log_ref:
+        updated["roadblocks_log_ref"] = log_ref
+    return updated
 
 
 def build_roadblock_record(  # noqa: PLR0913
@@ -994,12 +1153,13 @@ def build_roadblock_record(  # noqa: PLR0913
 ) -> dict[str, Any]:
     """Construct a schema-valid, redacted ``roadblock_record`` payload."""
     normalized_source = source if source in VALID_ROADBLOCK_SOURCES else "post_call_gate"
+    redacted_step = redact_secret_text(step_name.strip()) or "unknown"
     redacted_summary = _redact_summary(summary)
     fingerprint_basis = "|".join(
         [
             normalized_source,
             harness_id.strip(),
-            step_name.strip(),
+            redacted_step,
             stage.strip(),
             gate_id or "",
             failure_id or "",
@@ -1012,7 +1172,7 @@ def build_roadblock_record(  # noqa: PLR0913
         "captured_at_utc": _utc_now_iso(),
         "source": normalized_source,
         "harness_id": harness_id.strip() or "unknown",
-        "step_name": step_name.strip() or "unknown",
+        "step_name": redacted_step,
         "stage": stage.strip() or "unknown",
         "gate_id": gate_id.strip() if isinstance(gate_id, str) and gate_id.strip() else None,
         "failure_id": (
@@ -1099,6 +1259,13 @@ def build_trajectory_record(  # noqa: PLR0913
     latency_ms: int = 0,
     episode_id: str | None = None,
     step_index: int | None = None,
+    router_id: str | None = None,
+    selected_model_id: str | None = None,
+    propensity_score: float | None = None,
+    estimated_cost_usd: float = 0.0,
+    input_format_id: str | None = None,
+    roadblock_persistence_mode: str | None = None,
+    shadow_evaluation: Mapping[str, Any] | None = None,
 ) -> dict[str, Any]:
     """Construct a schema-valid ``rl_trajectory_record`` for passing or blocked outcomes."""
     rl_tuning = profile.get("rl_tuning")
@@ -1117,15 +1284,23 @@ def build_trajectory_record(  # noqa: PLR0913
         "goal_complexity": normalize_goal_complexity(goal),
         "timestamp_utc": _utc_now_iso(),
         "policy_mode": policy_mode,
-        "selected_model_id": None,
+        "selected_model_id": _non_blank_str(selected_model_id),
         "stages_executed": _clean_string_list(stages_executed),
         "failure_ids": _clean_string_list(failure_ids, deduplicate=True),
         "latency_ms": max(0, int(latency_ms)),
-        "estimated_cost_usd": 0.0,
+        "estimated_cost_usd": max(0.0, float(estimated_cost_usd)),
     }
-    router_id = _non_blank_str(profile.get("default_router_id"))
-    if router_id is not None:
-        event["router_id"] = router_id
+    effective_router = _non_blank_str(router_id) or _non_blank_str(profile.get("default_router_id"))
+    if effective_router is not None:
+        event["router_id"] = effective_router
+    if isinstance(propensity_score, int | float) and not isinstance(propensity_score, bool):
+        event["propensity_score"] = max(0.0, min(1.0, float(propensity_score)))
+    if _non_blank_str(input_format_id) is not None:
+        event["input_format_id"] = _non_blank_str(input_format_id)
+    if _non_blank_str(roadblock_persistence_mode) in VALID_ROADBLOCK_PERSISTENCE_MODES:
+        event["roadblock_persistence_mode"] = _non_blank_str(roadblock_persistence_mode)
+    if isinstance(shadow_evaluation, Mapping):
+        event["shadow_evaluation"] = dict(shadow_evaluation)
     clean_episode = _non_blank_str(episode_id)
     if clean_episode is not None:
         event["episode_id"] = clean_episode
