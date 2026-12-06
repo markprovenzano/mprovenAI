@@ -15,7 +15,11 @@
           "skill_id": { "type": "string", "minLength": 1 },
           "description": { "type": "string", "minLength": 1 },
           "file_path": { "type": "string", "minLength": 1 },
-          "is_core": { "type": "boolean" }
+          "is_core": { "type": "boolean" },
+          "steps": {
+            "type": "array",
+            "items": { "type": "string", "minLength": 1 }
+          }
         }
       }
     }

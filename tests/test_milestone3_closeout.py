@@ -193,7 +193,7 @@ class TestStepDecisionHelpers(unittest.TestCase):
         self.assertIn("negative framing in output", str(text_outcome["reason"]))
         self.assertEqual(text_outcome["errors"], [text_outcome["reason"]])
 
-    def test_harness_commits_built_step_decision_and_keeps_choice_models_empty(self) -> None:
+    def test_harness_commits_built_step_decision_with_zero_active_models(self) -> None:
         """Pluggable handler using build_step_decision commits cleanly through the 6-step loop."""
 
         def helper_handler(ledger_slice: dict[str, Any]) -> dict[str, Any]:
@@ -221,8 +221,12 @@ class TestStepDecisionHelpers(unittest.TestCase):
             self.assertEqual(persisted["phase"], "COMPLETE")
             self.assertEqual(len(persisted["audit_log"]), 2)
 
-        choice = json.loads(Path("catalogs/choice.json").read_text(encoding="utf-8"))
-        self.assertEqual(choice["models"], [])
+        models_catalog = json.loads(Path("catalogs/models.json").read_text(encoding="utf-8"))
+        active_models = [
+            entry for entry in models_catalog["models"] if entry.get("status") == "active"
+        ]
+        self.assertEqual(active_models, [])
+        self.assertFalse(Path("catalogs/choice.json").exists())
 
 
 if __name__ == "__main__":

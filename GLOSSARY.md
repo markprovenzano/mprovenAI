@@ -50,7 +50,7 @@ A deterministic check in `harness/run_gates.py` that validates a tooling selecti
 A deterministic check in `harness/run_gates.py` that validates a configuration payload remains tenant-neutral: it carries an owner identifier and keeps personal setting keys absent from shared context. The requirement is recorded as the `multi_user_agnostic` entry in the Principles catalog.
 
 **Output-format selection check**:
-A deterministic check in `harness/run_gates.py` that validates an output-format selection against the hard-bound Milestone 0 formats in the **Choice catalog**: `state_of_union_card` for a human recipient and `compact_ledger_delta` for a machine recipient. It flags a recipient/format mismatch or a missing required format field.
+A deterministic check in `harness/run_gates.py` that validates an output-format selection against the hard-bound entries in `catalogs/output_formats.json`: `state_of_union_card` for a human recipient and `compact_ledger_delta` for a machine recipient. It flags a recipient/format mismatch or a missing required format field.
 
 **Failure-mode safeguard check**:
 A deterministic check in `harness/run_gates.py` that flags common failure-mode risks drawn from the **Failure catalog** (missing handoff summary, source-of-truth mismatch on a domain change, raw conversation-history keys, or negative-framing markers).
@@ -140,13 +140,19 @@ An additional automated review check evaluating logical alignment and test compl
 A schema-validated, minimal payload (JSON or equivalent) presented to a model or human instead of a long open prompt. Used when a deterministic rule or user preference selects it. Output format is chosen from a configurable list rather than a fixed preference.
 
 **Choice catalog**:
-The set of selectable options the system knows about (models, harnesses, skills, output formats, environments, UI elements, password stores, coordination layers, handoff procedures, tools, etc.). Stored as data so new options can be added without code changes. Acts as a placeholder only for new catalog files. Deterministic rules consult the catalog first; when the rules leave the choice open, a model or human selects and the choice is recorded. Active baseline entries live in `catalogs/choice.json`; future entries will carry stable identifiers and optional weights. Preferred format is JSON (matching `catalogs/meta.json`) for straightforward machine parseability and readability. For Milestone 0 the only hard-bound output formats are state_of_union_card and compact_ledger_delta.
+The historical umbrella concept for selectable options (models, harnesses, skills, output formats, routers, tools, and failure rules) that has now evolved into dedicated schema-validated granular catalogs under `catalogs/` (`output_formats.json`, `models.json`, `harnesses.json`, `routers.json`, `skills.json`, `tools.json`, `gates.json`, `failures.json`, `resilience.json`). Legacy `catalogs/choice.json` is dismantled in Milestone 4 Step 4.
+
+**Output formats catalog**:
+The structured catalog of recipient-bound output formats (`state_of_union_card` for humans, `compact_ledger_delta` for machines), schema references, and parser rules stored in `catalogs/output_formats.json` and validated by `catalogs/schemas/output_formats.json`.
+
+**Skills catalog**:
+The structured catalog of living **Core skills** and step **Skills** stored in `catalogs/skills.json` and validated by `catalogs/schemas/skills.json`, consulted dynamically by `harness/skills.py` to resolve contract file paths and step bindings.
 
 **Failure catalog**:
-A growing list of known failure conditions (drift, hallucination, bloat, model unavailable, infinite loop, etc.) that deterministic gates consult. New failure patterns can be added as data. Currently not yet a separate file; the concept is recorded here so gates can reference it.
+A growing list of known failure conditions (drift, hallucination, bloat, model unavailable, max iterations exceeded, missing handoff, source-of-truth mismatch, raw conversation history, negative framing, etc.) stored as structured data in `catalogs/failures.json` and validated by `catalogs/schemas/failures.json` so **Deterministic gates** evaluate active rules and recovery actions dynamically.
 
 **Secrets catalog**:
-A user-specific catalog of credential stores and secret references (Bitwarden, OS keyring, and others). Lives entirely outside any public repository. The core system knows only that a secrets adapter may be selected from the Choice catalog; the actual secrets stay outside source of truth files.
+A user-specific catalog of credential stores and secret references (Bitwarden, OS keyring, and others). Lives entirely outside any public repository. The core system references only abstract metadata in `catalogs/secrets.json`; actual secrets stay outside source of truth files.
 
 **Tools catalog**:
 The set of deterministic anti-drift, quality, contract, observability, and orchestration tools (`ruff`, `mypy`, `vulture`, `deptry`, `pre-commit`, `pyright`, `pydantic`, etc.) stored as structured data in `catalogs/tools.json` and validated by `catalogs/schemas/tools.json` so new tools and agnostic contracts can be added without code changes.
@@ -173,7 +179,7 @@ The description of how catalogs themselves are structured (required fields now, 
 A growing list of durable design principles (positive framing, one-output-per-harness, deterministic-gates-first, etc.) that can be consulted like other catalogs. Principles are data, not agent state. Updates to the principles catalog follow the same review loop as other source-of-truth changes.
 
 **Coordination layer**:
-An optional external system (for example LiteLLM, LangGraph, or CrewAI) that the **Harness** may call for model routing, usage tracking, budget enforcement, or multi-step graphs. It is an entry in the **Choice catalog**, not a hardcoded dependency. The core system remains usable without any particular coordination layer; long-term preference is to run one when available for observability.
+An optional external system (for example LiteLLM, LangGraph, or CrewAI) that the **Harness** may call for model routing, usage tracking, budget enforcement, or multi-step graphs. It is an entry in the **Routers catalog** (`catalogs/routers.json`), rather than a hardcoded dependency. The core system remains usable without any particular coordination layer; long-term preference is to run one when available for observability.
 
 **Council**:
 Running the same projected context against N models in parallel, then reducing their outputs with a deterministic rule. Used only after **Deterministic gates** have passed and only for high-leverage steps. Council members are assumed fallible; disagreement is expected and resolved by the reduction rule or escalated.

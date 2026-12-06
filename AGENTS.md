@@ -10,7 +10,7 @@ Read `PLAN.md`, `GLOSSARY.md`, and `HANDOFF.md` first on every new conversation 
 
 - Keep the single 6-step **Harness** loop unchanged and add zero new architecture layers.
 - Keep **Agents** stateless; the **Ledger** on disk is the only durable state.
-- Keep `catalogs/choice.json` `"models"` as `[]` until a live adapter milestone activates it; place model names and router names only as selectable entries in catalogs.
+- Keep zero `"active"` model entries in `catalogs/models.json` until a live adapter milestone activates model selection; place model names and router names only as selectable entries in catalogs.
 - Keep catalogs as the source of truth and remove superseded legacy files or mechanisms in the same change when a catalog replaces them.
 - Update `PLAN.md` and `GLOSSARY.md` in the same change whenever introducing a new domain term or workspace file.
 - Use positive framing in instructions, prompts, and outputs; negative constraints live in **Deterministic gates**.
