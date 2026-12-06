@@ -11,7 +11,7 @@ Read `docs/architecture.md`, `GLOSSARY.md`, `HANDOFF.md`, and `PLAN.md` (pointer
 - Drive the **Harness** execution sequence dynamically from `catalogs/harnesses.json` (with goal-adaptive expansion/contraction and locked deterministic gate invariants) while keeping zero new architecture layers.
 - Keep **Agents** stateless; the **Ledger** on disk (`ledger/current.json`, shaped by `catalogs/schemas/ledger.json`) is the sole durable state.
 - Keep core Python modules organized under `src/mprovenAI/` (`harness/` and `projection/`) respecting layered import boundaries enforced by `module_boundary_check`.
-- Keep zero `"active"` model entries in `catalogs/models.json` until a live adapter milestone activates model selection; place model names and router names only as selectable entries in catalogs.
+- Place model names and router names strictly as selectable, schema-validated entries in `catalogs/models.json` and `catalogs/routers.json` rather than hardcoding model or routing choices in Python.
 - Keep catalogs as the source of truth and remove superseded legacy files or mechanisms in the same change when a catalog replaces them.
 - Update `docs/architecture.md`, `catalogs/`, and `GLOSSARY.md` in the same change whenever introducing a new domain term or workspace file.
 - Use positive framing in instructions, prompts, catalogs, and outputs; negative constraints live in **Deterministic gates**.

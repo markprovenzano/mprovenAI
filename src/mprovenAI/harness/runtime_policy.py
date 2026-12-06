@@ -1,0 +1,1134 @@
+"""Runtime catalog gate evaluation, approval policy, resilience, and roadblock capture.
+
+Provides pure, defensively loaded runtime helpers consumed by ``mprovenAI.harness.harness``
+for dynamic ``pre_call`` and ``post_call`` gate enforcement, Failure catalog safeguards,
+declarative ``approval_policy`` evaluation, bounded resilience retries, roadblock
+capture/deduplication, and schema-valid RL trajectory construction.
+"""
+
+import json
+import re
+from collections.abc import Callable, Mapping, Sequence
+from dataclasses import dataclass, field
+from datetime import UTC, datetime
+from hashlib import sha256
+from pathlib import Path
+from typing import Any
+
+from mprovenAI.harness.code_checks import SECRET_PATTERNS
+from mprovenAI.harness.gates import (
+    conversation_history_hits,
+    negative_framing_detector,
+    projected_payload_history_hits,
+    stateful_drift_detector,
+)
+from mprovenAI.harness.validate import (
+    evaluate_step_decision,
+    load_schema,
+    validate_ledger_state,
+    validate_payload,
+)
+
+GATES_CATALOG_PATH = Path("catalogs/gates.json")
+FAILURES_CATALOG_PATH = Path("catalogs/failures.json")
+RESILIENCE_CATALOG_PATH = Path("catalogs/resilience.json")
+ROADBLOCK_SCHEMA_PATH = Path("catalogs/schemas/roadblock_record.json")
+RL_TRAJECTORY_SCHEMA_PATH = Path("catalogs/schemas/rl_trajectory_record.json")
+
+MAX_LEDGER_ROADBLOCKS = 25
+MAX_ROADBLOCK_SUMMARY_CHARS = 240
+
+VALID_GOAL_COMPLEXITIES: frozenset[str] = frozenset({"minimal", "standard", "high_stakes"})
+VALID_APPROVAL_MODES: frozenset[str] = frozenset(
+    {"none", "on_mutation", "on_high_stakes", "always"}
+)
+VALID_ROADBLOCK_SOURCES: frozenset[str] = frozenset(
+    {
+        "pre_call_gate",
+        "post_call_gate",
+        "adversarial_review",
+        "handler_error",
+        "resilience_escalation",
+        "human_rejection",
+        "crawling_review",
+    }
+)
+PRE_CALL_FAILURE_CHECK_TYPES: frozenset[str] = frozenset({"forbidden_keys", "regex_exclusion"})
+PRE_CALL_TARGET_SCOPES: frozenset[str] = frozenset({"projected_context", "all", "*"})
+POST_CALL_STEP_SCOPES: frozenset[str] = frozenset({"step_decision", "all", "*"})
+POST_CALL_LEDGER_SCOPES: frozenset[str] = frozenset({"ledger/current.json", "ledger"})
+
+TEXT_DETECTORS: dict[str, Callable[[str], list[str]]] = {
+    "negative_framing_detector": negative_framing_detector,
+    "stateful_drift_detector": stateful_drift_detector,
+    "conversation_history_hits": conversation_history_hits,
+}
+
+DEFAULT_RESILIENCE_POLICY: dict[str, Any] = {
+    "policy_id": "deterministic_gate_block",
+    "retry_triggers": [],
+    "escalation_sequence": ["block_step", "preserve_ledger", "surface_disagreement"],
+    "max_retries": 0,
+    "backoff_strategy": "none",
+    "base_delay_ms": 0,
+    "circuit_breaker_threshold": 1,
+    "idempotency_required": True,
+    "rl_reward_penalty": -1.0,
+    "inject_error_trace": True,
+    "expand_context_on_retry": False,
+    "temperature_bump": 0.0,
+    "retry_input_format_id": None,
+    "emit_roadblock_on_trip": True,
+    "status": "active",
+}
+
+
+@dataclass
+class GateEvaluationResult:
+    """Structured outcome from dynamic catalog gate and failure-safeguard evaluation."""
+
+    blocked: bool = False
+    reason: str | None = None
+    gate_id: str | None = None
+    failure_ids: list[str] = field(default_factory=list)
+    gate_penalties: list[float] = field(default_factory=list)
+    failure_penalties: list[float] = field(default_factory=list)
+    warnings: list[str] = field(default_factory=list)
+    retryable: bool = False
+    resilience_policy_id: str | None = None
+
+
+def _utc_now_iso() -> str:
+    """Return an ISO-8601 UTC timestamp string with trailing Z."""
+    return datetime.now(UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
+def _load_json_dict(path: Path) -> tuple[dict[str, Any] | None, str | None]:
+    """Defensively read a UTF-8 JSON object from disk without raising exceptions."""
+    if not path.is_file():
+        return None, f"catalog file missing: {path}"
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError) as exc:
+        return None, f"malformed or unreadable JSON ({path}): {exc}"
+    if not isinstance(data, dict):
+        return None, f"expected JSON object at root ({path})"
+    return data, None
+
+
+def _applies_to_harness(gate: Mapping[str, Any], harness_id: str) -> bool:
+    """Return True when ``gate`` applies to ``harness_id`` according to applies_to_harnesses."""
+    scopes = gate.get("applies_to_harnesses")
+    if scopes is None:
+        return True
+    if not isinstance(scopes, list) or not scopes:
+        return False
+    normalized = {str(item).strip() for item in scopes if isinstance(item, str) and item.strip()}
+    return "all" in normalized or harness_id in normalized
+
+
+def _matches_target_scope(gate: Mapping[str, Any], targets: frozenset[str]) -> bool:
+    """Return True when any target_scope token matches ``targets``."""
+    raw_scope = gate.get("target_scope")
+    if not isinstance(raw_scope, list):
+        return False
+    return any(isinstance(token, str) and token.strip() in targets for token in raw_scope)
+
+
+def load_runtime_gates(
+    path: Path = GATES_CATALOG_PATH,
+    *,
+    execution_phase: str,
+    harness_id: str,
+) -> tuple[list[dict[str, Any]], list[str]]:
+    """Defensively load active runtime gates for one execution phase and harness profile."""
+    data, load_error = _load_json_dict(path)
+    if load_error is not None or data is None:
+        return [], [load_error or f"unable to load {path}"]
+
+    raw_gates = data.get("gates")
+    if not isinstance(raw_gates, list):
+        return [], [f"{path}: missing or invalid 'gates' array"]
+
+    matched: list[dict[str, Any]] = []
+    errors: list[str] = []
+    for index, entry in enumerate(raw_gates):
+        if not isinstance(entry, dict):
+            errors.append(f"{path}: gates[{index}] expected JSON object")
+            continue
+        check_id = entry.get("check_id")
+        gate_type = entry.get("gate_type")
+        if not isinstance(check_id, str) or not check_id.strip():
+            errors.append(f"{path}: gates[{index}] missing valid check_id")
+            continue
+        if not isinstance(gate_type, str) or not gate_type.strip():
+            errors.append(f"{path}: gates[{index}] ({check_id}) missing valid gate_type")
+            continue
+        if (
+            entry.get("status") == "active"
+            and entry.get("execution_phase") == execution_phase
+            and _applies_to_harness(entry, harness_id)
+        ):
+            matched.append(entry)
+    return matched, errors
+
+
+def load_runtime_failures(
+    path: Path = FAILURES_CATALOG_PATH,
+) -> tuple[list[dict[str, Any]], list[str]]:
+    """Defensively load failure rules from ``catalogs/failures.json``."""
+    data, load_error = _load_json_dict(path)
+    if load_error is not None or data is None:
+        return [], [load_error or f"unable to load {path}"]
+
+    raw_failures = data.get("failures")
+    if not isinstance(raw_failures, list):
+        return [], [f"{path}: missing or invalid 'failures' array"]
+
+    failures: list[dict[str, Any]] = []
+    errors: list[str] = []
+    for index, entry in enumerate(raw_failures):
+        if not isinstance(entry, dict):
+            errors.append(f"{path}: failures[{index}] expected JSON object")
+            continue
+        failure_id = entry.get("failure_id")
+        if not isinstance(failure_id, str) or not failure_id.strip():
+            errors.append(f"{path}: failures[{index}] missing valid failure_id")
+            continue
+        failures.append(entry)
+    return failures, errors
+
+
+def load_resilience_catalog(
+    path: Path = RESILIENCE_CATALOG_PATH,
+) -> tuple[dict[str, dict[str, Any]], list[str]]:
+    """Defensively load resilience policies keyed by ``policy_id``."""
+    data, load_error = _load_json_dict(path)
+    if load_error is not None or data is None:
+        return {}, [load_error or f"unable to load {path}"]
+
+    raw_policies = data.get("resilience")
+    if not isinstance(raw_policies, list):
+        return {}, [f"{path}: missing or invalid 'resilience' array"]
+
+    policies: dict[str, dict[str, Any]] = {}
+    errors: list[str] = []
+    for index, entry in enumerate(raw_policies):
+        if not isinstance(entry, dict):
+            errors.append(f"{path}: resilience[{index}] expected JSON object")
+            continue
+        policy_id = entry.get("policy_id")
+        if not isinstance(policy_id, str) or not policy_id.strip():
+            errors.append(f"{path}: resilience[{index}] missing valid policy_id")
+            continue
+        policies[policy_id.strip()] = entry
+    return policies, errors
+
+
+def _flatten_payload_text(payload: Any) -> str:
+    """Flatten string fields and nested string collections into searchable text."""
+    if isinstance(payload, str):
+        return payload
+    if isinstance(payload, Mapping):
+        chunks = [_flatten_payload_text(value) for value in payload.values()]
+        return " ".join(chunk for chunk in chunks if chunk)
+    if isinstance(payload, Sequence) and not isinstance(payload, bytes | bytearray):
+        chunks = [_flatten_payload_text(item) for item in payload]
+        return " ".join(chunk for chunk in chunks if chunk)
+    return ""
+
+
+def _eval_regex_rule(entry: Mapping[str, Any], text: str) -> list[str]:
+    """Evaluate ``detector_ref`` and ``patterns`` against ``text``."""
+    hits: list[str] = []
+    detector_ref = entry.get("detector_ref")
+    if isinstance(detector_ref, str) and detector_ref.strip():
+        detector = TEXT_DETECTORS.get(detector_ref.strip())
+        if detector is None:
+            hits.append(f"unknown detector_ref: {detector_ref}")
+        else:
+            hits.extend(detector(text))
+
+    patterns = entry.get("patterns")
+    if isinstance(patterns, list):
+        for raw_pattern in patterns:
+            if not isinstance(raw_pattern, str) or not raw_pattern:
+                hits.append("invalid non-string regex pattern in catalog")
+                continue
+            try:
+                if re.search(raw_pattern, text):
+                    hits.append(f"matched pattern: {raw_pattern}")
+            except re.error as exc:
+                hits.append(f"invalid regex pattern {raw_pattern!r}: {exc}")
+    return hits
+
+
+def _eval_schema_rule(gate: Mapping[str, Any], payload: Any, base_dir: Path) -> list[str]:
+    """Evaluate a catalog ``schema_validation`` rule against an in-memory payload."""
+    schema_ref = gate.get("schema_ref")
+    if not isinstance(schema_ref, str) or not schema_ref.strip():
+        return ["missing schema_ref on schema_validation gate"]
+    raw_ref = Path(schema_ref.strip())
+    schema_path = raw_ref if raw_ref.is_absolute() else (base_dir / raw_ref)
+    if not schema_path.is_file():
+        return [f"missing schema file: {schema_path}"]
+    try:
+        schema = load_schema(schema_path)
+    except (OSError, ValueError, json.JSONDecodeError) as exc:
+        return [f"invalid schema ({schema_path}): {exc}"]
+    return validate_payload(payload, schema)
+
+
+def _eval_failure_rule(rule: Mapping[str, Any], payload: Mapping[str, Any], text: str) -> bool:
+    """Evaluate one active failure rule against a payload mapping and flattened text."""
+    check_type = rule.get("check_type")
+    if check_type == "required_field":
+        field_name = rule.get("field")
+        return isinstance(field_name, str) and not bool(payload.get(field_name))
+    if check_type == "conditional_required_field":
+        cond = rule.get("condition_field")
+        req = rule.get("required_field")
+        return (
+            isinstance(cond, str)
+            and isinstance(req, str)
+            and bool(payload.get(cond))
+            and not bool(payload.get(req))
+        )
+    if check_type == "forbidden_keys":
+        keys = rule.get("forbidden_keys")
+        return isinstance(keys, list) and any(
+            isinstance(key, str) and key in payload for key in keys
+        )
+    if check_type == "regex_exclusion":
+        return bool(_eval_regex_rule(rule, text))
+    return False
+
+
+def _extract_penalty(entry: Mapping[str, Any] | None, key: str) -> float | None:
+    """Extract a non-positive numeric RL penalty from a catalog entry when present."""
+    if not isinstance(entry, Mapping):
+        return None
+    raw = entry.get(key)
+    if isinstance(raw, int | float) and not isinstance(raw, bool):
+        return min(0.0, float(raw))
+    return None
+
+
+def _attach_failure_metadata(
+    result: GateEvaluationResult,
+    failure_id: str | None,
+    failures_by_id: Mapping[str, Mapping[str, Any]],
+) -> None:
+    """Attach failure_id, rl_penalty, retryable flag, and resilience link to a gate result."""
+    if not failure_id:
+        return
+    if failure_id not in result.failure_ids:
+        result.failure_ids.append(failure_id)
+    failure = failures_by_id.get(failure_id)
+    if failure is None:
+        return
+    penalty = _extract_penalty(failure, "rl_penalty")
+    if penalty is not None:
+        result.failure_penalties.append(penalty)
+    if failure.get("retryable") is True:
+        result.retryable = True
+    policy_id = failure.get("resilience_policy_id")
+    if isinstance(policy_id, str) and policy_id.strip() and result.resilience_policy_id is None:
+        result.resilience_policy_id = policy_id.strip()
+
+
+def _build_blocked_result(  # noqa: PLR0913
+    *,
+    reason: str,
+    gate_id: str | None,
+    failure_id: str | None,
+    gates_by_id: Mapping[str, Mapping[str, Any]],
+    failures_by_id: Mapping[str, Mapping[str, Any]],
+    warnings: Sequence[str] = (),
+) -> GateEvaluationResult:
+    """Construct a blocked GateEvaluationResult populated with catalog RL weights."""
+    result = GateEvaluationResult(
+        blocked=True,
+        reason=reason,
+        gate_id=gate_id,
+        warnings=list(warnings),
+    )
+    gate = gates_by_id.get(gate_id) if gate_id else None
+    gate_penalty = _extract_penalty(gate, "rl_penalty_weight")
+    if gate_penalty is not None:
+        result.gate_penalties.append(gate_penalty)
+    resolved_failure = failure_id
+    if resolved_failure is None and isinstance(gate, Mapping):
+        raw_fid = gate.get("failure_id")
+        if isinstance(raw_fid, str) and raw_fid.strip():
+            resolved_failure = raw_fid.strip()
+    _attach_failure_metadata(result, resolved_failure, failures_by_id)
+    return result
+
+
+def _core_pre_call_violation(
+    projected: Mapping[str, Any],
+    context: str,
+) -> tuple[str, str, str] | None:
+    """Run locked core pre-call invariants returning (reason, gate_id, failure_id) on hit."""
+    payload_history = projected_payload_history_hits(projected)
+    if payload_history:
+        return (
+            f"conversation history keys in projected payload: {payload_history}",
+            "projected_prompt_history_check",
+            "raw_conversation_history",
+        )
+    history_hits = conversation_history_hits(context)
+    if history_hits:
+        return (
+            f"conversation history in context: {history_hits}",
+            "conversation_history_check",
+            "raw_conversation_history",
+        )
+    framing_hits = negative_framing_detector(context)
+    if framing_hits:
+        return (
+            f"negative framing in context: {framing_hits}",
+            "negative_framing_detector",
+            "negative_framing",
+        )
+    drift_hits = stateful_drift_detector(context)
+    if drift_hits:
+        return (
+            f"stateful drift in context: {drift_hits}",
+            "stateful_drift_detector",
+            "drift",
+        )
+    return None
+
+
+def _eval_pre_call_gate_entry(
+    gate: Mapping[str, Any],
+    projected: Mapping[str, Any],
+    combined_text: str,
+    base_dir: Path,
+) -> list[str]:
+    """Evaluate one active pre_call catalog gate entry."""
+    gate_type = str(gate.get("gate_type", ""))
+    check_id = str(gate.get("check_id", "unknown"))
+    if gate_type == "regex_exclusion":
+        return _eval_regex_rule(gate, combined_text)
+    if gate_type == "schema_validation":
+        return _eval_schema_rule(gate, projected, base_dir)
+    if gate_type == "python_check" and check_id == "projected_prompt_history_check":
+        hits = projected_payload_history_hits(projected) + conversation_history_hits(combined_text)
+        return hits
+    return []
+
+
+def _run_pre_call_dynamic_gates(  # noqa: PLR0913
+    gates: Sequence[Mapping[str, Any]],
+    projected: Mapping[str, Any],
+    combined_text: str,
+    *,
+    gates_by_id: Mapping[str, Mapping[str, Any]],
+    failures_by_id: Mapping[str, Mapping[str, Any]],
+    base_dir: Path,
+) -> tuple[GateEvaluationResult | None, list[str]]:
+    """Evaluate active pre_call catalog gates against projected context."""
+    warnings: list[str] = []
+    for gate in gates:
+        if not _matches_target_scope(gate, PRE_CALL_TARGET_SCOPES):
+            continue
+        hits = _eval_pre_call_gate_entry(gate, projected, combined_text, base_dir)
+        if not hits:
+            continue
+        check_id = str(gate["check_id"])
+        message = f"pre-call gate {check_id} blocked: {hits}"
+        if gate.get("blocking", True) is False:
+            warnings.append(message)
+            continue
+        blocked = _build_blocked_result(
+            reason=message,
+            gate_id=check_id,
+            failure_id=None,
+            gates_by_id=gates_by_id,
+            failures_by_id=failures_by_id,
+            warnings=warnings,
+        )
+        return blocked, warnings
+    return None, warnings
+
+
+def _check_pre_call_failures(  # noqa: PLR0913
+    failures: Sequence[Mapping[str, Any]],
+    projected: Mapping[str, Any],
+    combined_text: str,
+    *,
+    gates_by_id: Mapping[str, Mapping[str, Any]],
+    failures_by_id: Mapping[str, Mapping[str, Any]],
+    warnings: Sequence[str],
+) -> GateEvaluationResult | None:
+    """Evaluate active pre-call Failure catalog safeguards against projected context."""
+    for rule in failures:
+        if (
+            rule.get("status") == "active"
+            and rule.get("check_type") in PRE_CALL_FAILURE_CHECK_TYPES
+            and _eval_failure_rule(rule, projected, combined_text)
+        ):
+            fid = str(rule["failure_id"])
+            return _build_blocked_result(
+                reason=f"pre-call failure safeguard triggered: {fid}",
+                gate_id="failure_mode_safeguard_check",
+                failure_id=fid,
+                gates_by_id=gates_by_id,
+                failures_by_id=failures_by_id,
+                warnings=warnings,
+            )
+    return None
+
+
+def evaluate_pre_call_catalog_gates(  # noqa: PLR0913
+    projected: Mapping[str, Any],
+    context: str,
+    *,
+    harness_id: str,
+    gates_path: Path = GATES_CATALOG_PATH,
+    failures_path: Path = FAILURES_CATALOG_PATH,
+    base_dir: Path = Path("."),
+) -> GateEvaluationResult:
+    """Evaluate core invariants plus active pre_call catalog gates and failure safeguards."""
+    gates, gate_errors = load_runtime_gates(
+        gates_path,
+        execution_phase="pre_call",
+        harness_id=harness_id,
+    )
+    failures, failure_errors = load_runtime_failures(failures_path)
+    if gate_errors or failure_errors:
+        all_errors = "; ".join(gate_errors + failure_errors)
+        return GateEvaluationResult(
+            blocked=True,
+            reason=f"pre-call catalog load failed: {all_errors}",
+            gate_id="catalog_integrity_check",
+            failure_ids=["schema_extra_field"],
+        )
+
+    gates_by_id = {str(g["check_id"]): g for g in gates}
+    failures_by_id = {str(f["failure_id"]): f for f in failures}
+
+    core_hit = _core_pre_call_violation(projected, context)
+    if core_hit is not None:
+        reason, gate_id, failure_id = core_hit
+        return _build_blocked_result(
+            reason=reason,
+            gate_id=gate_id,
+            failure_id=failure_id,
+            gates_by_id=gates_by_id,
+            failures_by_id=failures_by_id,
+        )
+
+    combined_text = f"{context} {_flatten_payload_text(projected)}".strip()
+    gate_block, warnings = _run_pre_call_dynamic_gates(
+        gates,
+        projected,
+        combined_text,
+        gates_by_id=gates_by_id,
+        failures_by_id=failures_by_id,
+        base_dir=base_dir,
+    )
+    if gate_block is not None:
+        return gate_block
+
+    failure_block = _check_pre_call_failures(
+        failures,
+        projected,
+        combined_text,
+        gates_by_id=gates_by_id,
+        failures_by_id=failures_by_id,
+        warnings=warnings,
+    )
+    if failure_block is not None:
+        return failure_block
+    return GateEvaluationResult(blocked=False, warnings=warnings)
+
+
+def _classify_core_post_call_reason(reason: str) -> tuple[str, str]:
+    """Map core step-decision failure text to catalog gate_id and failure_id."""
+    if reason.startswith("negative framing"):
+        return ("negative_framing_detector", "negative_framing")
+    if reason.startswith("stateful drift"):
+        return ("stateful_drift_detector", "drift")
+    if reason.startswith("conversation history"):
+        return ("conversation_history_check", "raw_conversation_history")
+    if "handoff_summary" in reason:
+        return ("handoff_presence_gate", "missing_handoff")
+    return ("structural_validator", "schema_extra_field")
+
+
+def _eval_post_call_python_check(
+    check_id: str,
+    delta: Mapping[str, Any],
+    delta_text: str,
+    failures: Sequence[Mapping[str, Any]],
+) -> tuple[list[str], str | None]:
+    """Evaluate a registered post_call python_check against ``delta``."""
+    outcome: tuple[list[str], str | None] = ([], None)
+    if check_id == "handoff_presence_gate":
+        summary = delta.get("handoff_summary", "")
+        if not (isinstance(summary, str) and summary.strip()):
+            outcome = (["missing non-empty handoff_summary"], "missing_handoff")
+    elif check_id == "source_of_truth_drift_check":
+        changed = bool(delta.get("new_domain_term") or delta.get("architecture_change"))
+        if changed and not bool(delta.get("source_of_truth_updated")):
+            outcome = (
+                ["source_of_truth_updated required for domain change"],
+                "source_of_truth_mismatch",
+            )
+    elif check_id == "failure_mode_safeguard_check":
+        for rule in failures:
+            if (
+                rule.get("status") == "active"
+                and isinstance(rule.get("check_type"), str)
+                and _eval_failure_rule(rule, delta, delta_text)
+            ):
+                fid = str(rule["failure_id"])
+                outcome = ([f"failure rule triggered: {fid}"], fid)
+                break
+    return outcome
+
+
+def _eval_post_call_gate_entry(  # noqa: PLR0913
+    gate: Mapping[str, Any],
+    delta: Mapping[str, Any],
+    new_state: Mapping[str, Any],
+    *,
+    delta_text: str,
+    failures: Sequence[Mapping[str, Any]],
+    base_dir: Path,
+) -> tuple[list[str], str | None]:
+    """Evaluate one active post_call catalog gate entry."""
+    gate_type = str(gate.get("gate_type", ""))
+    check_id = str(gate.get("check_id", "unknown"))
+    if gate_type == "regex_exclusion":
+        return (_eval_regex_rule(gate, delta_text), None)
+    if gate_type == "schema_validation":
+        schema_ref = str(gate.get("schema_ref", ""))
+        if _matches_target_scope(gate, POST_CALL_STEP_SCOPES):
+            return (_eval_schema_rule(gate, delta, base_dir), None)
+        if (
+            _matches_target_scope(gate, POST_CALL_LEDGER_SCOPES)
+            and "step_decision" not in schema_ref
+        ):
+            return (_eval_schema_rule(gate, new_state, base_dir), None)
+        return ([], None)
+    if gate_type == "python_check":
+        return _eval_post_call_python_check(check_id, delta, delta_text, failures)
+    return ([], None)
+
+
+def _check_core_post_call(
+    delta: Any,
+    new_state: Mapping[str, Any] | None,
+    gates_by_id: Mapping[str, Mapping[str, Any]],
+    failures_by_id: Mapping[str, Mapping[str, Any]],
+) -> GateEvaluationResult | None:
+    """Run locked core step-decision and Ledger schema invariants."""
+    decision_outcome = evaluate_step_decision(delta)
+    if decision_outcome["status"] != "valid":
+        reason = str(decision_outcome["reason"])
+        gate_id, failure_id = _classify_core_post_call_reason(reason)
+        return _build_blocked_result(
+            reason=reason,
+            gate_id=gate_id,
+            failure_id=failure_id,
+            gates_by_id=gates_by_id,
+            failures_by_id=failures_by_id,
+        )
+
+    if new_state is None:
+        return _build_blocked_result(
+            reason="ledger validation failed: candidate state unavailable",
+            gate_id="structural_validator",
+            failure_id="schema_extra_field",
+            gates_by_id=gates_by_id,
+            failures_by_id=failures_by_id,
+        )
+
+    ledger_errors = validate_ledger_state(new_state)
+    if ledger_errors:
+        return _build_blocked_result(
+            reason=f"ledger validation failed: {ledger_errors}",
+            gate_id="structural_validator",
+            failure_id="schema_extra_field",
+            gates_by_id=gates_by_id,
+            failures_by_id=failures_by_id,
+        )
+    return None
+
+
+def _run_post_call_dynamic_gates(  # noqa: PLR0913
+    gates: Sequence[Mapping[str, Any]],
+    delta: Mapping[str, Any],
+    new_state: Mapping[str, Any],
+    delta_text: str,
+    failures: Sequence[Mapping[str, Any]],
+    *,
+    gates_by_id: Mapping[str, Mapping[str, Any]],
+    failures_by_id: Mapping[str, Mapping[str, Any]],
+    base_dir: Path,
+) -> tuple[GateEvaluationResult | None, list[str]]:
+    """Evaluate active post_call catalog gates against delta and candidate Ledger."""
+    warnings: list[str] = []
+    post_targets = POST_CALL_STEP_SCOPES | POST_CALL_LEDGER_SCOPES
+    for gate in gates:
+        if not _matches_target_scope(gate, post_targets):
+            continue
+        hits, detected_failure = _eval_post_call_gate_entry(
+            gate,
+            delta,
+            new_state,
+            delta_text=delta_text,
+            failures=failures,
+            base_dir=base_dir,
+        )
+        if not hits:
+            continue
+        check_id = str(gate["check_id"])
+        message = f"post-call gate {check_id} blocked: {hits}"
+        if gate.get("blocking", True) is False:
+            warnings.append(message)
+            continue
+        blocked = _build_blocked_result(
+            reason=message,
+            gate_id=check_id,
+            failure_id=detected_failure,
+            gates_by_id=gates_by_id,
+            failures_by_id=failures_by_id,
+            warnings=warnings,
+        )
+        return blocked, warnings
+    return None, warnings
+
+
+def _check_post_call_failures(  # noqa: PLR0913
+    failures: Sequence[Mapping[str, Any]],
+    delta: Mapping[str, Any],
+    delta_text: str,
+    *,
+    gates_by_id: Mapping[str, Mapping[str, Any]],
+    failures_by_id: Mapping[str, Mapping[str, Any]],
+    warnings: Sequence[str],
+) -> GateEvaluationResult | None:
+    """Evaluate active Failure catalog rules against ``delta``."""
+    for rule in failures:
+        if (
+            rule.get("status") == "active"
+            and isinstance(rule.get("check_type"), str)
+            and _eval_failure_rule(rule, delta, delta_text)
+        ):
+            fid = str(rule["failure_id"])
+            return _build_blocked_result(
+                reason=f"post-call failure safeguard triggered: {fid}",
+                gate_id="failure_mode_safeguard_check",
+                failure_id=fid,
+                gates_by_id=gates_by_id,
+                failures_by_id=failures_by_id,
+                warnings=warnings,
+            )
+    return None
+
+
+def evaluate_post_call_catalog_gates(  # noqa: PLR0913
+    delta: Any,
+    new_state: Mapping[str, Any] | None,
+    *,
+    harness_id: str,
+    gates_path: Path = GATES_CATALOG_PATH,
+    failures_path: Path = FAILURES_CATALOG_PATH,
+    base_dir: Path = Path("."),
+) -> GateEvaluationResult:
+    """Evaluate core invariants plus active post_call catalog gates and failure safeguards."""
+    gates, gate_errors = load_runtime_gates(
+        gates_path,
+        execution_phase="post_call",
+        harness_id=harness_id,
+    )
+    failures, failure_errors = load_runtime_failures(failures_path)
+    if gate_errors or failure_errors:
+        all_errors = "; ".join(gate_errors + failure_errors)
+        return GateEvaluationResult(
+            blocked=True,
+            reason=f"post-call catalog load failed: {all_errors}",
+            gate_id="catalog_integrity_check",
+            failure_ids=["schema_extra_field"],
+        )
+
+    gates_by_id = {str(g["check_id"]): g for g in gates}
+    failures_by_id = {str(f["failure_id"]): f for f in failures}
+
+    core_block = _check_core_post_call(delta, new_state, gates_by_id, failures_by_id)
+    if core_block is not None:
+        return core_block
+
+    assert isinstance(delta, Mapping)
+    assert new_state is not None
+    delta_text = _flatten_payload_text(delta)
+    gate_block, warnings = _run_post_call_dynamic_gates(
+        gates,
+        delta,
+        new_state,
+        delta_text,
+        failures,
+        gates_by_id=gates_by_id,
+        failures_by_id=failures_by_id,
+        base_dir=base_dir,
+    )
+    if gate_block is not None:
+        return gate_block
+
+    failure_block = _check_post_call_failures(
+        failures,
+        delta,
+        delta_text,
+        gates_by_id=gates_by_id,
+        failures_by_id=failures_by_id,
+        warnings=warnings,
+    )
+    if failure_block is not None:
+        return failure_block
+    return GateEvaluationResult(blocked=False, warnings=warnings)
+
+
+def _extract_approval_config(profile: Mapping[str, Any]) -> tuple[str, set[str], str | None]:
+    """Extract normalized (mode, trigger_conditions, approver_role) from catalog profile data."""
+    policy = profile.get("approval_policy")
+    if isinstance(policy, Mapping):
+        mode = str(policy.get("mode", "always")).strip().lower()
+        raw_triggers = policy.get("trigger_conditions", [])
+        triggers = (
+            {str(item).strip() for item in raw_triggers if isinstance(item, str) and item.strip()}
+            if isinstance(raw_triggers, list)
+            else set()
+        )
+        raw_role = policy.get("approver_role")
+        role = raw_role.strip() if isinstance(raw_role, str) and raw_role.strip() else None
+        return mode, triggers, role
+
+    stop_conditions = profile.get("stop_conditions", [])
+    has_stop_gate = isinstance(stop_conditions, list) and (
+        "human_approval_required" in stop_conditions
+    )
+    if profile.get("human_approval_gate") is True and has_stop_gate:
+        return "always", {"state_commit", "high_stakes"}, None
+    if profile.get("human_approval_gate") is True:
+        return "on_high_stakes", {"high_stakes"}, None
+    return "none", set(), None
+
+
+def _collect_approval_triggers(
+    goal: Mapping[str, Any] | None,
+    complexity: str,
+    runtime_triggers: Sequence[str],
+) -> set[str]:
+    """Collect active trigger tokens from runtime events, goal mutation_triggers, and complexity."""
+    triggers = {item.strip() for item in runtime_triggers if isinstance(item, str) and item.strip()}
+    if isinstance(goal, Mapping):
+        raw_mutation = goal.get("mutation_triggers")
+        if isinstance(raw_mutation, list):
+            triggers.update(
+                item.strip() for item in raw_mutation if isinstance(item, str) and item.strip()
+            )
+    if complexity == "high_stakes":
+        triggers.add("high_stakes")
+    return triggers
+
+
+def _evaluate_approval_mode(
+    mode: str,
+    *,
+    complexity: str,
+    explicit_request: bool,
+    matched: Sequence[str],
+) -> tuple[bool, str]:
+    """Evaluate required boolean and reason string for a normalized approval_policy mode."""
+    result: tuple[bool, str]
+    if mode not in VALID_APPROVAL_MODES:
+        result = (True, f"fail-closed on unrecognized approval_policy mode: {mode}")
+    elif mode == "always":
+        result = (True, "approval_policy mode always requires human approval")
+    elif mode == "on_high_stakes":
+        required = complexity == "high_stakes" or explicit_request or bool(matched)
+        result = (
+            required,
+            "approval_policy mode on_high_stakes matched" if required else "deferred",
+        )
+    elif mode == "on_mutation":
+        if matched:
+            result = (True, f"approval_policy mode on_mutation matched triggers {list(matched)}")
+        elif explicit_request:
+            result = (True, "explicit require_human_approval requested")
+        else:
+            result = (False, "approval_policy mode on_mutation inactive")
+    elif explicit_request:
+        result = (True, "explicit require_human_approval requested")
+    else:
+        result = (False, "approval_policy mode none")
+    return result
+
+
+def evaluate_approval_policy(
+    profile: Mapping[str, Any],
+    goal: Mapping[str, Any] | None = None,
+    *,
+    runtime_triggers: Sequence[str] = (),
+) -> dict[str, Any]:
+    """Declaratively evaluate approval_policy from catalog fields without harness-name branches."""
+    mode, trigger_conditions, approver_role = _extract_approval_config(profile)
+    complexity = (
+        str(goal.get("complexity", "standard")).strip().lower()
+        if isinstance(goal, Mapping)
+        else "standard"
+    )
+    explicit_request = isinstance(goal, Mapping) and goal.get("require_human_approval") is True
+    candidate_triggers = _collect_approval_triggers(goal, complexity, runtime_triggers)
+    matched = sorted(candidate_triggers & trigger_conditions)
+    required, reason = _evaluate_approval_mode(
+        mode,
+        complexity=complexity,
+        explicit_request=explicit_request,
+        matched=matched,
+    )
+    return {
+        "required": required,
+        "mode": mode,
+        "approver_role": approver_role,
+        "matched_triggers": matched,
+        "reason": reason,
+    }
+
+
+def resolve_resilience_policy(
+    profile: Mapping[str, Any],
+    policies: Mapping[str, Mapping[str, Any]],
+    *,
+    explicit_policy_id: str | None = None,
+    failure_policy_id: str | None = None,
+) -> dict[str, Any]:
+    """Resolve the active resilience policy from explicit override, failure link, or profile."""
+    if explicit_policy_id and explicit_policy_id in policies:
+        return dict(policies[explicit_policy_id])
+    if failure_policy_id and failure_policy_id in policies:
+        candidate = policies[failure_policy_id]
+        if candidate.get("status") == "active":
+            return dict(candidate)
+    default_id = profile.get("default_resilience_policy_id")
+    if isinstance(default_id, str) and default_id.strip() in policies:
+        return dict(policies[default_id.strip()])
+    return dict(DEFAULT_RESILIENCE_POLICY)
+
+
+def _extract_retry_triggers(policy: Mapping[str, Any]) -> set[str]:
+    """Return normalized non-blank retry trigger tokens declared on a resilience policy."""
+    raw_triggers = policy.get("retry_triggers")
+    if not isinstance(raw_triggers, list):
+        return set()
+    return {str(item).strip() for item in raw_triggers if isinstance(item, str) and item.strip()}
+
+
+def should_retry_failure(
+    policy: Mapping[str, Any],
+    *,
+    stage_name: str,
+    failure_ids: Sequence[str],
+    gate_id: str | None,
+    retryable: bool,
+) -> bool:
+    """Return True when a failed stage qualifies for bounded retry under ``policy``."""
+    max_retries = int(policy.get("max_retries", 0))
+    if max_retries <= 0 or stage_name not in {"post_call_gates", "adversarial_review"}:
+        return False
+    if stage_name == "post_call_gates" and not retryable:
+        return False
+    triggers = _extract_retry_triggers(policy)
+    if "*" in triggers or (gate_id and gate_id in triggers):
+        return True
+    if any(fid in triggers for fid in failure_ids):
+        return True
+    stage_trigger = (
+        "adversarial_challenge_failed"
+        if stage_name == "adversarial_review"
+        else "schema_validation_failed"
+    )
+    return stage_trigger in triggers
+
+
+def compute_backoff_ms(policy: Mapping[str, Any], retry_attempt: int) -> int:
+    """Compute a deterministic retry delay in milliseconds from resilience policy settings."""
+    strategy = str(policy.get("backoff_strategy", "none")).strip().lower()
+    base = max(0, int(policy.get("base_delay_ms", 0)))
+    if strategy == "none" or base == 0 or retry_attempt < 1:
+        return 0
+    if strategy == "fixed":
+        return base
+    return int(base * (2 ** (retry_attempt - 1)))
+
+
+def _redact_summary(summary: str) -> str:
+    """Redact any secret patterns and bound summary length cleanly."""
+    cleaned = " ".join(summary.split()).strip()
+    for _label, pattern in SECRET_PATTERNS:
+        cleaned = re.sub(pattern, "[REDACTED]", cleaned)
+    if not cleaned:
+        return "Blocked microstep surfaced for deterministic review."
+    if len(cleaned) <= MAX_ROADBLOCK_SUMMARY_CHARS:
+        return cleaned
+    return f"{cleaned[: MAX_ROADBLOCK_SUMMARY_CHARS - 3]}..."
+
+
+def build_roadblock_record(  # noqa: PLR0913
+    *,
+    source: str,
+    harness_id: str,
+    step_name: str,
+    stage: str,
+    summary: str,
+    gate_id: str | None = None,
+    failure_id: str | None = None,
+    occurrence_count: int = 1,
+    ratchet_status: str = "captured",
+) -> dict[str, Any]:
+    """Construct a schema-valid, redacted ``roadblock_record`` payload."""
+    normalized_source = source if source in VALID_ROADBLOCK_SOURCES else "post_call_gate"
+    redacted_summary = _redact_summary(summary)
+    fingerprint_basis = "|".join(
+        [
+            normalized_source,
+            harness_id.strip(),
+            step_name.strip(),
+            stage.strip(),
+            gate_id or "",
+            failure_id or "",
+            redacted_summary.lower(),
+        ]
+    )
+    digest = sha256(fingerprint_basis.encode("utf-8")).hexdigest()
+    return {
+        "roadblock_id": f"rb-{digest[:12]}",
+        "captured_at_utc": _utc_now_iso(),
+        "source": normalized_source,
+        "harness_id": harness_id.strip() or "unknown",
+        "step_name": step_name.strip() or "unknown",
+        "stage": stage.strip() or "unknown",
+        "gate_id": gate_id.strip() if isinstance(gate_id, str) and gate_id.strip() else None,
+        "failure_id": (
+            failure_id.strip() if isinstance(failure_id, str) and failure_id.strip() else None
+        ),
+        "disagreement_summary": redacted_summary,
+        "payload_fingerprint": f"sha256:{digest[:16]}",
+        "occurrence_count": max(1, int(occurrence_count)),
+        "ratchet_status": ratchet_status,
+        "schema_maturity": "provisional",
+    }
+
+
+def to_ledger_roadblock_summary(record: Mapping[str, Any]) -> dict[str, Any]:
+    """Project a full ``roadblock_record`` into a compact ``ledger['roadblocks']`` summary."""
+    return {
+        "roadblock_id": str(record["roadblock_id"]),
+        "stage": str(record["stage"]),
+        "gate_id": record.get("gate_id"),
+        "failure_id": record.get("failure_id"),
+        "summary": str(record["disagreement_summary"]),
+        "ratchet_status": str(record.get("ratchet_status", "captured")),
+    }
+
+
+def record_roadblock_in_ledger(
+    state: Mapping[str, Any],
+    record: Mapping[str, Any],
+    *,
+    max_entries: int = MAX_LEDGER_ROADBLOCKS,
+) -> dict[str, Any]:
+    """Return an updated Ledger copy with deduplicated, bounded ``roadblocks`` summaries."""
+    limit = max(1, int(max_entries))
+    existing = state.get("roadblocks")
+    entries: list[dict[str, Any]] = (
+        [dict(item) for item in existing if isinstance(item, Mapping)]
+        if isinstance(existing, list)
+        else []
+    )
+    compact = to_ledger_roadblock_summary(record)
+    target_id = compact["roadblock_id"]
+    deduped = [item for item in entries if item.get("roadblock_id") != target_id]
+    deduped.append(compact)
+    return {
+        **state,
+        "roadblocks": deduped[-limit:],
+    }
+
+
+def normalize_goal_complexity(goal: Mapping[str, Any] | None) -> str:
+    """Normalize goal complexity into the strict rl_trajectory_record enum."""
+    raw = (
+        str(goal.get("complexity", "standard")).strip().lower()
+        if isinstance(goal, Mapping)
+        else "standard"
+    )
+    return raw if raw in VALID_GOAL_COMPLEXITIES else "standard"
+
+
+def _non_blank_str(value: Any) -> str | None:
+    """Return stripped non-blank string or None."""
+    if isinstance(value, str) and value.strip():
+        return value.strip()
+    return None
+
+
+def _clean_string_list(values: Sequence[str], *, deduplicate: bool = False) -> list[str]:
+    """Return non-empty strings from ``values`` with optional order-preserving deduplication."""
+    items = list(dict.fromkeys(values)) if deduplicate else list(values)
+    return [str(item) for item in items if str(item)]
+
+
+def build_trajectory_record(  # noqa: PLR0913
+    *,
+    profile: Mapping[str, Any],
+    step_name: str,
+    phase_before: str | None,
+    phase_after: str | None,
+    status: str,
+    reward_signal: float,
+    goal: Mapping[str, Any] | None = None,
+    stages_executed: Sequence[str] = (),
+    failure_ids: Sequence[str] = (),
+    latency_ms: int = 0,
+    episode_id: str | None = None,
+    step_index: int | None = None,
+) -> dict[str, Any]:
+    """Construct a schema-valid ``rl_trajectory_record`` for passing or blocked outcomes."""
+    rl_tuning = profile.get("rl_tuning")
+    policy_mode = (
+        str(rl_tuning.get("policy_mode", "deterministic_only"))
+        if isinstance(rl_tuning, Mapping)
+        else "deterministic_only"
+    )
+    event: dict[str, Any] = {
+        "harness_id": str(profile["harness_id"]),
+        "step_name": step_name,
+        "phase_before": _non_blank_str(phase_before),
+        "phase_after": _non_blank_str(phase_after),
+        "status": status,
+        "reward_signal": float(reward_signal),
+        "goal_complexity": normalize_goal_complexity(goal),
+        "timestamp_utc": _utc_now_iso(),
+        "policy_mode": policy_mode,
+        "selected_model_id": None,
+        "stages_executed": _clean_string_list(stages_executed),
+        "failure_ids": _clean_string_list(failure_ids, deduplicate=True),
+        "latency_ms": max(0, int(latency_ms)),
+        "estimated_cost_usd": 0.0,
+    }
+    router_id = _non_blank_str(profile.get("default_router_id"))
+    if router_id is not None:
+        event["router_id"] = router_id
+    clean_episode = _non_blank_str(episode_id)
+    if clean_episode is not None:
+        event["episode_id"] = clean_episode
+    if isinstance(step_index, int) and not isinstance(step_index, bool) and step_index >= 1:
+        event["step_index"] = step_index
+    return event

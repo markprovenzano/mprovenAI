@@ -374,12 +374,6 @@ class TestGateRatchetSeedAndRepoChecks(unittest.TestCase):
         self.assertFalse(check_skill_contracts())
         self.assertFalse(check_real_handoff_file())
         self.assertFalse(check_catalog_integrity())
-
-        models_catalog = json.loads(Path("catalogs/models.json").read_text(encoding="utf-8"))
-        active_models = [
-            entry for entry in models_catalog["models"] if entry.get("status") == "active"
-        ]
-        self.assertEqual(active_models, [])
         self.assertFalse(Path("catalogs/choice.json").exists())
 
 
