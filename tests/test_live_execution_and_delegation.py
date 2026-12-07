@@ -22,6 +22,7 @@ from adapters import (
     HttpTransportResponse,
     SecretResolverRegistry,
     SecretValue,
+    build_default_secret_resolver_registry,
     build_live_execution_handler,
     build_model_request_from_catalog,
     build_routed_step_handler,
@@ -779,23 +780,29 @@ class TestMultiTierDelegationRoutingAndExecution(unittest.TestCase):
         "Opt-in live endpoint smoke test; set MPROVENAI_RUN_LIVE_SMOKE=1 to exercise live models.",
     )
     def test_opt_in_live_local_endpoint_smoke_execution(self) -> None:
-        """Opt-in live smoke test verifying an active local Ollama/OpenAI-compatible endpoint."""
+        """Opt-in live smoke test verifying an active local Ollama or cloud OpenAI slot."""
         models_catalog = json.loads(Path("catalogs/models.json").read_text(encoding="utf-8"))
         secrets_catalog = json.loads(Path("catalogs/secrets.json").read_text(encoding="utf-8"))
         slot_id = os.environ.get("MPROVENAI_LIVE_MODEL_SLOT", "local_gpu_default").strip()
         upstream = os.environ.get("MPROVENAI_LIVE_UPSTREAM_MODEL", "").strip() or None
         endpoint = os.environ.get("MPROVENAI_LIVE_ENDPOINT_URL", "").strip() or None
         health_path = os.environ.get("MPROVENAI_LIVE_HEALTH_PATH", "").strip() or None
+        secret_ref = os.environ.get("MPROVENAI_LIVE_SECRET_REF", "").strip() or None
         by_id = {entry["model_id"]: entry for entry in models_catalog["models"]}
         self.assertIn(slot_id, by_id)
 
         slot_entry = by_id[slot_id]
+        resolver = build_default_secret_resolver_registry(secrets_catalog=secrets_catalog)
+        needs_secret = bool(secret_ref or slot_entry.get("secret_ref"))
         probe_report = verify_guided_model_onboarding(
             slot_entry,
             models_catalog=models_catalog,
             secrets_catalog=secrets_catalog,
+            secret_resolver=resolver if needs_secret else None,
+            probe_secret=needs_secret,
             endpoint_url_override=endpoint,
             upstream_model_override=upstream,
+            secret_ref_override=secret_ref,
             probe_endpoint=True,
             health_path=health_path,
         )
@@ -817,10 +824,12 @@ class TestMultiTierDelegationRoutingAndExecution(unittest.TestCase):
         handler = build_live_execution_handler(
             models_catalog,
             secrets_catalog=secrets_catalog,
+            secret_resolver=resolver,
             default_candidate_model_ids=[slot_id],
             output_schema=load_schema(STEP_DECISION_SCHEMA_PATH),
             endpoint_url_overrides={slot_id: endpoint} if endpoint else None,
             upstream_model_overrides={slot_id: effective_upstream} if effective_upstream else None,
+            secret_ref_overrides={slot_id: secret_ref} if secret_ref else None,
         )
         with tempfile.TemporaryDirectory() as tmp_dir:
             ledger_path = Path(tmp_dir) / "live_smoke.json"
