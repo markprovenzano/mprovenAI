@@ -14,8 +14,8 @@
         "attempt_counts"
       ],
       "max_parallel_targets": 1,
-      "budget_cap_usd": 0.0,
-      "max_latency_ms": 5000,
+      "budget_cap_usd": 5.0,
+      "max_latency_ms": 15000,
       "context_tier_routing": true,
       "context_tier_bounds": {
         "small_max_tokens": 8192,
@@ -24,8 +24,67 @@
       },
       "selection_rules": [
         {
-          "rule_id": "local_fast_minimal",
+          "rule_id": "delegation_routine_local",
           "priority_order": 1,
+          "when_delegation_tier": [
+            "routine_local"
+          ],
+          "target_delegation_tiers": [
+            "routine_local"
+          ],
+          "target_slots": [
+            "local_cpu_fast",
+            "local_openai_compatible_workstation",
+            "local_gpu_default",
+            "cloud_fast_routine_routed"
+          ]
+        },
+        {
+          "rule_id": "delegation_complex_reasoning",
+          "priority_order": 2,
+          "when_delegation_tier": [
+            "complex_reasoning"
+          ],
+          "target_delegation_tiers": [
+            "complex_reasoning"
+          ],
+          "target_slots": [
+            "cloud_reasoning_high_stakes",
+            "coordination_routed_default"
+          ]
+        },
+        {
+          "rule_id": "delegation_extended_synthesis",
+          "priority_order": 3,
+          "when_delegation_tier": [
+            "extended_synthesis"
+          ],
+          "target_delegation_tiers": [
+            "extended_synthesis"
+          ],
+          "target_slots": [
+            "cloud_long_context_synthesis",
+            "coordination_routed_default"
+          ]
+        },
+        {
+          "rule_id": "delegation_standard_balanced",
+          "priority_order": 4,
+          "when_delegation_tier": [
+            "standard_balanced"
+          ],
+          "target_delegation_tiers": [
+            "standard_balanced"
+          ],
+          "target_slots": [
+            "local_gpu_default",
+            "local_vllm_high_throughput",
+            "coordination_routed_default"
+          ]
+        },
+        {
+          "rule_id": "local_fast_minimal",
+          "priority_order": 5,
           "when_complexity": [
             "minimal"
           ],
@@ -36,14 +95,19 @@
           "when_context_tier": [
             "small"
           ],
+          "target_delegation_tiers": [
+            "routine_local"
+          ],
           "target_slots": [
             "local_cpu_fast",
-            "local_gpu_default"
+            "local_openai_compatible_workstation",
+            "local_gpu_default",
+            "cloud_fast_routine_routed"
           ]
         },
         {
           "rule_id": "local_gpu_standard",
-          "priority_order": 2,
+          "priority_order": 6,
           "when_complexity": [
             "standard"
           ],
@@ -56,6 +120,9 @@
             "small",
             "medium"
           ],
+          "target_delegation_tiers": [
+            "standard_balanced"
+          ],
           "target_slots": [
             "local_gpu_default",
             "local_vllm_high_throughput",
@@ -64,7 +131,7 @@
         },
         {
           "rule_id": "high_stakes_reasoning",
-          "priority_order": 3,
+          "priority_order": 7,
           "when_complexity": [
             "high_stakes"
           ],
@@ -73,8 +140,12 @@
             "critical"
           ],
           "when_context_tier": [
+            "small",
             "medium",
             "large"
+          ],
+          "target_delegation_tiers": [
+            "complex_reasoning"
           ],
           "target_slots": [
             "cloud_reasoning_high_stakes",
@@ -83,9 +154,12 @@
         },
         {
           "rule_id": "extended_context_audit",
-          "priority_order": 4,
+          "priority_order": 8,
           "when_context_tier": [
             "extended"
+          ],
+          "target_delegation_tiers": [
+            "extended_synthesis"
           ],
           "target_slots": [
             "cloud_long_context_synthesis",
@@ -93,6 +167,33 @@
           ]
         }
       ],
+      "delegation_policy": {
+        "enforce_strict_tier": false,
+        "tier_fallback_order": {
+          "routine_local": [
+            "routine_local",
+            "standard_balanced"
+          ],
+          "standard_balanced": [
+            "standard_balanced",
+            "routine_local",
+            "complex_reasoning"
+          ],
+          "complex_reasoning": [
+            "complex_reasoning",
+            "standard_balanced"
+          ],
+          "extended_synthesis": [
+            "extended_synthesis",
+            "complex_reasoning",
+            "standard_balanced"
+          ]
+        },
+        "prefer_local_for_tiers": [
+          "routine_local",
+          "standard_balanced"
+        ]
+      },
       "scoring_weights": {
         "quality": 0.35,
         "cost": 0.2,

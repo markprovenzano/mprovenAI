@@ -1725,6 +1725,11 @@ def _clean_string_list(values: Sequence[str], *, deduplicate: bool = False) -> l
     return [str(item) for item in items if str(item)]
 
 
+VALID_DELEGATION_TIERS: frozenset[str] = frozenset(
+    {"routine_local", "standard_balanced", "complex_reasoning", "extended_synthesis"}
+)
+
+
 def _attach_comparative_telemetry(  # noqa: PLR0913
     event: dict[str, Any],
     *,
@@ -1736,8 +1741,12 @@ def _attach_comparative_telemetry(  # noqa: PLR0913
     sleep_applied_ms: int | None,
     usage_update_mode: str | None,
     usage_updates_applied: int | None,
+    selected_delegation_tier: str | None = None,
 ) -> None:
-    """Attach optional token, retry, pacing, and usage-update telemetry fields cleanly."""
+    """Attach optional token, retry, pacing, delegation, and usage-update telemetry cleanly."""
+    clean_tier = _non_blank_str(selected_delegation_tier)
+    if clean_tier in VALID_DELEGATION_TIERS:
+        event["selected_delegation_tier"] = clean_tier
     if input_tokens is not None or output_tokens is not None:
         in_tok = _non_negative_int_or_default(input_tokens, 0)
         out_tok = _non_negative_int_or_default(output_tokens, 0)
@@ -1779,6 +1788,7 @@ def build_trajectory_record(  # noqa: PLR0913
     step_index: int | None = None,
     router_id: str | None = None,
     selected_model_id: str | None = None,
+    selected_delegation_tier: str | None = None,
     propensity_score: float | None = None,
     estimated_cost_usd: float = 0.0,
     input_format_id: str | None = None,
@@ -1846,6 +1856,7 @@ def build_trajectory_record(  # noqa: PLR0913
         sleep_applied_ms=sleep_applied_ms,
         usage_update_mode=usage_update_mode,
         usage_updates_applied=usage_updates_applied,
+        selected_delegation_tier=selected_delegation_tier,
     )
     return dict(redact_payload_values(event, redact_pii=redact_pii))
 

@@ -184,6 +184,7 @@ class _StepContext:
     output_tokens: int = 0
     observed_cost_usd: float = 0.0
     observed_model_id: str | None = None
+    observed_delegation_tier: str | None = None
     pending_failed_attempts: list[dict[str, Any]] = field(default_factory=list)
     routing_decision: dict[str, Any] | None = None
     started_monotonic: float = field(default_factory=time.monotonic)
@@ -858,6 +859,7 @@ def _emit_step_trajectory(
         else float(routing.get("estimated_cost_usd", 0.0))
     )
     selected_model = ctx.observed_model_id or routing.get("selected_model_id")
+    selected_tier = ctx.observed_delegation_tier or routing.get("selected_delegation_tier")
     event = build_trajectory_record(
         profile=ctx.profile,
         step_name=ctx.step_name,
@@ -873,6 +875,7 @@ def _emit_step_trajectory(
         step_index=ctx.step_index,
         router_id=routing.get("router_id"),
         selected_model_id=selected_model,
+        selected_delegation_tier=selected_tier,
         propensity_score=routing.get("propensity_score"),
         estimated_cost_usd=effective_cost,
         input_format_id=input_fmt_id,
@@ -1071,6 +1074,9 @@ def _record_invocation_metrics(ctx: _StepContext, active_handler: StepHandler) -
     raw_model = metrics.get("model_id")
     if isinstance(raw_model, str) and raw_model.strip():
         ctx.observed_model_id = raw_model.strip()
+    raw_tier = metrics.get("delegation_tier")
+    if isinstance(raw_tier, str) and raw_tier.strip():
+        ctx.observed_delegation_tier = raw_tier.strip()
     _record_attempted_models(ctx, metrics.get("attempted_models", ()))
     return _record_failed_attempt_records(ctx, metrics.get("attempt_records", ()))
 
@@ -1147,6 +1153,9 @@ def _stage_invoke_handler(ctx: _StepContext) -> str | None:
     if callable(binder):
         usage_mode = str(ctx.active_usage_update_policy.get("mode", "none"))
         binder(ctx.working_usage_snapshot if usage_mode != "none" else None)
+    route_binder = getattr(active_handler, "bind_routing_decision", None)
+    if callable(route_binder):
+        route_binder(ctx.routing_decision)
 
     payload_slice = dict(ctx.projected["ledger_slice"])
     if isinstance(ctx.projected.get("retry_context"), Mapping):

@@ -77,6 +77,12 @@ HttpTransportCallable = Callable[
     [str, Mapping[str, str], bytes, int],
     HttpTransportResponse,
 ]
+HttpProbeCallable = Callable[
+    [str, Mapping[str, str], int],
+    HttpTransportResponse,
+]
+DEFAULT_HEALTH_PATH = "/models"
+DEFAULT_PROBE_TIMEOUT_SECONDS = 5
 
 
 def is_valid_http_endpoint(url: Any) -> bool:
@@ -246,6 +252,88 @@ def classify_http_status_error(
     )
 
 
+def urllib_http_get_probe(
+    url: str,
+    headers: Mapping[str, str],
+    timeout_seconds: int = DEFAULT_PROBE_TIMEOUT_SECONDS,
+) -> HttpTransportResponse:
+    """Execute a lightweight synchronous HTTP GET reachability probe using stdlib urllib."""
+    if not is_valid_http_endpoint(url):
+        raise ValueError(f"unsupported or invalid HTTP probe URL: {url!r}")
+    req = urllib_request.Request(url, headers=dict(headers), method="GET")
+    started = time.monotonic()
+    try:
+        with urllib_request.urlopen(req, timeout=timeout_seconds) as resp:
+            raw_body = resp.read().decode("utf-8", errors="replace")
+            status = int(getattr(resp, "status", HTTP_OK_MIN))
+            resp_headers = {str(k): str(v) for k, v in resp.headers.items()}
+    except urllib_error.HTTPError as exc:
+        err_body = exc.read().decode("utf-8", errors="replace") if exc.fp is not None else ""
+        err_headers = (
+            {str(k): str(v) for k, v in exc.headers.items()} if exc.headers is not None else {}
+        )
+        elapsed = max(0, int((time.monotonic() - started) * 1000))
+        return HttpTransportResponse(
+            status_code=int(exc.code),
+            body=err_body,
+            headers=err_headers,
+            latency_ms=elapsed,
+        )
+    except TimeoutError as exc:
+        raise AdapterTransportError(
+            f"endpoint reachability probe timed out after {timeout_seconds}s: {url}",
+            failure_id="provider_timeout",
+            retryable=True,
+        ) from exc
+    except urllib_error.URLError as exc:
+        safe_reason = _redact_raw_excerpt(str(getattr(exc, "reason", exc)))
+        raise AdapterTransportError(
+            f"endpoint reachability probe unreachable ({safe_reason}): {url}",
+            failure_id="model_unavailable",
+            retryable=True,
+        ) from exc
+    elapsed = max(0, int((time.monotonic() - started) * 1000))
+    return HttpTransportResponse(
+        status_code=status,
+        body=raw_body,
+        headers=resp_headers,
+        latency_ms=elapsed,
+    )
+
+
+def _extract_discovered_model_ids(raw_body: str) -> list[str]:
+    """Extract discovered model IDs from OpenAI ``/models`` or Ollama ``/tags`` responses."""
+    try:
+        parsed = json.loads(raw_body)
+    except json.JSONDecodeError:
+        return []
+    if not isinstance(parsed, Mapping):
+        return []
+    items = parsed.get("data") if isinstance(parsed.get("data"), list) else parsed.get("models")
+    if not isinstance(items, list):
+        return []
+    discovered: list[str] = []
+    for entry in items:
+        if not isinstance(entry, Mapping):
+            continue
+        ident = entry.get("id") or entry.get("name") or entry.get("model")
+        if isinstance(ident, str) and ident.strip():
+            discovered.append(ident.strip())
+    return discovered
+
+
+def _build_probe_url(endpoint_url: str, health_path: str) -> str:
+    """Build a normalized reachability probe URL from ``endpoint_url`` and ``health_path``."""
+    base = endpoint_url.strip().rstrip("/")
+    clean_path = health_path.strip()
+    if not clean_path:
+        return base
+    normalized = clean_path if clean_path.startswith("/") else f"/{clean_path}"
+    if base.endswith(normalized):
+        return base
+    return f"{base}{normalized}"
+
+
 def urllib_http_transport(
     url: str,
     headers: Mapping[str, str],
@@ -330,6 +418,7 @@ class GenericCatalogModelAdapter:
         default_auth_scheme: str = DEFAULT_AUTH_SCHEME,
         default_system_instruction: str = DEFAULT_SYSTEM_INSTRUCTION,
         http_transport: HttpTransportCallable | None = None,
+        http_probe: HttpProbeCallable | None = None,
     ) -> None:
         cleaned_type = adapter_type.strip()
         if not cleaned_type:
@@ -352,12 +441,15 @@ class GenericCatalogModelAdapter:
         self._http_transport: HttpTransportCallable = (
             urllib_http_transport if http_transport is None else http_transport
         )
+        default_probe: HttpProbeCallable = urllib_http_get_probe
+        self._http_probe: HttpProbeCallable = default_probe if http_probe is None else http_probe
 
     @classmethod
     def for_openai_compatible_family(
         cls,
         *,
         http_transport: HttpTransportCallable | None = None,
+        http_probe: HttpProbeCallable | None = None,
         default_system_instruction: str = DEFAULT_SYSTEM_INSTRUCTION,
     ) -> GenericCatalogModelAdapter:
         """Create a generic adapter accepting OpenAI-compatible, Ollama, LiteLLM, and vLLM slots."""
@@ -366,6 +458,7 @@ class GenericCatalogModelAdapter:
             supported_adapter_types=OPENAI_COMPATIBLE_ADAPTER_TYPES,
             default_system_instruction=default_system_instruction,
             http_transport=http_transport,
+            http_probe=http_probe,
         )
 
     @classmethod
@@ -374,6 +467,7 @@ class GenericCatalogModelAdapter:
         models_catalog: Sequence[Mapping[str, Any]] | Mapping[str, Any],
         *,
         http_transport: HttpTransportCallable | None = None,
+        http_probe: HttpProbeCallable | None = None,
         default_system_instruction: str = DEFAULT_SYSTEM_INSTRUCTION,
     ) -> GenericCatalogModelAdapter:
         """Build a catalog-driven adapter supporting all HTTP adapter types declared in models."""
@@ -394,7 +488,111 @@ class GenericCatalogModelAdapter:
             supported_adapter_types=supported,
             default_system_instruction=default_system_instruction,
             http_transport=http_transport,
+            http_probe=http_probe,
         )
+
+    def _build_probe_headers(
+        self,
+        model_entry: Mapping[str, Any],
+        *,
+        secret_resolver: SecretResolver | None,
+        environment: str,
+    ) -> dict[str, str]:
+        """Build redacted-edge GET probe headers resolving ``secret://`` only when configured."""
+        headers: dict[str, str] = {"Accept": "application/json"}
+        raw_ref = model_entry.get("secret_ref")
+        if not isinstance(raw_ref, str) or not raw_ref.strip():
+            return headers
+        if secret_resolver is None:
+            raise PermissionError(f"secret_resolver required for secret_ref {raw_ref.strip()}")
+        secret_val = secret_resolver.resolve(raw_ref.strip(), environment=environment)
+        header_name = str(model_entry.get("auth_header") or self._default_auth_header).strip()
+        raw_scheme = model_entry.get("auth_scheme")
+        scheme = (
+            str(raw_scheme).strip() if isinstance(raw_scheme, str) else self._default_auth_scheme
+        )
+        raw_token = secret_val.reveal()
+        headers[header_name] = f"{scheme} {raw_token}" if scheme else raw_token
+        return headers
+
+    def probe_endpoint_reachability(  # noqa: PLR0913
+        self,
+        model_entry: Mapping[str, Any],
+        *,
+        secret_resolver: SecretResolver | None = None,
+        environment: str = "local",
+        endpoint_url_override: str | None = None,
+        health_path: str = DEFAULT_HEALTH_PATH,
+        timeout_seconds: int = DEFAULT_PROBE_TIMEOUT_SECONDS,
+        probe_transport: HttpProbeCallable | None = None,
+    ) -> dict[str, Any]:
+        """Execute an opt-in redacted HTTP GET reachability probe for a local or cloud slot."""
+        model_id = str(model_entry.get("model_id", "")).strip() or "<missing_model_id>"
+        endpoint = (
+            endpoint_url_override.strip()
+            if isinstance(endpoint_url_override, str) and endpoint_url_override.strip()
+            else str(model_entry.get("endpoint_url") or "").strip()
+        )
+        if not is_valid_http_endpoint(endpoint):
+            return {
+                "model_id": model_id,
+                "reachable": False,
+                "url": None,
+                "status_code": None,
+                "latency_ms": 0,
+                "discovered_models": [],
+                "error": (
+                    "valid http:// or https:// endpoint_url is required for reachability probe"
+                ),
+                "guidance": (
+                    f"Supply an http(s) endpoint_url for model slot {model_id!r} via user "
+                    "configuration or catalogs/models.json ahead of live probing."
+                ),
+            }
+        probe_url = _build_probe_url(endpoint, health_path)
+        try:
+            headers = self._build_probe_headers(
+                model_entry,
+                secret_resolver=secret_resolver,
+                environment=environment,
+            )
+            probe_fn = self._http_probe if probe_transport is None else probe_transport
+            resp = probe_fn(probe_url, headers, max(1, int(timeout_seconds)))
+        except (AdapterTransportError, KeyError, PermissionError, ValueError, OSError) as exc:
+            safe_err = _redact_raw_excerpt(str(exc))
+            return {
+                "model_id": model_id,
+                "reachable": False,
+                "url": probe_url,
+                "status_code": None,
+                "latency_ms": 0,
+                "discovered_models": [],
+                "error": safe_err,
+                "guidance": (
+                    f"Model slot {model_id!r} endpoint is offline or unreachable at {probe_url}. "
+                    "Start the local inference server or verify endpoint_url and secret:// setup."
+                ),
+            }
+        reachable = HTTP_OK_MIN <= resp.status_code <= HTTP_OK_MAX
+        discovered = _extract_discovered_model_ids(resp.body) if reachable else []
+        err_msg = (
+            None if reachable else f"HTTP {resp.status_code}: {_redact_raw_excerpt(resp.body)}"
+        )
+        return {
+            "model_id": model_id,
+            "reachable": reachable,
+            "url": probe_url,
+            "status_code": resp.status_code,
+            "latency_ms": resp.latency_ms,
+            "discovered_models": discovered,
+            "error": err_msg,
+            "guidance": (
+                f"Model slot {model_id!r} responded cleanly at {probe_url}."
+                if reachable
+                else f"Model slot {model_id!r} returned HTTP {resp.status_code} at {probe_url}; "
+                "verify endpoint path and external secret configuration."
+            ),
+        }
 
     def check_slot_onboarding_readiness(  # noqa: PLR0913
         self,
@@ -404,15 +602,26 @@ class GenericCatalogModelAdapter:
         secrets_catalog: Mapping[str, Any] | None = None,
         environment: str = "local",
         probe_secret: bool = False,
+        endpoint_url_override: str | None = None,
+        upstream_model_override: str | None = None,
+        probe_endpoint: bool = False,
+        health_path: str = DEFAULT_HEALTH_PATH,
+        probe_transport: HttpProbeCallable | None = None,
     ) -> dict[str, Any]:
         """Return structured redacted onboarding diagnostics and setup guidance for one slot."""
-        model_id = str(model_entry.get("model_id", "")).strip() or "<missing_model_id>"
+        effective_entry = dict(model_entry)
+        if isinstance(endpoint_url_override, str) and endpoint_url_override.strip():
+            effective_entry["endpoint_url"] = endpoint_url_override.strip()
+        if isinstance(upstream_model_override, str) and upstream_model_override.strip():
+            effective_entry["upstream_model"] = upstream_model_override.strip()
+
+        model_id = str(effective_entry.get("model_id", "")).strip() or "<missing_model_id>"
         transport_issues = self.check_readiness(
-            model_entry,
+            effective_entry,
             secret_resolver=secret_resolver,
             environment=environment,
         )
-        raw_secret_ref = model_entry.get("secret_ref")
+        raw_secret_ref = effective_entry.get("secret_ref")
         secret_ref = str(raw_secret_ref).strip() if isinstance(raw_secret_ref, str) else None
         secret_result = validate_secret_ref_setup(
             secret_ref,
@@ -425,6 +634,17 @@ class GenericCatalogModelAdapter:
         for err in secret_result.errors:
             if err not in combined_issues:
                 combined_issues.append(err)
+        endpoint_probe: dict[str, Any] | None = None
+        if probe_endpoint and not combined_issues:
+            endpoint_probe = self.probe_endpoint_reachability(
+                effective_entry,
+                secret_resolver=secret_resolver,
+                environment=environment,
+                health_path=health_path,
+                probe_transport=probe_transport,
+            )
+            if not endpoint_probe["reachable"] and endpoint_probe["error"]:
+                combined_issues.append(f"endpoint probe failed: {endpoint_probe['error']}")
         guidance = (
             f"Model slot {model_id!r} passed transport and secret onboarding checks."
             if not combined_issues
@@ -439,6 +659,7 @@ class GenericCatalogModelAdapter:
             "transport_issues": transport_issues,
             "secret_ready": secret_result.ready,
             "secret_resolved": secret_result.resolved,
+            "endpoint_probe": endpoint_probe,
             "setup_steps": list(secret_result.setup_steps),
             "issues": combined_issues,
             "guidance": guidance,

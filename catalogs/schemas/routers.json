@@ -121,10 +121,38 @@
                   "type": "array",
                   "items": { "type": "string", "minLength": 1 }
                 },
+                "when_delegation_tier": {
+                  "type": "array",
+                  "items": { "type": "string", "minLength": 1 }
+                },
+                "target_delegation_tiers": {
+                  "type": "array",
+                  "items": { "type": "string", "minLength": 1 }
+                },
                 "target_slots": {
                   "type": "array",
                   "items": { "type": "string", "minLength": 1 }
                 }
+              }
+            }
+          },
+          "delegation_policy": {
+            "type": "object",
+            "description": "Provisional declarative multi-tier delegation rules mapping requested delegation tiers to ordered fallback tiers and local-first preferences.",
+            "additionalProperties": false,
+            "required": ["tier_fallback_order", "prefer_local_for_tiers"],
+            "properties": {
+              "enforce_strict_tier": { "type": "boolean" },
+              "tier_fallback_order": {
+                "type": "object",
+                "additionalProperties": {
+                  "type": "array",
+                  "items": { "type": "string", "minLength": 1 }
+                }
+              },
+              "prefer_local_for_tiers": {
+                "type": "array",
+                "items": { "type": "string", "minLength": 1 }
               }
             }
           },

@@ -96,7 +96,9 @@ def list_onboarding_presets(
         if kind_filter is not None and preset.get("entry_kind") != kind_filter:
             continue
         audiences = preset.get("audiences", [])
-        if aud_filter is not None and (not isinstance(audiences, list) or aud_filter not in audiences):
+        if aud_filter is not None and (
+            not isinstance(audiences, list) or aud_filter not in audiences
+        ):
             continue
         matched.append(copy.deepcopy(preset))
     return matched
@@ -270,18 +272,28 @@ def _coerce_scalar_value(
 ) -> tuple[Any, str | None]:
     """Validate scalar boolean, integer, or numeric user inputs."""
     if value_type == "boolean":
-        return (raw_value, None) if isinstance(raw_value, bool) else (
-            None,
-            f"field {field_name!r} requires a boolean value",
+        return (
+            (raw_value, None)
+            if isinstance(raw_value, bool)
+            else (
+                None,
+                f"field {field_name!r} requires a boolean value",
+            )
         )
     if value_type == "integer":
         ok = isinstance(raw_value, int) and not isinstance(raw_value, bool)
-        return (raw_value, None) if ok else (None, f"field {field_name!r} requires an integer value")
+        return (
+            (raw_value, None) if ok else (None, f"field {field_name!r} requires an integer value")
+        )
     if value_type == "number":
         ok = isinstance(raw_value, int | float) and not isinstance(raw_value, bool)
-        return (float(raw_value), None) if ok else (
-            None,
-            f"field {field_name!r} requires a numeric value",
+        return (
+            (float(raw_value), None)
+            if ok
+            else (
+                None,
+                f"field {field_name!r} requires a numeric value",
+            )
         )
     return raw_value, None
 
@@ -294,9 +306,13 @@ def _coerce_input_value(
     """Validate and coerce one user input value according to its preset ``value_type``."""
     if value_type == "string":
         ok = isinstance(raw_value, str) and bool(raw_value.strip())
-        return (raw_value.strip(), None) if ok else (
-            None,
-            f"field {field_name!r} requires a non-blank text value",
+        return (
+            (raw_value.strip(), None)
+            if ok
+            else (
+                None,
+                f"field {field_name!r} requires a non-blank text value",
+            )
         )
     if value_type == "string_list":
         return _coerce_string_list(field_name, raw_value)

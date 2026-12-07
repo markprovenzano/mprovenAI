@@ -83,6 +83,17 @@
       "minLength": 1,
       "description": "Provisional cataloged model slot selected for the step, or null for deterministic handlers."
     },
+    "selected_delegation_tier": {
+      "type": ["string", "null"],
+      "enum": [
+        "routine_local",
+        "standard_balanced",
+        "complex_reasoning",
+        "extended_synthesis",
+        null
+      ],
+      "description": "Provisional catalog delegation_tier of the executed or selected model slot supporting multi-tier delegation telemetry."
+    },
     "propensity_score": {
       "type": "number",
       "minimum": 0,

@@ -8,16 +8,25 @@ implementations to provide plain-English setup walkthroughs and redacted readine
 
 from __future__ import annotations
 
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from typing import Any
 
 from adapters.contracts import (
     REDACTED_SECRET_PLACEHOLDER,
+    EnvSecretResolver,
+    ModelInvocationResponse,
     SecretResolver,
+    SecretResolverRegistry,
     build_guided_secret_ref,
+    build_routed_step_handler,
     validate_secret_ref_setup,
 )
-from adapters.transport import GenericCatalogModelAdapter
+from adapters.transport import (
+    DEFAULT_HEALTH_PATH,
+    GenericCatalogModelAdapter,
+    HttpProbeCallable,
+    HttpTransportCallable,
+)
 
 
 def _index_secrets_by_id(
@@ -92,8 +101,14 @@ def build_non_technical_onboarding_guide(
         "questions": questions,
         "secret_store_options": secret_options,
         "safety_guarantees": [
-            "Raw API keys and credentials remain strictly in your chosen external store outside Git.",
-            "Every candidate entry starts as planned and passes deterministic schema and redaction checks.",
+            (
+                "Raw API keys and credentials remain strictly in your chosen external store "
+                "outside Git."
+            ),
+            (
+                "Every candidate entry starts as planned and passes deterministic schema and "
+                "redaction checks."
+            ),
         ],
     }
 
@@ -171,13 +186,71 @@ def verify_guided_model_onboarding(  # noqa: PLR0913
     secret_resolver: SecretResolver | None = None,
     environment: str = "local",
     probe_secret: bool = False,
+    endpoint_url_override: str | None = None,
+    upstream_model_override: str | None = None,
+    probe_endpoint: bool = False,
+    health_path: str = DEFAULT_HEALTH_PATH,
+    probe_transport: HttpProbeCallable | None = None,
 ) -> dict[str, Any]:
-    """Verify edge transport and external secret readiness for a guided model slot."""
-    adapter = GenericCatalogModelAdapter.for_catalog_models(models_catalog)
+    """Verify edge transport, external secret, and optional endpoint reachability readiness."""
+    adapter = GenericCatalogModelAdapter.for_catalog_models(
+        models_catalog,
+        http_probe=probe_transport,
+    )
     return adapter.check_slot_onboarding_readiness(
         model_entry,
         secret_resolver=secret_resolver,
         secrets_catalog=secrets_catalog,
         environment=environment,
         probe_secret=probe_secret,
+        endpoint_url_override=endpoint_url_override,
+        upstream_model_override=upstream_model_override,
+        probe_endpoint=probe_endpoint,
+        health_path=health_path,
+        probe_transport=probe_transport,
+    )
+
+
+def build_live_execution_handler(  # noqa: PLR0913
+    models_catalog: Sequence[Mapping[str, Any]] | Mapping[str, Any],
+    *,
+    secrets_catalog: Mapping[str, Any] | None = None,
+    secret_resolver: SecretResolver | None = None,
+    default_candidate_model_ids: Sequence[str] = (),
+    output_schema: Mapping[str, Any] | None = None,
+    environment: str = "local",
+    upstream_model_overrides: Mapping[str, str] | None = None,
+    endpoint_url_overrides: Mapping[str, str] | None = None,
+    system_instruction: str | None = None,
+    http_transport: HttpTransportCallable | None = None,
+    on_response: Callable[[ModelInvocationResponse], None] | None = None,
+    on_attempt: Callable[[dict[str, Any]], None] | None = None,
+    usage_update_policy: Mapping[str, Any] | None = None,
+) -> Callable[[dict[str, Any]], dict[str, Any]]:
+    """Compose a catalog-routed live/mockable ``StepHandler`` strictly at the adapter edge."""
+    adapter = GenericCatalogModelAdapter.for_catalog_models(
+        models_catalog,
+        http_transport=http_transport,
+    )
+    active_resolver: SecretResolver = (
+        secret_resolver
+        if secret_resolver is not None
+        else SecretResolverRegistry(
+            [EnvSecretResolver()],
+            secrets_catalog=secrets_catalog,
+        )
+    )
+    return build_routed_step_handler(
+        models_catalog,
+        adapter,
+        default_candidate_model_ids=default_candidate_model_ids,
+        secret_resolver=active_resolver,
+        output_schema=output_schema,
+        environment=environment,
+        upstream_model_overrides=upstream_model_overrides,
+        endpoint_url_overrides=endpoint_url_overrides,
+        system_instruction=system_instruction,
+        on_response=on_response,
+        on_attempt=on_attempt,
+        usage_update_policy=usage_update_policy,
     )

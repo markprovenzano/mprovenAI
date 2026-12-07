@@ -491,6 +491,7 @@ class _AdapterStepHandler:
             raise
         self.last_invocation_metrics = {
             "model_id": response.model_id,
+            "delegation_tier": _optional_clean_str(self._model_entry.get("delegation_tier")),
             "input_tokens": response.input_tokens,
             "output_tokens": response.output_tokens,
             "estimated_cost_usd": response.estimated_cost_usd,
@@ -539,17 +540,43 @@ def build_step_handler_from_adapter(  # noqa: PLR0913
 
 
 def _index_models_catalog(
-    models_catalog: Sequence[Mapping[str, Any]] | Mapping[str, Mapping[str, Any]],
+    models_catalog: Sequence[Mapping[str, Any]] | Mapping[str, Any],
 ) -> dict[str, Mapping[str, Any]]:
-    """Index model catalog entries by ``model_id``."""
+    """Index model catalog entries by ``model_id`` from a list, catalog root dict, or mapping."""
     if isinstance(models_catalog, Mapping):
-        return {str(k).strip(): v for k, v in models_catalog.items() if str(k).strip()}
+        raw_models = models_catalog.get("models")
+        if isinstance(raw_models, list):
+            return _index_models_catalog(raw_models)
+        return {
+            str(k).strip(): v
+            for k, v in models_catalog.items()
+            if str(k).strip() and isinstance(v, Mapping)
+        }
     indexed: dict[str, Mapping[str, Any]] = {}
     for entry in models_catalog:
+        if not isinstance(entry, Mapping):
+            continue
         model_id = _optional_clean_str(entry.get("model_id"))
         if model_id is not None:
             indexed[model_id] = entry
     return indexed
+
+
+def _apply_slot_overrides(
+    model_entry: Mapping[str, Any],
+    *,
+    endpoint_override: str | None = None,
+    upstream_override: str | None = None,
+) -> dict[str, Any]:
+    """Return a copy of ``model_entry`` applying optional user endpoint/model overrides."""
+    effective = dict(model_entry)
+    clean_ep = _optional_clean_str(endpoint_override)
+    if clean_ep is not None:
+        effective["endpoint_url"] = clean_ep
+    clean_up = _optional_clean_str(upstream_override)
+    if clean_up is not None:
+        effective["upstream_model"] = clean_up
+    return effective
 
 
 def expand_catalog_fallback_chain(
@@ -671,8 +698,13 @@ def _try_fallback_slot(  # noqa: PLR0913
     adapter = _resolve_adapter_for_slot(adapters, str(model_entry.get("adapter_type", "")).strip())
     if adapter is None:
         return None, ("model_unavailable", False, f"{slot_id}: matching adapter unconfigured", None)
-    readiness = adapter.check_readiness(
+    effective_entry = _apply_slot_overrides(
         model_entry,
+        endpoint_override=endpoint_override,
+        upstream_override=upstream_override,
+    )
+    readiness = adapter.check_readiness(
+        effective_entry,
         secret_resolver=secret_resolver,
         environment=environment,
     )
@@ -684,7 +716,7 @@ def _try_fallback_slot(  # noqa: PLR0913
             None,
         )
     request = build_model_request_from_catalog(
-        model_entry,
+        effective_entry,
         projected_slice,
         output_schema=output_schema,
         environment=environment,
@@ -728,10 +760,12 @@ def _build_fallback_metrics(
     response: ModelInvocationResponse | None,
     attempted: Sequence[str],
     attempt_records: Sequence[dict[str, Any]],
+    delegation_tier: str | None = None,
 ) -> dict[str, Any]:
     """Build compact duck-typed invocation metrics for harness telemetry capture."""
     return {
         "model_id": model_id,
+        "delegation_tier": delegation_tier,
         "input_tokens": response.input_tokens if response is not None else 0,
         "output_tokens": response.output_tokens if response is not None else 0,
         "estimated_cost_usd": response.estimated_cost_usd if response is not None else 0.0,
@@ -805,6 +839,7 @@ def _execute_fallback_chain(  # noqa: PLR0913
                 response=response,
                 attempted=attempted,
                 attempt_records=attempt_records,
+                delegation_tier=_optional_clean_str(models_by_id[slot_id].get("delegation_tier")),
             )
             return dict(response.delta), metrics
 
@@ -860,6 +895,7 @@ class _FallbackStepHandler:
         on_attempt: Callable[[dict[str, Any]], None] | None,
         usage_snapshot_provider: Callable[[], Mapping[str, Any] | None] | None,
         usage_update_policy: Mapping[str, Any] | None,
+        follow_routing_decision: bool = False,
     ) -> None:
         self._ordered_ids = tuple(ordered_ids)
         self._models_by_id = models_by_id
@@ -874,12 +910,41 @@ class _FallbackStepHandler:
         self._on_attempt = on_attempt
         self._usage_snapshot_provider = usage_snapshot_provider
         self._usage_update_policy = usage_update_policy
+        self._follow_routing_decision = bool(follow_routing_decision)
         self._bound_usage_snapshot: Mapping[str, Any] | None = None
+        self._bound_routing_decision: Mapping[str, Any] | None = None
         self.last_invocation_metrics: dict[str, Any] | None = None
 
     def bind_usage_snapshot(self, usage_snapshot: Mapping[str, Any] | None) -> None:
         """Bind an optional per-attempt ``usage_snapshot`` from a stateless harness caller."""
         self._bound_usage_snapshot = usage_snapshot
+
+    def bind_routing_decision(self, routing_decision: Mapping[str, Any] | None) -> None:
+        """Bind an optional per-step catalog ``routing_decision`` for multi-tier execution."""
+        if not self._follow_routing_decision:
+            return
+        self._bound_routing_decision = (
+            dict(routing_decision) if isinstance(routing_decision, Mapping) else None
+        )
+
+    def _active_ordered_ids(self) -> tuple[str, ...]:
+        """Resolve candidate slot order from bound ``routing_decision`` or configured defaults."""
+        if not self._follow_routing_decision or not isinstance(
+            self._bound_routing_decision, Mapping
+        ):
+            return self._ordered_ids
+        raw_chain = self._bound_routing_decision.get("fallback_chain_candidates")
+        seeds: list[str] = []
+        if isinstance(raw_chain, list):
+            seeds = [
+                str(item).strip() for item in raw_chain if isinstance(item, str) and item.strip()
+            ]
+        if not seeds:
+            selected = _optional_clean_str(self._bound_routing_decision.get("selected_model_id"))
+            if selected is not None:
+                seeds = [selected]
+        expanded = expand_catalog_fallback_chain(seeds, self._models_by_id)
+        return tuple(expanded) if expanded else self._ordered_ids
 
     def _active_usage_snapshot(self) -> Mapping[str, Any] | None:
         """Resolve active ``usage_snapshot`` when live usage skipping is enabled by policy."""
@@ -893,9 +958,10 @@ class _FallbackStepHandler:
 
     def __call__(self, projected_slice: dict[str, Any]) -> dict[str, Any]:
         self.last_invocation_metrics = None
+        ordered_ids = self._active_ordered_ids()
         try:
             delta, metrics = _execute_fallback_chain(
-                self._ordered_ids,
+                ordered_ids,
                 self._models_by_id,
                 projected_slice,
                 adapters=self._adapters,
@@ -922,7 +988,7 @@ class _FallbackStepHandler:
 
 
 def build_fallback_step_handler(  # noqa: PLR0913
-    models_catalog: Sequence[Mapping[str, Any]] | Mapping[str, Mapping[str, Any]],
+    models_catalog: Sequence[Mapping[str, Any]] | Mapping[str, Any],
     candidate_model_ids: Sequence[str],
     adapters: ModelAdapter | Mapping[str, ModelAdapter],
     *,
@@ -936,6 +1002,7 @@ def build_fallback_step_handler(  # noqa: PLR0913
     on_attempt: Callable[[dict[str, Any]], None] | None = None,
     usage_snapshot_provider: Callable[[], Mapping[str, Any] | None] | None = None,
     usage_update_policy: Mapping[str, Any] | None = None,
+    follow_routing_decision: bool = False,
 ) -> Callable[[dict[str, Any]], dict[str, Any]]:
     """Build a ``StepHandler`` walking catalog-declared ``fallback_chain`` slots dynamically."""
     models_by_id = _index_models_catalog(models_catalog)
@@ -954,6 +1021,44 @@ def build_fallback_step_handler(  # noqa: PLR0913
         on_attempt=on_attempt,
         usage_snapshot_provider=usage_snapshot_provider,
         usage_update_policy=usage_update_policy,
+        follow_routing_decision=follow_routing_decision,
+    )
+
+
+def build_routed_step_handler(  # noqa: PLR0913
+    models_catalog: Sequence[Mapping[str, Any]] | Mapping[str, Any],
+    adapters: ModelAdapter | Mapping[str, ModelAdapter],
+    *,
+    default_candidate_model_ids: Sequence[str] = (),
+    secret_resolver: SecretResolver | None = None,
+    output_schema: Mapping[str, Any] | None = None,
+    environment: str = "local",
+    upstream_model_overrides: Mapping[str, str] | None = None,
+    endpoint_url_overrides: Mapping[str, str] | None = None,
+    system_instruction: str | None = None,
+    on_response: Callable[[ModelInvocationResponse], None] | None = None,
+    on_attempt: Callable[[dict[str, Any]], None] | None = None,
+    usage_snapshot_provider: Callable[[], Mapping[str, Any] | None] | None = None,
+    usage_update_policy: Mapping[str, Any] | None = None,
+) -> Callable[[dict[str, Any]], dict[str, Any]]:
+    """Build a routing-aware ``StepHandler`` consuming per-step catalog routing decisions."""
+    models_by_id = _index_models_catalog(models_catalog)
+    seeds = list(default_candidate_model_ids) if default_candidate_model_ids else list(models_by_id)
+    return build_fallback_step_handler(
+        models_by_id,
+        seeds,
+        adapters,
+        secret_resolver=secret_resolver,
+        output_schema=output_schema,
+        environment=environment,
+        upstream_model_overrides=upstream_model_overrides,
+        endpoint_url_overrides=endpoint_url_overrides,
+        system_instruction=system_instruction,
+        on_response=on_response,
+        on_attempt=on_attempt,
+        usage_snapshot_provider=usage_snapshot_provider,
+        usage_update_policy=usage_update_policy,
+        follow_routing_decision=True,
     )
 
 
@@ -1292,13 +1397,25 @@ def validate_model_onboarding_bundle(  # noqa: PLR0913
     secrets_catalog: Mapping[str, Any] | None = None,
     environment: str = "local",
     probe_secrets: bool = False,
+    endpoint_url_overrides: Mapping[str, str] | None = None,
+    upstream_model_overrides: Mapping[str, str] | None = None,
 ) -> dict[str, Any]:
     """Validate onboarding readiness across multiple local and cloud model slots in one pass."""
-    models_by_id = _index_models_catalog(model_entries)
+    ep_map = dict(endpoint_url_overrides or {})
+    up_map = dict(upstream_model_overrides or {})
+    effective_entries = [
+        _apply_slot_overrides(
+            entry,
+            endpoint_override=ep_map.get(str(entry.get("model_id", "")).strip()),
+            upstream_override=up_map.get(str(entry.get("model_id", "")).strip()),
+        )
+        for entry in model_entries
+    ]
+    models_by_id = _index_models_catalog(effective_entries)
     slots: list[dict[str, Any]] = []
     ready_slots: list[str] = []
     pending_slots: list[str] = []
-    for entry in model_entries:
+    for entry in effective_entries:
         report = _evaluate_single_slot_onboarding(
             entry,
             models_by_id=models_by_id,
