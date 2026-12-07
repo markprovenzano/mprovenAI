@@ -459,11 +459,11 @@ class TestSkillsRemovalAndDocumentationAlignment(unittest.TestCase):
         active_gate_count = sum(
             1 for item in gates_data["gates"] if item.get("status", "active") == "active"
         )
-        expected_active_label = f"{active_gate_count} active"
+        expected_active_label = f": {active_gate_count} active"
         with tempfile.TemporaryDirectory() as tmp_dir:
             copy_readme = Path(tmp_dir) / "README.md"
             copy_readme.write_text(
-                readme_text.replace(expected_active_label, "0 active"),
+                readme_text.replace(expected_active_label, ": 0 active"),
                 encoding="utf-8",
             )
             self.assertTrue(
@@ -472,7 +472,7 @@ class TestSkillsRemovalAndDocumentationAlignment(unittest.TestCase):
             refreshed = copy_readme.read_text(encoding="utf-8")
             self.assertIn("## Architectural Direction", refreshed)
             self.assertIn(expected_active_label, refreshed)
-            self.assertNotIn("0 active", refreshed)
+            self.assertNotIn(": 0 active", refreshed)
 
         agents_text = Path("AGENTS.md").read_text(encoding="utf-8")
         self.assertEqual(negative_framing_detector(agents_text), [])

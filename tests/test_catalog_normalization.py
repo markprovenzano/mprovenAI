@@ -206,7 +206,7 @@ class TestCatalogNormalizationAndOnboardingSplit(unittest.TestCase):
         self.assertEqual(companion_targets, {"model_capabilities.json", "onboarding_profiles.json"})
 
     def test_catalog_normalization_gate_blocks_violations_deterministically(self) -> None:
-        """catalog_normalization_gate catches inline onboarding bloat, orphans, and bad templates."""
+        """catalog_normalization_gate catches inline bloat, orphans, and bad preset templates."""
         self.assertEqual(validate_catalog_normalization(Path(".")), [])
 
         with tempfile.TemporaryDirectory() as tmp_dir:
@@ -267,7 +267,9 @@ class TestCatalogNormalizationAndOnboardingSplit(unittest.TestCase):
             self.assertIn("secrets.json", joined)
             self.assertIn("onboarding_guidance", joined)
             self.assertIn("orphan model_id 'nonexistent_model_slot'", joined)
-            self.assertIn("missing companion record for models.json entry 'local_gpu_default'", joined)
+            self.assertIn(
+                "missing companion record for models.json entry 'local_gpu_default'", joined
+            )
             self.assertIn("orphan entity_id 'ghost_slot'", joined)
             self.assertIn("ref_template requires prefix 'secret://bitwarden/'", joined)
             self.assertIn("onboarding_presets.json (local_ollama_model)", joined)
