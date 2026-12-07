@@ -1,0 +1,134 @@
+{
+  "model_capabilities": [
+    {
+      "model_id": "local_gpu_default",
+      "runtime_class": "local_ollama",
+      "provider_family": "ollama",
+      "workflow_roles": ["drafter", "routine_executor", "code_reviewer", "fallback_responder"],
+      "strengths": ["private_local", "code_generation", "structured_json"],
+      "speed_tier": "balanced",
+      "cost_profile": "zero_local",
+      "schema_maturity": "provisional"
+    },
+    {
+      "model_id": "local_cpu_fast",
+      "runtime_class": "local_ollama",
+      "provider_family": "ollama",
+      "workflow_roles": ["drafter", "routine_executor"],
+      "strengths": ["private_local", "low_latency", "compact_handoff"],
+      "speed_tier": "fast",
+      "cost_profile": "zero_local",
+      "schema_maturity": "provisional"
+    },
+    {
+      "model_id": "coordination_routed_default",
+      "runtime_class": "cloud_routed",
+      "provider_family": "litellm",
+      "workflow_roles": ["drafter", "mismatch_checker", "code_reviewer", "fallback_responder"],
+      "strengths": ["routed_multi_provider", "structured_json", "adversarial_critique"],
+      "speed_tier": "balanced",
+      "cost_profile": "standard_cloud",
+      "schema_maturity": "provisional"
+    },
+    {
+      "model_id": "cloud_reasoning_high_stakes",
+      "runtime_class": "cloud_routed",
+      "provider_family": "litellm",
+      "workflow_roles": ["mismatch_checker", "code_reviewer", "high_stakes_reasoner"],
+      "strengths": ["extended_reasoning", "adversarial_critique", "mismatch_detection"],
+      "speed_tier": "deliberate",
+      "cost_profile": "premium_cloud",
+      "schema_maturity": "provisional"
+    },
+    {
+      "model_id": "cloud_long_context_synthesis",
+      "runtime_class": "cloud_openai_compatible",
+      "provider_family": "litellm",
+      "workflow_roles": ["long_context_synthesizer", "mismatch_checker"],
+      "strengths": ["long_context_synthesis", "adversarial_critique"],
+      "speed_tier": "deliberate",
+      "cost_profile": "premium_cloud",
+      "schema_maturity": "provisional"
+    },
+    {
+      "model_id": "local_vllm_high_throughput",
+      "runtime_class": "local_vllm",
+      "provider_family": "vllm",
+      "workflow_roles": ["drafter", "routine_executor", "code_reviewer"],
+      "strengths": ["private_local", "high_throughput", "structured_json"],
+      "speed_tier": "fast",
+      "cost_profile": "zero_local",
+      "schema_maturity": "provisional"
+    },
+    {
+      "model_id": "local_openai_compatible_workstation",
+      "runtime_class": "local_openai_compatible",
+      "provider_family": "local_openai_compatible",
+      "workflow_roles": ["drafter", "routine_executor"],
+      "strengths": ["private_local", "openai_compatible"],
+      "speed_tier": "balanced",
+      "cost_profile": "zero_local",
+      "schema_maturity": "provisional"
+    },
+    {
+      "model_id": "cloud_fast_routine_routed",
+      "runtime_class": "cloud_openai_compatible",
+      "provider_family": "openai_compatible_cloud",
+      "workflow_roles": ["drafter", "routine_executor", "fallback_responder"],
+      "strengths": ["low_latency", "structured_json", "compact_handoff"],
+      "speed_tier": "ultra_fast",
+      "cost_profile": "free_tier_or_low_cost",
+      "schema_maturity": "provisional"
+    },
+    {
+      "model_id": "local_gpu_reasoning",
+      "runtime_class": "local_ollama",
+      "provider_family": "ollama",
+      "workflow_roles": [
+        "mismatch_checker",
+        "code_reviewer",
+        "high_stakes_reasoner",
+        "fallback_responder"
+      ],
+      "strengths": ["private_local", "extended_reasoning", "mismatch_detection"],
+      "speed_tier": "deliberate",
+      "cost_profile": "zero_local",
+      "schema_maturity": "provisional"
+    },
+    {
+      "model_id": "cloud_openai_compatible_direct",
+      "runtime_class": "cloud_openai_compatible",
+      "provider_family": "openai_compatible_cloud",
+      "workflow_roles": ["drafter", "mismatch_checker", "code_reviewer", "fallback_responder"],
+      "strengths": ["openai_compatible", "structured_json", "adversarial_critique"],
+      "speed_tier": "balanced",
+      "cost_profile": "standard_cloud",
+      "schema_maturity": "provisional"
+    },
+    {
+      "model_id": "cloud_nvidia_nim_default",
+      "runtime_class": "cloud_openai_compatible",
+      "provider_family": "nvidia_nim",
+      "workflow_roles": [
+        "drafter",
+        "mismatch_checker",
+        "code_reviewer",
+        "high_stakes_reasoner"
+      ],
+      "strengths": ["structured_json", "mismatch_detection", "code_review", "multimodal_vision"],
+      "speed_tier": "balanced",
+      "cost_profile": "free_tier_or_low_cost",
+      "schema_maturity": "provisional"
+    },
+    {
+      "model_id": "cloud_groq_fast",
+      "runtime_class": "cloud_openai_compatible",
+      "provider_family": "groq",
+      "workflow_roles": ["drafter", "mismatch_checker", "routine_executor", "fallback_responder"],
+      "strengths": ["low_latency", "structured_json", "mismatch_detection"],
+      "speed_tier": "ultra_fast",
+      "cost_profile": "free_tier_or_low_cost",
+      "schema_maturity": "provisional"
+    }
+  ]
+}

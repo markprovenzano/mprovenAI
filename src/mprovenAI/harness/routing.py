@@ -660,11 +660,7 @@ def _is_local_model_slot(model: Mapping[str, Any]) -> bool:
         return True
     if str(model.get("tier", "")).strip() == "local":
         return True
-    profile = model.get("onboarding_profile")
-    return (
-        isinstance(profile, Mapping)
-        and str(profile.get("deployment_mode", "")).strip() == "local_endpoint"
-    )
+    return str(model.get("adapter_type", "")).strip() in {"ollama", "vllm", "local_subprocess"}
 
 
 def _check_delegation_tier_policy(

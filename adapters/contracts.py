@@ -13,7 +13,19 @@ import os
 import re
 from collections.abc import Callable, Collection, Mapping, Sequence
 from dataclasses import dataclass
+from pathlib import Path
 from typing import Any, Protocol, runtime_checkable
+
+DEFAULT_MODEL_CAPABILITIES_CATALOG_PATH = Path("catalogs/model_capabilities.json")
+DEFAULT_ONBOARDING_PROFILES_CATALOG_PATH = Path("catalogs/onboarding_profiles.json")
+_CAPABILITY_LABEL_KEYS = (
+    "runtime_class",
+    "provider_family",
+    "workflow_roles",
+    "strengths",
+    "speed_tier",
+    "cost_profile",
+)
 
 SECRET_REF_SCHEME = "secret://"
 SECRET_REF_PATTERN = re.compile(
@@ -1271,11 +1283,86 @@ def build_guided_secret_ref(
     return parsed.raw_ref
 
 
-def _extract_catalog_setup_steps(catalog_entry: Mapping[str, Any] | None) -> tuple[str, ...]:
-    """Extract affirmative guided setup steps from a ``catalogs/secrets.json`` adapter entry."""
-    if not isinstance(catalog_entry, Mapping):
-        return ()
-    guidance = catalog_entry.get("onboarding_guidance")
+def _read_optional_json_dict(path: Path) -> Mapping[str, Any] | None:
+    """Read an optional UTF-8 JSON object from disk, returning None when absent or malformed."""
+    if not path.is_file():
+        return None
+    try:
+        parsed = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError):
+        return None
+    return parsed if isinstance(parsed, Mapping) else None
+
+
+def _extract_catalog_list(
+    source: Mapping[str, Any] | Sequence[Mapping[str, Any]] | None,
+    collection_key: str,
+    catalog_path: Path,
+) -> list[Mapping[str, Any]]:
+    """Resolve an optional mapping, sequence, or disk JSON catalog into entry mappings."""
+    resolved = _read_optional_json_dict(catalog_path) if source is None else source
+    if resolved is None:
+        return []
+    raw_items = (
+        resolved.get(collection_key, []) if isinstance(resolved, Mapping) else list(resolved)
+    )
+    if not isinstance(raw_items, list):
+        return []
+    return [item for item in raw_items if isinstance(item, Mapping)]
+
+
+def load_model_capabilities_map(
+    model_capabilities: Mapping[str, Any] | Sequence[Mapping[str, Any]] | None = None,
+    *,
+    catalog_path: Path = DEFAULT_MODEL_CAPABILITIES_CATALOG_PATH,
+) -> dict[str, dict[str, Any]]:
+    """Index normalized capability labels by ``model_id`` from a mapping, list, or disk catalog."""
+    indexed: dict[str, dict[str, Any]] = {}
+    for item in _extract_catalog_list(model_capabilities, "model_capabilities", catalog_path):
+        mid = str(item.get("model_id", "")).strip()
+        labels = {key: item[key] for key in _CAPABILITY_LABEL_KEYS if key in item}
+        if mid and labels:
+            indexed[mid] = labels
+    return indexed
+
+
+def load_onboarding_profiles_map(
+    onboarding_profiles: Mapping[str, Any] | Sequence[Mapping[str, Any]] | None = None,
+    *,
+    catalog_path: Path = DEFAULT_ONBOARDING_PROFILES_CATALOG_PATH,
+) -> dict[tuple[str, str], Mapping[str, Any]]:
+    """Index centralized onboarding profiles by ``(entity_catalog, entity_id)``."""
+    indexed: dict[tuple[str, str], Mapping[str, Any]] = {}
+    for item in _extract_catalog_list(onboarding_profiles, "profiles", catalog_path):
+        cat = str(item.get("entity_catalog", "")).strip()
+        eid = str(item.get("entity_id", "")).strip()
+        if cat and eid:
+            indexed[(cat, eid)] = item
+    return indexed
+
+
+def _extract_catalog_setup_steps(
+    catalog_entry: Mapping[str, Any] | None,
+    *,
+    adapter_id: str | None = None,
+    onboarding_profiles: Mapping[str, Any] | Sequence[Mapping[str, Any]] | None = None,
+) -> tuple[str, ...]:
+    """Extract affirmative setup steps from centralized profiles or a legacy inline entry."""
+    guidance: Mapping[str, Any] | None = None
+    if isinstance(catalog_entry, Mapping):
+        raw_inline = catalog_entry.get("onboarding_guidance")
+        if isinstance(raw_inline, Mapping):
+            guidance = raw_inline
+    resolved_id = (
+        adapter_id.strip()
+        if isinstance(adapter_id, str) and adapter_id.strip()
+        else (
+            str(catalog_entry.get("id", "")).strip() if isinstance(catalog_entry, Mapping) else ""
+        )
+    )
+    if guidance is None and resolved_id:
+        profiles = load_onboarding_profiles_map(onboarding_profiles)
+        guidance = profiles.get(("secrets.json", resolved_id))
     if not isinstance(guidance, Mapping):
         return ()
     raw_steps = guidance.get("setup_steps", [])
@@ -1365,6 +1452,7 @@ def validate_secret_ref_setup(  # noqa: PLR0913
     secret_ref: str | None,
     *,
     secrets_catalog: Mapping[str, Any] | None = None,
+    onboarding_profiles: Mapping[str, Any] | Sequence[Mapping[str, Any]] | None = None,
     secret_resolver: SecretResolver | None = None,
     environment: str = "local",
     probe_resolve: bool = False,
@@ -1400,7 +1488,11 @@ def validate_secret_ref_setup(  # noqa: PLR0913
 
     catalog_entries = _index_secret_catalog_entries(secrets_catalog)
     adapter_entry, errors = _check_catalog_adapter_for_env(parsed, catalog_entries, environment)
-    setup_steps = _extract_catalog_setup_steps(adapter_entry)
+    setup_steps = _extract_catalog_setup_steps(
+        adapter_entry,
+        adapter_id=parsed.adapter_id,
+        onboarding_profiles=onboarding_profiles,
+    )
     resolver_issue = _check_resolver_for_secret_ref(parsed, secret_resolver, environment)
     if resolver_issue is not None:
         errors.append(resolver_issue)
@@ -1435,6 +1527,7 @@ def _evaluate_single_slot_onboarding(  # noqa: PLR0913
     adapters: ModelAdapter | Mapping[str, ModelAdapter],
     secret_resolver: SecretResolver | None,
     secrets_catalog: Mapping[str, Any] | None,
+    onboarding_profiles: Mapping[str, Any] | Sequence[Mapping[str, Any]] | None,
     environment: str,
     probe_secrets: bool,
 ) -> dict[str, Any]:
@@ -1452,6 +1545,7 @@ def _evaluate_single_slot_onboarding(  # noqa: PLR0913
     secret_check = validate_secret_ref_setup(
         _optional_clean_str(slot.get("secret_ref")),
         secrets_catalog=secrets_catalog,
+        onboarding_profiles=onboarding_profiles,
         secret_resolver=secret_resolver,
         environment=environment,
         probe_resolve=probe_secrets,
@@ -1481,6 +1575,7 @@ def validate_model_onboarding_bundle(  # noqa: PLR0913
     adapters: ModelAdapter | Mapping[str, ModelAdapter],
     secret_resolver: SecretResolver | None = None,
     secrets_catalog: Mapping[str, Any] | None = None,
+    onboarding_profiles: Mapping[str, Any] | Sequence[Mapping[str, Any]] | None = None,
     environment: str = "local",
     probe_secrets: bool = False,
     endpoint_url_overrides: Mapping[str, str] | None = None,
@@ -1511,6 +1606,7 @@ def validate_model_onboarding_bundle(  # noqa: PLR0913
             adapters=adapters,
             secret_resolver=secret_resolver,
             secrets_catalog=secrets_catalog,
+            onboarding_profiles=onboarding_profiles,
             environment=environment,
             probe_secrets=probe_secrets,
         )

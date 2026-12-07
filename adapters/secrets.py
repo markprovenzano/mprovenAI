@@ -27,6 +27,7 @@ from adapters.contracts import (
     SecretResolver,
     SecretResolverRegistry,
     SecretValue,
+    load_onboarding_profiles_map,
     parse_secret_ref,
 )
 
@@ -408,8 +409,9 @@ def list_secret_backend_options(
     *,
     environment: str = "local",
     secret_resolver: SecretResolver | None = None,
+    onboarding_profiles: Mapping[str, Any] | Sequence[Mapping[str, Any]] | None = None,
 ) -> list[dict[str, Any]]:
-    """Return catalog-ordered secret backend options purely from ``catalogs/secrets.json``."""
+    """Return catalog-ordered secret backend options combining ``secrets.json`` and profiles."""
     if not isinstance(secrets_catalog, Mapping):
         return []
     raw_adapters = secrets_catalog.get("adapters", [])
@@ -417,13 +419,19 @@ def list_secret_backend_options(
         return []
 
     registered = _registered_ids_from_resolver(secret_resolver)
+    profiles = load_onboarding_profiles_map(onboarding_profiles)
     entries = [item for item in raw_adapters if isinstance(item, Mapping) and item.get("id")]
     ordered = sorted(entries, key=lambda item: (_catalog_preference_rank(item), str(item["id"])))
 
     options: list[dict[str, Any]] = []
     for entry in ordered:
         adapter_id = str(entry["id"]).strip()
-        guidance = entry.get("onboarding_guidance", {})
+        inline_guidance = entry.get("onboarding_guidance")
+        guidance: Mapping[str, Any] = (
+            inline_guidance
+            if isinstance(inline_guidance, Mapping)
+            else profiles.get(("secrets.json", adapter_id), {})
+        )
         allowed_envs = entry.get("allowed_environments", [])
         env_ok = (
             not isinstance(allowed_envs, list) or not allowed_envs or environment in allowed_envs
@@ -437,27 +445,16 @@ def list_secret_backend_options(
                 "recommended_use_case": str(
                     entry.get("recommended_use_case") or entry.get("description") or ""
                 ),
-                "storage_boundary": (
-                    str(guidance.get("storage_boundary", "external_vault"))
-                    if isinstance(guidance, Mapping)
-                    else "external_vault"
-                ),
-                "ref_template": (
-                    str(guidance.get("ref_template", f"secret://{adapter_id}/<scope>/<key_name>"))
-                    if isinstance(guidance, Mapping)
-                    else f"secret://{adapter_id}/<scope>/<key_name>"
+                "storage_boundary": str(guidance.get("storage_boundary", "external_vault")),
+                "ref_template": str(
+                    guidance.get("ref_template", f"secret://{adapter_id}/<scope>/<key_name>")
                 ),
                 "setup_steps": (
                     list(guidance.get("setup_steps", []))
-                    if isinstance(guidance, Mapping)
-                    and isinstance(guidance.get("setup_steps"), list)
+                    if isinstance(guidance.get("setup_steps"), list)
                     else []
                 ),
-                "verification_command_hint": (
-                    guidance.get("verification_command_hint")
-                    if isinstance(guidance, Mapping)
-                    else None
-                ),
+                "verification_command_hint": guidance.get("verification_command_hint"),
                 "environment_allowed": env_ok,
                 "resolver_registered": adapter_id in registered,
             }

@@ -82,6 +82,7 @@ class TestRoadmapArchivingGate(unittest.TestCase):
                 {"entry_id": "5.8.5", "pr_ref": "#69"},
                 {"entry_id": "5.8.6", "pr_ref": "#70"},
                 {"entry_id": "5.8.7", "pr_ref": "#71"},
+                {"entry_id": "5.8.8", "pr_ref": "#72"},
             ],
         )
 
@@ -91,7 +92,7 @@ class TestRoadmapArchivingGate(unittest.TestCase):
         self.assertEqual(load_errors, [])
         self.assertEqual(
             [item["slice_id"] for item in active],
-            ["5.8.8", "5.9", "5.10"],
+            ["5.8.9", "5.9", "5.10", "5.11"],
         )
         self.assertEqual(
             [item["slice_id"] for item in completed],
@@ -111,6 +112,7 @@ class TestRoadmapArchivingGate(unittest.TestCase):
                 "5.8.5",
                 "5.8.6",
                 "5.8.7",
+                "5.8.8",
             ],
         )
 
@@ -251,9 +253,9 @@ class TestRoadmapOnboardingRetentionAndAdrSync(unittest.TestCase):
         clean_forward = validate_catalog_entry_onboarding(
             {
                 "target_catalog": "roadmap.json",
-                "entry_id": "5.11",
+                "entry_id": "5.20",
                 "target_status": "planned",
-                "entry_payload": _sample_slice("5.11", status="planned", dependencies=["5.10"]),
+                "entry_payload": _sample_slice("5.20", status="planned", dependencies=["5.10"]),
                 "provenance": {"submitted_by": "developer", "source": "manual_pr"},
                 "onboarding_stage": "candidate",
                 "schema_maturity": "provisional",
@@ -265,9 +267,9 @@ class TestRoadmapOnboardingRetentionAndAdrSync(unittest.TestCase):
         completed_into_forward = validate_catalog_entry_onboarding(
             {
                 "target_catalog": "roadmap.json",
-                "entry_id": "5.11",
+                "entry_id": "5.20",
                 "target_status": "completed",
-                "entry_payload": _sample_slice("5.11", status="completed", pr_ref="#99"),
+                "entry_payload": _sample_slice("5.20", status="completed", pr_ref="#99"),
                 "provenance": {"submitted_by": "developer", "source": "manual_pr"},
                 "onboarding_stage": "candidate",
                 "schema_maturity": "provisional",

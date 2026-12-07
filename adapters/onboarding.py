@@ -18,6 +18,8 @@ from adapters.contracts import (
     SecretResolver,
     build_guided_secret_ref,
     build_routed_step_handler,
+    load_model_capabilities_map,
+    load_onboarding_profiles_map,
     validate_secret_ref_setup,
 )
 from adapters.secrets import (
@@ -45,22 +47,53 @@ def _normalize_model_entries(
     return [entry for entry in raw if isinstance(entry, Mapping) and entry.get("model_id")]
 
 
-def _slot_default_upstream_model(entry: Mapping[str, Any]) -> str | None:
-    """Resolve the default upstream model identifier declared on a slot or onboarding profile."""
+def _slot_capability_labels(
+    entry: Mapping[str, Any],
+    capabilities_map: Mapping[str, Mapping[str, Any]] | None = None,
+) -> dict[str, Any]:
+    """Resolve declarative capability labels from inline entry or ``model_capabilities.json``."""
+    inline = entry.get("capability_labels")
+    if isinstance(inline, Mapping):
+        return dict(inline)
+    model_id = str(entry.get("model_id", "")).strip()
+    if capabilities_map and model_id in capabilities_map:
+        return dict(capabilities_map[model_id])
+    return {}
+
+
+def _slot_onboarding_profile(
+    entry: Mapping[str, Any],
+    profiles_map: Mapping[tuple[str, str], Mapping[str, Any]] | None = None,
+) -> Mapping[str, Any]:
+    """Resolve centralized onboarding profile for ``entry`` with legacy inline fallback."""
+    inline = entry.get("onboarding_profile")
+    if isinstance(inline, Mapping):
+        return inline
+    model_id = str(entry.get("model_id", "")).strip()
+    if profiles_map and ("models.json", model_id) in profiles_map:
+        return profiles_map[("models.json", model_id)]
+    return {}
+
+
+def _slot_default_upstream_model(
+    entry: Mapping[str, Any],
+    profiles_map: Mapping[tuple[str, str], Mapping[str, Any]] | None = None,
+) -> str | None:
+    """Resolve the default upstream model identifier from the slot or centralized profile."""
     direct = entry.get("upstream_model")
     if isinstance(direct, str) and direct.strip():
         return direct.strip()
-    profile = entry.get("onboarding_profile")
-    if isinstance(profile, Mapping):
-        hint = profile.get("default_upstream_model")
-        if isinstance(hint, str) and hint.strip():
-            return hint.strip()
+    profile = _slot_onboarding_profile(entry, profiles_map)
+    hint = profile.get("default_upstream_model")
+    if isinstance(hint, str) and hint.strip():
+        return hint.strip()
     return None
 
 
 def _matches_slot_capability_filters(  # noqa: PLR0913
     entry: Mapping[str, Any],
     *,
+    label_map: Mapping[str, Any],
     workflow_role: str | None,
     runtime_class: str | None,
     provider_family: str | None,
@@ -68,8 +101,6 @@ def _matches_slot_capability_filters(  # noqa: PLR0913
     delegation_tier: str | None,
 ) -> bool:
     """Return True when ``entry`` satisfies all non-None declarative capability filters."""
-    labels = entry.get("capability_labels")
-    label_map = labels if isinstance(labels, Mapping) else {}
     if workflow_role is not None:
         roles = label_map.get("workflow_roles", [])
         if not isinstance(roles, list) or workflow_role not in roles:
@@ -93,12 +124,18 @@ def list_model_slots_by_capability(  # noqa: PLR0913
     provider_family: str | None = None,
     capability: str | None = None,
     delegation_tier: str | None = None,
+    model_capabilities: Mapping[str, Any] | Sequence[Mapping[str, Any]] | None = None,
+    onboarding_profiles: Mapping[str, Any] | Sequence[Mapping[str, Any]] | None = None,
 ) -> list[dict[str, Any]]:
-    """Filter and summarize catalog model slots by declarative ``capability_labels`` and tags."""
+    """Filter and summarize model slots using normalized ``model_capabilities.json`` and tags."""
+    capabilities_map = load_model_capabilities_map(model_capabilities)
+    profiles_map = load_onboarding_profiles_map(onboarding_profiles)
     matches: list[dict[str, Any]] = []
     for entry in _normalize_model_entries(models_catalog):
+        labels = _slot_capability_labels(entry, capabilities_map)
         if not _matches_slot_capability_filters(
             entry,
+            label_map=labels,
             workflow_role=workflow_role,
             runtime_class=runtime_class,
             provider_family=provider_family,
@@ -106,18 +143,17 @@ def list_model_slots_by_capability(  # noqa: PLR0913
             delegation_tier=delegation_tier,
         ):
             continue
-        labels = entry.get("capability_labels")
         matches.append(
             {
                 "model_id": str(entry["model_id"]),
                 "provider": str(entry.get("provider", "")),
                 "adapter_type": str(entry.get("adapter_type", "")),
                 "endpoint_url": entry.get("endpoint_url"),
-                "default_upstream_model": _slot_default_upstream_model(entry),
+                "default_upstream_model": _slot_default_upstream_model(entry, profiles_map),
                 "secret_ref": entry.get("secret_ref"),
                 "delegation_tier": entry.get("delegation_tier"),
                 "capabilities": list(entry.get("capabilities", [])),
-                "capability_labels": dict(labels) if isinstance(labels, Mapping) else {},
+                "capability_labels": labels,
                 "status": str(entry.get("status", "planned")),
                 "description": str(entry.get("description", "")),
             }
@@ -139,6 +175,16 @@ def _merge_slot_headers(
     return merged
 
 
+def _apply_optional_slot_string(
+    effective: dict[str, Any],
+    key: str,
+    value: str | None,
+) -> None:
+    """Assign a trimmed non-blank string override onto ``effective[key]``."""
+    if isinstance(value, str) and value.strip():
+        effective[key] = value.strip()
+
+
 def resolve_model_slot_profile(  # noqa: PLR0913
     models_catalog: Sequence[Mapping[str, Any]] | Mapping[str, Any],
     model_id: str,
@@ -148,8 +194,10 @@ def resolve_model_slot_profile(  # noqa: PLR0913
     secret_ref_override: str | None = None,
     extra_headers: Mapping[str, str] | None = None,
     user_agent: str | None = None,
+    model_capabilities: Mapping[str, Any] | Sequence[Mapping[str, Any]] | None = None,
+    onboarding_profiles: Mapping[str, Any] | Sequence[Mapping[str, Any]] | None = None,
 ) -> dict[str, Any]:
-    """Return an effective copy of one catalog slot applying clean defaults and overrides."""
+    """Return an effective copy of one catalog slot applying normalized defaults and overrides."""
     cleaned_id = model_id.strip()
     target = next(
         (
@@ -161,39 +209,41 @@ def resolve_model_slot_profile(  # noqa: PLR0913
     )
     if target is None:
         raise KeyError(f"model slot {cleaned_id!r} absent from models catalog")
+    capabilities_map = load_model_capabilities_map(model_capabilities)
+    profiles_map = load_onboarding_profiles_map(onboarding_profiles)
     effective = dict(target)
-    if isinstance(endpoint_url_override, str) and endpoint_url_override.strip():
-        effective["endpoint_url"] = endpoint_url_override.strip()
-    effective_upstream = (
-        upstream_model_override.strip()
-        if isinstance(upstream_model_override, str) and upstream_model_override.strip()
-        else _slot_default_upstream_model(target)
+    _apply_optional_slot_string(effective, "endpoint_url", endpoint_url_override)
+    _apply_optional_slot_string(
+        effective,
+        "upstream_model",
+        upstream_model_override or _slot_default_upstream_model(target, profiles_map),
     )
-    if effective_upstream is not None:
-        effective["upstream_model"] = effective_upstream
-    if isinstance(secret_ref_override, str) and secret_ref_override.strip():
-        effective["secret_ref"] = secret_ref_override.strip()
+    _apply_optional_slot_string(effective, "secret_ref", secret_ref_override)
+    _apply_optional_slot_string(effective, "user_agent", user_agent)
     merged_headers = _merge_slot_headers(target, extra_headers)
     if merged_headers is not None:
         effective["default_headers"] = merged_headers
-    if isinstance(user_agent, str) and user_agent.strip():
-        effective["user_agent"] = user_agent.strip()
+    labels = _slot_capability_labels(target, capabilities_map)
+    if labels:
+        effective["capability_labels"] = labels
     return effective
 
 
 def _partition_slots_by_runtime(
     models_catalog: Sequence[Mapping[str, Any]] | Mapping[str, Any],
+    profiles_map: Mapping[tuple[str, str], Mapping[str, Any]] | None = None,
 ) -> tuple[list[Mapping[str, Any]], list[Mapping[str, Any]], list[Mapping[str, Any]]]:
     """Split cataloged models into Ollama, alternate local, and cloud/routed slot lists."""
+    resolved_profiles = (
+        profiles_map if profiles_map is not None else load_onboarding_profiles_map(None)
+    )
     ollama_slots: list[Mapping[str, Any]] = []
     alternate_local_slots: list[Mapping[str, Any]] = []
     cloud_slots: list[Mapping[str, Any]] = []
     for entry in _normalize_model_entries(models_catalog):
         adapter_type = str(entry.get("adapter_type", "")).strip()
-        profile = entry.get("onboarding_profile")
-        mode = (
-            str(profile.get("deployment_mode", "")).strip() if isinstance(profile, Mapping) else ""
-        )
+        profile = _slot_onboarding_profile(entry, resolved_profiles)
+        mode = str(profile.get("deployment_mode", "")).strip()
         if adapter_type == "ollama":
             ollama_slots.append(entry)
         elif mode == "local_endpoint" or str(entry.get("privacy_tier", "")) == "local_only":

@@ -294,8 +294,10 @@
         "loop_topologies.json": "catalogs/schemas/loop_topologies.json",
         "memory.json": "catalogs/schemas/memory.json",
         "meta.json": "catalogs/schemas/meta.json",
+        "model_capabilities.json": "catalogs/schemas/model_capabilities.json",
         "models.json": "catalogs/schemas/models.json",
         "onboarding_presets.json": "catalogs/schemas/onboarding_presets.json",
+        "onboarding_profiles.json": "catalogs/schemas/onboarding_profiles.json",
         "output_formats.json": "catalogs/schemas/output_formats.json",
         "principles.json": "catalogs/schemas/principles.json",
         "resilience.json": "catalogs/schemas/resilience.json",
@@ -1005,12 +1007,89 @@
           {
             "entry_id": "5.8.7",
             "pr_ref": "#71"
+          },
+          {
+            "entry_id": "5.8.8",
+            "pr_ref": "#72"
           }
         ]
       },
       "schema_maturity": "stable",
       "status": "active",
       "description": "Verifies completed roadmap slices reside solely in catalogs/roadmap_completed.json with unique slice IDs across active and completed stores, strict Draft 2020-12 schema compliance, resolved dependencies, and recorded completed milestone provenance."
+    },
+    {
+      "check_id": "catalog_normalization_gate",
+      "gate_type": "python_check",
+      "execution_phase": "pre_commit",
+      "blocking": true,
+      "target_scope": [
+        "catalogs/*.json",
+        "catalogs/schemas/*.json"
+      ],
+      "command_template": "python -m mprovenAI.harness.run_gates",
+      "on_fail_action": "block_commit",
+      "max_gate_retries": 0,
+      "catalog_ref": "catalogs/meta.json",
+      "rl_penalty_weight": -1.0,
+      "applies_to_harnesses": [
+        "all"
+      ],
+      "provenance": {
+        "origin": "core"
+      },
+      "normalization_policy": {
+        "centralized_onboarding_catalogs": [
+          "onboarding_presets.json",
+          "onboarding_profiles.json",
+          "meta.json"
+        ],
+        "disallowed_entity_onboarding_fields": [
+          "onboarding_profile",
+          "onboarding_guidance",
+          "onboarding_steps",
+          "onboarding_workflow",
+          "setup_steps",
+          "local_runtime_hint"
+        ],
+        "disallowed_inline_fields_by_catalog": {
+          "models.json": [
+            "capability_labels",
+            "onboarding_profile"
+          ],
+          "secrets.json": [
+            "onboarding_guidance"
+          ],
+          "harnesses.json": [
+            "execution_stages"
+          ]
+        },
+        "companion_foreign_keys": [
+          {
+            "companion_catalog": "model_capabilities.json",
+            "companion_collection_key": "model_capabilities",
+            "foreign_key_field": "model_id",
+            "parent_catalog": "models.json",
+            "parent_collection_key": "models",
+            "parent_id_field": "model_id",
+            "require_complete_coverage": true
+          },
+          {
+            "companion_catalog": "onboarding_profiles.json",
+            "companion_collection_key": "profiles",
+            "entity_catalog_field": "entity_catalog",
+            "foreign_key_field": "entity_id",
+            "require_complete_coverage_for_catalogs": [
+              "models.json",
+              "secrets.json"
+            ]
+          }
+        ],
+        "validate_preset_templates": true
+      },
+      "schema_maturity": "stable",
+      "status": "active",
+      "description": "Enforces catalog normalization, centralized onboarding separation across domain catalogs and schemas, clean preset templates, and cross-catalog foreign-key referential integrity."
     }
   ]
 }

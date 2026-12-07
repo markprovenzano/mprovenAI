@@ -1,0 +1,96 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Model Capabilities Catalog Schema",
+  "description": "Strict Draft 2020-12 schema storing normalized declarative capability labels keyed by model_id outside catalogs/models.json.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["model_capabilities"],
+  "properties": {
+    "model_capabilities": {
+      "type": "array",
+      "description": "Normalized per-model capability label entries referencing model_id values in catalogs/models.json.",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "model_id",
+          "runtime_class",
+          "provider_family",
+          "workflow_roles",
+          "strengths",
+          "speed_tier",
+          "cost_profile",
+          "schema_maturity"
+        ],
+        "properties": {
+          "model_id": {
+            "type": "string",
+            "minLength": 1,
+            "description": "Foreign key matching a stable model_id in catalogs/models.json."
+          },
+          "runtime_class": {
+            "type": "string",
+            "enum": [
+              "local_ollama",
+              "local_openai_compatible",
+              "local_vllm",
+              "cloud_openai_compatible",
+              "cloud_routed"
+            ],
+            "description": "Normalized runtime deployment class for slot filtering and onboarding."
+          },
+          "provider_family": {
+            "type": "string",
+            "minLength": 1,
+            "description": "Normalized provider family grouping (for example ollama, nvidia_nim, groq, litellm)."
+          },
+          "workflow_roles": {
+            "type": "array",
+            "minItems": 1,
+            "description": "Declarative workflow roles this model slot fulfills across drafting, checking, and synthesis.",
+            "items": {
+              "type": "string",
+              "enum": [
+                "drafter",
+                "mismatch_checker",
+                "routine_executor",
+                "code_reviewer",
+                "high_stakes_reasoner",
+                "long_context_synthesizer",
+                "fallback_responder"
+              ]
+            }
+          },
+          "strengths": {
+            "type": "array",
+            "description": "Declarative strength tags describing qualitative model advantages.",
+            "items": {
+              "type": "string",
+              "minLength": 1
+            }
+          },
+          "speed_tier": {
+            "type": "string",
+            "enum": ["ultra_fast", "fast", "balanced", "deliberate"],
+            "description": "Relative response speed classification for role pairing."
+          },
+          "cost_profile": {
+            "type": "string",
+            "enum": [
+              "zero_local",
+              "free_tier_or_low_cost",
+              "standard_cloud",
+              "premium_cloud"
+            ],
+            "description": "Relative cost tier guiding economical slot selection."
+          },
+          "schema_maturity": {
+            "type": "string",
+            "enum": ["stable", "provisional"],
+            "description": "Schema maturity classification for this capability label record."
+          }
+        }
+      }
+    }
+  }
+}

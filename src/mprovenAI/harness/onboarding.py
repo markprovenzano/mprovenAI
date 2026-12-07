@@ -33,6 +33,10 @@ from mprovenAI.harness.validate import load_schema, validate_payload
 
 ONBOARDING_PRESETS_CATALOG_PATH = Path("catalogs/onboarding_presets.json")
 ONBOARDING_PRESETS_SCHEMA_PATH = Path("catalogs/schemas/onboarding_presets.json")
+ONBOARDING_PROFILES_CATALOG_PATH = Path("catalogs/onboarding_profiles.json")
+ONBOARDING_PROFILES_SCHEMA_PATH = Path("catalogs/schemas/onboarding_profiles.json")
+MODEL_CAPABILITIES_CATALOG_PATH = Path("catalogs/model_capabilities.json")
+MODEL_CAPABILITIES_SCHEMA_PATH = Path("catalogs/schemas/model_capabilities.json")
 SECRETS_CATALOG_PATH = Path("catalogs/secrets.json")
 GATES_CATALOG_PATH = Path("catalogs/gates.json")
 REDACTED_INPUT_PLACEHOLDER = "[REDACTED_SECRET]"
@@ -347,9 +351,36 @@ def _collect_validated_inputs(
     return resolved, errors
 
 
-def _extract_adapter_setup_steps(adapter_entry: Mapping[str, Any]) -> list[str]:
-    """Extract affirmative setup steps from a ``catalogs/secrets.json`` adapter entry."""
-    guidance = adapter_entry.get("onboarding_guidance", {})
+def _load_onboarding_profiles_index(base_dir: Path) -> dict[tuple[str, str], Mapping[str, Any]]:
+    """Defensively index centralized onboarding profiles by ``(entity_catalog, entity_id)``."""
+    data, err = _read_json_object(base_dir / ONBOARDING_PROFILES_CATALOG_PATH)
+    if err is not None or data is None:
+        return {}
+    indexed: dict[tuple[str, str], Mapping[str, Any]] = {}
+    for item in data.get("profiles", []):
+        if not isinstance(item, Mapping):
+            continue
+        cat = str(item.get("entity_catalog", "")).strip()
+        eid = str(item.get("entity_id", "")).strip()
+        if cat and eid:
+            indexed[(cat, eid)] = item
+    return indexed
+
+
+def _extract_adapter_setup_steps(
+    adapter_entry: Mapping[str, Any],
+    *,
+    base_dir: Path = Path("."),
+) -> list[str]:
+    """Extract affirmative setup steps from centralized onboarding profiles or inline entry."""
+    guidance: Mapping[str, Any] | None = None
+    raw_inline = adapter_entry.get("onboarding_guidance")
+    if isinstance(raw_inline, Mapping):
+        guidance = raw_inline
+    else:
+        adapter_id = str(adapter_entry.get("id", "")).strip()
+        if adapter_id:
+            guidance = _load_onboarding_profiles_index(base_dir).get(("secrets.json", adapter_id))
     raw_steps = guidance.get("setup_steps", []) if isinstance(guidance, Mapping) else []
     return [str(step).strip() for step in raw_steps if isinstance(step, str) and step.strip()]
 
@@ -414,7 +445,7 @@ def _build_secret_setup_from_inputs(
     )
     envs = [str(e).strip() for e in raw_envs if str(e).strip()]
     env_errors = _check_secret_target_envs(parsed_adapter, adapter_entry, envs)
-    setup_steps = _extract_adapter_setup_steps(adapter_entry)
+    setup_steps = _extract_adapter_setup_steps(adapter_entry, base_dir=base_dir)
     secret_setup = {
         "secret_ref": secret_ref,
         "adapter_id": parsed_adapter,
@@ -429,7 +460,7 @@ def _apply_optional_overrides(
     payload: dict[str, Any],
     user_inputs: Mapping[str, Any],
 ) -> None:
-    """Merge safe optional non-secret overrides (such as capability labels or headers)."""
+    """Merge safe optional non-secret overrides onto the core entity payload."""
     for optional_key in (
         "mcp_server",
         "applies_to_harnesses",
@@ -438,15 +469,82 @@ def _apply_optional_overrides(
         "fallback_chain",
         "upstream_model",
         "capabilities",
-        "capability_labels",
         "user_agent",
         "default_headers",
     ):
         if optional_key in user_inputs and (
-            optional_key in payload
-            or optional_key in {"capability_labels", "user_agent", "default_headers"}
+            optional_key in payload or optional_key in {"user_agent", "default_headers"}
         ):
             payload[optional_key] = copy.deepcopy(user_inputs[optional_key])
+
+
+def _build_companion_drafts(
+    preset: Mapping[str, Any],
+    entry_id: str,
+    user_inputs: Mapping[str, Any],
+) -> list[dict[str, Any]]:
+    """Build normalized companion records for model_capabilities and onboarding_profiles."""
+    if str(preset.get("entry_kind", "")) != "model" or not entry_id:
+        return []
+    companions: list[dict[str, Any]] = []
+    raw_labels = user_inputs.get("capability_labels")
+    if isinstance(raw_labels, Mapping):
+        companions.append(
+            {
+                "target_catalog": "model_capabilities.json",
+                "entry_id": entry_id,
+                "entry_payload": {
+                    "model_id": entry_id,
+                    **copy.deepcopy(dict(raw_labels)),
+                    "schema_maturity": str(raw_labels.get("schema_maturity", "provisional")),
+                },
+            }
+        )
+    raw_profile = user_inputs.get("onboarding_profile")
+    if isinstance(raw_profile, Mapping):
+        companions.append(
+            {
+                "target_catalog": "onboarding_profiles.json",
+                "entry_id": f"models:{entry_id}",
+                "entry_payload": {
+                    "profile_id": f"models:{entry_id}",
+                    "entity_catalog": "models.json",
+                    "entity_id": entry_id,
+                    "entity_kind": "model",
+                    **copy.deepcopy(dict(raw_profile)),
+                    "schema_maturity": str(raw_profile.get("schema_maturity", "provisional")),
+                    "status": str(raw_profile.get("status", "active")),
+                },
+            }
+        )
+    return companions
+
+
+def _validate_companion_drafts(
+    companions: Sequence[Mapping[str, Any]],
+    *,
+    base_dir: Path,
+) -> list[str]:
+    """Validate optional companion capability and onboarding profile drafts against schemas."""
+    errors: list[str] = []
+    schema_specs = {
+        "model_capabilities.json": (MODEL_CAPABILITIES_SCHEMA_PATH, "model_capabilities"),
+        "onboarding_profiles.json": (ONBOARDING_PROFILES_SCHEMA_PATH, "profiles"),
+    }
+    for comp in companions:
+        target_cat = str(comp.get("target_catalog", "")).strip()
+        spec = schema_specs.get(target_cat)
+        if spec is None:
+            continue
+        schema_rel, collection_key = spec
+        schema_path = base_dir / schema_rel
+        payload = comp.get("entry_payload")
+        if not schema_path.is_file() or not isinstance(payload, Mapping):
+            continue
+        errs = validate_payload({collection_key: [dict(payload)]}, load_schema(schema_path))
+        errors.extend(f"companion {target_cat}: {err}" for err in errs)
+        errors.extend(_check_serialized_hygiene(f"companion {target_cat}", payload))
+    return errors
 
 
 def _assemble_candidate_record(  # noqa: PLR0913
@@ -583,6 +681,7 @@ def render_onboarding_record_from_preset(  # noqa: PLR0913
         submitted_by=submitted_by,
         source=source,
     )
+    companion_records = _build_companion_drafts(preset, entry_id, user_inputs)
     return {
         "status": "rendered",
         "preset_id": preset_id,
@@ -590,6 +689,7 @@ def render_onboarding_record_from_preset(  # noqa: PLR0913
         "target_catalog": str(preset["target_catalog"]),
         "verification_profile_id": str(preset["verification_profile_id"]),
         "record": record,
+        "companion_records": companion_records,
         "setup_steps": secret_steps,
         "plain_english_steps": list(preset.get("plain_english_steps", [])),
         "errors": [],
@@ -661,22 +761,26 @@ def validate_guided_onboarding_submission(  # noqa: PLR0913
             "guidance": rendered["guidance"],
         }
 
+    companion_records = list(rendered.get("companion_records", []))
     validation = validate_catalog_entry_onboarding(rendered["record"], base_dir=base_dir)
-    if validation["status"] != "validated":
+    companion_errors = _validate_companion_drafts(companion_records, base_dir=base_dir)
+    combined_errors = [*validation["errors"], *companion_errors]
+    if validation["status"] != "validated" or companion_errors:
         return {
             "status": "blocked",
             "preset_id": preset_id,
             "entry_kind": rendered["entry_kind"],
             "target_catalog": target_catalog,
             "record": rendered["record"],
+            "companion_records": companion_records,
             "checks_passed": [],
-            "errors": list(validation["errors"]),
+            "errors": combined_errors,
             "setup_steps": rendered["setup_steps"],
             "plain_english_steps": rendered["plain_english_steps"],
             "verification_plan": verification_plan,
             "guidance": (
                 "Deterministic onboarding checks identified items to update ahead of saving: "
-                f"{'; '.join(validation['errors'])}."
+                f"{'; '.join(combined_errors)}."
             ),
         }
 
@@ -686,6 +790,7 @@ def validate_guided_onboarding_submission(  # noqa: PLR0913
         "entry_kind": rendered["entry_kind"],
         "target_catalog": target_catalog,
         "record": {**rendered["record"], "onboarding_stage": "validated"},
+        "companion_records": companion_records,
         "checks_passed": list(validation["checks_passed"]),
         "errors": [],
         "setup_steps": rendered["setup_steps"],

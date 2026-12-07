@@ -43,7 +43,7 @@ class TestDynamicRoadmapPrioritization(unittest.TestCase):
     """Verify catalog-driven roadmap priority scoring, dependency gating, and deferred DB rank."""
 
     def test_live_roadmap_prioritization_ranks_onboarding_ahead_of_deferred_db_slice(self) -> None:
-        """Live selection ranks active Slice 5.8.8 first and keeps DB Slice 5.10 deferred."""
+        """Live selection ranks active Slice 5.8.9 first and keeps Slices 5.10-5.11 deferred."""
         policy, policy_errors = load_roadmap_prioritization_policy()
         self.assertEqual(policy_errors, [])
         self.assertEqual(policy["tie_breaker"], "slice_id_asc")
@@ -51,30 +51,31 @@ class TestDynamicRoadmapPrioritization(unittest.TestCase):
         with_active = select_next_roadmap_slice(Path("."), include_in_progress=True)
         self.assertEqual(with_active["status"], "selected")
         self.assertEqual(with_active["errors"], [])
-        self.assertEqual(with_active["selected_slice"]["slice_id"], "5.8.8")
+        self.assertEqual(with_active["selected_slice"]["slice_id"], "5.8.9")
         self.assertTrue(with_active["selected_slice"]["dependencies_satisfied"])
         self.assertEqual(with_active["selected_slice"]["priority_tier"], "immediate")
 
-        # Deferred Slice 5.10 stays outside active planned rankings and appears in deferred_slices.
+        # Deferred Slices 5.10 and 5.11 stay outside active planned rankings.
         selection = select_next_roadmap_slice(Path("."))
         self.assertEqual(selection["status"], "selected")
         active_ids = [item["slice_id"] for item in selection["ranked_slices"]]
         self.assertNotIn("5.10", active_ids)
+        self.assertNotIn("5.11", active_ids)
         deferred_ids = [item["slice_id"] for item in selection["deferred_slices"]]
-        self.assertEqual(deferred_ids, ["5.10"])
+        self.assertEqual(deferred_ids, ["5.10", "5.11"])
 
-        # Including deferred items ranks Slice 5.10 last behind all non-deferred slices.
+        # Including deferred items ranks Slice 5.8.9 first and keeps deferred slices behind 5.9.
         with_deferred = select_next_roadmap_slice(
             Path("."), include_in_progress=True, include_deferred=True
         )
         all_ids = [item["slice_id"] for item in with_deferred["ranked_slices"]]
-        self.assertEqual(all_ids[0], "5.8.8")
-        self.assertEqual(all_ids[-1], "5.10")
+        self.assertEqual(all_ids[0], "5.8.9")
+        self.assertEqual(set(all_ids[-2:]), {"5.10", "5.11"})
 
     def test_ranking_is_signal_driven_independent_of_static_order_and_unlocks_on_completion(
         self,
     ) -> None:
-        """Shuffling slice order preserves ranking; completing 5.8.8 advances 5.9 ahead of 5.10."""
+        """Shuffling slice order preserves ranking; completing 5.8.9 advances 5.9 first."""
         roadmap = json.loads(Path("catalogs/roadmap.json").read_text(encoding="utf-8"))
         completed = json.loads(Path("catalogs/roadmap_completed.json").read_text(encoding="utf-8"))
         completed_ids = {entry["slice_id"] for entry in completed["completed_slices"]}
@@ -99,8 +100,8 @@ class TestDynamicRoadmapPrioritization(unittest.TestCase):
             [item["slice_id"] for item in reversed_rank],
         )
 
-        # Slice 5.8.8 is unlocked now that 5.8.7 is archived, ranking #1 ahead of 5.9 and 5.10.
-        self.assertEqual([item["slice_id"] for item in forward_rank], ["5.8.8", "5.9", "5.10"])
+        # Slice 5.8.9 is unlocked now that 5.8.8 is archived, ranking #1 ahead of 5.9 and deferred.
+        self.assertEqual([item["slice_id"] for item in forward_rank][:2], ["5.8.9", "5.9"])
         self.assertTrue(forward_rank[0]["dependencies_satisfied"])
 
         # Changing catalog weights shifts ranking declaratively without modifying Python code.
@@ -114,11 +115,11 @@ class TestDynamicRoadmapPrioritization(unittest.TestCase):
                 "effort_inverse": 0.0,
             },
         }
-        after_5_8_8 = [s for s in roadmap["slices"] if s["slice_id"] != "5.8.8"]
+        after_5_8_9 = [s for s in roadmap["slices"] if s["slice_id"] != "5.8.9"]
         risk_rank = rank_roadmap_slices(
-            after_5_8_8,
+            after_5_8_9,
             risk_heavy_policy,
-            completed_slice_ids={*completed_ids, "5.8.8"},
+            completed_slice_ids={*completed_ids, "5.8.9"},
             include_deferred=False,
         )
         self.assertEqual(risk_rank[0]["slice_id"], "5.9")
@@ -277,16 +278,6 @@ class TestExpandedModelToolSkillAndSecretOnboarding(unittest.TestCase):
             "tenant_scope": "user",
             "ref_scheme": "secret://",
             "allowed_environments": ["local"],
-            "onboarding_guidance": {
-                "ref_template": "secret://onepassword_cli/<scope>/<key_name>",
-                "storage_boundary": "external_vault",
-                "setup_steps": [
-                    "Save the API key inside your personal 1Password vault outside Git.",
-                    "Reference secret://onepassword_cli/<scope>/<key_name> in user configuration.",
-                ],
-                "verification_command_hint": "op whoami",
-                "supports_guided_setup": True,
-            },
             "schema_maturity": "provisional",
             "status": "planned",
             "description": "User-owned 1Password CLI adapter keeping API keys outside Git.",

@@ -21,6 +21,7 @@ from mprovenAI.harness.catalog_hygiene import (
     load_roadmap_slices,
     validate_catalog_curation_action,
     validate_catalog_entry_onboarding,
+    validate_catalog_normalization,
     validate_catalog_onboarding_record,
     validate_harness_topology_parity,
     validate_roadmap_archiving,
@@ -1522,6 +1523,22 @@ def _run_roadmap_archiving_gate(
     return False
 
 
+def _run_catalog_normalization_gate(
+    gate: Mapping[str, Any],
+    base_dir: Path,
+    _failures_path: Path,
+) -> bool:
+    """Verify catalog normalization, centralized onboarding separation, and foreign-key parity."""
+    raw_policy = gate.get("normalization_policy")
+    policy = raw_policy if isinstance(raw_policy, Mapping) else None
+    errors = validate_catalog_normalization(base_dir, normalization_policy=policy)
+    if errors:
+        print(f"HIT catalog_normalization_gate: {errors}")
+        return True
+    print("PASS catalog_normalization_gate")
+    return False
+
+
 GateRunner = Callable[[Mapping[str, Any], Path, Path], bool]
 
 PYTHON_GATE_RUNNERS: dict[str, GateRunner] = {
@@ -1553,6 +1570,7 @@ PYTHON_GATE_RUNNERS: dict[str, GateRunner] = {
     "harness_topology_parity_check": _run_harness_topology_parity_gate,
     "catalog_onboarding_and_retention_gate": _run_catalog_onboarding_and_retention_gate,
     "roadmap_archiving_gate": _run_roadmap_archiving_gate,
+    "catalog_normalization_gate": _run_catalog_normalization_gate,
 }
 
 

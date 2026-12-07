@@ -705,6 +705,53 @@
         "cloud_reasoning_high_stakes"
       ],
       "notes": "Merged to main via PR #71 (commit c352b323522ed42f85a9558a0a4bdc871d5f6ed1); delivered local and cloud live execution readiness, NVIDIA NIM and Groq key redaction, secret_ref_override support, and non-mutating planned candidate drafting."
+    },
+    {
+      "slice_id": "5.8.8",
+      "milestone": 5,
+      "title": "Groq/Cloudflare Transport Headers, Capability Labeling, Provider Defaults, and Model-Check Utility",
+      "status": "completed",
+      "branch_name": "feat/milestone5-8-8-groq-transport-and-onboarding",
+      "pr_ref": "#72",
+      "merged_commit": "5b5f4735a0ff8ae9083ab8a8372dbe91ec7556f7",
+      "objective": "Support configurable HTTP headers and explicit non-urllib User-Agent defaults across transport and reachability probes (preventing Cloudflare Error 1010 blocks on endpoints such as Groq), introduce declarative capability_labels and cleaner provider-default slots across Ollama, NVIDIA NIM, and Groq, and provide a read-only inspectable model-check CLI/helper for monitoring drafter vs. mismatch-checker runs.",
+      "deliverables": [
+        "Archived Slice 5.8.7 (#71, c352b323522ed42f85a9558a0a4bdc871d5f6ed1) in catalogs/roadmap_completed.json with updated roadmap_archiving_gate provenance.",
+        "Configurable user_agent and default_headers fields in catalogs/schemas/models.json, catalogs/models.json, catalogs/onboarding_presets.json, adapters/contracts.py, and adapters/transport.py (including DEFAULT_USER_AGENT, merge_http_headers, and clear HTTP 403 WAF/User-Agent guidance with zero secret leakage).",
+        "Declarative capability_labels and cleaner slot/provider defaults (including cloud_nvidia_nim_default, cloud_groq_fast, and local Ollama default_upstream_model hints) plus list_model_slots_by_capability and resolve_model_slot_profile in adapters/onboarding.py.",
+        "Read-only inspectable model-check CLI and helper (adapters/model_check.py: run_model_check and run_drafter_and_checker) printing or saving redacted structured reports outside catalogs/ with zero catalog mutation, backed by dedicated unit tests."
+      ],
+      "dependencies": [
+        "5.8.7"
+      ],
+      "exit_criteria": [
+        "HTTP GET probes and OpenAI-compatible POST calls send configurable headers and an explicit non-urllib User-Agent by default, surface clear redacted guidance on HTTP 403 Cloudflare Error 1010 blocks, and keep all raw secrets redacted.",
+        "Catalog capability_labels and provider-default slots enable switching across local Ollama, NVIDIA NIM, and Groq with minimal override ceremony while keeping zero hardcoded choices in core Python.",
+        "The model-check utility runs drafter and mismatch-checker checks cleanly, blocks writes into catalogs/, preserves catalog immutability, and passes all local .venv pre-commit hooks, deterministic gates, and >= 80% coverage checks."
+      ],
+      "catalog_impacts": [
+        "catalogs/models.json",
+        "catalogs/schemas/models.json",
+        "catalogs/onboarding_presets.json",
+        "catalogs/gates.json",
+        "catalogs/roadmap.json",
+        "catalogs/roadmap_completed.json"
+      ],
+      "adaptation_hooks": [
+        "Add or adjust provider headers, User-Agent strings, default_upstream_model hints, and capability_labels purely in declarative catalogs with zero core Python changes.",
+        "Use adapters/model_check.py output reports across local Ollama, NVIDIA NIM, and Groq to calibrate eval_priors and drafter vs. mismatch-checker pairings."
+      ],
+      "adr_required": false,
+      "live_models_active": true,
+      "target_model_slots": [
+        "local_cpu_fast",
+        "local_gpu_default",
+        "local_gpu_reasoning",
+        "cloud_nvidia_nim_default",
+        "cloud_groq_fast",
+        "cloud_openai_compatible_direct"
+      ],
+      "notes": "Merged to main via PR #72 (commit 5b5f4735a0ff8ae9083ab8a8372dbe91ec7556f7); delivered Groq/Cloudflare transport headers, declarative capability labels, provider defaults, and read-only model-check monitoring."
     }
   ]
 }
