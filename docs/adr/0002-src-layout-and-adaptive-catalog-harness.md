@@ -45,3 +45,11 @@ Adopt four coordinated structural upgrades in Milestone 4 Step 6:
 - Every catalog file under `catalogs/*.json` validates against a strict Draft 2020-12 schema under `catalogs/schemas/`.
 - Future RL/ML loops can consume structured `trajectory` outputs from `run_loop` while deterministic ordering constraints guarantee zero bypass of `pre_call_gates` or `post_call_gates`.
 - Acceptance of this candidate **ADR** requires explicit human approval under the **ADR human gate** ahead of transitioning its status from `Proposed` to `Accepted`.
+
+## Catalog-Backed Option Set
+
+To keep harness profiles, routing rules, and resilience recovery modes dynamically selectable rather than locked to one static decision, `catalogs/adrs.json` (`adr_id: "0002"`, `review_disposition: "catalog_backed"`) maps this ADR topic to three strict Draft 2020-12 catalogs:
+
+- **Harnesses catalog** (`catalogs/harnesses.json`, schema `catalogs/schemas/harnesses.json`): exposes `dev`, `prod`, `ci_review`, `crawling_review`, and `council_review` profiles linking loop topologies, approval policies, and roadblock persistence modes.
+- **Routers catalog** (`catalogs/routers.json`, schema `catalogs/schemas/routers.json`): exposes `deterministic_rule_router`, `litellm`, `langgraph`, `crewai`, `council_reducer`, and `contextual_bandit_router`.
+- **Resilience catalog** (`catalogs/resilience.json`, schema `catalogs/schemas/resilience.json`): exposes `deterministic_gate_block`, `schema_validation_retry`, `model_fallback_escalation`, `loop_halt_human_escalation`, `adversarial_disagreement_escalation`, and `idempotent_checkpoint_resume` with selectable pacing and live usage-update modes.

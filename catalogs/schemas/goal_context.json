@@ -92,6 +92,11 @@
       "minLength": 1,
       "description": "Provisional format_id in catalogs/input_formats.json selecting the projection slice profile for this goal."
     },
+    "loop_topology_id": {
+      "type": "string",
+      "minLength": 1,
+      "description": "Provisional topology_id in catalogs/loop_topologies.json selecting the base microstep loop topology for this goal."
+    },
     "router_id": {
       "type": "string",
       "minLength": 1,

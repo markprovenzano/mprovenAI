@@ -53,7 +53,7 @@ Counterfactual routing evaluation (`evaluate_shadow_routing` in `src/mprovenAI/h
 An active, non-blocking deterministic advisory check (`dev_preflight_check` in `src/mprovenAI/harness/code_checks.py` and `run_gates.py`) verifying local `.venv`, `pre-commit`, and `PYTHONUTF8`/`PYTHONPATH` prerequisites and emitting actionable guidance without causing CI false failures.
 
 **RL trajectory record**:
-A compact, schema-validated step transition payload (`catalogs/schemas/rl_trajectory_record.json`) emitted across both passing (`committed`, `reviewed`) and `blocked` microstep outcomes, capturing `harness_id`, `step_name`, `phase_before`, `phase_after`, `status`, catalog-weighted `reward_signal`, `goal_complexity`, and provisional RL and comparative evaluation fields (`input_tokens`, `output_tokens`, `total_tokens`, `attempt_count`, `attempted_models`, `pacing_mode`, `sleep_applied_ms`, `usage_update_mode`, `usage_updates_applied`).
+A compact, schema-validated step transition payload (`catalogs/schemas/rl_trajectory_record.json`) emitted across both passing (`committed`, `reviewed`) and `blocked` microstep outcomes, capturing `harness_id`, `step_name`, `phase_before`, `phase_after`, `status`, catalog-weighted `reward_signal`, `goal_complexity`, and provisional RL and comparative evaluation fields (`loop_topology_id`, `input_tokens`, `output_tokens`, `total_tokens`, `attempt_count`, `attempted_models`, `pacing_mode`, `sleep_applied_ms`, `usage_update_mode`, `usage_updates_applied`).
 
 **RL tuning policy**:
 The structured `rl_tuning` or `rl_policy` configuration inside `catalogs/harnesses.json` and `catalogs/routers.json` defining reward weights, policy modes (`deterministic_only`, `shadow_eval`, `offline_bandit`, `online_constrained_rl`), exploration bounds, and locked deterministic safety invariants for future machine-learning and reinforcement-learning optimization loops.
@@ -143,7 +143,13 @@ The requirement that a human approve a proposed **ADR** ahead of acceptance. A h
 An active deterministic check (`adr_presence_check` in `src/mprovenAI/harness/code_checks.py` and `run_gates.py`) verifying ADR markdown files under `docs/adr/` carry valid naming, status metadata, and required sections, confirming synchronization and deferred revisit metadata against `catalogs/adrs.json`, and flagging ADR-triggering changes that omit an `adr_ref`.
 
 **ADRs catalog**:
-The strict Draft 2020-12 schema-validated catalog (`catalogs/adrs.json`, validated by `catalogs/schemas/adrs.json`) indexing every **ADR** under `docs/adr/` alongside its `document_status`, `review_disposition`, `deferral_rationale`, `revisit_owner_role`, and machine-evaluable **Revisit trigger** conditions.
+The strict Draft 2020-12 schema-validated catalog (`catalogs/adrs.json`, validated by `catalogs/schemas/adrs.json`) indexing every **ADR** under `docs/adr/` alongside its `document_status`, `review_disposition` (`catalog_backed`, `pending_review`, `deferred`, `accepted`, `superseded`, `deprecated`), `option_catalogs` bindings, `deferral_rationale`, `revisit_owner_role`, and machine-evaluable **Revisit trigger** conditions.
+
+**Catalog-backed ADR**:
+An **ADR** recorded with `review_disposition: "catalog_backed"` in `catalogs/adrs.json` whose architectural topic maps via `option_catalogs` to one or more strict Draft 2020-12 catalogs of selectable options (such as `catalogs/loop_topologies.json`, `catalogs/memory.json`, `catalogs/input_formats.json`, `catalogs/harnesses.json`, `catalogs/routers.json`, `catalogs/resilience.json`, `catalogs/secrets.json`, `catalogs/models.json`, and `catalogs/telemetry.json`), enabling dynamic selection via profiles, goals, or future RL inputs while validated continuously by `adr_presence_check` and resolved via `resolve_adr_option`.
+
+**Loop topology catalog**:
+The strict Draft 2020-12 catalog (`catalogs/loop_topologies.json`, validated by `catalogs/schemas/loop_topologies.json`) defining selectable microstep loop topologies — positioning the classic 6-step loop (`deterministic_six_step`) alongside `read_only_five_step_review`, `telemetry_seven_step`, `human_gated_seven_step`, `adversarial_eight_step`, `crawling_audit_seven_step`, and `council_nine_step_arbitration` — loaded dynamically by `src/mprovenAI/harness/runtime_policy.py` and `harness.py` while keeping locked core deterministic safety invariants intact.
 
 **Deferred ADR**:
 A candidate **ADR** recorded with `document_status: "proposed"` on disk and `review_disposition: "deferred"` in `catalogs/adrs.json`, paired with an affirmative `deferral_rationale` and explicit **Revisit trigger** rules so empirical runs (such as live local model testing) can inform final human acceptance under the **ADR human gate**.
@@ -320,7 +326,7 @@ A deterministic check that flags a projected agent prompt payload containing raw
 The Milestone 4 operating model where enduring capabilities and planned enterprise guardrails live in strict JSON catalogs (`"status": "planned"`) while active backlog slicing lives in GitHub Issues.
 
 **Roadmap catalog**:
-The strict Draft 2020-12 schema-validated slice plan stored in `catalogs/roadmap.json` and validated by `catalogs/schemas/roadmap.json`, recording modular milestone slices (currently Milestone 5 Slices 5.1–5.8), deliverables, dependencies, exit criteria, live-model activation gates, large-scale onboarding/labeling plans, claim-vs.-execution verification plans, and empirical adaptation hooks.
+The strict Draft 2020-12 schema-validated slice plan stored in `catalogs/roadmap.json` and validated by `catalogs/schemas/roadmap.json`, recording modular milestone slices (currently Milestone 5 Slices 5.1–5.9), deliverables, dependencies, exit criteria, catalog-backed ADR options, live-model activation gates, large-scale onboarding/labeling plans, claim-vs.-execution verification plans, and empirical adaptation hooks.
 
 **Prioritization**:
 Ordering open items by compounding value so high-compound work (gates, catalogs, source of truth) precedes lower-compound work. Simple design-to-data items may be combined in one change.

@@ -39,6 +39,7 @@ GATES_CATALOG_PATH = Path("catalogs/gates.json")
 FAILURES_CATALOG_PATH = Path("catalogs/failures.json")
 RESILIENCE_CATALOG_PATH = Path("catalogs/resilience.json")
 INPUT_FORMATS_CATALOG_PATH = Path("catalogs/input_formats.json")
+LOOP_TOPOLOGIES_CATALOG_PATH = Path("catalogs/loop_topologies.json")
 TELEMETRY_CATALOG_PATH = Path("catalogs/telemetry.json")
 ROADBLOCK_SCHEMA_PATH = Path("catalogs/schemas/roadblock_record.json")
 RL_TRAJECTORY_SCHEMA_PATH = Path("catalogs/schemas/rl_trajectory_record.json")
@@ -314,6 +315,74 @@ def resolve_input_format(  # noqa: PLR0913
         if entry.get("status") == "active":
             return dict(entry), None
     return None, None
+
+
+def load_loop_topologies_catalog(
+    path: Path = LOOP_TOPOLOGIES_CATALOG_PATH,
+) -> tuple[dict[str, dict[str, Any]], list[str]]:
+    """Defensively load selectable loop topologies keyed by ``topology_id``."""
+    data, load_error = _load_json_dict(path)
+    if load_error is not None or data is None:
+        return {}, [load_error or f"unable to load {path}"]
+
+    raw_topologies = data.get("loop_topologies")
+    if not isinstance(raw_topologies, list):
+        return {}, [f"{path}: missing or invalid 'loop_topologies' array"]
+
+    topologies: dict[str, dict[str, Any]] = {}
+    errors: list[str] = []
+    for index, entry in enumerate(raw_topologies):
+        if not isinstance(entry, dict):
+            errors.append(f"{path}: loop_topologies[{index}] expected JSON object")
+            continue
+        topology_id = entry.get("topology_id")
+        if not isinstance(topology_id, str) or not topology_id.strip():
+            errors.append(f"{path}: loop_topologies[{index}] missing valid topology_id")
+            continue
+        stages = entry.get("execution_stages")
+        if not isinstance(stages, list) or not stages:
+            errors.append(
+                f"{path}: loop_topologies[{index}] ({topology_id}) missing execution_stages"
+            )
+            continue
+        topologies[topology_id.strip()] = entry
+    return topologies, errors
+
+
+def resolve_loop_topology(
+    topologies: Mapping[str, Mapping[str, Any]],
+    *,
+    explicit_topology_id: str | None = None,
+    profile: Mapping[str, Any] | None = None,
+    goal: Mapping[str, Any] | None = None,
+) -> tuple[dict[str, Any] | None, str | None]:
+    """Resolve a selectable loop topology from override, goal_context, or harness profile."""
+    requested = _non_blank_str(explicit_topology_id)
+    if requested is None and isinstance(goal, Mapping):
+        requested = _non_blank_str(goal.get("loop_topology_id"))
+    if requested is not None:
+        return (
+            (dict(topologies[requested]), None)
+            if requested in topologies
+            else (None, f"loop_topology missing from catalog: {requested}")
+        )
+
+    if isinstance(profile, Mapping):
+        default_id = _non_blank_str(profile.get("default_loop_topology_id"))
+        if default_id is not None:
+            return (
+                (dict(topologies[default_id]), None)
+                if default_id in topologies
+                else (None, f"profile default_loop_topology_id missing from catalog: {default_id}")
+            )
+        if "execution_stages" in profile:
+            return None, None
+
+    first_active = next(
+        (dict(entry) for entry in topologies.values() if entry.get("status") == "active"),
+        None,
+    )
+    return first_active, None
 
 
 def _flatten_payload_text(payload: Any) -> str:
@@ -1681,6 +1750,7 @@ def build_trajectory_record(  # noqa: PLR0913
     propensity_score: float | None = None,
     estimated_cost_usd: float = 0.0,
     input_format_id: str | None = None,
+    loop_topology_id: str | None = None,
     roadblock_persistence_mode: str | None = None,
     shadow_evaluation: Mapping[str, Any] | None = None,
     redact_pii: bool = True,
@@ -1723,6 +1793,8 @@ def build_trajectory_record(  # noqa: PLR0913
         event["propensity_score"] = max(0.0, min(1.0, float(propensity_score)))
     if _non_blank_str(input_format_id) is not None:
         event["input_format_id"] = _non_blank_str(input_format_id)
+    if _non_blank_str(loop_topology_id) is not None:
+        event["loop_topology_id"] = _non_blank_str(loop_topology_id)
     if _non_blank_str(roadblock_persistence_mode) in VALID_ROADBLOCK_PERSISTENCE_MODES:
         event["roadblock_persistence_mode"] = _non_blank_str(roadblock_persistence_mode)
     if isinstance(shadow_evaluation, Mapping):

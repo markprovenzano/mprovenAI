@@ -237,6 +237,11 @@
           "default_resilience_policy_id": { "type": "string", "minLength": 1 },
           "default_telemetry_id": { "type": "string", "minLength": 1 },
           "default_memory_id": { "type": "string", "minLength": 1 },
+          "default_loop_topology_id": {
+            "type": "string",
+            "minLength": 1,
+            "description": "Provisional default topology_id from catalogs/loop_topologies.json selecting the base microstep loop sequence."
+          },
           "default_input_format_id": {
             "type": "string",
             "minLength": 1,

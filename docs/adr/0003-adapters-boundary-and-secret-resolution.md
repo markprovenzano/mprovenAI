@@ -45,3 +45,11 @@ Adopt four coordinated boundary and safety contracts in Milestone 5 Slice 5.5:
 - Slice 5.6 can implement live local `ollama` and optional `litellm` adapters under `adapters/` against `ModelAdapter` and `SecretResolver` with zero edits to core orchestration invariants.
 - Raw credentials stay strictly absent from `ledger/current.json`, companion JSONL roadblock logs, projected prompts, and exported **RL trajectory record** events.
 - Acceptance of this candidate **ADR** requires explicit human approval under the **ADR human gate** ahead of transitioning its status from `Proposed` to `Accepted`.
+
+## Catalog-Backed Option Set
+
+To keep external secret backends, provider-agnostic model slots, and telemetry pipelines dynamically selectable behind the **Adapter boundary**, `catalogs/adrs.json` (`adr_id: "0003"`, `review_disposition: "catalog_backed"`) maps this ADR topic to three strict Draft 2020-12 catalogs:
+
+- **Secrets catalog** (`catalogs/secrets.json`, schema `catalogs/schemas/secrets.json`): exposes `bitwarden`, `os_keyring`, `openbao`, and `infisical` backends dispatched dynamically by `SecretResolverRegistry`.
+- **Models catalog** (`catalogs/models.json`, schema `catalogs/schemas/models.json`): exposes `local_gpu_default`, `local_cpu_fast`, `local_vllm_high_throughput`, `coordination_routed_default`, `cloud_reasoning_high_stakes`, and `cloud_long_context_synthesis` slots consumed by the **Generic transport adapter**.
+- **Telemetry catalog** (`catalogs/telemetry.json`, schema `catalogs/schemas/telemetry.json`): exposes `local_stdout_minimal`, `otel_langfuse_prod`, and `otel_phoenix_eval` pipelines.

@@ -27,6 +27,7 @@ from mprovenAI.harness.runtime_policy import (
     FAILURES_CATALOG_PATH,
     GATES_CATALOG_PATH,
     INPUT_FORMATS_CATALOG_PATH,
+    LOOP_TOPOLOGIES_CATALOG_PATH,
     MAX_LEDGER_ROADBLOCKS,
     RESILIENCE_CATALOG_PATH,
     TELEMETRY_CATALOG_PATH,
@@ -42,11 +43,13 @@ from mprovenAI.harness.runtime_policy import (
     evaluate_post_call_catalog_gates,
     evaluate_pre_call_catalog_gates,
     load_input_formats_catalog,
+    load_loop_topologies_catalog,
     load_resilience_catalog,
     load_telemetry_catalog,
     lookup_failure_metadata,
     redact_sensitive_text,
     resolve_input_format,
+    resolve_loop_topology,
     resolve_pacing_mode,
     resolve_resilience_policy,
     resolve_roadblock_persistence_policy,
@@ -158,6 +161,7 @@ class _StepContext:
     step_index: int | None = None
     input_formats: dict[str, dict[str, Any]] = field(default_factory=dict)
     active_input_format: dict[str, Any] | None = None
+    active_loop_topology: dict[str, Any] | None = None
     roadblock_policy: dict[str, Any] = field(
         default_factory=lambda: {
             "mode": "ledger_embedded",
@@ -453,6 +457,8 @@ def _apply_goal_adaptation(
     base_stages: list[str],
     profile: Mapping[str, Any],
     goal: Mapping[str, Any] | None,
+    *,
+    loop_topology: Mapping[str, Any] | None = None,
 ) -> list[str]:
     """Expand or contract stages fail-closed from adaptive_loop_policy and approval_policy."""
     adapted = list(base_stages)
@@ -464,6 +470,12 @@ def _apply_goal_adaptation(
         return adapted
 
     policy = profile.get("adaptive_loop_policy")
+    if (
+        not isinstance(policy, Mapping)
+        and isinstance(loop_topology, Mapping)
+        and isinstance(loop_topology.get("adaptive_defaults"), Mapping)
+    ):
+        policy = loop_topology["adaptive_defaults"]
     if not isinstance(policy, Mapping):
         return adapted
 
@@ -522,18 +534,64 @@ def build_execution_sequence(
     profile: Mapping[str, Any],
     *,
     goal: Mapping[str, Any] | None = None,
+    loop_topology: Mapping[str, Any] | None = None,
 ) -> tuple[tuple[str, ...], str | None]:
     """Dynamically build, adapt for goal, and validate the ordered stage sequence."""
-    raw_stages = (
-        profile["execution_stages"]
-        if "execution_stages" in profile
-        else _derive_default_stages(profile)
-    )
+    if isinstance(loop_topology, Mapping) and "execution_stages" in loop_topology:
+        raw_stages = loop_topology["execution_stages"]
+    elif "execution_stages" in profile:
+        raw_stages = profile["execution_stages"]
+    else:
+        raw_stages = _derive_default_stages(profile)
     validated_base, base_error = _validate_stage_sequence(raw_stages)
     if base_error is not None:
         return (), base_error
-    adapted = _apply_goal_adaptation(list(validated_base), profile, goal)
+    adapted = _apply_goal_adaptation(
+        list(validated_base),
+        profile,
+        goal,
+        loop_topology=loop_topology,
+    )
     return _validate_stage_sequence(adapted)
+
+
+def _resolve_step_topology_and_sequence(
+    profile: Mapping[str, Any],
+    *,
+    goal: Mapping[str, Any] | None,
+    loop_topologies_catalog_path: Path,
+    loop_topology_id: str | None,
+) -> tuple[dict[str, Any] | None, tuple[str, ...], str | None]:
+    """Resolve optional catalog loop topology and build the validated execution sequence."""
+    goal_topo = goal.get("loop_topology_id") if isinstance(goal, Mapping) else None
+    has_explicit_or_profile_topo = (
+        loop_topology_id is not None
+        or (isinstance(goal_topo, str) and bool(goal_topo.strip()))
+        or bool(profile.get("default_loop_topology_id"))
+        or "execution_stages" not in profile
+    )
+    active_topology: dict[str, Any] | None = None
+    if has_explicit_or_profile_topo:
+        topologies, topo_errors = load_loop_topologies_catalog(loop_topologies_catalog_path)
+        if topo_errors:
+            return None, (), f"loop_topologies catalog failed: {'; '.join(topo_errors)}"
+        active_topology, topo_sel_error = resolve_loop_topology(
+            topologies,
+            explicit_topology_id=loop_topology_id,
+            profile=profile,
+            goal=goal,
+        )
+        if topo_sel_error is not None:
+            return None, (), f"loop_topology selection failed: {topo_sel_error}"
+
+    sequence, seq_error = build_execution_sequence(
+        profile,
+        goal=goal,
+        loop_topology=active_topology,
+    )
+    if seq_error is not None:
+        return active_topology, (), f"execution sequence failed: {seq_error}"
+    return active_topology, sequence, None
 
 
 def compute_step_reward(  # noqa: PLR0913
@@ -744,6 +802,12 @@ def _emit_step_trajectory(
         and isinstance(ctx.active_input_format.get("format_id"), str)
         else None
     )
+    loop_topo_id = (
+        str(ctx.active_loop_topology["topology_id"])
+        if isinstance(ctx.active_loop_topology, Mapping)
+        and isinstance(ctx.active_loop_topology.get("topology_id"), str)
+        else None
+    )
     effective_cost = (
         ctx.observed_cost_usd
         if ctx.observed_cost_usd > 0
@@ -768,6 +832,7 @@ def _emit_step_trajectory(
         propensity_score=routing.get("propensity_score"),
         estimated_cost_usd=effective_cost,
         input_format_id=input_fmt_id,
+        loop_topology_id=loop_topo_id,
         roadblock_persistence_mode=str(ctx.roadblock_policy.get("mode", "ledger_embedded")),
         shadow_evaluation=routing.get("shadow_evaluation"),
         redact_pii=ctx.telemetry_redact_pii,
@@ -1409,6 +1474,8 @@ def _attach_catalog_response_metadata(
         payload["routing_decision"] = dict(ctx.routing_decision)
     if isinstance(ctx.active_input_format, Mapping):
         payload["input_format_id"] = ctx.active_input_format.get("format_id")
+    if isinstance(ctx.active_loop_topology, Mapping):
+        payload["loop_topology_id"] = ctx.active_loop_topology.get("topology_id")
     if ctx.attempted_models and "attempted_models" not in payload:
         payload["attempted_models"] = list(ctx.attempted_models)
     payload["roadblock_persistence_mode"] = str(ctx.roadblock_policy.get("mode", "ledger_embedded"))
@@ -1749,6 +1816,8 @@ def run_step(  # noqa: PLR0913
     pacing_mode: str | None = None,
     usage_update_mode: str | None = None,
     usage_snapshot_callback: UsageSnapshotCallback | None = None,
+    loop_topologies_catalog_path: Path = LOOP_TOPOLOGIES_CATALOG_PATH,
+    loop_topology_id: str | None = None,
 ) -> dict[str, Any]:
     """Execute one microstep through the adaptive stage sequence loaded from catalogs."""
     profile, profile_error = resolve_harness_profile(
@@ -1761,11 +1830,16 @@ def run_step(  # noqa: PLR0913
             "reason": f"harness profile failed: {profile_error}",
         }
 
-    sequence, seq_error = build_execution_sequence(profile, goal=goal)
+    active_topology, sequence, seq_error = _resolve_step_topology_and_sequence(
+        profile,
+        goal=goal,
+        loop_topologies_catalog_path=loop_topologies_catalog_path,
+        loop_topology_id=loop_topology_id,
+    )
     if seq_error is not None:
         return {
             "status": "blocked",
-            "reason": f"execution sequence failed: {seq_error}",
+            "reason": seq_error,
             "harness_id": profile["harness_id"],
         }
 
@@ -1826,6 +1900,7 @@ def run_step(  # noqa: PLR0913
         step_index=step_index,
         input_formats=loaded["input_formats"],
         active_input_format=loaded["active_input_format"],
+        active_loop_topology=active_topology,
         roadblock_policy=rb_policy,
         resolved_roadblock_log_path=_resolve_companion_log_path(
             target_path, rb_policy, roadblock_log_path
@@ -1911,6 +1986,8 @@ def _build_loop_response(  # noqa: PLR0913
     }
     if isinstance(last_result.get("updated_usage_snapshot"), Mapping):
         response["updated_usage_snapshot"] = dict(last_result["updated_usage_snapshot"])
+    if isinstance(last_result.get("loop_topology_id"), str):
+        response["loop_topology_id"] = last_result["loop_topology_id"]
     return response
 
 
@@ -1948,6 +2025,8 @@ def run_loop(  # noqa: PLR0913
     pacing_mode: str | None = None,
     usage_update_mode: str | None = None,
     usage_snapshot_callback: UsageSnapshotCallback | None = None,
+    loop_topologies_catalog_path: Path = LOOP_TOPOLOGIES_CATALOG_PATH,
+    loop_topology_id: str | None = None,
 ) -> dict[str, Any]:
     """Execute a bounded, goal-adaptive microstep loop governed by JSON catalogs."""
     profile, profile_error = resolve_harness_profile(
@@ -1963,12 +2042,17 @@ def run_loop(  # noqa: PLR0913
             "trajectory": [],
         }
 
-    sequence, seq_error = build_execution_sequence(profile, goal=goal)
+    _active_topology, sequence, seq_error = _resolve_step_topology_and_sequence(
+        profile,
+        goal=goal,
+        loop_topologies_catalog_path=loop_topologies_catalog_path,
+        loop_topology_id=loop_topology_id,
+    )
     if seq_error is not None:
         return {
             "status": "blocked",
             "stop_reason": "invalid_execution_sequence",
-            "reason": f"execution sequence failed: {seq_error}",
+            "reason": seq_error,
             "harness_id": profile["harness_id"],
             "iterations": 0,
             "trajectory": [],
@@ -2039,6 +2123,8 @@ def run_loop(  # noqa: PLR0913
             pacing_mode=pacing_mode,
             usage_update_mode=usage_update_mode,
             usage_snapshot_callback=usage_snapshot_callback,
+            loop_topologies_catalog_path=loop_topologies_catalog_path,
+            loop_topology_id=loop_topology_id,
         )
         if isinstance(last_result.get("updated_usage_snapshot"), Mapping):
             current_usage_snapshot = last_result["updated_usage_snapshot"]

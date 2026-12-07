@@ -320,7 +320,7 @@ class TestCandidateADR0003AndAdapterBoundary(unittest.TestCase):
         self.assertEqual(stateful_drift_detector(text), [])
 
     def test_adrs_catalog_tracks_deferred_adrs_and_evaluates_revisit_triggers(self) -> None:
-        """catalogs/adrs.json tracks ADRs 0001-0003 as deferred and evaluates triggers cleanly."""
+        """catalogs/adrs.json tracks catalog-backed ADRs 0001-0003 and evaluates triggers."""
         schema_path = Path("catalogs/schemas/adrs.json")
         catalog_text = ADRS_CATALOG_PATH.read_text(encoding="utf-8")
         schema_text = schema_path.read_text(encoding="utf-8")
@@ -338,15 +338,15 @@ class TestCandidateADR0003AndAdapterBoundary(unittest.TestCase):
         self.assertEqual([entry["adr_id"] for entry in entries], ["0001", "0002", "0003"])
         for entry in entries:
             self.assertEqual(entry["document_status"], "proposed")
-            self.assertEqual(entry["review_disposition"], "deferred")
+            self.assertEqual(entry["review_disposition"], "catalog_backed")
             self.assertEqual(extract_adr_status(Path(entry["file_path"])), "proposed")
-            self.assertTrue(entry["deferral_rationale"])
+            self.assertTrue(entry["option_catalogs"])
             self.assertTrue(entry["revisit_triggers"])
 
         # Zero triggers are due yet on the current pre-live repository state.
         self.assertEqual(evaluate_adr_revisit_triggers(Path(".")), [])
 
-        # Metric thresholds and lifecycle events surface the matching deferred ADRs cleanly.
+        # Metric thresholds and lifecycle events surface the matching ADRs cleanly.
         due_metric = evaluate_adr_revisit_triggers(
             Path("."),
             metrics={"live_microstep_runs": 25},
@@ -361,12 +361,12 @@ class TestCandidateADR0003AndAdapterBoundary(unittest.TestCase):
         self.assertEqual([item["adr_id"] for item in due_event], ["0003"])
         self.assertIn("adr0003_live_secret_adapter_activation", due_event[0]["matched_triggers"])
 
-        # Roadmap slice_status trigger surfaces all ADRs waiting on Slice 5.6 completion.
+        # Roadmap slice_status trigger surfaces all ADRs waiting on Slice 5.8 completion.
         with tempfile.TemporaryDirectory() as tmp_dir:
             root = Path(tmp_dir)
             fake_roadmap = root / "roadmap.json"
             fake_roadmap.write_text(
-                json.dumps({"slices": [{"slice_id": "5.6", "status": "completed"}]}),
+                json.dumps({"slices": [{"slice_id": "5.8", "status": "completed"}]}),
                 encoding="utf-8",
             )
             due_slice = evaluate_adr_revisit_triggers(

@@ -45,8 +45,90 @@
           },
           "review_disposition": {
             "type": "string",
-            "enum": ["pending_review", "deferred", "accepted", "superseded", "deprecated"],
-            "description": "Catalog governance disposition tracking active review, intentional deferral, or acceptance under the ADR human gate."
+            "enum": [
+              "catalog_backed",
+              "pending_review",
+              "deferred",
+              "accepted",
+              "superseded",
+              "deprecated"
+            ],
+            "description": "Catalog governance disposition tracking catalog-backed selectable options, active review, intentional deferral, or acceptance under the ADR human gate."
+          },
+          "option_catalogs": {
+            "type": "array",
+            "description": "Catalog-backed architectural option sets mapping this ADR topic to strict Draft 2020-12 catalogs selectable dynamically via profiles, goals, or RL inputs.",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "topic_id",
+                "catalog_path",
+                "schema_path",
+                "collection_key",
+                "option_id_field",
+                "default_option_id",
+                "selectable_option_ids",
+                "selection_mode",
+                "description"
+              ],
+              "properties": {
+                "topic_id": {
+                  "type": "string",
+                  "minLength": 1,
+                  "description": "Stable architectural dimension identifier covered by this catalog option set."
+                },
+                "catalog_path": {
+                  "type": "string",
+                  "minLength": 1,
+                  "description": "Repository path to the JSON catalog containing selectable entries for this ADR topic."
+                },
+                "schema_path": {
+                  "type": "string",
+                  "minLength": 1,
+                  "description": "Repository path to the strict Draft 2020-12 JSON schema validating catalog_path."
+                },
+                "collection_key": {
+                  "type": "string",
+                  "minLength": 1,
+                  "description": "Root JSON array property inside catalog_path holding selectable option entries."
+                },
+                "option_id_field": {
+                  "type": "string",
+                  "minLength": 1,
+                  "description": "Unique identifier property name inside each entry of collection_key."
+                },
+                "default_option_id": {
+                  "type": "string",
+                  "minLength": 1,
+                  "description": "Default selectable option identifier currently active for this architectural dimension."
+                },
+                "selectable_option_ids": {
+                  "type": "array",
+                  "minItems": 1,
+                  "description": "Explicit list of catalog option identifiers selectable dynamically for this ADR topic.",
+                  "items": {
+                    "type": "string",
+                    "minLength": 1
+                  }
+                },
+                "selection_mode": {
+                  "type": "string",
+                  "enum": [
+                    "catalog_default",
+                    "profile_override",
+                    "goal_override",
+                    "rl_tunable"
+                  ],
+                  "description": "Runtime selection mechanism governing how callers, profiles, or RL loops adjust this option set."
+                },
+                "description": {
+                  "type": "string",
+                  "minLength": 1,
+                  "description": "Affirmative summary of the trade-off exposed by this catalog-backed ADR option set."
+                }
+              }
+            }
           },
           "deferral_rationale": {
             "type": ["string", "null"],

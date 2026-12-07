@@ -2,31 +2,85 @@
   "adrs": [
     {
       "adr_id": "0001",
-      "title": "Pure Deterministic 6-Step Harness Loop with Disk Ledger",
+      "title": "Selectable Harness Loop Topologies, State Backends, and Pure Context Projection",
       "file_path": "docs/adr/0001-deterministic-six-step-harness.md",
       "document_status": "proposed",
-      "review_disposition": "deferred",
-      "deferral_rationale": "Retained as Proposed while deterministic dry-run slices validate loop ergonomics; revisit once live local model runs confirm atomic disk Ledger replay latency and multi-step recovery behavior.",
-      "target_revisit_slice": "5.6",
+      "review_disposition": "catalog_backed",
+      "deferral_rationale": "Represented as catalog-backed selectable options so the deterministic 6-step loop, state/Ledger backends, and projection profiles adjust dynamically via catalogs, profiles, or RL signals while preserving locked safety invariants.",
+      "target_revisit_slice": "5.8",
       "revisit_owner_role": "developer",
       "blocking_slices": [],
-      "revisit_triggers": [
+      "option_catalogs": [
         {
-          "trigger_id": "adr0001_slice_5_6_completed",
-          "trigger_type": "slice_status",
-          "target": "5.6",
-          "expected_value": "completed",
-          "threshold": null,
-          "condition": "Milestone 5 Slice 5.6 completes live local Ollama/Qwen microstep replay validation.",
-          "satisfied": false
+          "topic_id": "loop_topology",
+          "catalog_path": "catalogs/loop_topologies.json",
+          "schema_path": "catalogs/schemas/loop_topologies.json",
+          "collection_key": "loop_topologies",
+          "option_id_field": "topology_id",
+          "default_option_id": "deterministic_six_step",
+          "selectable_option_ids": [
+            "deterministic_six_step",
+            "read_only_five_step_review",
+            "telemetry_seven_step",
+            "human_gated_seven_step",
+            "adversarial_eight_step",
+            "crawling_audit_seven_step",
+            "council_nine_step_arbitration"
+          ],
+          "selection_mode": "rl_tunable",
+          "description": "Catalog of selectable microstep loop topologies positioning the 6-step deterministic loop alongside read-only, telemetry, human-gated, adversarial, crawling, and council alternatives."
         },
+        {
+          "topic_id": "state_memory_backend",
+          "catalog_path": "catalogs/memory.json",
+          "schema_path": "catalogs/schemas/memory.json",
+          "collection_key": "memory",
+          "option_id_field": "memory_id",
+          "default_option_id": "disk_ledger_default",
+          "selectable_option_ids": [
+            "disk_ledger_default",
+            "roadblock_jsonl_queue",
+            "postgres_checkpoint_store",
+            "redis_ephemeral_cache",
+            "user_isolated_vector_store"
+          ],
+          "selection_mode": "profile_override",
+          "description": "Catalog of durable state, companion roadblock queue, checkpoint, and retrieval backends keeping disk Ledger atomic replay selectable alongside multi-user backends."
+        },
+        {
+          "topic_id": "projection_profile",
+          "catalog_path": "catalogs/input_formats.json",
+          "schema_path": "catalogs/schemas/input_formats.json",
+          "collection_key": "input_formats",
+          "option_id_field": "format_id",
+          "default_option_id": "compact_phase_slice",
+          "selectable_option_ids": [
+            "compact_phase_slice",
+            "minimal_ledger_slice",
+            "expanded_retry_slice",
+            "audit_review_slice"
+          ],
+          "selection_mode": "rl_tunable",
+          "description": "Catalog of pure context-projection slice profiles governing whitelisted Ledger fields, retry-trace hydration, token budgets, and truncation policy."
+        }
+      ],
+      "revisit_triggers": [
         {
           "trigger_id": "adr0001_live_microstep_volume",
           "trigger_type": "metric_threshold",
           "target": "live_microstep_runs",
           "expected_value": null,
           "threshold": 25,
-          "condition": "Observed live microstep runs reach at least 25 verified disk-Ledger transitions.",
+          "condition": "Observed live microstep runs reach at least 25 verified disk-Ledger transitions across selectable loop topologies.",
+          "satisfied": false
+        },
+        {
+          "trigger_id": "adr0001_slice_5_8_completed",
+          "trigger_type": "slice_status",
+          "target": "5.8",
+          "expected_value": "completed",
+          "threshold": null,
+          "condition": "Milestone 5 Slice 5.8 completes large-scale catalog onboarding and cold-start benchmark calibration.",
           "satisfied": false
         }
       ],
@@ -34,31 +88,86 @@
     },
     {
       "adr_id": "0002",
-      "title": "Standard src/mprovenAI/ Layout, Adaptive Goal-Driven Harness Loops, and Catalog-Backed Roadmap",
+      "title": "Standard src/mprovenAI/ Layout, Adaptive Catalog Harness Profiles, Routing, and Resilience",
       "file_path": "docs/adr/0002-src-layout-and-adaptive-catalog-harness.md",
       "document_status": "proposed",
-      "review_disposition": "deferred",
-      "deferral_rationale": "Retained as Proposed so empirical trajectory volume and live adaptive stage expansion or contraction findings from Slice 5.6 can refine loop and schema bounds ahead of final acceptance.",
-      "target_revisit_slice": "5.6",
+      "review_disposition": "catalog_backed",
+      "deferral_rationale": "Represented as catalog-backed selectable options across harness profiles, routers, and resilience policies so empirical trajectory and comparative telemetry runs tune selection bounds dynamically.",
+      "target_revisit_slice": "5.8",
       "revisit_owner_role": "developer",
       "blocking_slices": [],
-      "revisit_triggers": [
+      "option_catalogs": [
         {
-          "trigger_id": "adr0002_slice_5_6_completed",
-          "trigger_type": "slice_status",
-          "target": "5.6",
-          "expected_value": "completed",
-          "threshold": null,
-          "condition": "Milestone 5 Slice 5.6 completes with empirical RL trajectory and schema-retry data.",
-          "satisfied": false
+          "topic_id": "harness_profile",
+          "catalog_path": "catalogs/harnesses.json",
+          "schema_path": "catalogs/schemas/harnesses.json",
+          "collection_key": "harnesses",
+          "option_id_field": "harness_id",
+          "default_option_id": "dev",
+          "selectable_option_ids": [
+            "dev",
+            "prod",
+            "ci_review",
+            "crawling_review",
+            "council_review"
+          ],
+          "selection_mode": "profile_override",
+          "description": "Catalog of harness execution variants pairing loop topologies, approval policies, isolation bounds, roadblock persistence modes, and RL reward weights."
         },
+        {
+          "topic_id": "routing_policy",
+          "catalog_path": "catalogs/routers.json",
+          "schema_path": "catalogs/schemas/routers.json",
+          "collection_key": "routers",
+          "option_id_field": "router_id",
+          "default_option_id": "deterministic_rule_router",
+          "selectable_option_ids": [
+            "deterministic_rule_router",
+            "litellm",
+            "langgraph",
+            "crewai",
+            "council_reducer",
+            "contextual_bandit_router"
+          ],
+          "selection_mode": "rl_tunable",
+          "description": "Catalog of deterministic, coordination-layer, council, and contextual-bandit routers selectable without hardcoding router identifiers in Python."
+        },
+        {
+          "topic_id": "resilience_recovery_policy",
+          "catalog_path": "catalogs/resilience.json",
+          "schema_path": "catalogs/schemas/resilience.json",
+          "collection_key": "resilience",
+          "option_id_field": "policy_id",
+          "default_option_id": "deterministic_gate_block",
+          "selectable_option_ids": [
+            "deterministic_gate_block",
+            "schema_validation_retry",
+            "model_fallback_escalation",
+            "loop_halt_human_escalation",
+            "adversarial_disagreement_escalation",
+            "idempotent_checkpoint_resume"
+          ],
+          "selection_mode": "rl_tunable",
+          "description": "Catalog of resilience, retry pacing, live usage-update, and circuit-breaker escalation policies selectable dynamically per failure and goal."
+        }
+      ],
+      "revisit_triggers": [
         {
           "trigger_id": "adr0002_trajectory_sample_threshold",
           "trigger_type": "metric_threshold",
           "target": "rl_trajectory_samples",
           "expected_value": null,
           "threshold": 50,
-          "condition": "Verified live RL trajectory records reach min_samples_before_update (50) for offline review.",
+          "condition": "Verified live RL trajectory records reach min_samples_before_update (50) for offline comparative review.",
+          "satisfied": false
+        },
+        {
+          "trigger_id": "adr0002_slice_5_8_completed",
+          "trigger_type": "slice_status",
+          "target": "5.8",
+          "expected_value": "completed",
+          "threshold": null,
+          "condition": "Milestone 5 Slice 5.8 completes large-scale catalog onboarding and capability calibration.",
           "satisfied": false
         }
       ],
@@ -66,24 +175,66 @@
     },
     {
       "adr_id": "0003",
-      "title": "Isolated adapters/ Protocol Boundary, secret:// Resolution, and Runtime Redaction Gates",
+      "title": "Isolated adapters/ Protocol Boundary, Selectable Secret Backends, and Telemetry Pipelines",
       "file_path": "docs/adr/0003-adapters-boundary-and-secret-resolution.md",
       "document_status": "proposed",
-      "review_disposition": "deferred",
-      "deferral_rationale": "Retained as Proposed ahead of live local Ollama and optional LiteLLM adapter implementations in Slice 5.6 so real transport, streaming, and secret-store ergonomics inform final acceptance.",
-      "target_revisit_slice": "5.6",
+      "review_disposition": "catalog_backed",
+      "deferral_rationale": "Represented as catalog-backed selectable options across secret backends, provider-agnostic model slots, and telemetry pipelines so edge adapters swap dynamically with zero core coupling.",
+      "target_revisit_slice": "5.8",
       "revisit_owner_role": "developer",
       "blocking_slices": [],
-      "revisit_triggers": [
+      "option_catalogs": [
         {
-          "trigger_id": "adr0003_slice_5_6_completed",
-          "trigger_type": "slice_status",
-          "target": "5.6",
-          "expected_value": "completed",
-          "threshold": null,
-          "condition": "Milestone 5 Slice 5.6 validates the first live local Ollama adapter against adapters/contracts.py.",
-          "satisfied": false
+          "topic_id": "secret_resolution_backend",
+          "catalog_path": "catalogs/secrets.json",
+          "schema_path": "catalogs/schemas/secrets.json",
+          "collection_key": "adapters",
+          "option_id_field": "id",
+          "default_option_id": "os_keyring",
+          "selectable_option_ids": [
+            "bitwarden",
+            "os_keyring",
+            "openbao",
+            "infisical"
+          ],
+          "selection_mode": "profile_override",
+          "description": "Catalog of abstract secret-store backends dispatched dynamically by SecretResolverRegistry using opaque secret:// references at the adapter edge."
         },
+        {
+          "topic_id": "model_transport_slot",
+          "catalog_path": "catalogs/models.json",
+          "schema_path": "catalogs/schemas/models.json",
+          "collection_key": "models",
+          "option_id_field": "model_id",
+          "default_option_id": "local_gpu_default",
+          "selectable_option_ids": [
+            "local_gpu_default",
+            "local_cpu_fast",
+            "local_vllm_high_throughput",
+            "coordination_routed_default",
+            "cloud_reasoning_high_stakes",
+            "cloud_long_context_synthesis"
+          ],
+          "selection_mode": "rl_tunable",
+          "description": "Catalog of provider-agnostic local, routed, and cloud model slots consumed by GenericCatalogModelAdapter and catalog-declared fallback chains."
+        },
+        {
+          "topic_id": "telemetry_export_pipeline",
+          "catalog_path": "catalogs/telemetry.json",
+          "schema_path": "catalogs/schemas/telemetry.json",
+          "collection_key": "telemetry",
+          "option_id_field": "telemetry_id",
+          "default_option_id": "local_stdout_minimal",
+          "selectable_option_ids": [
+            "local_stdout_minimal",
+            "otel_langfuse_prod",
+            "otel_phoenix_eval"
+          ],
+          "selection_mode": "profile_override",
+          "description": "Catalog of redacted RL trajectory and observability export pipelines operating strictly behind adapters/."
+        }
+      ],
+      "revisit_triggers": [
         {
           "trigger_id": "adr0003_live_secret_adapter_activation",
           "trigger_type": "event",
@@ -100,6 +251,15 @@
           "expected_value": null,
           "threshold": null,
           "condition": "Prod harness activates for multi-tenant end-user execution requiring locked adapter boundaries.",
+          "satisfied": false
+        },
+        {
+          "trigger_id": "adr0003_slice_5_8_completed",
+          "trigger_type": "slice_status",
+          "target": "5.8",
+          "expected_value": "completed",
+          "threshold": null,
+          "condition": "Milestone 5 Slice 5.8 completes large-scale model, skill, and tool catalog onboarding.",
           "satisfied": false
         }
       ],

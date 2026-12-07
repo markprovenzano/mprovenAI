@@ -19,9 +19,11 @@ from mprovenAI.harness.code_checks import (
     adr_presence_check,
     complexity_cap_check,
     dev_preflight_check,
+    load_adrs_catalog,
     lockfile_and_dependency_check,
     model_activation_check,
     module_boundary_check,
+    resolve_adr_option,
     secret_scan_repository,
     static_security_scan,
     validate_adr_file,
@@ -1257,12 +1259,35 @@ def _run_static_security_gate(
     return False
 
 
+def _verify_catalog_backed_adr_options(base_dir: Path) -> bool:
+    """Verify every catalog-backed ADR option set resolves its default option cleanly."""
+    entries, load_errors = load_adrs_catalog(base_dir / "catalogs" / "adrs.json")
+    if load_errors:
+        return True
+    hits = False
+    for entry in entries:
+        if str(entry.get("review_disposition", "")).strip() != "catalog_backed":
+            continue
+        adr_id = str(entry.get("adr_id", ""))
+        for binding in entry.get("option_catalogs", []):
+            if not isinstance(binding, Mapping):
+                continue
+            topic_id = str(binding.get("topic_id", ""))
+            resolved, err = resolve_adr_option(adr_id, topic_id, base_dir=base_dir)
+            if err is not None or resolved is None:
+                print(f"HIT adr_presence_check (option {adr_id}:{topic_id}): {err}")
+                hits = True
+    if not hits:
+        print("PASS adr_presence_check (catalog-backed ADR options)")
+    return hits
+
+
 def _run_adr_presence_gate(
     gate: Mapping[str, Any],
     base_dir: Path,
     _failures_path: Path,
 ) -> bool:
-    """Validate ADR files on disk and verify ADR trigger payload enforcement."""
+    """Validate ADR files on disk, catalog-backed option sync, and ADR trigger enforcement."""
     adr_paths = [
         path
         for path in resolve_scope_paths(gate.get("target_scope", []), base_dir=base_dir)
@@ -1286,6 +1311,7 @@ def _run_adr_presence_gate(
         hits_found = True
     else:
         print("PASS adr_presence_check (catalogs/adrs.json)")
+        hits_found = _verify_catalog_backed_adr_options(base_dir) or hits_found
 
     sample_hit = _run_sample_cases(
         "adr_presence_check",
