@@ -124,6 +124,7 @@ VALID_ADR_STATUSES: frozenset[str] = frozenset(
 ADR_FILENAME_PATTERN = re.compile(r"^\d{4}-[a-z0-9-]+\.md$")
 ADRS_CATALOG_PATH = Path("catalogs/adrs.json")
 ROADMAP_CATALOG_PATH = Path("catalogs/roadmap.json")
+ROADMAP_COMPLETED_CATALOG_PATH = Path("catalogs/roadmap_completed.json")
 FIRST_PARTY_ROOTS: frozenset[str] = frozenset({"mprovenAI"})
 VALID_ADR_OPTION_RESOLUTION_MODES: frozenset[str] = frozenset(
     {"catalog_all", "catalog_active", "catalog_eligible", "explicit_list"}
@@ -968,12 +969,15 @@ def validate_adrs_catalog_sync(
     return errors
 
 
-def _load_slice_statuses(roadmap_path: Path) -> dict[str, str]:
-    """Map roadmap ``slice_id`` values to their current status string."""
-    data, err = _read_catalog_json(roadmap_path)
+def _extract_slice_status_map(
+    path: Path,
+    collection_key: str,
+) -> dict[str, str]:
+    """Map ``slice_id`` values to status strings from one roadmap catalog file."""
+    data, err = _read_catalog_json(path)
     if err is not None or data is None:
         return {}
-    raw_slices = data.get("slices", [])
+    raw_slices = data.get(collection_key, [])
     if not isinstance(raw_slices, list):
         return {}
     return {
@@ -981,6 +985,18 @@ def _load_slice_statuses(roadmap_path: Path) -> dict[str, str]:
         for item in raw_slices
         if isinstance(item, Mapping) and isinstance(item.get("slice_id"), str)
     }
+
+
+def _load_slice_statuses(
+    roadmap_path: Path,
+    completed_roadmap_path: Path | None = None,
+) -> dict[str, str]:
+    """Map roadmap ``slice_id`` values to status strings across active and completed stores."""
+    statuses: dict[str, str] = {}
+    if completed_roadmap_path is not None and completed_roadmap_path.is_file():
+        statuses.update(_extract_slice_status_map(completed_roadmap_path, "completed_slices"))
+    statuses.update(_extract_slice_status_map(roadmap_path, "slices"))
+    return statuses
 
 
 def _revisit_trigger_matched(
@@ -1037,22 +1053,32 @@ def _matched_triggers_for_adr(
     ]
 
 
-def evaluate_adr_revisit_triggers(
+def evaluate_adr_revisit_triggers(  # noqa: PLR0913
     base_dir: Path = Path("."),
     *,
     adrs_catalog_path: Path | None = None,
     roadmap_catalog_path: Path | None = None,
+    completed_roadmap_path: Path | None = None,
     metrics: Mapping[str, float] | None = None,
     events: Collection[str] = (),
 ) -> list[dict[str, Any]]:
-    """Evaluate deferred/proposed ADR revisit triggers against roadmap, metrics, and events."""
+    """Evaluate deferred/proposed ADR revisit triggers against roadmaps, metrics, and events."""
     catalog_path = adrs_catalog_path or (base_dir / ADRS_CATALOG_PATH)
     roadmap_path = roadmap_catalog_path or (base_dir / ROADMAP_CATALOG_PATH)
+    resolved_completed = (
+        completed_roadmap_path
+        if completed_roadmap_path is not None
+        else (
+            roadmap_catalog_path.parent / "roadmap_completed.json"
+            if roadmap_catalog_path is not None
+            else (base_dir / ROADMAP_COMPLETED_CATALOG_PATH)
+        )
+    )
     entries, load_errors = load_adrs_catalog(catalog_path)
     if load_errors:
         return []
 
-    slice_statuses = _load_slice_statuses(roadmap_path)
+    slice_statuses = _load_slice_statuses(roadmap_path, resolved_completed)
     metric_map: Mapping[str, float] = metrics if isinstance(metrics, Mapping) else {}
     event_set = {str(item).strip() for item in events if isinstance(item, str) and item.strip()}
 

@@ -39,7 +39,7 @@
         "max_recommended_lines": 500,
         "max_recommended_entries": 30,
         "split_strategy": "keep_unified",
-        "overlap_watch_targets": ["roadmap.json"],
+        "overlap_watch_targets": ["roadmap.json", "roadmap_completed.json"],
         "split_plan_note": null
       },
       "entry_onboarding_requirements": {
@@ -359,13 +359,13 @@
       "entry_id_field": "slice_id",
       "retention_class": "curated_operational",
       "allow_retirement": false,
-      "onboarding_status": "split_candidate",
+      "onboarding_status": "active",
       "curation_policy": {
         "max_recommended_lines": 350,
         "max_recommended_entries": 12,
         "split_strategy": "archive_completed_slices",
-        "overlap_watch_targets": ["adrs.json"],
-        "split_plan_note": "Archive completed milestone slice details into milestone history once Milestone 5 closes while retaining active and planned slices."
+        "overlap_watch_targets": ["roadmap_completed.json", "adrs.json"],
+        "split_plan_note": "Archive completed milestone slices into catalogs/roadmap_completed.json upon merge so catalogs/roadmap.json stays lean and forward-looking."
       },
       "entry_onboarding_requirements": {
         "require_schema_validation": true,
@@ -373,9 +373,34 @@
         "require_positive_framing": true,
         "require_secret_scan": true,
         "required_fields": ["slice_id", "milestone", "title", "status", "deliverables", "exit_criteria"],
-        "cross_catalog_checks": []
+        "cross_catalog_checks": ["roadmap_archiving_hygiene"]
       },
-      "description": "Tracks modular milestone slices, deliverables, exit criteria, catalog impacts, and empirical adaptation hooks."
+      "description": "Tracks lean forward-looking active, planned, and deferred milestone slices, deliverables, exit criteria, catalog impacts, and empirical adaptation hooks."
+    },
+    {
+      "catalog_file": "roadmap_completed.json",
+      "schema_path": "catalogs/schemas/roadmap_completed.json",
+      "collection_key": "completed_slices",
+      "entry_id_field": "slice_id",
+      "retention_class": "long_term_foundation",
+      "allow_retirement": false,
+      "onboarding_status": "active",
+      "curation_policy": {
+        "max_recommended_lines": 600,
+        "max_recommended_entries": 30,
+        "split_strategy": "archive_completed_slices",
+        "overlap_watch_targets": ["roadmap.json", "adrs.json"],
+        "split_plan_note": "Partition archived milestone history into per-milestone archive catalogs when historical slice count exceeds curation bounds."
+      },
+      "entry_onboarding_requirements": {
+        "require_schema_validation": true,
+        "require_unique_id": true,
+        "require_positive_framing": true,
+        "require_secret_scan": true,
+        "required_fields": ["slice_id", "milestone", "title", "status", "pr_ref", "deliverables", "exit_criteria"],
+        "cross_catalog_checks": ["roadmap_archiving_hygiene"]
+      },
+      "description": "Stores completed milestone slices archived from catalogs/roadmap.json with merged PR references and provenance metadata."
     },
     {
       "catalog_file": "roles.json",

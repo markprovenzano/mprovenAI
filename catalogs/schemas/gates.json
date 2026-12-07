@@ -148,6 +148,42 @@
               "promoted_at_utc": { "type": ["string", "null"], "minLength": 1 }
             }
           },
+          "archive_policy": {
+            "type": "object",
+            "description": "Optional declarative active-vs-completed archive separation policy evaluated by archiving gates.",
+            "additionalProperties": false,
+            "required": [
+              "active_catalog_path",
+              "completed_catalog_path",
+              "active_collection_key",
+              "completed_collection_key",
+              "entry_id_field",
+              "completed_status_value"
+            ],
+            "properties": {
+              "active_catalog_path": { "type": "string", "minLength": 1 },
+              "completed_catalog_path": { "type": "string", "minLength": 1 },
+              "active_schema_path": { "type": "string", "minLength": 1 },
+              "completed_schema_path": { "type": "string", "minLength": 1 },
+              "active_collection_key": { "type": "string", "minLength": 1 },
+              "completed_collection_key": { "type": "string", "minLength": 1 },
+              "entry_id_field": { "type": "string", "minLength": 1 },
+              "completed_status_value": { "type": "string", "minLength": 1 },
+              "required_completed_entries": {
+                "type": "array",
+                "description": "Optional list of completed entries verified by ID and merged PR reference in the completed archive.",
+                "items": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": ["entry_id", "pr_ref"],
+                  "properties": {
+                    "entry_id": { "type": "string", "minLength": 1 },
+                    "pr_ref": { "type": "string", "minLength": 1 }
+                  }
+                }
+              }
+            }
+          },
           "schema_maturity": {
             "type": "string",
             "enum": ["stable", "provisional"]

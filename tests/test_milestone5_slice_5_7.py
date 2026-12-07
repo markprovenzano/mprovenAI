@@ -291,7 +291,9 @@ class TestCatalogBackedAdrOptionsAndGates(unittest.TestCase):
 
         # Revisit triggers remain live and evaluable for catalog-backed ADRs.
         due = evaluate_adr_revisit_triggers(Path("."), metrics={"live_microstep_runs": 25})
-        self.assertEqual([item["adr_id"] for item in due], ["0001"])
+        due_by_id = {item["adr_id"]: item["matched_triggers"] for item in due}
+        self.assertIn("0001", due_by_id)
+        self.assertIn("adr0001_live_microstep_volume", due_by_id["0001"])
 
     def test_validate_adrs_catalog_sync_flags_broken_option_catalog_bindings(self) -> None:
         """Missing catalogs, invalid schemas, unknown option IDs, and missing doc refs fail."""

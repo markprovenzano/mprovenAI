@@ -343,27 +343,41 @@ class TestCandidateADR0003AndAdapterBoundary(unittest.TestCase):
             self.assertTrue(entry["option_catalogs"])
             self.assertTrue(entry["revisit_triggers"])
 
-        # Zero triggers are due yet on the current pre-live repository state.
-        self.assertEqual(evaluate_adr_revisit_triggers(Path(".")), [])
+        # Slice 5.8 is completed in catalogs/roadmap_completed.json, surfacing ADRs 0001-0003.
+        due_live = evaluate_adr_revisit_triggers(Path("."))
+        self.assertEqual([item["adr_id"] for item in due_live], ["0001", "0002", "0003"])
 
-        # Metric thresholds and lifecycle events surface the matching ADRs cleanly.
-        due_metric = evaluate_adr_revisit_triggers(
-            Path("."),
-            metrics={"live_microstep_runs": 25},
-        )
-        self.assertEqual([item["adr_id"] for item in due_metric], ["0001"])
-        self.assertIn("adr0001_live_microstep_volume", due_metric[0]["matched_triggers"])
-
-        due_event = evaluate_adr_revisit_triggers(
-            Path("."),
-            events=["external_secret_adapter_activated"],
-        )
-        self.assertEqual([item["adr_id"] for item in due_event], ["0003"])
-        self.assertIn("adr0003_live_secret_adapter_activation", due_event[0]["matched_triggers"])
-
-        # Roadmap slice_status trigger surfaces all ADRs waiting on Slice 5.8 completion.
+        # Isolated pre-5.8 roadmap evaluates zero baseline triggers, then metric and event triggers.
         with tempfile.TemporaryDirectory() as tmp_dir:
             root = Path(tmp_dir)
+            pre_5_8_roadmap = root / "pre_5_8_roadmap.json"
+            pre_5_8_roadmap.write_text(
+                json.dumps({"slices": [{"slice_id": "5.8", "status": "in_progress"}]}),
+                encoding="utf-8",
+            )
+            self.assertEqual(
+                evaluate_adr_revisit_triggers(Path("."), roadmap_catalog_path=pre_5_8_roadmap),
+                [],
+            )
+
+            due_metric = evaluate_adr_revisit_triggers(
+                Path("."),
+                roadmap_catalog_path=pre_5_8_roadmap,
+                metrics={"live_microstep_runs": 25},
+            )
+            self.assertEqual([item["adr_id"] for item in due_metric], ["0001"])
+            self.assertIn("adr0001_live_microstep_volume", due_metric[0]["matched_triggers"])
+
+            due_event = evaluate_adr_revisit_triggers(
+                Path("."),
+                roadmap_catalog_path=pre_5_8_roadmap,
+                events=["external_secret_adapter_activated"],
+            )
+            self.assertEqual([item["adr_id"] for item in due_event], ["0003"])
+            self.assertIn(
+                "adr0003_live_secret_adapter_activation", due_event[0]["matched_triggers"]
+            )
+
             fake_roadmap = root / "roadmap.json"
             fake_roadmap.write_text(
                 json.dumps({"slices": [{"slice_id": "5.8", "status": "completed"}]}),
