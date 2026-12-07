@@ -16,6 +16,7 @@ from adapters import (
     verify_guided_model_onboarding,
     verify_guided_secret_onboarding,
 )
+
 from mprovenAI.harness.catalog_hygiene import (
     audit_catalog_hygiene,
     validate_catalog_entry_onboarding,
@@ -38,8 +39,10 @@ from mprovenAI.harness.onboarding import (
 from mprovenAI.harness.run_gates import (
     check_catalog_integrity,
     check_skill_contracts,
-    main as run_gates_main,
     run_gates_from_catalog,
+)
+from mprovenAI.harness.run_gates import (
+    main as run_gates_main,
 )
 from mprovenAI.harness.skills import (
     SKILLS_CATALOG_PATH,

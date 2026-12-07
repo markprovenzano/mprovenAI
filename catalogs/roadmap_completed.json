@@ -466,6 +466,54 @@
         "cloud_fast_routine_routed"
       ],
       "notes": "Merged to main via PR #66 (commit 06fb49269c2a957c24f04a2faedc8b99e75824c6); delivered declarative roadmap prioritization and expanded onboarding contracts."
+    },
+    {
+      "slice_id": "5.8.3",
+      "milestone": 5,
+      "title": "Catalog Check-Selection Skill and Guided Model, Skill, Tool, and Secret Onboarding",
+      "status": "completed",
+      "branch_name": "feat/milestone5-catalog-check-skill-and-guided-onboarding",
+      "pr_ref": "#67",
+      "merged_commit": "cb8220193ede94375df2de9a481e4a09b6267b96",
+      "objective": "Deliver a scoped catalog-driven verification check-selection skill conserving tokens across minimal vs. full runs alongside plain-English guided onboarding presets and redacted validation workflows for local/cloud models, reusable skills and tools, and external secret:// references.",
+      "deliverables": [
+        "Archived Slice 5.8.2 (#66, 06fb49269c2a957c24f04a2faedc8b99e75824c6) in catalogs/roadmap_completed.json with updated roadmap_archiving_gate provenance.",
+        "Active scoped-verification-checks skill with declarative check_selection_policy in catalogs/skills.json and catalogs/schemas/skills.json plus dynamic select_verification_checks and scoped CLI/runner support in skills.py and run_gates.py.",
+        "Plain-English Onboarding presets catalog (catalogs/onboarding_presets.json + catalogs/schemas/onboarding_presets.json) registered in catalogs/meta.json and catalogs/gates.json covering local Ollama, local OpenAI-compatible, cloud routed, scoped inline skill, reusable CLI/MCP tool, and guided secret:// workflows.",
+        "Guided onboarding rendering and redacted validation helpers in src/mprovenAI/harness/onboarding.py, catalog_hygiene.py, and isolated adapters/onboarding.py keeping raw secrets strictly outside Git, catalogs, diagnostics, and logs."
+      ],
+      "dependencies": [
+        "5.8.2"
+      ],
+      "exit_criteria": [
+        "Dynamic check selection resolves minimal vs. full verification checks cleanly by change scope and harness profile, conserving token budget while escalating automatically on high-impact infrastructure, workflow, or schema changes.",
+        "Users and small local models can render and validate local/cloud model slots, scoped skills, reusable tools, and external secret:// references through catalog presets while keeping raw credentials strictly redacted and outside Git.",
+        "All local .venv pre-commit hooks, deterministic gates, and >= 80% coverage checks pass."
+      ],
+      "catalog_impacts": [
+        "catalogs/skills.json",
+        "catalogs/schemas/skills.json",
+        "catalogs/onboarding_presets.json",
+        "catalogs/schemas/onboarding_presets.json",
+        "catalogs/meta.json",
+        "catalogs/gates.json",
+        "catalogs/roadmap.json",
+        "catalogs/roadmap_completed.json"
+      ],
+      "adaptation_hooks": [
+        "Tune check_selection_policy scope_rules, token budgets, and escalation thresholds purely in catalogs/skills.json from empirical verification runtimes and gate hit rates.",
+        "Add new onboarding presets directly to catalogs/onboarding_presets.json validated automatically by catalog_onboarding_and_retention_gate."
+      ],
+      "adr_required": false,
+      "live_models_active": true,
+      "target_model_slots": [
+        "local_gpu_default",
+        "local_vllm_high_throughput",
+        "local_openai_compatible_workstation",
+        "coordination_routed_default",
+        "cloud_fast_routine_routed"
+      ],
+      "notes": "Merged to main via PR #67 (commit cb8220193ede94375df2de9a481e4a09b6267b96); delivered catalog check-selection skill and plain-English guided onboarding presets and helpers."
     }
   ]
 }

@@ -43,6 +43,16 @@
       "enum": ["small", "medium", "large", "extended"],
       "description": "Provisional context-window tier hint guiding projection and model slot selection."
     },
+    "delegation_tier": {
+      "type": "string",
+      "enum": [
+        "routine_local",
+        "standard_balanced",
+        "complex_reasoning",
+        "extended_synthesis"
+      ],
+      "description": "Provisional multi-tier delegation role guiding catalog-driven selection between lightweight local slots and high-capability reasoning slots."
+    },
     "max_cost_usd": {
       "type": "number",
       "minimum": 0,

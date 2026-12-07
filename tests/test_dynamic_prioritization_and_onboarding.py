@@ -43,7 +43,7 @@ class TestDynamicRoadmapPrioritization(unittest.TestCase):
     """Verify catalog-driven roadmap priority scoring, dependency gating, and deferred DB rank."""
 
     def test_live_roadmap_prioritization_ranks_onboarding_ahead_of_deferred_db_slice(self) -> None:
-        """Live selection ranks active Slice 5.8.3 first and keeps DB Slice 5.10 deferred."""
+        """Live selection ranks active Slice 5.8.4 first and keeps DB Slice 5.10 deferred."""
         policy, policy_errors = load_roadmap_prioritization_policy()
         self.assertEqual(policy_errors, [])
         self.assertEqual(policy["tie_breaker"], "slice_id_asc")
@@ -51,7 +51,7 @@ class TestDynamicRoadmapPrioritization(unittest.TestCase):
         with_active = select_next_roadmap_slice(Path("."), include_in_progress=True)
         self.assertEqual(with_active["status"], "selected")
         self.assertEqual(with_active["errors"], [])
-        self.assertEqual(with_active["selected_slice"]["slice_id"], "5.8.3")
+        self.assertEqual(with_active["selected_slice"]["slice_id"], "5.8.4")
         self.assertTrue(with_active["selected_slice"]["dependencies_satisfied"])
         self.assertEqual(with_active["selected_slice"]["priority_tier"], "immediate")
 
@@ -68,13 +68,13 @@ class TestDynamicRoadmapPrioritization(unittest.TestCase):
             Path("."), include_in_progress=True, include_deferred=True
         )
         all_ids = [item["slice_id"] for item in with_deferred["ranked_slices"]]
-        self.assertEqual(all_ids[0], "5.8.3")
+        self.assertEqual(all_ids[0], "5.8.4")
         self.assertEqual(all_ids[-1], "5.10")
 
     def test_ranking_is_signal_driven_independent_of_static_order_and_unlocks_on_completion(
         self,
     ) -> None:
-        """Shuffling slice order preserves ranking; completing 5.8.3 unlocks 5.8.4 ahead of 5.9."""
+        """Shuffling slice order preserves ranking; completing 5.8.4 advances 5.9 ahead of 5.10."""
         roadmap = json.loads(Path("catalogs/roadmap.json").read_text(encoding="utf-8"))
         completed = json.loads(Path("catalogs/roadmap_completed.json").read_text(encoding="utf-8"))
         completed_ids = {entry["slice_id"] for entry in completed["completed_slices"]}
@@ -84,12 +84,14 @@ class TestDynamicRoadmapPrioritization(unittest.TestCase):
             roadmap["slices"],
             policy,
             completed_slice_ids=completed_ids,
+            include_in_progress=True,
             include_deferred=True,
         )
         reversed_rank = rank_roadmap_slices(
             list(reversed(roadmap["slices"])),
             policy,
             completed_slice_ids=completed_ids,
+            include_in_progress=True,
             include_deferred=True,
         )
         self.assertEqual(
@@ -97,16 +99,9 @@ class TestDynamicRoadmapPrioritization(unittest.TestCase):
             [item["slice_id"] for item in reversed_rank],
         )
 
-        # Once Slice 5.8.3 completes, Slice 5.8.4 unlocks and ranks #1 ahead of 5.9 and 5.10.
-        after_5_8_3 = [s for s in roadmap["slices"] if s["slice_id"] != "5.8.3"]
-        unlocked_rank = rank_roadmap_slices(
-            after_5_8_3,
-            policy,
-            completed_slice_ids={*completed_ids, "5.8.3"},
-            include_deferred=True,
-        )
-        self.assertEqual([item["slice_id"] for item in unlocked_rank], ["5.8.4", "5.9", "5.10"])
-        self.assertTrue(unlocked_rank[0]["dependencies_satisfied"])
+        # Slice 5.8.4 is unlocked now that 5.8.3 is archived, ranking #1 ahead of 5.9 and 5.10.
+        self.assertEqual([item["slice_id"] for item in forward_rank], ["5.8.4", "5.9", "5.10"])
+        self.assertTrue(forward_rank[0]["dependencies_satisfied"])
 
         # Changing catalog weights shifts ranking declaratively without modifying Python code.
         risk_heavy_policy = {
@@ -119,10 +114,11 @@ class TestDynamicRoadmapPrioritization(unittest.TestCase):
                 "effort_inverse": 0.0,
             },
         }
+        after_5_8_4 = [s for s in roadmap["slices"] if s["slice_id"] != "5.8.4"]
         risk_rank = rank_roadmap_slices(
-            after_5_8_3,
+            after_5_8_4,
             risk_heavy_policy,
-            completed_slice_ids={*completed_ids, "5.8.3"},
+            completed_slice_ids={*completed_ids, "5.8.4"},
             include_deferred=False,
         )
         self.assertEqual(risk_rank[0]["slice_id"], "5.9")
