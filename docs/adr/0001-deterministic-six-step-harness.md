@@ -49,3 +49,11 @@ Auxiliary routines such as the **README reflection loop** (`harness/reflect_read
 - Crash recovery and replay tests (`tests/test_replay.py`, `tests/test_projection_and_validation.py`) remain fast, deterministic, and self-contained.
 - Optional **Coordination layer** integrations remain selectable via `catalogs/routers.json` in a future `adapters/` package while preserving the established layered structure.
 - Acceptance of this candidate **ADR** requires explicit human approval under the **ADR human gate** before its status transitions from `Proposed` to `Accepted`.
+
+## Catalog-Backed Option Set
+
+Rather than locking the control loop, durable state store, or projection slice to a single static choice, `catalogs/adrs.json` (`adr_id: "0001"`, `review_disposition: "catalog_backed"`) maps this ADR topic to three strict Draft 2020-12 catalogs so profiles, callers, and future RL loops select options dynamically while keeping locked core deterministic safety invariants intact:
+
+- **Loop topology catalog** (`catalogs/loop_topologies.json`, schema `catalogs/schemas/loop_topologies.json`): registers `deterministic_six_step` alongside `read_only_five_step_review`, `telemetry_seven_step`, `human_gated_seven_step`, `adversarial_eight_step`, `crawling_audit_seven_step`, and `council_nine_step_arbitration`.
+- **Memory catalog** (`catalogs/memory.json`, schema `catalogs/schemas/memory.json`): registers `disk_ledger_default` alongside `roadblock_jsonl_queue`, `postgres_checkpoint_store`, `redis_ephemeral_cache`, and `user_isolated_vector_store`.
+- **Input formats catalog** (`catalogs/input_formats.json`, schema `catalogs/schemas/input_formats.json`): registers `compact_phase_slice` alongside `minimal_ledger_slice`, `expanded_retry_slice`, and `audit_review_slice`.

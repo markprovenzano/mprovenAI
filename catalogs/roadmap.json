@@ -221,9 +221,9 @@
       "slice_id": "5.6",
       "milestone": 5,
       "title": "Generic Catalog-Driven Transport Adapter, Complete Skills Consolidation, and Developer Documentation",
-      "status": "in_progress",
+      "status": "completed",
       "branch_name": "feat/milestone5-slice-5-6-catalog-driven-adapter-and-docs",
-      "pr_ref": null,
+      "pr_ref": "#62",
       "objective": "Retire the remaining skills/init-microstep.md file and skills/ directory into catalogs/skills.json, implement a generic catalog-driven HTTP transport adapter under adapters/ implementing ModelAdapter with zero hardcoded model names, expand multi-option transport metadata in catalogs/models.json, and modernize README.md, AGENTS.md, and source-of-truth docs ahead of live local/routed execution.",
       "deliverables": [
         "Complete retirement of skills/init-microstep.md and deletion of the skills/ directory with full inline contract representation (including output_contract and output_schema validation) in catalogs/skills.json, skills.py, catalogs/gates.json, AGENTS.md, and tests.",
@@ -270,14 +270,59 @@
         "local_vllm_high_throughput",
         "coordination_routed_default"
       ],
-      "notes": "In progress on feat/milestone5-slice-5-6-catalog-driven-adapter-and-docs; delivers the generic catalog-driven transport adapter, complete skills/ retirement, and modernized README/AGENTS/roadmap docs while keeping live model slots selectable via catalogs."
+      "notes": "Merged to main via PR #62 (commit ec1f627); delivered the generic catalog-driven transport adapter, catalog-driven retry pacing and live usage-snapshot updates, complete skills/ retirement, and modernized README/AGENTS/roadmap docs."
     },
     {
       "slice_id": "5.7",
       "milestone": 5,
+      "title": "Catalog-Driven ADR Options and Selectable Loop Topologies",
+      "status": "in_progress",
+      "branch_name": "feat/milestone5-slice-5-7-adr-catalogs",
+      "pr_ref": null,
+      "objective": "Replace static ADR deferral with a catalog-driven ADR-options mechanism mapping each ADR topic to strict Draft 2020-12 catalogs of selectable options, introducing catalogs/loop_topologies.json so the 6-step harness loop operates as one selectable catalog entry alongside alternative topologies adjustable dynamically via profiles, goals, or RL inputs.",
+      "deliverables": [
+        "Loop Topology Catalog (catalogs/loop_topologies.json + catalogs/schemas/loop_topologies.json) defining deterministic_six_step alongside read_only_five_step_review, telemetry_seven_step, human_gated_seven_step, adversarial_eight_step, crawling_audit_seven_step, and council_nine_step_arbitration.",
+        "Dynamic loop topology loading and resolution (load_loop_topologies_catalog, resolve_loop_topology) wired into src/mprovenAI/harness/runtime_policy.py and harness.py with default_loop_topology_id in catalogs/harnesses.json, goal_context loop_topology_id overrides, and rl_trajectory_record loop_topology_id logging while preserving crash-safety and locked safety invariants.",
+        "Catalog-backed ADR mechanism (catalogs/adrs.json, catalogs/schemas/adrs.json, docs/adr/0001..0003.md) linking ADRs 0001, 0002, and 0003 to selectable option_catalogs covering loop topology, state/Ledger/projection modes, harness/routing/resilience profiles, and secret/model/telemetry adapters.",
+        "Enhanced adr_presence_check, validate_adrs_catalog_sync, resolve_adr_option, and catalog_integrity_check enforcement in src/mprovenAI/harness/code_checks.py, run_gates.py, and catalogs/gates.json verifying option-catalog schemas, default/selectable option membership, and ADR markdown synchronization.",
+        "Unit tests in tests/test_milestone5_slice_5_7.py plus synchronized docs/architecture.md, GLOSSARY.md, catalogs/roadmap.json, and HANDOFF.md."
+      ],
+      "dependencies": [
+        "5.6"
+      ],
+      "exit_criteria": [
+        "catalogs/loop_topologies.json and catalogs/adrs.json pass strict Draft 2020-12 catalog_integrity_check and adr_presence_check.",
+        "Harness run_step and run_loop dynamically select cataloged loop topologies without breaking existing 6-step behavior, locked core deterministic safety invariants, or disk Ledger crash-safety.",
+        "resolve_adr_option and validate_adrs_catalog_sync enforce schema compliance, valid option IDs, and markdown references across ADRs 0001-0003.",
+        "src/mprovenAI/projection/ remains strictly pure and adapters/ stays isolated outside src/mprovenAI/ under module_boundary_check.",
+        "All local .venv pre-commit hooks, deterministic gates, and >= 80% coverage checks pass."
+      ],
+      "catalog_impacts": [
+        "catalogs/loop_topologies.json",
+        "catalogs/schemas/loop_topologies.json",
+        "catalogs/adrs.json",
+        "catalogs/schemas/adrs.json",
+        "catalogs/harnesses.json",
+        "catalogs/schemas/harnesses.json",
+        "catalogs/schemas/goal_context.json",
+        "catalogs/schemas/rl_trajectory_record.json",
+        "catalogs/gates.json",
+        "catalogs/roadmap.json"
+      ],
+      "adaptation_hooks": [
+        "Add new loop topologies directly to catalogs/loop_topologies.json and catalogs/adrs.json with zero core Python changes while locked stage ordering prevents unsafe execution.",
+        "Use rl_prior_weight and loop_topology_id trajectory telemetry to let future offline bandits and constrained RL policies compare topologies empirically."
+      ],
+      "adr_required": false,
+      "live_models_active": true,
+      "notes": "In progress on feat/milestone5-slice-5-7-adr-catalogs; transitions ADRs 0001-0003 from static deferral to catalog-backed selectable option sets and wires catalogs/loop_topologies.json dynamically into harness execution."
+    },
+    {
+      "slice_id": "5.8",
+      "milestone": 5,
       "title": "Large-Scale Model, Skill, and Tool Catalog Onboarding and Capability Labeling",
       "status": "planned",
-      "branch_name": "feat/milestone5-slice-5-7-catalog-onboarding-and-labeling",
+      "branch_name": "feat/milestone5-slice-5-8-catalog-onboarding-and-labeling",
       "pr_ref": null,
       "objective": "Provide scalable, schema-validated onboarding and capability-labeling workflows so large libraries of models, skills, and tools register cleanly into catalogs with consistent capability taxonomies, privacy classifications, and calibrated cold-start evaluation priors.",
       "deliverables": [
@@ -287,7 +332,7 @@
         "Empirical labeling feedback pipeline updating provisional capability tags and RL routing priors from verified rl_trajectory_record and roadblock_record datasets."
       ],
       "dependencies": [
-        "5.6"
+        "5.7"
       ],
       "exit_criteria": [
         "Bulk onboarding and capability-labeling checks validate deterministically with zero hardcoded model, skill, or tool identifiers in core Python.",
@@ -314,11 +359,11 @@
       "notes": "Planned follow-up slice scaling catalog onboarding, capability labeling, and cold-start calibration across large model, skill, and tool catalogs."
     },
     {
-      "slice_id": "5.8",
+      "slice_id": "5.9",
       "milestone": 5,
       "title": "Deeper Claim-vs.-Execution and Hallucination Verification Gates",
       "status": "planned",
-      "branch_name": "feat/milestone5-slice-5-8-claim-execution-verification",
+      "branch_name": "feat/milestone5-slice-5-9-claim-execution-verification",
       "pr_ref": null,
       "objective": "Verify candidate model claims against concrete workspace execution evidence, file-system artifacts, symbol existence, and command exit receipts to catch fabricated paths, unverified test claims, and hallucinations ahead of Ledger commit.",
       "deliverables": [
@@ -328,7 +373,7 @@
         "Adversarial review and crawling-audit escalation workflows surfacing unresolved claim-vs.-execution discrepancies for Council arbitration or gate-ratchet promotion."
       ],
       "dependencies": [
-        "5.6"
+        "5.7"
       ],
       "exit_criteria": [
         "Deterministic claim-vs.-execution checks block fabricated file paths, nonexistent symbols, and unverified test claims at zero token cost ahead of commit.",

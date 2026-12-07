@@ -479,7 +479,7 @@ class TestSkillsRemovalAndDocumentationAlignment(unittest.TestCase):
         self.assertNotIn("skills/init-microstep.md", agents_text)
 
     def test_roadmap_catalog_gates_and_boundary_checks_pass_for_slice_5_6(self) -> None:
-        """Roadmap records 5.5 completed (#61), 5.6 in_progress, and planned 5.7/5.8 slices."""
+        """Roadmap records 5.5/5.6 completed, 5.7 in_progress, and planned 5.8/5.9 slices."""
         roadmap = json.loads(Path("catalogs/roadmap.json").read_text(encoding="utf-8"))
         schema = load_schema(Path("catalogs/schemas/roadmap.json"))
         self.assertEqual(validate_payload(roadmap, schema), [])
@@ -487,13 +487,16 @@ class TestSkillsRemovalAndDocumentationAlignment(unittest.TestCase):
         by_id = {entry["slice_id"]: entry for entry in roadmap["slices"]}
         self.assertEqual(by_id["5.5"]["status"], "completed")
         self.assertEqual(by_id["5.5"]["pr_ref"], "#61")
-        self.assertEqual(by_id["5.6"]["status"], "in_progress")
-        self.assertEqual(by_id["5.7"]["status"], "planned")
-        self.assertIn("Onboarding", by_id["5.7"]["title"])
-        self.assertIn("Labeling", by_id["5.7"]["title"])
+        self.assertEqual(by_id["5.6"]["status"], "completed")
+        self.assertEqual(by_id["5.6"]["pr_ref"], "#62")
+        self.assertEqual(by_id["5.7"]["status"], "in_progress")
+        self.assertIn("ADR", by_id["5.7"]["title"])
         self.assertEqual(by_id["5.8"]["status"], "planned")
-        self.assertIn("Claim-vs.-Execution", by_id["5.8"]["title"])
-        self.assertIn("Hallucination", by_id["5.8"]["title"])
+        self.assertIn("Onboarding", by_id["5.8"]["title"])
+        self.assertIn("Labeling", by_id["5.8"]["title"])
+        self.assertEqual(by_id["5.9"]["status"], "planned")
+        self.assertIn("Claim-vs.-Execution", by_id["5.9"]["title"])
+        self.assertIn("Hallucination", by_id["5.9"]["title"])
 
         self.assertFalse(check_catalog_integrity())
         self.assertEqual(model_activation_check(Path(".")), [])

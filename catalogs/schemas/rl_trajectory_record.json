@@ -168,6 +168,11 @@
       "minLength": 1,
       "description": "Provisional format_id from catalogs/input_formats.json selected for projecting this step."
     },
+    "loop_topology_id": {
+      "type": ["string", "null"],
+      "minLength": 1,
+      "description": "Provisional topology_id from catalogs/loop_topologies.json selected for executing this step."
+    },
     "roadblock_persistence_mode": {
       "type": ["string", "null"],
       "enum": [

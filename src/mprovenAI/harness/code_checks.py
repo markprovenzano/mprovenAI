@@ -17,6 +17,8 @@ from collections.abc import Callable, Collection, Mapping, Sequence
 from pathlib import Path
 from typing import Any
 
+from mprovenAI.harness.validate import load_schema, validate_payload
+
 SECRET_PATTERNS: tuple[tuple[str, str], ...] = (
     ("aws_access_key", r"\bAKIA[0-9A-Z]{16}\b"),
     ("github_pat", r"\bgh[pousr]_[A-Za-z0-9]{36}\b"),
@@ -512,21 +514,100 @@ def load_adrs_catalog(
     return entries, errors
 
 
-def _validate_single_adr_catalog_entry(
-    entry: Mapping[str, Any],
+def _extract_catalog_option_ids(
+    entries: Sequence[Any],
+    id_field: str,
+) -> set[str]:
+    """Collect non-blank option identifiers from a catalog entry sequence."""
+    ids: set[str] = set()
+    for item in entries:
+        if isinstance(item, Mapping):
+            raw_id = item.get(id_field)
+            if isinstance(raw_id, str) and raw_id.strip():
+                ids.add(raw_id.strip())
+    return ids
+
+
+def _validate_binding_option_ids(
+    adr_id: str,
+    topic_id: str,
+    binding: Mapping[str, Any],
+    catalog_data: Mapping[str, Any],
+) -> list[str]:
+    """Verify default_option_id and selectable_option_ids exist inside ``catalog_data``."""
+    collection_key = str(binding.get("collection_key", "")).strip()
+    id_field = str(binding.get("option_id_field", "")).strip()
+    entries = catalog_data.get(collection_key)
+    if not isinstance(entries, list):
+        return [f"adr {adr_id} ({topic_id}): missing array {collection_key!r} in catalog"]
+
+    actual_ids = _extract_catalog_option_ids(entries, id_field)
+    errors: list[str] = []
+    raw_selectable = binding.get("selectable_option_ids")
+    selectable = (
+        [str(item).strip() for item in raw_selectable if isinstance(item, str) and item.strip()]
+        if isinstance(raw_selectable, list)
+        else []
+    )
+    if not selectable:
+        errors.append(f"adr {adr_id} ({topic_id}): selectable_option_ids must be non-empty")
+    for opt_id in selectable:
+        if opt_id not in actual_ids:
+            errors.append(f"adr {adr_id} ({topic_id}): option {opt_id!r} absent from catalog")
+    default_id = str(binding.get("default_option_id", "")).strip()
+    if not default_id or default_id not in actual_ids:
+        errors.append(f"adr {adr_id} ({topic_id}): default_option_id {default_id!r} absent")
+    elif selectable and default_id not in selectable:
+        errors.append(
+            f"adr {adr_id} ({topic_id}): default_option_id {default_id!r} outside selectable set"
+        )
+    return errors
+
+
+def _validate_adr_option_binding(
+    adr_id: str,
+    binding: Mapping[str, Any],
+    adr_text: str,
     base_dir: Path,
 ) -> list[str]:
-    """Validate file existence, status alignment, and deferred revisit metadata for one ADR."""
-    adr_id = str(entry.get("adr_id", "unknown"))
-    file_ref = str(entry.get("file_path", "")).strip()
-    if not file_ref:
-        return [f"adr {adr_id}: missing file_path"]
-    adr_path = base_dir / file_ref
-    if not adr_path.is_file():
-        return [f"adr {adr_id}: file missing on disk ({file_ref})"]
+    """Validate one catalog-backed ADR option binding against its disk catalog and schema."""
+    topic_id = str(binding.get("topic_id", "unknown")).strip() or "unknown"
+    catalog_ref = str(binding.get("catalog_path", "")).strip()
+    schema_ref = str(binding.get("schema_path", "")).strip()
+    if not catalog_ref or not schema_ref:
+        return [f"adr {adr_id} ({topic_id}): catalog_path and schema_path are required"]
+
+    catalog_path = base_dir / catalog_ref
+    schema_path = base_dir / schema_ref
+    data, read_err = _read_catalog_json(catalog_path)
+    if read_err is not None or data is None:
+        return [f"adr {adr_id} ({topic_id}): {read_err}"]
+    if not schema_path.is_file():
+        return [f"adr {adr_id} ({topic_id}): schema file missing ({schema_ref})"]
 
     errors: list[str] = []
-    disk_status = extract_adr_status(adr_path)
+    try:
+        schema = load_schema(schema_path)
+    except (OSError, ValueError, json.JSONDecodeError) as exc:
+        return [f"adr {adr_id} ({topic_id}): invalid schema ({schema_ref}): {exc}"]
+    schema_errs = validate_payload(data, schema)
+    if schema_errs:
+        errors.append(f"adr {adr_id} ({topic_id}): schema validation failed ({schema_errs})")
+    errors.extend(_validate_binding_option_ids(adr_id, topic_id, binding, data))
+    if catalog_ref not in adr_text:
+        errors.append(f"adr {adr_id} ({topic_id}): markdown doc omits reference to {catalog_ref}")
+    return errors
+
+
+def _validate_adr_disposition_rules(
+    adr_id: str,
+    entry: Mapping[str, Any],
+    *,
+    disk_status: str | None,
+    file_ref: str,
+) -> list[str]:
+    """Validate status-to-disposition alignment and deferred ADR rationale/triggers."""
+    errors: list[str] = []
     doc_status = str(entry.get("document_status", "")).strip().lower()
     if disk_status != doc_status:
         errors.append(
@@ -545,6 +626,110 @@ def _validate_single_adr_catalog_entry(
         if not isinstance(triggers, list) or not triggers:
             errors.append(f"adr {adr_id}: deferred ADR requires at least one revisit trigger")
     return errors
+
+
+def _validate_adr_option_bindings(
+    adr_id: str,
+    entry: Mapping[str, Any],
+    adr_text: str,
+    base_dir: Path,
+) -> list[str]:
+    """Validate catalog-backed ADR ``option_catalogs`` bindings against disk catalogs."""
+    disposition = str(entry.get("review_disposition", "")).strip().lower()
+    raw_bindings = entry.get("option_catalogs")
+    if disposition == "catalog_backed" and (not isinstance(raw_bindings, list) or not raw_bindings):
+        return [f"adr {adr_id}: catalog_backed ADR requires non-empty option_catalogs"]
+    if not isinstance(raw_bindings, list):
+        return []
+    errors: list[str] = []
+    for binding in raw_bindings:
+        if isinstance(binding, Mapping):
+            errors.extend(_validate_adr_option_binding(adr_id, binding, adr_text, base_dir))
+    return errors
+
+
+def _validate_single_adr_catalog_entry(
+    entry: Mapping[str, Any],
+    base_dir: Path,
+) -> list[str]:
+    """Validate file existence, status alignment, and catalog-backed or deferred metadata."""
+    adr_id = str(entry.get("adr_id", "unknown"))
+    file_ref = str(entry.get("file_path", "")).strip()
+    if not file_ref:
+        return [f"adr {adr_id}: missing file_path"]
+    adr_path = base_dir / file_ref
+    if not adr_path.is_file():
+        return [f"adr {adr_id}: file missing on disk ({file_ref})"]
+
+    adr_text = adr_path.read_text(encoding="utf-8")
+    disk_status = extract_adr_status(adr_path)
+    errors = _validate_adr_disposition_rules(
+        adr_id,
+        entry,
+        disk_status=disk_status,
+        file_ref=file_ref,
+    )
+    errors.extend(_validate_adr_option_bindings(adr_id, entry, adr_text, base_dir))
+    return errors
+
+
+def _find_adr_topic_binding(
+    entries: Sequence[Mapping[str, Any]],
+    adr_id: str,
+    topic_id: str,
+) -> tuple[Mapping[str, Any] | None, str | None]:
+    """Locate one ``option_catalogs`` binding by ``adr_id`` and ``topic_id``."""
+    target_adr = next((e for e in entries if str(e.get("adr_id", "")).strip() == adr_id), None)
+    if target_adr is None:
+        return None, f"adr_id missing from catalog: {adr_id}"
+    bindings = target_adr.get("option_catalogs", [])
+    if not isinstance(bindings, list):
+        return None, f"adr {adr_id}: missing option_catalogs"
+    for item in bindings:
+        if isinstance(item, Mapping) and str(item.get("topic_id", "")).strip() == topic_id:
+            return item, None
+    return None, f"adr {adr_id}: topic_id missing from option_catalogs: {topic_id}"
+
+
+def resolve_adr_option(
+    adr_id: str,
+    topic_id: str,
+    *,
+    requested_option_id: str | None = None,
+    base_dir: Path = Path("."),
+    adrs_catalog_path: Path | None = None,
+) -> tuple[dict[str, Any] | None, str | None]:
+    """Dynamically resolve one selectable architectural option from an ADR-backed catalog."""
+    catalog_path = adrs_catalog_path or (base_dir / ADRS_CATALOG_PATH)
+    entries, load_errors = load_adrs_catalog(catalog_path)
+    if load_errors:
+        return None, "; ".join(load_errors)
+
+    binding, bind_err = _find_adr_topic_binding(entries, adr_id.strip(), topic_id.strip())
+    if bind_err is not None or binding is None:
+        return None, bind_err
+
+    selectable = [
+        str(item).strip()
+        for item in binding.get("selectable_option_ids", [])
+        if isinstance(item, str) and item.strip()
+    ]
+    option_id = (
+        requested_option_id.strip()
+        if isinstance(requested_option_id, str) and requested_option_id.strip()
+        else str(binding.get("default_option_id", "")).strip()
+    )
+    if option_id not in selectable:
+        return None, f"adr {adr_id} ({topic_id}): option {option_id!r} outside {selectable}"
+
+    target_data, read_err = _read_catalog_json(base_dir / str(binding["catalog_path"]))
+    if read_err is not None or target_data is None:
+        return None, read_err
+    id_field = str(binding["option_id_field"])
+    for item in target_data.get(str(binding["collection_key"]), []):
+        if isinstance(item, Mapping) and str(item.get(id_field, "")).strip() == option_id:
+            return dict(item), None
+    return None, f"adr {adr_id} ({topic_id}): option {option_id!r} absent from backing catalog"
 
 
 def validate_adrs_catalog_sync(
@@ -666,7 +851,7 @@ def evaluate_adr_revisit_triggers(
     due: list[dict[str, Any]] = []
     for entry in entries:
         disposition = str(entry.get("review_disposition", "")).strip().lower()
-        if disposition not in {"deferred", "pending_review"}:
+        if disposition not in {"catalog_backed", "deferred", "pending_review"}:
             continue
         matched = _matched_triggers_for_adr(
             entry,

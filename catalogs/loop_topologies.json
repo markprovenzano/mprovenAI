@@ -1,0 +1,255 @@
+{
+  "loop_topologies": [
+    {
+      "topology_id": "deterministic_six_step",
+      "label": "Deterministic 6-Step Microstep Loop",
+      "adr_ref": "0001",
+      "execution_stages": [
+        "load_state",
+        "project_context",
+        "pre_call_gates",
+        "invoke_handler",
+        "post_call_gates",
+        "commit_state"
+      ],
+      "control_plane_mode": "deterministic_code",
+      "commits_state": true,
+      "adaptive_defaults": {
+        "allow_stage_expansion": true,
+        "allow_stage_contraction": true,
+        "allow_iteration_scaling": true,
+        "optional_stages": [
+          "adversarial_review",
+          "gate_ratchet_review",
+          "human_approval_gate",
+          "emit_telemetry"
+        ],
+        "contractible_stages": [
+          "commit_state",
+          "adversarial_review",
+          "gate_ratchet_review",
+          "emit_telemetry"
+        ]
+      },
+      "recommended_for_complexities": [
+        "minimal",
+        "standard"
+      ],
+      "rl_prior_weight": 0.7,
+      "schema_maturity": "provisional",
+      "status": "active",
+      "description": "Classic synchronous 6-step deterministic loop loading disk Ledger state, projecting context, gating pre/post call, and committing atomically."
+    },
+    {
+      "topology_id": "read_only_five_step_review",
+      "label": "Read-Only 5-Step Review Loop",
+      "adr_ref": "0001",
+      "execution_stages": [
+        "load_state",
+        "project_context",
+        "pre_call_gates",
+        "invoke_handler",
+        "post_call_gates"
+      ],
+      "control_plane_mode": "deterministic_code",
+      "commits_state": false,
+      "adaptive_defaults": {
+        "allow_stage_expansion": true,
+        "allow_stage_contraction": true,
+        "allow_iteration_scaling": true,
+        "optional_stages": [
+          "adversarial_review",
+          "gate_ratchet_review",
+          "emit_telemetry"
+        ],
+        "contractible_stages": [
+          "adversarial_review",
+          "gate_ratchet_review",
+          "emit_telemetry"
+        ]
+      },
+      "recommended_for_complexities": [
+        "minimal",
+        "standard"
+      ],
+      "rl_prior_weight": 0.6,
+      "schema_maturity": "provisional",
+      "status": "active",
+      "description": "Lean 5-step read-only verification loop validating projected context and candidate deltas while keeping disk Ledger files untouched."
+    },
+    {
+      "topology_id": "telemetry_seven_step",
+      "label": "Telemetry-Instrumented 7-Step Loop",
+      "adr_ref": "0002",
+      "execution_stages": [
+        "load_state",
+        "project_context",
+        "pre_call_gates",
+        "invoke_handler",
+        "post_call_gates",
+        "commit_state",
+        "emit_telemetry"
+      ],
+      "control_plane_mode": "deterministic_code",
+      "commits_state": true,
+      "adaptive_defaults": {
+        "allow_stage_expansion": true,
+        "allow_stage_contraction": true,
+        "allow_iteration_scaling": true,
+        "optional_stages": [
+          "adversarial_review",
+          "gate_ratchet_review",
+          "human_approval_gate"
+        ],
+        "contractible_stages": [
+          "commit_state",
+          "emit_telemetry"
+        ]
+      },
+      "recommended_for_complexities": [
+        "standard",
+        "high_stakes"
+      ],
+      "rl_prior_weight": 0.65,
+      "schema_maturity": "provisional",
+      "status": "active",
+      "description": "Seven-step execution loop pairing atomic disk Ledger commits with explicit RL trajectory telemetry emission for comparative policy evaluation."
+    },
+    {
+      "topology_id": "human_gated_seven_step",
+      "label": "Human-Approved 7-Step Commit Loop",
+      "adr_ref": "0002",
+      "execution_stages": [
+        "load_state",
+        "project_context",
+        "pre_call_gates",
+        "invoke_handler",
+        "post_call_gates",
+        "human_approval_gate",
+        "commit_state"
+      ],
+      "control_plane_mode": "deterministic_code",
+      "commits_state": true,
+      "adaptive_defaults": {
+        "allow_stage_expansion": true,
+        "allow_stage_contraction": false,
+        "allow_iteration_scaling": false,
+        "optional_stages": [
+          "adversarial_review",
+          "gate_ratchet_review",
+          "emit_telemetry"
+        ],
+        "contractible_stages": []
+      },
+      "recommended_for_complexities": [
+        "high_stakes"
+      ],
+      "rl_prior_weight": 0.6,
+      "schema_maturity": "provisional",
+      "status": "active",
+      "description": "Seven-step isolated loop requiring explicit human confirmation ahead of every atomic disk Ledger commit."
+    },
+    {
+      "topology_id": "adversarial_eight_step",
+      "label": "Adversarial 8-Step Disagreeable Loop",
+      "adr_ref": "0002",
+      "execution_stages": [
+        "load_state",
+        "project_context",
+        "pre_call_gates",
+        "invoke_handler",
+        "adversarial_review",
+        "post_call_gates",
+        "commit_state",
+        "emit_telemetry"
+      ],
+      "control_plane_mode": "hybrid_router_guided",
+      "commits_state": true,
+      "adaptive_defaults": {
+        "allow_stage_expansion": true,
+        "allow_stage_contraction": false,
+        "allow_iteration_scaling": true,
+        "optional_stages": [
+          "gate_ratchet_review",
+          "human_approval_gate"
+        ],
+        "contractible_stages": []
+      },
+      "recommended_for_complexities": [
+        "high_stakes"
+      ],
+      "rl_prior_weight": 0.55,
+      "schema_maturity": "provisional",
+      "status": "active",
+      "description": "Eight-step loop embedding disagreeable-harness adversarial challenge ahead of post-call validation, atomic commit, and RL telemetry."
+    },
+    {
+      "topology_id": "crawling_audit_seven_step",
+      "label": "Crawling Audit 7-Step Read-Only Loop",
+      "adr_ref": "0002",
+      "execution_stages": [
+        "load_state",
+        "project_context",
+        "pre_call_gates",
+        "invoke_handler",
+        "adversarial_review",
+        "post_call_gates",
+        "emit_telemetry"
+      ],
+      "control_plane_mode": "deterministic_code",
+      "commits_state": false,
+      "adaptive_defaults": {
+        "allow_stage_expansion": true,
+        "allow_stage_contraction": true,
+        "allow_iteration_scaling": true,
+        "optional_stages": [
+          "gate_ratchet_review"
+        ],
+        "contractible_stages": [
+          "adversarial_review",
+          "emit_telemetry"
+        ]
+      },
+      "recommended_for_complexities": [
+        "standard",
+        "high_stakes"
+      ],
+      "rl_prior_weight": 0.5,
+      "schema_maturity": "provisional",
+      "status": "active",
+      "description": "Read-only 7-step audit loop combining adversarial inspection with telemetry capture to surface catalog, gate, and Ledger drift."
+    },
+    {
+      "topology_id": "council_nine_step_arbitration",
+      "label": "Council 9-Step Arbitration Loop",
+      "adr_ref": "0002",
+      "execution_stages": [
+        "load_state",
+        "project_context",
+        "pre_call_gates",
+        "invoke_handler",
+        "adversarial_review",
+        "post_call_gates",
+        "gate_ratchet_review",
+        "human_approval_gate",
+        "emit_telemetry"
+      ],
+      "control_plane_mode": "council_reduced",
+      "commits_state": false,
+      "adaptive_defaults": {
+        "allow_stage_expansion": false,
+        "allow_stage_contraction": false,
+        "allow_iteration_scaling": false,
+        "optional_stages": [],
+        "contractible_stages": []
+      },
+      "recommended_for_complexities": [
+        "high_stakes"
+      ],
+      "rl_prior_weight": 0.45,
+      "schema_maturity": "provisional",
+      "status": "planned",
+      "description": "Full 9-step high-stakes arbitration loop uniting adversarial review, gate-ratchet evaluation, human sign-off, and telemetry emission."
+    }
+  ]
+}
