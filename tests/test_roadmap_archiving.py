@@ -79,6 +79,7 @@ class TestRoadmapArchivingGate(unittest.TestCase):
                 {"entry_id": "5.8.2", "pr_ref": "#66"},
                 {"entry_id": "5.8.3", "pr_ref": "#67"},
                 {"entry_id": "5.8.4", "pr_ref": "#68"},
+                {"entry_id": "5.8.5", "pr_ref": "#69"},
             ],
         )
 
@@ -88,7 +89,7 @@ class TestRoadmapArchivingGate(unittest.TestCase):
         self.assertEqual(load_errors, [])
         self.assertEqual(
             [item["slice_id"] for item in active],
-            ["5.8.5", "5.9", "5.10"],
+            ["5.8.6", "5.9", "5.10"],
         )
         self.assertEqual(
             [item["slice_id"] for item in completed],
@@ -105,6 +106,7 @@ class TestRoadmapArchivingGate(unittest.TestCase):
                 "5.8.2",
                 "5.8.3",
                 "5.8.4",
+                "5.8.5",
             ],
         )
 

@@ -17,59 +17,55 @@
   },
   "slices": [
     {
-      "slice_id": "5.8.5",
+      "slice_id": "5.8.6",
       "milestone": 5,
-      "title": "End-User Setup Walkthrough, Ollama Readiness Prompting, and Multi-Backend Secret Resolvers",
+      "title": "Resilient Catalog-Driven Endpoint Probing and Live Ollama Smoke Hardening",
       "status": "in_progress",
-      "branch_name": "feat/milestone5-walkthrough-ollama-and-secrets",
+      "branch_name": "feat/milestone5-slice-5-8-6-resilient-endpoint-probing",
       "pr_ref": null,
-      "objective": "Deliver a clear non-technical setup walkthrough and onboarding helpers that explicitly check or prompt on Ollama availability while offering local vs. cloud fallback paths cleanly, backed by catalog-driven secret backend selection highlighting Bitwarden (preferred) alongside OS keyring and ephemeral env fast paths strictly under adapters/.",
+      "objective": "Make HTTP endpoint reachability probing and request path joining resilient and declaratively configurable across catalogs/models.json and adapters/ so local Ollama endpoints (such as http://localhost:11434 and http://localhost:11434/v1) and OpenAI-compatible or cloud endpoints succeed cleanly across 404/405 subpath fallbacks while preserving real error reporting for offline, unauthorized, or persistently missing endpoints.",
       "deliverables": [
-        "Archived Slice 5.8.4 (#68, c60c1211c0b9b7c38097e12b7e6d5fcb660abe98) in catalogs/roadmap_completed.json with updated roadmap_archiving_gate provenance.",
-        "Declarative backend preference ranking and onboarding tiers in catalogs/secrets.json and catalogs/schemas/secrets.json highlighting Bitwarden as preferred alongside OS keyring and local_env fast paths, plus aligned onboarding presets in catalogs/onboarding_presets.json.",
-        "Isolated BitwardenSecretResolver, OsKeyringSecretResolver, catalog-driven default registry builder, and Ollama-readiness prompting plus non-technical setup walkthrough helpers under adapters/ keeping raw credentials strictly behind SecretValue and secret:// URIs.",
-        "Clear non-technical end-user setup walkthrough in docs/architecture.md and HANDOFF.md covering explicit Ollama readiness checks, local vs. cloud/fallback paths, and Bitwarden / OS keyring / local_env setup.",
-        "Unit tests verifying Ollama-not-assumed prompting and fallback guidance, secret:// resolution and redaction across Bitwarden, OS keyring, and local_env backends, and live/mocked adapter execution."
+        "Archived Slice 5.8.5 (#69, 86d40cef970048b52038b383e3a9b17991b21c7f) in catalogs/roadmap_completed.json with updated roadmap_archiving_gate provenance.",
+        "Declarative health_paths field in catalogs/schemas/models.json, catalogs/models.json, and catalogs/onboarding_presets.json plus normalized /v1/chat/completions local slot paths.",
+        "Catalog- and adapter-configurable multi-path reachability probing (resolve_probe_paths, DEFAULT_HEALTH_PATHS, PROBE_FALLBACK_STATUS_CODES, and overlapping-segment URL joining) in adapters/transport.py and adapters/onboarding.py falling back across 404/405 subpaths while halting immediately on 401/403, 5xx, and connection failures.",
+        "Hardened opt-in live smoke test and unit test suite in tests/test_live_execution_and_delegation.py and tests/test_walkthrough_ollama_and_secrets.py covering bare/v1 Ollama URLs, 404/405 subpath fallbacks, custom adapter defaults, and persistent failure guidance."
       ],
-      "dependencies": ["5.8.4"],
+      "dependencies": ["5.8.5"],
       "exit_criteria": [
-        "Setup walkthrough and onboarding helpers explicitly check or prompt on Ollama availability and surface local, alternate-local, and cloud fallback paths cleanly without assuming Ollama is running.",
-        "Secret backend selection remains catalog-driven in catalogs/secrets.json with Bitwarden preferred alongside OS keyring and local_env fast paths resolved strictly behind adapters/ and SecretValue.",
+        "Probing local Ollama slots configured with either http://localhost:11434 or http://localhost:11434/v1 succeeds via catalog health_paths (/v1/models, /api/tags, /models, /) and resolves /v1/chat/completions cleanly.",
+        "Offline, timeout, 401/403 authentication, 5xx server, and all-404 probe failures surface redacted actionable guidance with attempted URLs.",
         "All local .venv pre-commit hooks, deterministic gates, module_boundary_check, projection purity, and >= 80% coverage checks pass."
       ],
       "catalog_impacts": [
-        "catalogs/secrets.json",
-        "catalogs/schemas/secrets.json",
-        "catalogs/onboarding_presets.json",
         "catalogs/models.json",
-        "catalogs/adrs.json",
+        "catalogs/schemas/models.json",
+        "catalogs/onboarding_presets.json",
         "catalogs/gates.json",
         "catalogs/roadmap.json",
         "catalogs/roadmap_completed.json"
       ],
       "adaptation_hooks": [
-        "Reorder or expand secret backends (such as activating openbao or infisical) purely through preference_rank and recommended_tier in catalogs/secrets.json.",
-        "Extend local runtime readiness probing to new local inference servers purely by adding entries in catalogs/models.json."
+        "Customize ordered health_paths per inference server purely in catalogs/models.json or via adapter default_health_paths with zero core Python changes.",
+        "Extend live smoke coverage to additional local or cloud model slots purely via catalog entries and environment overrides."
       ],
       "adr_required": false,
       "live_models_active": true,
       "target_model_slots": [
-        "local_cpu_fast",
         "local_gpu_default",
-        "local_openai_compatible_workstation",
-        "cloud_fast_routine_routed",
-        "cloud_reasoning_high_stakes"
+        "local_cpu_fast",
+        "local_vllm_high_throughput",
+        "local_openai_compatible_workstation"
       ],
       "priority_signals": {
-        "compounding_leverage": 0.92,
-        "unblocks_count": 0.88,
-        "risk_reduction": 0.9,
+        "compounding_leverage": 0.9,
+        "unblocks_count": 0.85,
+        "risk_reduction": 0.92,
         "readiness": 1.0,
-        "effort_inverse": 0.85,
+        "effort_inverse": 0.9,
         "priority_tier": "immediate",
-        "rationale": "In-progress slice removing local setup friction for non-technical users through explicit Ollama readiness prompting and ready-to-use Bitwarden, OS keyring, and env secret resolvers."
+        "rationale": "In-progress hardening slice resolving live Ollama smoke-test HTTP 404 probe failures declaratively through catalog health_paths and resilient subpath fallback."
       },
-      "notes": "In progress on feat/milestone5-walkthrough-ollama-and-secrets."
+      "notes": "In progress on feat/milestone5-slice-5-8-6-resilient-endpoint-probing."
     },
     {
       "slice_id": "5.9",

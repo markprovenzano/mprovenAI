@@ -14,6 +14,7 @@ from unittest.mock import patch
 from urllib import error as urllib_error
 
 from adapters import (
+    DEFAULT_HEALTH_PATHS,
     REDACTED_SECRET_PLACEHOLDER,
     AdapterTransportError,
     EnvSecretResolver,
@@ -22,7 +23,9 @@ from adapters import (
     SecretResolverRegistry,
     SecretValue,
     build_live_execution_handler,
+    build_model_request_from_catalog,
     build_routed_step_handler,
+    resolve_probe_paths,
     urllib_http_get_probe,
     validate_model_onboarding_bundle,
     verify_guided_model_onboarding,
@@ -228,6 +231,222 @@ class TestLocalAndCloudOnboardingReadiness(unittest.TestCase):
         with patch("adapters.transport.urllib_request.urlopen", side_effect=http_err):
             err_resp = urllib_http_get_probe("https://api.example.internal/v1/models", {}, 3)
             self.assertEqual(err_resp.status_code, 401)
+
+    def test_ollama_base_url_and_404_subpath_fallback_preserve_real_error_reporting(self) -> None:  # noqa: PLR0915
+        """Ollama bare/v1 URLs and 404/405 subpath fallbacks succeed while real failures surface."""
+        models_catalog = json.loads(Path("catalogs/models.json").read_text(encoding="utf-8"))
+        secrets_catalog = json.loads(Path("catalogs/secrets.json").read_text(encoding="utf-8"))
+        by_id = {entry["model_id"]: entry for entry in models_catalog["models"]}
+        ollama_slot = by_id["local_gpu_default"]
+
+        # 1. Bare http://localhost:11434 hits /v1/models and builds /v1/chat/completions cleanly.
+        seen_urls: list[str] = []
+
+        def ollama_v1_models_probe(
+            url: str, _headers: Mapping[str, str], _timeout: int
+        ) -> HttpTransportResponse:
+            seen_urls.append(url)
+            if url == "http://localhost:11434/v1/models":
+                return HttpTransportResponse(
+                    status_code=200,
+                    body=json.dumps({"data": [{"id": "qwen3:32b"}]}),
+                    headers={},
+                    latency_ms=6,
+                )
+            return HttpTransportResponse(status_code=404, body="404 page not found", headers={})
+
+        bare_report = verify_guided_model_onboarding(
+            ollama_slot,
+            models_catalog=models_catalog,
+            secrets_catalog=secrets_catalog,
+            endpoint_url_override="http://localhost:11434",
+            upstream_model_override="qwen3:32b",
+            probe_endpoint=True,
+            probe_transport=ollama_v1_models_probe,
+        )
+        self.assertTrue(bare_report["ready"], bare_report["guidance"])
+        assert bare_report["endpoint_probe"] is not None
+        self.assertEqual(bare_report["endpoint_probe"]["url"], "http://localhost:11434/v1/models")
+        self.assertEqual(bare_report["endpoint_probe"]["discovered_models"], ["qwen3:32b"])
+        self.assertFalse(bare_report["endpoint_probe"]["fallback_used"])
+        self.assertEqual(seen_urls, ["http://localhost:11434/v1/models"])
+
+        # Bare http://localhost:11434 and .../v1 both resolve /v1/chat/completions cleanly.
+        adapter = GenericCatalogModelAdapter.for_catalog_models(models_catalog)
+        for endpoint_variant in ("http://localhost:11434", "http://localhost:11434/v1"):
+            req = build_model_request_from_catalog(
+                ollama_slot,
+                {"phase": "INIT"},
+                endpoint_url_override=endpoint_variant,
+                upstream_model_override="qwen3:32b",
+            )
+            self.assertEqual(
+                adapter.build_request_url(req),
+                "http://localhost:11434/v1/chat/completions",
+            )
+
+        # 2. 404 on /v1/models falls back cleanly to /api/tags and discovers models.
+        tags_calls: list[str] = []
+
+        def ollama_tags_only_probe(
+            url: str, _headers: Mapping[str, str], _timeout: int
+        ) -> HttpTransportResponse:
+            tags_calls.append(url)
+            if url == "http://localhost:11434/api/tags":
+                return HttpTransportResponse(
+                    status_code=200,
+                    body=json.dumps({"models": [{"name": "qwen3:32b"}]}),
+                    headers={},
+                    latency_ms=9,
+                )
+            return HttpTransportResponse(status_code=404, body="404 page not found", headers={})
+
+        tags_report = verify_guided_model_onboarding(
+            ollama_slot,
+            models_catalog=models_catalog,
+            secrets_catalog=secrets_catalog,
+            endpoint_url_override="http://localhost:11434",
+            probe_endpoint=True,
+            probe_transport=ollama_tags_only_probe,
+        )
+        self.assertTrue(tags_report["ready"], tags_report["guidance"])
+        assert tags_report["endpoint_probe"] is not None
+        self.assertEqual(tags_report["endpoint_probe"]["url"], "http://localhost:11434/api/tags")
+        self.assertEqual(tags_report["endpoint_probe"]["discovered_models"], ["qwen3:32b"])
+        self.assertTrue(tags_report["endpoint_probe"]["fallback_used"])
+        self.assertEqual(
+            tags_calls,
+            ["http://localhost:11434/v1/models", "http://localhost:11434/api/tags"],
+        )
+
+        # 3. 404 on /v1/models and /api/tags falls back to root liveness '/' ("Ollama is running").
+        root_report = verify_guided_model_onboarding(
+            ollama_slot,
+            models_catalog=models_catalog,
+            secrets_catalog=secrets_catalog,
+            endpoint_url_override="http://localhost:11434/v1",
+            probe_endpoint=True,
+            probe_transport=lambda url, _h, _t: (
+                HttpTransportResponse(status_code=200, body="Ollama is running", headers={})
+                if url == "http://localhost:11434/"
+                else HttpTransportResponse(status_code=404, body="404 page not found", headers={})
+            ),
+        )
+        self.assertTrue(root_report["ready"], root_report["guidance"])
+        assert root_report["endpoint_probe"] is not None
+        self.assertEqual(root_report["endpoint_probe"]["url"], "http://localhost:11434/")
+        self.assertTrue(root_report["endpoint_probe"]["fallback_used"])
+        self.assertEqual(root_report["endpoint_probe"]["discovered_models"], [])
+
+        # 4. OpenAI-compatible 404/405 falls back to catalog /health; adapter defaults work too.
+        oai_calls: list[str] = []
+
+        def health_only_probe(
+            url: str, _headers: Mapping[str, str], _timeout: int
+        ) -> HttpTransportResponse:
+            oai_calls.append(url)
+            if url.endswith("/health"):
+                return HttpTransportResponse(status_code=200, body='{"status":"ok"}', headers={})
+            status = 405 if url.endswith("/models") else 404
+            return HttpTransportResponse(status_code=status, body="not allowed", headers={})
+
+        vllm_report = verify_guided_model_onboarding(
+            by_id["local_vllm_high_throughput"],
+            models_catalog=models_catalog,
+            secrets_catalog=secrets_catalog,
+            endpoint_url_override="http://localhost:8000",
+            probe_endpoint=True,
+            probe_transport=health_only_probe,
+        )
+        self.assertTrue(vllm_report["ready"], vllm_report["guidance"])
+        self.assertEqual(
+            oai_calls,
+            [
+                "http://localhost:8000/models",
+                "http://localhost:8000/v1/models",
+                "http://localhost:8000/health",
+            ],
+        )
+
+        # Adapter-configurable default_health_paths applies when slot omits health_paths.
+        custom_adapter = GenericCatalogModelAdapter.for_openai_compatible_family(
+            default_health_paths=("/readyz",),
+            http_probe=lambda url, _h, _t: (
+                HttpTransportResponse(status_code=200, body="ok", headers={})
+                if url == "http://localhost:9000/readyz"
+                else HttpTransportResponse(status_code=404, body="missing", headers={})
+            ),
+        )
+        self.assertEqual(
+            resolve_probe_paths({"model_id": "bare"}, default_health_paths=DEFAULT_HEALTH_PATHS),
+            DEFAULT_HEALTH_PATHS,
+        )
+        custom_probe = custom_adapter.probe_endpoint_reachability(
+            {
+                "model_id": "custom_local",
+                "adapter_type": "openai_compatible",
+                "endpoint_url": "http://localhost:9000",
+            }
+        )
+        self.assertTrue(custom_probe["reachable"])
+        self.assertEqual(custom_probe["url"], "http://localhost:9000/readyz")
+
+        # 5. Persistent 404 across all fallback paths reports actionable error and attempted URLs.
+        all_404 = verify_guided_model_onboarding(
+            ollama_slot,
+            models_catalog=models_catalog,
+            secrets_catalog=secrets_catalog,
+            endpoint_url_override="http://localhost:11434",
+            probe_endpoint=True,
+            probe_transport=lambda _u, _h, _t: HttpTransportResponse(
+                status_code=404, body="404 page not found", headers={}
+            ),
+        )
+        self.assertFalse(all_404["ready"])
+        assert all_404["endpoint_probe"] is not None
+        self.assertEqual(all_404["endpoint_probe"]["status_code"], 404)
+        self.assertEqual(
+            all_404["endpoint_probe"]["attempted_urls"],
+            [
+                "http://localhost:11434/v1/models",
+                "http://localhost:11434/api/tags",
+                "http://localhost:11434/models",
+                "http://localhost:11434/",
+            ],
+        )
+        self.assertIn("health_paths", all_404["guidance"])
+
+        # 6. Auth (401), server error (503), and offline errors halt on first attempt cleanly.
+        auth_calls: list[str] = []
+
+        def auth_fail_probe(url: str, _h: Mapping[str, str], _t: int) -> HttpTransportResponse:
+            auth_calls.append(url)
+            return HttpTransportResponse(status_code=401, body="unauthorized", headers={})
+
+        auth_probe = adapter.probe_endpoint_reachability(
+            ollama_slot,
+            endpoint_url_override="http://localhost:11434",
+            probe_transport=auth_fail_probe,
+        )
+        self.assertFalse(auth_probe["reachable"])
+        self.assertEqual(auth_probe["status_code"], 401)
+        self.assertEqual(len(auth_calls), 1)
+        self.assertIn("secret://", auth_probe["guidance"])
+
+        offline_calls: list[str] = []
+
+        def refuse_probe(url: str, _h: Mapping[str, str], _t: int) -> HttpTransportResponse:
+            offline_calls.append(url)
+            raise AdapterTransportError(f"connection refused at {url}")
+
+        offline_probe = adapter.probe_endpoint_reachability(
+            ollama_slot,
+            endpoint_url_override="http://localhost:11434",
+            probe_transport=refuse_probe,
+        )
+        self.assertFalse(offline_probe["reachable"])
+        self.assertIsNone(offline_probe["status_code"])
+        self.assertEqual(len(offline_calls), 1)
 
 
 class TestMultiTierDelegationRoutingAndExecution(unittest.TestCase):
@@ -566,25 +785,42 @@ class TestMultiTierDelegationRoutingAndExecution(unittest.TestCase):
         slot_id = os.environ.get("MPROVENAI_LIVE_MODEL_SLOT", "local_gpu_default").strip()
         upstream = os.environ.get("MPROVENAI_LIVE_UPSTREAM_MODEL", "").strip() or None
         endpoint = os.environ.get("MPROVENAI_LIVE_ENDPOINT_URL", "").strip() or None
+        health_path = os.environ.get("MPROVENAI_LIVE_HEALTH_PATH", "").strip() or None
         by_id = {entry["model_id"]: entry for entry in models_catalog["models"]}
         self.assertIn(slot_id, by_id)
 
+        slot_entry = by_id[slot_id]
         probe_report = verify_guided_model_onboarding(
-            by_id[slot_id],
+            slot_entry,
             models_catalog=models_catalog,
             secrets_catalog=secrets_catalog,
             endpoint_url_override=endpoint,
             upstream_model_override=upstream,
             probe_endpoint=True,
+            health_path=health_path,
         )
         self.assertTrue(probe_report["ready"], probe_report["guidance"])
+
+        discovered = (
+            probe_report["endpoint_probe"].get("discovered_models", [])
+            if isinstance(probe_report.get("endpoint_probe"), Mapping)
+            else []
+        )
+        effective_upstream = upstream or (str(discovered[0]) if discovered else None)
+        slot_tier = str(slot_entry.get("delegation_tier", "")).strip()
+        smoke_goal: dict[str, Any] = {
+            "complexity": "standard" if slot_tier == "standard_balanced" else "minimal",
+        }
+        if slot_tier:
+            smoke_goal["delegation_tier"] = slot_tier
 
         handler = build_live_execution_handler(
             models_catalog,
             secrets_catalog=secrets_catalog,
+            default_candidate_model_ids=[slot_id],
             output_schema=load_schema(STEP_DECISION_SCHEMA_PATH),
             endpoint_url_overrides={slot_id: endpoint} if endpoint else None,
-            upstream_model_overrides={slot_id: upstream} if upstream else None,
+            upstream_model_overrides={slot_id: effective_upstream} if effective_upstream else None,
         )
         with tempfile.TemporaryDirectory() as tmp_dir:
             ledger_path = Path(tmp_dir) / "live_smoke.json"
@@ -592,7 +828,7 @@ class TestMultiTierDelegationRoutingAndExecution(unittest.TestCase):
                 ledger_path=ledger_path,
                 skill_names=(),
                 handler=handler,
-                goal={"complexity": "minimal"},
+                goal=smoke_goal,
                 allow_planned_models=True,
                 require_model_slot=True,
             )

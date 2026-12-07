@@ -42,6 +42,8 @@ HTTP_OK_MIN = 200
 HTTP_OK_MAX = 299
 HTTP_UNAUTHORIZED = 401
 HTTP_FORBIDDEN = 403
+HTTP_NOT_FOUND = 404
+HTTP_METHOD_NOT_ALLOWED = 405
 HTTP_TIMEOUT = 408
 HTTP_TOO_MANY_REQUESTS = 429
 HTTP_SERVER_ERROR_MIN = 500
@@ -82,6 +84,8 @@ HttpProbeCallable = Callable[
     HttpTransportResponse,
 ]
 DEFAULT_HEALTH_PATH = "/models"
+DEFAULT_HEALTH_PATHS: tuple[str, ...] = ("/models", "/v1/models", "/api/tags", "/")
+PROBE_FALLBACK_STATUS_CODES: frozenset[int] = frozenset({HTTP_NOT_FOUND, HTTP_METHOD_NOT_ALLOWED})
 DEFAULT_PROBE_TIMEOUT_SECONDS = 5
 
 
@@ -322,16 +326,251 @@ def _extract_discovered_model_ids(raw_body: str) -> list[str]:
     return discovered
 
 
-def _build_probe_url(endpoint_url: str, health_path: str) -> str:
-    """Build a normalized reachability probe URL from ``endpoint_url`` and ``health_path``."""
+def _path_segments(path: str) -> list[str]:
+    """Split a URL path string into non-empty path segments."""
+    return [seg for seg in path.split("/") if seg]
+
+
+def _segment_overlap(base_segments: Sequence[str], path_segments: Sequence[str]) -> int:
+    """Return the longest suffix/prefix segment overlap between base and relative path."""
+    max_check = min(len(base_segments), len(path_segments))
+    for size in range(max_check, 0, -1):
+        if list(base_segments[-size:]) == list(path_segments[:size]):
+            return size
+    return 0
+
+
+def _join_endpoint_path(endpoint_url: str, path: str) -> str:
+    """Join ``endpoint_url`` with a relative ``path``, collapsing overlapping segments."""
     base = endpoint_url.strip().rstrip("/")
-    clean_path = health_path.strip()
+    clean_path = path.strip()
     if not clean_path:
         return base
+    parsed = urllib_parse.urlsplit(base)
+    origin = f"{parsed.scheme}://{parsed.netloc}"
+    if clean_path == "/":
+        return f"{origin}/"
     normalized = clean_path if clean_path.startswith("/") else f"/{clean_path}"
-    if base.endswith(normalized):
+    if parsed.path.rstrip("/").endswith(normalized):
         return base
-    return f"{base}{normalized}"
+    base_segs = _path_segments(parsed.path)
+    path_segs = _path_segments(normalized)
+    overlap = _segment_overlap(base_segs, path_segs)
+    merged = f"{origin}/{'/'.join(base_segs + path_segs[overlap:])}"
+    return f"{merged}?{parsed.query}" if parsed.query else merged
+
+
+def _append_unique(items: list[str], candidate: str) -> None:
+    """Append ``candidate`` to ``items`` while preserving order and uniqueness."""
+    if candidate not in items:
+        items.append(candidate)
+
+
+def _normalize_health_paths(raw_paths: Any) -> tuple[str, ...]:
+    """Normalize a sequence of non-blank probe paths while preserving order and uniqueness."""
+    if not isinstance(raw_paths, Sequence) or isinstance(raw_paths, str | bytes):
+        return ()
+    cleaned: list[str] = []
+    for item in raw_paths:
+        if isinstance(item, str) and item.strip():
+            _append_unique(cleaned, item.strip())
+    return tuple(cleaned)
+
+
+def resolve_probe_paths(
+    model_entry: Mapping[str, Any],
+    *,
+    health_path: str | None = None,
+    health_paths: Sequence[str] | None = None,
+    default_health_paths: Sequence[str] = DEFAULT_HEALTH_PATHS,
+) -> tuple[str, ...]:
+    """Resolve ordered HTTP GET probe paths from caller overrides, catalog metadata, or defaults."""
+    explicit_many = _normalize_health_paths(health_paths)
+    if explicit_many:
+        return explicit_many
+    if isinstance(health_path, str) and health_path.strip():
+        return (health_path.strip(),)
+    catalog_paths = _normalize_health_paths(model_entry.get("health_paths"))
+    if catalog_paths:
+        return catalog_paths
+    fallback = _normalize_health_paths(default_health_paths)
+    return fallback or (DEFAULT_HEALTH_PATH,)
+
+
+def _build_candidate_probe_urls(endpoint_url: str, candidate_paths: Sequence[str]) -> list[str]:
+    """Build ordered, deduplicated reachability probe URLs for an endpoint and path list."""
+    base = endpoint_url.strip().rstrip("/")
+    parsed = urllib_parse.urlsplit(base)
+    origin = f"{parsed.scheme}://{parsed.netloc}"
+    has_base_path = bool(parsed.path.strip("/"))
+    urls: list[str] = []
+    for raw_path in candidate_paths:
+        clean = raw_path.strip()
+        if not clean:
+            continue
+        _append_unique(urls, _join_endpoint_path(base, clean))
+        if has_base_path and clean != "/":
+            normalized = clean if clean.startswith("/") else f"/{clean}"
+            _append_unique(urls, f"{origin}{normalized}")
+    return urls or [base]
+
+
+def _build_probe_failure_guidance(
+    model_id: str,
+    *,
+    last_url: str,
+    status_code: int,
+    attempted_urls: Sequence[str],
+) -> str:
+    """Return clear, affirmative remediation guidance for a non-2xx reachability probe."""
+    if status_code in {HTTP_UNAUTHORIZED, HTTP_FORBIDDEN}:
+        return (
+            f"Model slot {model_id!r} returned HTTP {status_code} at {last_url}; "
+            "verify the configured secret:// reference and external secret backend in "
+            "catalogs/secrets.json."
+        )
+    if status_code in PROBE_FALLBACK_STATUS_CODES:
+        tried = ", ".join(attempted_urls)
+        return (
+            f"Model slot {model_id!r} returned HTTP {status_code} across probed URLs ({tried}); "
+            "confirm endpoint_url (for example http://localhost:11434/v1 or "
+            "http://localhost:11434 for Ollama) or configure slot health_paths in "
+            "catalogs/models.json."
+        )
+    return (
+        f"Model slot {model_id!r} returned HTTP {status_code} at {last_url}; "
+        "verify endpoint availability, path configuration, and external secret setup."
+    )
+
+
+def _unreachable_probe_result(
+    model_id: str,
+    probe_url: str,
+    attempted_urls: Sequence[str],
+    exc: Exception,
+) -> dict[str, Any]:
+    """Build a redacted reachability result when transport or credential lookup fails."""
+    safe_err = _redact_raw_excerpt(str(exc))
+    return {
+        "model_id": model_id,
+        "reachable": False,
+        "url": probe_url,
+        "status_code": None,
+        "latency_ms": 0,
+        "discovered_models": [],
+        "attempted_urls": list(attempted_urls),
+        "fallback_used": False,
+        "error": safe_err,
+        "guidance": (
+            f"Model slot {model_id!r} endpoint is offline or unreachable at {probe_url}. "
+            "Start the local inference server or verify endpoint_url and secret:// setup."
+        ),
+    }
+
+
+def _reachable_probe_result(
+    model_id: str,
+    probe_url: str,
+    attempted_urls: Sequence[str],
+    resp: HttpTransportResponse,
+) -> dict[str, Any]:
+    """Build a reachability result for a passing 2xx HTTP GET probe response."""
+    fallback_used = len(attempted_urls) > 1
+    suffix = " after subpath fallback." if fallback_used else "."
+    return {
+        "model_id": model_id,
+        "reachable": True,
+        "url": probe_url,
+        "status_code": resp.status_code,
+        "latency_ms": resp.latency_ms,
+        "discovered_models": _extract_discovered_model_ids(resp.body),
+        "attempted_urls": list(attempted_urls),
+        "fallback_used": fallback_used,
+        "error": None,
+        "guidance": f"Model slot {model_id!r} responded cleanly at {probe_url}{suffix}",
+    }
+
+
+def _failed_status_probe_result(
+    model_id: str,
+    probe_url: str,
+    attempted_urls: Sequence[str],
+    resp: HttpTransportResponse,
+) -> dict[str, Any]:
+    """Build a redacted reachability result when probing finishes with a non-2xx HTTP status."""
+    safe_body = _redact_raw_excerpt(resp.body)
+    tried_note = (
+        f" (attempted: {', '.join(attempted_urls)})"
+        if len(attempted_urls) > 1 and resp.status_code in PROBE_FALLBACK_STATUS_CODES
+        else ""
+    )
+    return {
+        "model_id": model_id,
+        "reachable": False,
+        "url": probe_url,
+        "status_code": resp.status_code,
+        "latency_ms": resp.latency_ms,
+        "discovered_models": [],
+        "attempted_urls": list(attempted_urls),
+        "fallback_used": False,
+        "error": f"HTTP {resp.status_code}: {safe_body}{tried_note}",
+        "guidance": _build_probe_failure_guidance(
+            model_id,
+            last_url=probe_url,
+            status_code=resp.status_code,
+            attempted_urls=attempted_urls,
+        ),
+    }
+
+
+def _run_probe_candidates(  # noqa: PLR0913
+    model_id: str,
+    candidate_urls: Sequence[str],
+    *,
+    headers: Mapping[str, str],
+    timeout_seconds: int,
+    probe_fn: HttpProbeCallable,
+) -> dict[str, Any]:
+    """Probe ordered candidate URLs, falling back on 404/405 while halting on real errors."""
+    attempted_urls: list[str] = []
+    last_resp: HttpTransportResponse | None = None
+    last_url = candidate_urls[0]
+    for probe_url in candidate_urls:
+        attempted_urls.append(probe_url)
+        last_url = probe_url
+        try:
+            resp = probe_fn(probe_url, headers, timeout_seconds)
+        except (AdapterTransportError, KeyError, PermissionError, ValueError, OSError) as exc:
+            return _unreachable_probe_result(model_id, probe_url, attempted_urls, exc)
+        last_resp = resp
+        if HTTP_OK_MIN <= resp.status_code <= HTTP_OK_MAX:
+            return _reachable_probe_result(model_id, probe_url, attempted_urls, resp)
+        if resp.status_code not in PROBE_FALLBACK_STATUS_CODES:
+            break
+    assert last_resp is not None
+    return _failed_status_probe_result(model_id, last_url, attempted_urls, last_resp)
+
+
+def _compose_onboarding_guidance(
+    model_id: str,
+    combined_issues: Sequence[str],
+    endpoint_probe: Mapping[str, Any] | None,
+) -> str:
+    """Compose clear onboarding guidance preserving actionable endpoint-probe details."""
+    if not combined_issues:
+        return f"Model slot {model_id!r} passed transport and secret onboarding checks."
+    base = (
+        f"Complete onboarding prerequisites for model slot {model_id!r}: "
+        f"{'; '.join(combined_issues)}."
+    )
+    if (
+        isinstance(endpoint_probe, Mapping)
+        and not endpoint_probe.get("reachable")
+        and isinstance(endpoint_probe.get("guidance"), str)
+        and endpoint_probe["guidance"].strip()
+    ):
+        return f"{base} {endpoint_probe['guidance'].strip()}"
+    return base
 
 
 def urllib_http_transport(
@@ -417,6 +656,7 @@ class GenericCatalogModelAdapter:
         default_auth_header: str = DEFAULT_AUTH_HEADER,
         default_auth_scheme: str = DEFAULT_AUTH_SCHEME,
         default_system_instruction: str = DEFAULT_SYSTEM_INSTRUCTION,
+        default_health_paths: Sequence[str] = DEFAULT_HEALTH_PATHS,
         http_transport: HttpTransportCallable | None = None,
         http_probe: HttpProbeCallable | None = None,
     ) -> None:
@@ -438,6 +678,9 @@ class GenericCatalogModelAdapter:
         self._default_system_instruction = (
             default_system_instruction.strip() or DEFAULT_SYSTEM_INSTRUCTION
         )
+        self._default_health_paths = _normalize_health_paths(default_health_paths) or (
+            DEFAULT_HEALTH_PATH,
+        )
         self._http_transport: HttpTransportCallable = (
             urllib_http_transport if http_transport is None else http_transport
         )
@@ -451,12 +694,14 @@ class GenericCatalogModelAdapter:
         http_transport: HttpTransportCallable | None = None,
         http_probe: HttpProbeCallable | None = None,
         default_system_instruction: str = DEFAULT_SYSTEM_INSTRUCTION,
+        default_health_paths: Sequence[str] = DEFAULT_HEALTH_PATHS,
     ) -> GenericCatalogModelAdapter:
         """Create a generic adapter accepting OpenAI-compatible, Ollama, LiteLLM, and vLLM slots."""
         return cls(
             adapter_type="openai_compatible",
             supported_adapter_types=OPENAI_COMPATIBLE_ADAPTER_TYPES,
             default_system_instruction=default_system_instruction,
+            default_health_paths=default_health_paths,
             http_transport=http_transport,
             http_probe=http_probe,
         )
@@ -469,6 +714,7 @@ class GenericCatalogModelAdapter:
         http_transport: HttpTransportCallable | None = None,
         http_probe: HttpProbeCallable | None = None,
         default_system_instruction: str = DEFAULT_SYSTEM_INSTRUCTION,
+        default_health_paths: Sequence[str] = DEFAULT_HEALTH_PATHS,
     ) -> GenericCatalogModelAdapter:
         """Build a catalog-driven adapter supporting all HTTP adapter types declared in models."""
         raw_models = (
@@ -487,6 +733,7 @@ class GenericCatalogModelAdapter:
             adapter_type="openai_compatible",
             supported_adapter_types=supported,
             default_system_instruction=default_system_instruction,
+            default_health_paths=default_health_paths,
             http_transport=http_transport,
             http_probe=http_probe,
         )
@@ -522,7 +769,8 @@ class GenericCatalogModelAdapter:
         secret_resolver: SecretResolver | None = None,
         environment: str = "local",
         endpoint_url_override: str | None = None,
-        health_path: str = DEFAULT_HEALTH_PATH,
+        health_path: str | None = None,
+        health_paths: Sequence[str] | None = None,
         timeout_seconds: int = DEFAULT_PROBE_TIMEOUT_SECONDS,
         probe_transport: HttpProbeCallable | None = None,
     ) -> dict[str, Any]:
@@ -541,6 +789,8 @@ class GenericCatalogModelAdapter:
                 "status_code": None,
                 "latency_ms": 0,
                 "discovered_models": [],
+                "attempted_urls": [],
+                "fallback_used": False,
                 "error": (
                     "valid http:// or https:// endpoint_url is required for reachability probe"
                 ),
@@ -549,50 +799,29 @@ class GenericCatalogModelAdapter:
                     "configuration or catalogs/models.json ahead of live probing."
                 ),
             }
-        probe_url = _build_probe_url(endpoint, health_path)
+        candidate_paths = resolve_probe_paths(
+            model_entry,
+            health_path=health_path,
+            health_paths=health_paths,
+            default_health_paths=self._default_health_paths,
+        )
+        candidate_urls = _build_candidate_probe_urls(endpoint, candidate_paths)
         try:
             headers = self._build_probe_headers(
                 model_entry,
                 secret_resolver=secret_resolver,
                 environment=environment,
             )
-            probe_fn = self._http_probe if probe_transport is None else probe_transport
-            resp = probe_fn(probe_url, headers, max(1, int(timeout_seconds)))
         except (AdapterTransportError, KeyError, PermissionError, ValueError, OSError) as exc:
-            safe_err = _redact_raw_excerpt(str(exc))
-            return {
-                "model_id": model_id,
-                "reachable": False,
-                "url": probe_url,
-                "status_code": None,
-                "latency_ms": 0,
-                "discovered_models": [],
-                "error": safe_err,
-                "guidance": (
-                    f"Model slot {model_id!r} endpoint is offline or unreachable at {probe_url}. "
-                    "Start the local inference server or verify endpoint_url and secret:// setup."
-                ),
-            }
-        reachable = HTTP_OK_MIN <= resp.status_code <= HTTP_OK_MAX
-        discovered = _extract_discovered_model_ids(resp.body) if reachable else []
-        err_msg = (
-            None if reachable else f"HTTP {resp.status_code}: {_redact_raw_excerpt(resp.body)}"
+            return _unreachable_probe_result(model_id, candidate_urls[0], [], exc)
+        probe_fn = self._http_probe if probe_transport is None else probe_transport
+        return _run_probe_candidates(
+            model_id,
+            candidate_urls,
+            headers=headers,
+            timeout_seconds=max(1, int(timeout_seconds)),
+            probe_fn=probe_fn,
         )
-        return {
-            "model_id": model_id,
-            "reachable": reachable,
-            "url": probe_url,
-            "status_code": resp.status_code,
-            "latency_ms": resp.latency_ms,
-            "discovered_models": discovered,
-            "error": err_msg,
-            "guidance": (
-                f"Model slot {model_id!r} responded cleanly at {probe_url}."
-                if reachable
-                else f"Model slot {model_id!r} returned HTTP {resp.status_code} at {probe_url}; "
-                "verify endpoint path and external secret configuration."
-            ),
-        }
 
     def check_slot_onboarding_readiness(  # noqa: PLR0913
         self,
@@ -605,7 +834,8 @@ class GenericCatalogModelAdapter:
         endpoint_url_override: str | None = None,
         upstream_model_override: str | None = None,
         probe_endpoint: bool = False,
-        health_path: str = DEFAULT_HEALTH_PATH,
+        health_path: str | None = None,
+        health_paths: Sequence[str] | None = None,
         probe_transport: HttpProbeCallable | None = None,
     ) -> dict[str, Any]:
         """Return structured redacted onboarding diagnostics and setup guidance for one slot."""
@@ -632,8 +862,7 @@ class GenericCatalogModelAdapter:
         )
         combined_issues = list(transport_issues)
         for err in secret_result.errors:
-            if err not in combined_issues:
-                combined_issues.append(err)
+            _append_unique(combined_issues, err)
         endpoint_probe: dict[str, Any] | None = None
         if probe_endpoint and not combined_issues:
             endpoint_probe = self.probe_endpoint_reachability(
@@ -641,18 +870,12 @@ class GenericCatalogModelAdapter:
                 secret_resolver=secret_resolver,
                 environment=environment,
                 health_path=health_path,
+                health_paths=health_paths,
                 probe_transport=probe_transport,
             )
             if not endpoint_probe["reachable"] and endpoint_probe["error"]:
                 combined_issues.append(f"endpoint probe failed: {endpoint_probe['error']}")
-        guidance = (
-            f"Model slot {model_id!r} passed transport and secret onboarding checks."
-            if not combined_issues
-            else (
-                f"Complete onboarding prerequisites for model slot {model_id!r}: "
-                f"{'; '.join(combined_issues)}."
-            )
-        )
+        guidance = _compose_onboarding_guidance(model_id, combined_issues, endpoint_probe)
         return {
             "model_id": model_id,
             "ready": not combined_issues,
@@ -738,18 +961,12 @@ class GenericCatalogModelAdapter:
             raise ValueError(
                 f"model slot {request.model_id!r} requires a valid http(s) endpoint_url"
             )
-        base = str(request.endpoint_url).strip().rstrip("/")
         api_path = (
             request.api_path.strip()
             if isinstance(request.api_path, str) and request.api_path.strip()
             else self._default_api_path
         )
-        if not api_path:
-            return base
-        normalized_path = api_path if api_path.startswith("/") else f"/{api_path}"
-        if base.endswith(normalized_path):
-            return base
-        return f"{base}{normalized_path}"
+        return _join_endpoint_path(str(request.endpoint_url), api_path)
 
     def build_request_headers(
         self,
