@@ -7,9 +7,10 @@ Resolves narrow core skills and scoped step/governance skills dynamically from
 stay available for defensive validation and orphan-file detection.
 """
 
+import fnmatch
 import json
 import re
-from collections.abc import Mapping, Sequence
+from collections.abc import Collection, Mapping, Sequence
 from pathlib import Path
 from typing import Any
 
@@ -91,6 +92,16 @@ def _validate_skill_fields(item: Mapping[str, Any], index: int) -> str | None:
     return _validate_skill_scopes(item, index, skill_id.strip())
 
 
+def _clean_optional_str(value: Any) -> str | None:
+    """Return a stripped non-empty string or None."""
+    return value.strip() if isinstance(value, str) and value.strip() else None
+
+
+def _clean_str_list(value: Any) -> list[str]:
+    """Return a list of stripped strings when ``value`` is a list."""
+    return [str(item).strip() for item in value] if isinstance(value, list) else []
+
+
 def _normalize_skill_entry(item: Any, index: int) -> tuple[dict[str, Any] | None, str | None]:
     """Validate and normalize a single raw catalog entry defensively."""
     if not isinstance(item, dict):
@@ -98,30 +109,24 @@ def _normalize_skill_entry(item: Any, index: int) -> tuple[dict[str, Any] | None
     error = _validate_skill_fields(item, index)
     if error is not None:
         return None, error
-    raw_file_path = item.get("file_path")
-    normalized_path = raw_file_path.strip() if isinstance(raw_file_path, str) else None
-    raw_reqs = item.get("context_requirements", [])
-    raw_output_contract = item.get("output_contract", [])
-    raw_output_schema = item.get("output_schema")
-    output_schema = (
-        raw_output_schema.strip()
-        if isinstance(raw_output_schema, str) and raw_output_schema.strip()
-        else None
-    )
+    raw_policy = item.get("check_selection_policy")
     return {
         "skill_id": str(item["skill_id"]).strip(),
         "description": str(item.get("description", "")).strip(),
-        "file_path": normalized_path,
+        "file_path": _clean_optional_str(item.get("file_path")),
         "is_core": bool(item["is_core"]),
         "purpose": str(item.get("purpose", "")).strip(),
-        "context_requirements": [str(req).strip() for req in raw_reqs],
-        "output_contract": [str(rule).strip() for rule in raw_output_contract],
+        "context_requirements": _clean_str_list(item.get("context_requirements")),
+        "output_contract": _clean_str_list(item.get("output_contract")),
         "exit_condition": str(item.get("exit_condition", "")).strip(),
-        "output_schema": output_schema,
-        "applies_to_harnesses": [str(h).strip() for h in item.get("applies_to_harnesses", ["all"])],
+        "output_schema": _clean_optional_str(item.get("output_schema")),
+        "applies_to_harnesses": _clean_str_list(item.get("applies_to_harnesses", ["all"])),
         "version": str(item.get("version", "")).strip(),
-        "steps": [str(step).strip() for step in item.get("steps", [])],
+        "steps": _clean_str_list(item.get("steps")),
         "status": str(item.get("status", "active")),
+        "required_tools": _clean_str_list(item.get("required_tools")),
+        "delegation_tier": _clean_optional_str(item.get("delegation_tier")),
+        "check_selection_policy": dict(raw_policy) if isinstance(raw_policy, Mapping) else None,
     }, None
 
 
@@ -368,6 +373,18 @@ def _validate_inline_output_schema(entry: Mapping[str, Any], base_dir: Path) -> 
     return None if resolved.is_file() else f"output schema missing: {output_schema}"
 
 
+def _collect_inline_text_parts(
+    entry: Mapping[str, Any],
+    purpose: str,
+    exit_condition: str,
+) -> list[str]:
+    """Flatten string fields of an inline skill entry for policy scanning."""
+    parts = [str(entry.get("description", "")), purpose, exit_condition]
+    parts.extend(_clean_str_list(entry.get("context_requirements")))
+    parts.extend(_clean_str_list(entry.get("output_contract")))
+    return parts
+
+
 def validate_inline_skill_entry(
     entry: Mapping[str, Any],
     *,
@@ -390,12 +407,15 @@ def validate_inline_skill_entry(
     schema_error = _validate_inline_output_schema(entry, base_dir)
     if schema_error is not None:
         errors.append(schema_error)
-    text_parts = [str(entry.get("description", "")), purpose, exit_condition]
-    if isinstance(reqs, list):
-        text_parts.extend(str(r) for r in reqs)
-    if isinstance(output_contract, list):
-        text_parts.extend(str(rule) for rule in output_contract)
-    errors.extend(_check_skill_policy_text(" ".join(text_parts)))
+    policy = entry.get("check_selection_policy")
+    if isinstance(policy, Mapping):
+        known_gates = _load_gate_ids_for_validation(base_dir / "catalogs" / "gates.json")
+        errors.extend(validate_check_selection_policy(policy, known_gate_ids=known_gates))
+    errors.extend(
+        _check_skill_policy_text(
+            " ".join(_collect_inline_text_parts(entry, purpose, exit_condition))
+        )
+    )
     return errors
 
 
@@ -463,3 +483,481 @@ def load_skill_summary(
     version = metadata.get("Version")
     label = f"{skill_name} (v{version})" if version else skill_name
     return f"{label}: {purpose} Exit: {exit_condition}"
+
+
+def _load_gate_ids_for_validation(gates_path: Path) -> set[str] | None:
+    """Return known gate check_id strings from ``gates_path`` when present on disk."""
+    if not gates_path.is_file():
+        return None
+    try:
+        data = json.loads(gates_path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError):
+        return None
+    raw_gates = data.get("gates") if isinstance(data, Mapping) else None
+    if not isinstance(raw_gates, list):
+        return None
+    return {
+        str(entry["check_id"]).strip()
+        for entry in raw_gates
+        if isinstance(entry, Mapping)
+        and isinstance(entry.get("check_id"), str)
+        and entry["check_id"].strip()
+    }
+
+
+def _validate_profile_check_refs(
+    profile: Mapping[str, Any],
+    profile_id: str,
+    profile_ids: set[str],
+    known_gate_ids: Collection[str] | None,
+) -> list[str]:
+    """Validate gate IDs and escalation profile references inside one verification profile."""
+    errors: list[str] = []
+    if known_gate_ids is not None:
+        for cid in profile.get("include_always_check_ids", []):
+            if str(cid).strip() not in known_gate_ids:
+                errors.append(
+                    f"check_selection_policy ({profile_id}): unknown always check_id {cid!r}"
+                )
+    for rule in profile.get("scope_rules", []):
+        if not isinstance(rule, Mapping):
+            continue
+        escalate = rule.get("escalate_to_profile")
+        if isinstance(escalate, str) and escalate.strip() not in profile_ids:
+            errors.append(
+                f"check_selection_policy ({profile_id}): unknown escalate_to_profile {escalate!r}"
+            )
+        if known_gate_ids is not None:
+            for cid in rule.get("check_ids", []):
+                if str(cid).strip() not in known_gate_ids:
+                    errors.append(
+                        f"check_selection_policy ({profile_id}): unknown rule check_id {cid!r}"
+                    )
+    return errors
+
+
+def _index_check_profiles(
+    raw_profiles: Sequence[Any],
+) -> tuple[dict[str, Mapping[str, Any]], list[str]]:
+    """Index verification profiles by unique ``profile_id``."""
+    profiles_by_id: dict[str, Mapping[str, Any]] = {}
+    errors: list[str] = []
+    for index, item in enumerate(raw_profiles):
+        if not isinstance(item, Mapping):
+            errors.append(f"check_selection_policy: profiles[{index}] expected object")
+            continue
+        pid = str(item.get("profile_id", "")).strip()
+        if not pid:
+            errors.append(f"check_selection_policy: profiles[{index}] missing profile_id")
+        elif pid in profiles_by_id:
+            errors.append(f"check_selection_policy: duplicate profile_id {pid!r}")
+        else:
+            profiles_by_id[pid] = item
+    return profiles_by_id, errors
+
+
+def validate_check_selection_policy(
+    policy: Mapping[str, Any],
+    *,
+    known_gate_ids: Collection[str] | None = None,
+) -> list[str]:
+    """Validate declarative ``check_selection_policy`` profiles, defaults, and gate references."""
+    raw_profiles = policy.get("profiles")
+    if not isinstance(raw_profiles, list) or not raw_profiles:
+        return ["check_selection_policy: profiles must be a non-empty list"]
+
+    profiles_by_id, errors = _index_check_profiles(raw_profiles)
+    profile_ids = set(profiles_by_id)
+    for field_name in ("default_profile_id", "full_profile_id"):
+        target = str(policy.get(field_name, "")).strip()
+        if not target or target not in profile_ids:
+            errors.append(f"check_selection_policy: {field_name} {target!r} absent from profiles")
+
+    harness_map = policy.get("harness_default_profiles", {})
+    if isinstance(harness_map, Mapping):
+        for h_id, p_id in harness_map.items():
+            if str(p_id).strip() not in profile_ids:
+                errors.append(
+                    f"check_selection_policy: harness_default_profiles[{h_id!r}] "
+                    f"unknown profile {p_id!r}"
+                )
+
+    for pid, profile in profiles_by_id.items():
+        errors.extend(_validate_profile_check_refs(profile, pid, profile_ids, known_gate_ids))
+    return errors
+
+
+def load_check_selection_policy(
+    catalog_path: Path = SKILLS_CATALOG_PATH,
+    *,
+    skill_id: str | None = None,
+) -> tuple[dict[str, Any] | None, str | None, list[str]]:
+    """Load the active declarative ``check_selection_policy`` from ``catalogs/skills.json``."""
+    entries, errors = load_skills_catalog_with_errors(catalog_path)
+    if errors:
+        return None, None, errors
+    requested = skill_id.strip() if isinstance(skill_id, str) and skill_id.strip() else None
+    for entry in entries:
+        if entry.get("status", "active") != "active":
+            continue
+        if requested is not None and entry["skill_id"] != requested:
+            continue
+        policy = entry.get("check_selection_policy")
+        if isinstance(policy, Mapping):
+            return dict(policy), entry["skill_id"], []
+    target_label = requested or "any active skill"
+    return None, None, [f"check_selection_policy absent on {target_label} in {catalog_path}"]
+
+
+def matches_scope_pattern(path_str: str, pattern: str) -> bool:
+    """Return True when normalized POSIX ``path_str`` matches glob ``pattern``."""
+    norm_path = path_str.strip().replace("\\", "/").lstrip("./")
+    norm_pat = pattern.strip().replace("\\", "/").lstrip("./")
+    if not norm_path or not norm_pat:
+        return False
+    if fnmatch.fnmatch(norm_path, norm_pat):
+        return True
+    if "**/" in norm_pat:
+        collapsed = norm_pat.replace("**/", "")
+        if fnmatch.fnmatch(norm_path, collapsed):
+            return True
+    return False
+
+
+def _load_active_gates_for_harness(
+    gates_catalog_path: Path,
+    harness_id: str,
+) -> tuple[list[dict[str, Any]], set[str], list[str]]:
+    """Load active gates applicable to ``harness_id`` and all known gate IDs from catalog."""
+    if not gates_catalog_path.is_file():
+        return [], set(), [f"gates catalog missing: {gates_catalog_path}"]
+    try:
+        data = json.loads(gates_catalog_path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError) as exc:
+        return [], set(), [f"malformed gates catalog ({gates_catalog_path}): {exc}"]
+    raw_gates = data.get("gates") if isinstance(data, Mapping) else None
+    if not isinstance(raw_gates, list):
+        return [], set(), [f"{gates_catalog_path}: missing 'gates' array"]
+
+    active: list[dict[str, Any]] = []
+    known: set[str] = set()
+    for gate in raw_gates:
+        if not isinstance(gate, dict):
+            continue
+        cid = str(gate.get("check_id", "")).strip()
+        if not cid:
+            continue
+        known.add(cid)
+        if gate.get("status", "active") == "active" and _applies_to_harness(gate, harness_id):
+            active.append(gate)
+    return active, known, []
+
+
+def _resolve_requested_profile(
+    profiles_by_id: Mapping[str, Mapping[str, Any]],
+    requested_profile_id: str,
+    harness_id: str,
+) -> tuple[Mapping[str, Any] | None, str | None]:
+    """Resolve an explicitly requested verification profile for ``harness_id``."""
+    target = requested_profile_id.strip()
+    profile = profiles_by_id.get(target)
+    if profile is None:
+        return None, f"verification profile {target!r} absent from check_selection_policy"
+    if not _applies_to_harness(profile, harness_id):
+        return None, f"verification profile {target!r} excludes harness {harness_id!r}"
+    return profile, None
+
+
+def _resolve_starting_profile(
+    policy: Mapping[str, Any],
+    profiles_by_id: Mapping[str, Mapping[str, Any]],
+    *,
+    harness_id: str,
+    requested_profile_id: str | None,
+) -> tuple[Mapping[str, Any] | None, str | None]:
+    """Resolve starting verification profile from request, harness default, or policy default."""
+    if requested_profile_id is not None and requested_profile_id.strip():
+        return _resolve_requested_profile(profiles_by_id, requested_profile_id, harness_id)
+
+    harness_defaults = policy.get("harness_default_profiles", {})
+    default_id = (
+        str(harness_defaults[harness_id]).strip()
+        if isinstance(harness_defaults, Mapping) and harness_id in harness_defaults
+        else str(policy.get("default_profile_id", "")).strip()
+    )
+    profile = profiles_by_id.get(default_id)
+    if profile is None:
+        return None, f"default verification profile {default_id!r} absent from policy"
+    if _applies_to_harness(profile, harness_id):
+        return profile, None
+    full_profile = profiles_by_id.get(str(policy.get("full_profile_id", "")).strip())
+    if full_profile is not None and _applies_to_harness(full_profile, harness_id):
+        return full_profile, None
+    return None, f"no eligible verification profile for harness {harness_id!r}"
+
+
+def _append_unique(items: list[str], candidate: str | None) -> None:
+    """Append a non-empty string to ``items`` if not already present."""
+    if candidate and candidate not in items:
+        items.append(candidate)
+
+
+def _match_rule_for_file(  # noqa: PLR0913
+    path_str: str,
+    rule: Mapping[str, Any],
+    selected_checks: set[str],
+    matched_rules: list[str],
+    test_patterns: list[str],
+    rule_escalations: list[str],
+) -> bool:
+    """Apply one scope rule to ``path_str`` and return True when matched."""
+    patterns = [str(p) for p in rule.get("path_patterns", []) if isinstance(p, str)]
+    if not any(matches_scope_pattern(path_str, pat) for pat in patterns):
+        return False
+    _append_unique(matched_rules, _clean_optional_str(rule.get("rule_id")))
+    selected_checks.update(cid for cid in _clean_str_list(rule.get("check_ids")) if cid)
+    for tpat in _clean_str_list(rule.get("test_patterns")):
+        _append_unique(test_patterns, tpat)
+    _append_unique(rule_escalations, _clean_optional_str(rule.get("escalate_to_profile")))
+    return True
+
+
+def _evaluate_scope_rules(
+    normalized_files: Sequence[str],
+    profile: Mapping[str, Any],
+) -> tuple[set[str], list[str], list[str], list[str], list[str]]:
+    """Match ``normalized_files`` against ``profile`` scope rules and collect check/test plans."""
+    selected_checks: set[str] = {
+        cid for cid in _clean_str_list(profile.get("include_always_check_ids")) if cid
+    }
+    matched_rules: list[str] = []
+    test_patterns: list[str] = []
+    rule_escalations: list[str] = []
+    unmatched_files: list[str] = []
+
+    rules = [r for r in profile.get("scope_rules", []) if isinstance(r, Mapping)]
+    for path_str in normalized_files:
+        matched = False
+        for rule in rules:
+            if _match_rule_for_file(
+                path_str, rule, selected_checks, matched_rules, test_patterns, rule_escalations
+            ):
+                matched = True
+        if not matched:
+            unmatched_files.append(path_str)
+    return selected_checks, matched_rules, test_patterns, rule_escalations, unmatched_files
+
+
+def _check_full_escalation_triggers(
+    normalized_files: Sequence[str],
+    policy: Mapping[str, Any],
+    *,
+    force_full: bool,
+) -> list[str]:
+    """Return escalation reasons triggering full verification from declarative policy rules."""
+    reasons: list[str] = []
+    if force_full:
+        reasons.append("explicit_force_full")
+    threshold = int(policy.get("escalation_change_count_threshold", 12))
+    if len(normalized_files) >= threshold:
+        reasons.append(f"change_count_threshold ({len(normalized_files)} >= {threshold})")
+    esc_patterns = [
+        str(p) for p in policy.get("full_escalation_patterns", []) if isinstance(p, str)
+    ]
+    for path_str in normalized_files:
+        if any(matches_scope_pattern(path_str, pat) for pat in esc_patterns):
+            reasons.append(f"high_impact_path ({path_str})")
+    return reasons
+
+
+def _blocked_check_plan(harness_id: str, errors: Sequence[str]) -> dict[str, Any]:
+    """Build a fail-closed blocked check-selection plan."""
+    return {
+        "status": "blocked",
+        "skill_id": None,
+        "harness_id": harness_id,
+        "selected_profile_id": None,
+        "verification_tier": None,
+        "escalated_to_full": False,
+        "escalation_reasons": [],
+        "matched_rule_ids": [],
+        "selected_check_ids": [],
+        "skipped_check_ids": [],
+        "recommended_pre_commit_hooks": [],
+        "recommended_test_scope": "none",
+        "recommended_test_patterns": [],
+        "estimated_token_budget": 0,
+        "full_token_budget": 0,
+        "estimated_tokens_saved": 0,
+        "errors": list(errors),
+    }
+
+
+def _finalize_check_plan(  # noqa: PLR0913
+    *,
+    skill_id: str,
+    harness_id: str,
+    active_profile: Mapping[str, Any],
+    full_profile: Mapping[str, Any],
+    active_gate_ids: Sequence[str],
+    selected_set: set[str],
+    matched_rules: list[str],
+    test_patterns: list[str],
+    escalation_reasons: list[str],
+    escalated_to_full: bool,
+) -> dict[str, Any]:
+    """Assemble the final deterministic verification plan with token-conservation metrics."""
+    include_all = bool(active_profile.get("include_all_active_gates", False))
+    ordered_selected = (
+        list(active_gate_ids)
+        if include_all
+        else [cid for cid in active_gate_ids if cid in selected_set]
+    )
+    selected_lookup = set(ordered_selected)
+    skipped = [cid for cid in active_gate_ids if cid not in selected_lookup]
+    est_budget = int(active_profile.get("max_token_budget", 0))
+    full_budget = int(full_profile.get("max_token_budget", est_budget))
+    return {
+        "status": "selected",
+        "skill_id": skill_id,
+        "harness_id": harness_id,
+        "selected_profile_id": str(active_profile["profile_id"]),
+        "verification_tier": str(active_profile.get("verification_tier", "minimal")),
+        "escalated_to_full": escalated_to_full,
+        "escalation_reasons": escalation_reasons,
+        "matched_rule_ids": matched_rules,
+        "selected_check_ids": ordered_selected,
+        "skipped_check_ids": skipped,
+        "recommended_pre_commit_hooks": list(active_profile.get("include_pre_commit_hooks", [])),
+        "recommended_test_scope": str(active_profile.get("include_test_scope", "none")),
+        "recommended_test_patterns": test_patterns,
+        "estimated_token_budget": est_budget,
+        "full_token_budget": full_budget,
+        "estimated_tokens_saved": max(0, full_budget - est_budget),
+        "errors": [],
+    }
+
+
+def _apply_scope_and_escalation(
+    normalized_files: Sequence[str],
+    active_profile: Mapping[str, Any],
+    profiles_by_id: Mapping[str, Mapping[str, Any]],
+    policy: Mapping[str, Any],
+    *,
+    force_full: bool,
+) -> tuple[Mapping[str, Any], set[str], list[str], list[str], list[str], bool]:
+    """Evaluate scope rules and declarative escalation rules against ``normalized_files``."""
+    full_id = str(policy["full_profile_id"]).strip()
+    full_profile = profiles_by_id[full_id]
+    full_reasons = _check_full_escalation_triggers(normalized_files, policy, force_full=force_full)
+
+    selected_set, matched_rules, test_patterns, rule_escs, unmatched = _evaluate_scope_rules(
+        normalized_files,
+        active_profile,
+    )
+    if not bool(active_profile.get("include_all_active_gates", False)):
+        if rule_escs and rule_escs[0] in profiles_by_id:
+            target_id = rule_escs[0]
+            if target_id == full_id:
+                full_reasons.append(f"scope_rule_escalation ({target_id})")
+            elif not full_reasons and not unmatched:
+                active_profile = profiles_by_id[target_id]
+                selected_set, matched_rules, test_patterns, _, unmatched = _evaluate_scope_rules(
+                    normalized_files,
+                    active_profile,
+                )
+        if unmatched:
+            full_reasons.extend(f"unclassified_path ({path_str})" for path_str in unmatched)
+
+    escalated_to_full = bool(full_reasons) and str(active_profile["profile_id"]) != full_id
+    if escalated_to_full:
+        active_profile = full_profile
+        selected_set, matched_rules, test_patterns, _, _ = _evaluate_scope_rules(
+            normalized_files,
+            active_profile,
+        )
+    return (
+        active_profile,
+        selected_set,
+        matched_rules,
+        test_patterns,
+        full_reasons,
+        escalated_to_full,
+    )
+
+
+def select_verification_checks(  # noqa: PLR0913
+    changed_files: Sequence[str],
+    *,
+    harness_id: str = "dev",
+    requested_profile_id: str | None = None,
+    force_full: bool = False,
+    skill_id: str | None = None,
+    skills_catalog_path: Path = SKILLS_CATALOG_PATH,
+    gates_catalog_path: Path = Path("catalogs/gates.json"),
+) -> dict[str, Any]:
+    """Select minimal, targeted, or full verification checks purely from JSON catalogs."""
+    cleaned_harness = harness_id.strip() or "dev"
+    policy, resolved_skill_id, load_errors = load_check_selection_policy(
+        skills_catalog_path,
+        skill_id=skill_id,
+    )
+    if load_errors or policy is None or resolved_skill_id is None:
+        return _blocked_check_plan(cleaned_harness, load_errors or ["missing policy"])
+
+    active_gates, known_gate_ids, gate_errors = _load_active_gates_for_harness(
+        gates_catalog_path,
+        cleaned_harness,
+    )
+    policy_errors = gate_errors + validate_check_selection_policy(
+        policy,
+        known_gate_ids=known_gate_ids if not gate_errors else None,
+    )
+    if policy_errors:
+        return _blocked_check_plan(cleaned_harness, policy_errors)
+
+    profiles_by_id = {str(p["profile_id"]).strip(): p for p in policy["profiles"]}
+    active_profile, prof_err = _resolve_starting_profile(
+        policy,
+        profiles_by_id,
+        harness_id=cleaned_harness,
+        requested_profile_id=requested_profile_id,
+    )
+    if prof_err is not None or active_profile is None:
+        return _blocked_check_plan(cleaned_harness, [prof_err or "profile unavailable"])
+
+    normalized_files = sorted(
+        {
+            str(p).strip().replace("\\", "/").lstrip("./")
+            for p in changed_files
+            if isinstance(p, str) and p.strip()
+        }
+    )
+    (
+        final_profile,
+        selected_set,
+        matched_rules,
+        test_patterns,
+        reasons,
+        escalated_to_full,
+    ) = _apply_scope_and_escalation(
+        normalized_files,
+        active_profile,
+        profiles_by_id,
+        policy,
+        force_full=force_full,
+    )
+    full_profile = profiles_by_id[str(policy["full_profile_id"]).strip()]
+    active_gate_ids = [str(g["check_id"]).strip() for g in active_gates]
+    return _finalize_check_plan(
+        skill_id=resolved_skill_id,
+        harness_id=cleaned_harness,
+        active_profile=final_profile,
+        full_profile=full_profile,
+        active_gate_ids=active_gate_ids,
+        selected_set=selected_set,
+        matched_rules=matched_rules,
+        test_patterns=test_patterns,
+        escalation_reasons=reasons,
+        escalated_to_full=escalated_to_full,
+    )

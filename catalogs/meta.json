@@ -278,6 +278,31 @@
       "description": "Defines selectable provider-agnostic local, routed, and cloud model slots with transport metadata, fallback chains, and eval priors."
     },
     {
+      "catalog_file": "onboarding_presets.json",
+      "schema_path": "catalogs/schemas/onboarding_presets.json",
+      "collection_key": "presets",
+      "entry_id_field": "preset_id",
+      "retention_class": "long_term_foundation",
+      "allow_retirement": false,
+      "onboarding_status": "active",
+      "curation_policy": {
+        "max_recommended_lines": 800,
+        "max_recommended_entries": 25,
+        "split_strategy": "split_by_domain_category",
+        "overlap_watch_targets": ["models.json", "skills.json", "tools.json", "secrets.json"],
+        "split_plan_note": "Partition onboarding presets by entry_kind (models, skills, tools, secrets) once preset volume exceeds curation bounds."
+      },
+      "entry_onboarding_requirements": {
+        "require_schema_validation": true,
+        "require_unique_id": true,
+        "require_positive_framing": true,
+        "require_secret_scan": true,
+        "required_fields": ["preset_id", "title", "entry_kind", "target_catalog", "status"],
+        "cross_catalog_checks": ["onboarding_preset_check"]
+      },
+      "description": "Defines plain-English guided onboarding presets for local and cloud model slots, scoped inline skills, reusable tools, and external secret:// references."
+    },
+    {
       "catalog_file": "output_formats.json",
       "schema_path": "catalogs/schemas/output_formats.json",
       "collection_key": "output_formats",

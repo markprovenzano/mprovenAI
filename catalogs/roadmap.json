@@ -17,95 +17,38 @@
   },
   "slices": [
     {
-      "slice_id": "5.8.2",
-      "milestone": 5,
-      "title": "Dynamic Roadmap Prioritization and Model, Tool, Skill, and Secret Onboarding Contracts",
-      "status": "in_progress",
-      "branch_name": "feat/milestone5-dynamic-prioritization-and-onboarding",
-      "pr_ref": null,
-      "objective": "Add declarative catalog-driven roadmap prioritization scoring and selection, defer database storage evaluation behind higher-leverage near-term capabilities, and expand onboarding contracts across models, tools, skills, and guided secret-reference workflows.",
-      "deliverables": [
-        "Archived Slice 5.8.1 (#65, 3b13e252774e1e51122067a7abeca5f16a62c3c5) in catalogs/roadmap_completed.json with updated roadmap_archiving_gate provenance.",
-        "Declarative prioritization_policy and per-slice priority_signals in catalogs/roadmap.json and catalogs/schemas/roadmap.json with dynamic ranking and selection helpers in runtime_policy.py and catalog_hygiene.py.",
-        "Reprioritized forward roadmap placing model/tool/skill/secret onboarding and live multi-tier execution ahead of deferred Slice 5.10 database storage evaluation.",
-        "Expanded onboarding contracts across catalogs/schemas/catalog_entry_onboarding.json, models.json, tools.json, skills.json, secrets.json, and adapters/contracts.py plus adapters/transport.py supporting multi-slot onboarding and safe guided secret-reference validation."
-      ],
-      "dependencies": ["5.8.1"],
-      "exit_criteria": [
-        "Dynamic roadmap ranking selects higher-leverage onboarding and live execution slices ahead of deferred Slice 5.10 purely from catalog signals.",
-        "Batch and single-entry onboarding validation verifies local and cloud model slots, reusable tools and skills, and guided secret:// setup while keeping raw secrets outside Git and catalogs.",
-        "All local .venv pre-commit hooks, deterministic gates, and >= 80% coverage checks pass."
-      ],
-      "catalog_impacts": [
-        "catalogs/roadmap.json",
-        "catalogs/schemas/roadmap.json",
-        "catalogs/roadmap_completed.json",
-        "catalogs/schemas/roadmap_completed.json",
-        "catalogs/schemas/catalog_entry_onboarding.json",
-        "catalogs/models.json",
-        "catalogs/schemas/models.json",
-        "catalogs/tools.json",
-        "catalogs/schemas/tools.json",
-        "catalogs/skills.json",
-        "catalogs/schemas/skills.json",
-        "catalogs/secrets.json",
-        "catalogs/schemas/secrets.json",
-        "catalogs/gates.json",
-        "catalogs/meta.json"
-      ],
-      "adaptation_hooks": [
-        "Tune prioritization_policy weights and slice priority_signals declaratively in catalogs/roadmap.json as empirical throughput and roadblock telemetry accumulate.",
-        "Extend guided secret setup hints and batch onboarding checks purely through catalog schemas and isolated adapters/ resolvers."
-      ],
-      "adr_required": false,
-      "live_models_active": true,
-      "target_model_slots": [
-        "local_gpu_default",
-        "local_vllm_high_throughput",
-        "local_openai_compatible_workstation",
-        "coordination_routed_default",
-        "cloud_fast_routine_routed"
-      ],
-      "priority_signals": {
-        "compounding_leverage": 0.96,
-        "unblocks_count": 0.95,
-        "risk_reduction": 0.9,
-        "readiness": 1.0,
-        "effort_inverse": 0.85,
-        "priority_tier": "immediate",
-        "rationale": "Establishes dynamic catalog prioritization and strengthens onboarding contracts across models, tools, skills, and secrets ahead of live execution."
-      },
-      "notes": "In progress on feat/milestone5-dynamic-prioritization-and-onboarding."
-    },
-    {
       "slice_id": "5.8.3",
       "milestone": 5,
-      "title": "Guided Secret Configuration, Multi-Model Onboarding, and Reusable Tool/Skill Workflows",
-      "status": "planned",
-      "branch_name": "feat/milestone5-slice-5-8-3-guided-onboarding-workflows",
+      "title": "Catalog Check-Selection Skill and Guided Model, Skill, Tool, and Secret Onboarding",
+      "status": "in_progress",
+      "branch_name": "feat/milestone5-catalog-check-skill-and-guided-onboarding",
       "pr_ref": null,
-      "objective": "Deliver safe guided API-key and secret-reference configuration workflows (keeping credentials strictly outside Git and redacting everywhere) alongside repeatable onboarding flows for local GPU/endpoint models, cloud slots, reusable tools, and scoped skills.",
+      "objective": "Deliver a scoped catalog-driven verification check-selection skill conserving tokens across minimal vs. full runs alongside plain-English guided onboarding presets and redacted validation workflows for local/cloud models, reusable skills and tools, and external secret:// references.",
       "deliverables": [
-        "Guided secret-reference setup and validation workflow backed by catalogs/secrets.json and isolated adapters/ SecretResolver implementations (OS keychain, Bitwarden, OpenBao, Infisical, and ephemeral process env) with zero raw credentials written to disk or Git.",
-        "Repeatable onboarding workflow admitting multiple local GPU/endpoint slots (Ollama, vLLM, OpenAI-compatible workstations) and cloud slots with capability labeling and fallback verification.",
-        "Reusable tool and skill onboarding workflow validating MCP/CLI schemas, required_tools bindings, secret:// references, and positive framing via catalog_entry_onboarding records."
+        "Archived Slice 5.8.2 (#66, 06fb49269c2a957c24f04a2faedc8b99e75824c6) in catalogs/roadmap_completed.json with updated roadmap_archiving_gate provenance.",
+        "Active scoped-verification-checks skill with declarative check_selection_policy in catalogs/skills.json and catalogs/schemas/skills.json plus dynamic select_verification_checks and scoped CLI/runner support in skills.py and run_gates.py.",
+        "Plain-English Onboarding presets catalog (catalogs/onboarding_presets.json + catalogs/schemas/onboarding_presets.json) registered in catalogs/meta.json and catalogs/gates.json covering local Ollama, local OpenAI-compatible, cloud routed, scoped inline skill, reusable CLI/MCP tool, and guided secret:// workflows.",
+        "Guided onboarding rendering and redacted validation helpers in src/mprovenAI/harness/onboarding.py, catalog_hygiene.py, and isolated adapters/onboarding.py keeping raw secrets strictly outside Git, catalogs, diagnostics, and logs."
       ],
-      "dependencies": ["5.8.1"],
+      "dependencies": ["5.8.2"],
       "exit_criteria": [
-        "Users can validate secret:// references and external secret-store readiness with redacted diagnostics and actionable setup steps while keeping raw keys strictly outside Git.",
-        "Batch onboarding admits multiple local and cloud model slots plus reusable skills and tools cleanly through validate_catalog_entry_onboarding_batch.",
+        "Dynamic check selection resolves minimal vs. full verification checks cleanly by change scope and harness profile, conserving token budget while escalating automatically on high-impact infrastructure, workflow, or schema changes.",
+        "Users and small local models can render and validate local/cloud model slots, scoped skills, reusable tools, and external secret:// references through catalog presets while keeping raw credentials strictly redacted and outside Git.",
         "All local .venv pre-commit hooks, deterministic gates, and >= 80% coverage checks pass."
       ],
       "catalog_impacts": [
-        "catalogs/models.json",
-        "catalogs/tools.json",
         "catalogs/skills.json",
-        "catalogs/secrets.json",
-        "catalogs/schemas/catalog_entry_onboarding.json"
+        "catalogs/schemas/skills.json",
+        "catalogs/onboarding_presets.json",
+        "catalogs/schemas/onboarding_presets.json",
+        "catalogs/meta.json",
+        "catalogs/gates.json",
+        "catalogs/roadmap.json",
+        "catalogs/roadmap_completed.json"
       ],
       "adaptation_hooks": [
-        "Promote recurring onboarding friction and misconfiguration signatures into deterministic onboarding checks via gate_ratchet_review.",
-        "Calibrate initial eval_priors on newly onboarded model slots from smoke-test receipts."
+        "Tune check_selection_policy scope_rules, token budgets, and escalation thresholds purely in catalogs/skills.json from empirical verification runtimes and gate hit rates.",
+        "Add new onboarding presets directly to catalogs/onboarding_presets.json validated automatically by catalog_onboarding_and_retention_gate."
       ],
       "adr_required": false,
       "live_models_active": true,
@@ -120,12 +63,12 @@
         "compounding_leverage": 0.95,
         "unblocks_count": 0.95,
         "risk_reduction": 0.92,
-        "readiness": 0.95,
-        "effort_inverse": 0.8,
+        "readiness": 1.0,
+        "effort_inverse": 0.85,
         "priority_tier": "immediate",
-        "rationale": "Highest-leverage next slice enabling safe credential setup and rapid onboarding of local and cloud models, tools, and skills."
+        "rationale": "In-progress highest-leverage slice delivering token-conserving catalog verification selection and plain-English guided onboarding across models, skills, tools, and secrets."
       },
-      "notes": "Highest-ranked planned slice prioritizing model onboarding, tool and skill onboarding, and safe guided secret configuration."
+      "notes": "In progress on feat/milestone5-catalog-check-skill-and-guided-onboarding."
     },
     {
       "slice_id": "5.8.4",

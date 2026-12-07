@@ -19,7 +19,7 @@ from mprovenAI.harness.code_checks import (
 )
 from mprovenAI.harness.gates import negative_framing_detector, stateful_drift_detector
 from mprovenAI.harness.runtime_policy import validate_roadmap_prioritization_policy
-from mprovenAI.harness.skills import validate_inline_skill_entry
+from mprovenAI.harness.skills import load_check_selection_policy, validate_inline_skill_entry
 from mprovenAI.harness.validate import load_schema, validate_payload
 
 META_CATALOG_PATH = Path("catalogs/meta.json")
@@ -461,6 +461,8 @@ def _check_entry_cross_catalog(  # noqa: PLR0913
             target_status=target_status,
             base_dir=base_dir,
         )
+    elif check_name == "onboarding_preset_check" and target_catalog == "onboarding_presets.json":
+        errors = _check_candidate_onboarding_preset_entry(entry_payload, base_dir=base_dir)
     return errors
 
 
@@ -563,6 +565,44 @@ def _check_candidate_secret_adapter_entry(entry_payload: Mapping[str, Any]) -> l
         if not template.startswith(expected_prefix):
             errors.append(
                 f"secret_adapter {adapter_id!r}: ref_template must start with {expected_prefix!r}"
+            )
+    return errors
+
+
+def _check_candidate_onboarding_preset_entry(
+    entry_payload: Mapping[str, Any],
+    *,
+    base_dir: Path,
+) -> list[str]:
+    """Validate cross-catalog references and non-sensitive input rules on an onboarding preset."""
+    pid = str(entry_payload.get("preset_id", "")).strip() or "<missing_preset_id>"
+    errors: list[str] = []
+    for spec in entry_payload.get("required_user_inputs", []):
+        if isinstance(spec, Mapping) and spec.get("sensitive") is not False:
+            errors.append(
+                f"preset {pid!r}: input {spec.get('field_name')!r} requires sensitive=false"
+            )
+
+    policy, _skill_id, _pol_errs = load_check_selection_policy(
+        base_dir / "catalogs" / "skills.json"
+    )
+    profile_id = str(entry_payload.get("verification_profile_id", "")).strip()
+    if isinstance(policy, Mapping) and profile_id:
+        known_profiles = {
+            str(item.get("profile_id", "")).strip()
+            for item in policy.get("profiles", [])
+            if isinstance(item, Mapping)
+        }
+        if known_profiles and profile_id not in known_profiles:
+            errors.append(f"preset {pid!r}: unknown verification_profile_id {profile_id!r}")
+
+    secret_defaults = entry_payload.get("secret_setup_defaults")
+    if isinstance(secret_defaults, Mapping):
+        default_adapter = str(secret_defaults.get("default_adapter_id", "")).strip()
+        adapters, sec_errs = _load_secret_adapters_map(base_dir)
+        if not sec_errs and default_adapter and default_adapter not in adapters:
+            errors.append(
+                f"preset {pid!r}: default_adapter_id {default_adapter!r} absent from secrets.json"
             )
     return errors
 
@@ -1152,6 +1192,25 @@ def _evaluate_curation_size_bounds(
     return info, []
 
 
+def _audit_catalog_entries_hygiene(
+    catalog_file: str,
+    entries: Any,
+    id_field: Any,
+    base_dir: Path,
+) -> list[str]:
+    """Run unique-ID and preset cross-reference audits over loaded catalog entries."""
+    if not isinstance(entries, list):
+        return []
+    errors: list[str] = []
+    if isinstance(id_field, str):
+        errors.extend(_check_unique_catalog_ids(catalog_file, entries, id_field))
+    if catalog_file == "onboarding_presets.json":
+        for preset in entries:
+            if isinstance(preset, Mapping):
+                errors.extend(_check_candidate_onboarding_preset_entry(preset, base_dir=base_dir))
+    return errors
+
+
 def _audit_single_registered_catalog(  # noqa: PLR0913
     catalog_file: str,
     reg_entry: Mapping[str, Any],
@@ -1190,11 +1249,16 @@ def _audit_single_registered_catalog(  # noqa: PLR0913
 
     lines = len(cat_path.read_text(encoding="utf-8").splitlines())
     collection_key = reg_entry.get("collection_key")
-    id_field = reg_entry.get("entry_id_field")
     entries = data.get(collection_key, []) if isinstance(collection_key, str) else []
     entry_count = len(entries) if isinstance(entries, list) else 0
-    if isinstance(id_field, str) and isinstance(entries, list):
-        errors.extend(_check_unique_catalog_ids(catalog_file, entries, id_field))
+    errors.extend(
+        _audit_catalog_entries_hygiene(
+            catalog_file,
+            entries,
+            reg_entry.get("entry_id_field"),
+            base_dir,
+        )
+    )
 
     oversized_info, size_errors = _evaluate_curation_size_bounds(
         catalog_file,

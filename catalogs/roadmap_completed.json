@@ -411,6 +411,61 @@
       "adr_required": false,
       "live_models_active": true,
       "notes": "Merged to main via PR #65 (commit 3b13e252774e1e51122067a7abeca5f16a62c3c5); archived Slices 5.1-5.8 into catalogs/roadmap_completed.json and activated roadmap_archiving_gate."
+    },
+    {
+      "slice_id": "5.8.2",
+      "milestone": 5,
+      "title": "Dynamic Roadmap Prioritization and Model, Tool, Skill, and Secret Onboarding Contracts",
+      "status": "completed",
+      "branch_name": "feat/milestone5-dynamic-prioritization-and-onboarding",
+      "pr_ref": "#66",
+      "merged_commit": "06fb49269c2a957c24f04a2faedc8b99e75824c6",
+      "objective": "Add declarative catalog-driven roadmap prioritization scoring and selection, defer database storage evaluation behind higher-leverage near-term capabilities, and expand onboarding contracts across models, tools, skills, and guided secret-reference workflows.",
+      "deliverables": [
+        "Archived Slice 5.8.1 (#65, 3b13e252774e1e51122067a7abeca5f16a62c3c5) in catalogs/roadmap_completed.json with updated roadmap_archiving_gate provenance.",
+        "Declarative prioritization_policy and per-slice priority_signals in catalogs/roadmap.json and catalogs/schemas/roadmap.json with dynamic ranking and selection helpers in runtime_policy.py and catalog_hygiene.py.",
+        "Reprioritized forward roadmap placing model/tool/skill/secret onboarding and live multi-tier execution ahead of deferred Slice 5.10 database storage evaluation.",
+        "Expanded onboarding contracts across catalogs/schemas/catalog_entry_onboarding.json, models.json, tools.json, skills.json, secrets.json, and adapters/contracts.py plus adapters/transport.py supporting multi-slot onboarding and safe guided secret-reference validation."
+      ],
+      "dependencies": [
+        "5.8.1"
+      ],
+      "exit_criteria": [
+        "Dynamic roadmap ranking selects higher-leverage onboarding and live execution slices ahead of deferred Slice 5.10 purely from catalog signals.",
+        "Batch and single-entry onboarding validation verifies local and cloud model slots, reusable tools and skills, and guided secret:// setup while keeping raw secrets outside Git and catalogs.",
+        "All local .venv pre-commit hooks, deterministic gates, and >= 80% coverage checks pass."
+      ],
+      "catalog_impacts": [
+        "catalogs/roadmap.json",
+        "catalogs/schemas/roadmap.json",
+        "catalogs/roadmap_completed.json",
+        "catalogs/schemas/roadmap_completed.json",
+        "catalogs/schemas/catalog_entry_onboarding.json",
+        "catalogs/models.json",
+        "catalogs/schemas/models.json",
+        "catalogs/tools.json",
+        "catalogs/schemas/tools.json",
+        "catalogs/skills.json",
+        "catalogs/schemas/skills.json",
+        "catalogs/secrets.json",
+        "catalogs/schemas/secrets.json",
+        "catalogs/gates.json",
+        "catalogs/meta.json"
+      ],
+      "adaptation_hooks": [
+        "Tune prioritization_policy weights and slice priority_signals declaratively in catalogs/roadmap.json as empirical throughput and roadblock telemetry accumulate.",
+        "Extend guided secret setup hints and batch onboarding checks purely through catalog schemas and isolated adapters/ resolvers."
+      ],
+      "adr_required": false,
+      "live_models_active": true,
+      "target_model_slots": [
+        "local_gpu_default",
+        "local_vllm_high_throughput",
+        "local_openai_compatible_workstation",
+        "coordination_routed_default",
+        "cloud_fast_routine_routed"
+      ],
+      "notes": "Merged to main via PR #66 (commit 06fb49269c2a957c24f04a2faedc8b99e75824c6); delivered declarative roadmap prioritization and expanded onboarding contracts."
     }
   ]
 }

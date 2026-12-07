@@ -29,6 +29,11 @@ from adapters.contracts import (
     validate_model_onboarding_bundle,
     validate_secret_ref_setup,
 )
+from adapters.onboarding import (
+    build_non_technical_onboarding_guide,
+    verify_guided_model_onboarding,
+    verify_guided_secret_onboarding,
+)
 from adapters.transport import (
     ALLOWED_HTTP_SCHEMES,
     DEFAULT_API_PATH,
@@ -71,6 +76,7 @@ __all__ = [
     "build_fallback_step_handler",
     "build_guided_secret_ref",
     "build_model_request_from_catalog",
+    "build_non_technical_onboarding_guide",
     "build_roadblock_callback",
     "build_step_handler_from_adapter",
     "build_telemetry_callback",
@@ -82,4 +88,6 @@ __all__ = [
     "urllib_http_transport",
     "validate_model_onboarding_bundle",
     "validate_secret_ref_setup",
+    "verify_guided_model_onboarding",
+    "verify_guided_secret_onboarding",
 ]

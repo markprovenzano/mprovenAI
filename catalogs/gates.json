@@ -111,7 +111,8 @@
         "src/mprovenAI/harness/validate.py",
         "src/mprovenAI/harness/skills.py",
         "src/mprovenAI/harness/code_checks.py",
-        "src/mprovenAI/harness/catalog_hygiene.py"
+        "src/mprovenAI/harness/catalog_hygiene.py",
+        "src/mprovenAI/harness/onboarding.py"
       ],
       "command_template": "python -m mprovenAI.harness.run_gates",
       "on_fail_action": "block_commit",
@@ -294,6 +295,7 @@
         "memory.json": "catalogs/schemas/memory.json",
         "meta.json": "catalogs/schemas/meta.json",
         "models.json": "catalogs/schemas/models.json",
+        "onboarding_presets.json": "catalogs/schemas/onboarding_presets.json",
         "output_formats.json": "catalogs/schemas/output_formats.json",
         "principles.json": "catalogs/schemas/principles.json",
         "resilience.json": "catalogs/schemas/resilience.json",
@@ -979,6 +981,10 @@
           {
             "entry_id": "5.8.1",
             "pr_ref": "#65"
+          },
+          {
+            "entry_id": "5.8.2",
+            "pr_ref": "#66"
           }
         ]
       },
