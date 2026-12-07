@@ -50,6 +50,6 @@ Adopt four coordinated boundary and safety contracts in Milestone 5 Slice 5.5:
 
 To keep external secret backends, provider-agnostic model slots, and telemetry pipelines dynamically selectable behind the **Adapter boundary**, `catalogs/adrs.json` (`adr_id: "0003"`, `review_disposition: "catalog_backed"`) maps this ADR topic to three strict Draft 2020-12 catalogs:
 
-- **Secrets catalog** (`catalogs/secrets.json`, schema `catalogs/schemas/secrets.json`): exposes `bitwarden`, `os_keyring`, `openbao`, and `infisical` backends dispatched dynamically by `SecretResolverRegistry`.
+- **Secrets catalog** (`catalogs/secrets.json`, schema `catalogs/schemas/secrets.json`): exposes `bitwarden` (preferred), `os_keyring` and `local_env` (fast paths), plus `openbao` and `infisical` backends dispatched dynamically by `SecretResolverRegistry`.
 - **Models catalog** (`catalogs/models.json`, schema `catalogs/schemas/models.json`): exposes `local_gpu_default`, `local_cpu_fast`, `local_vllm_high_throughput`, `coordination_routed_default`, `cloud_reasoning_high_stakes`, and `cloud_long_context_synthesis` slots consumed by the **Generic transport adapter**.
 - **Telemetry catalog** (`catalogs/telemetry.json`, schema `catalogs/schemas/telemetry.json`): exposes `local_stdout_minimal`, `otel_langfuse_prod`, and `otel_phoenix_eval` pipelines.

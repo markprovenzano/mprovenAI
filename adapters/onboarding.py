@@ -1,9 +1,10 @@
-"""Isolated edge-side guided onboarding and redacted dry-run verification helpers.
+"""Isolated edge-side guided onboarding, Ollama readiness prompting, and verification helpers.
 
 Lives strictly outside ``src/mprovenAI/`` under ``adapters/`` so core harness and pure
-projection modules retain zero adapter imports. Combines declarative onboarding presets
-and ``catalogs/secrets.json`` with ``GenericCatalogModelAdapter`` and ``SecretResolver``
-implementations to provide plain-English setup walkthroughs and redacted readiness checks.
+projection modules retain zero adapter imports. Combines declarative onboarding presets,
+``catalogs/models.json``, and ``catalogs/secrets.json`` with ``GenericCatalogModelAdapter``
+and multi-backend ``SecretResolver`` implementations to provide plain-English setup
+walkthroughs, explicit Ollama availability prompting, and redacted readiness checks.
 """
 
 from __future__ import annotations
@@ -13,13 +14,15 @@ from typing import Any
 
 from adapters.contracts import (
     REDACTED_SECRET_PLACEHOLDER,
-    EnvSecretResolver,
     ModelInvocationResponse,
     SecretResolver,
-    SecretResolverRegistry,
     build_guided_secret_ref,
     build_routed_step_handler,
     validate_secret_ref_setup,
+)
+from adapters.secrets import (
+    build_default_secret_resolver_registry,
+    list_secret_backend_options,
 )
 from adapters.transport import (
     DEFAULT_HEALTH_PATH,
@@ -29,19 +32,322 @@ from adapters.transport import (
 )
 
 
-def _index_secrets_by_id(
-    secrets_catalog: Mapping[str, Any] | None,
-) -> dict[str, Mapping[str, Any]]:
-    """Index secret-store adapters from ``catalogs/secrets.json`` by ``id``."""
-    if not isinstance(secrets_catalog, Mapping):
-        return {}
-    raw_adapters = secrets_catalog.get("adapters", [])
-    if not isinstance(raw_adapters, list):
-        return {}
+def _normalize_model_entries(
+    models_catalog: Sequence[Mapping[str, Any]] | Mapping[str, Any],
+) -> list[Mapping[str, Any]]:
+    """Normalize a models catalog root dict or sequence into a list of slot mappings."""
+    raw = (
+        models_catalog.get("models", [])
+        if isinstance(models_catalog, Mapping)
+        else list(models_catalog)
+    )
+    if not isinstance(raw, list):
+        return []
+    return [entry for entry in raw if isinstance(entry, Mapping) and entry.get("model_id")]
+
+
+def _partition_slots_by_runtime(
+    models_catalog: Sequence[Mapping[str, Any]] | Mapping[str, Any],
+) -> tuple[list[Mapping[str, Any]], list[Mapping[str, Any]], list[Mapping[str, Any]]]:
+    """Split cataloged models into Ollama, alternate local, and cloud/routed slot lists."""
+    ollama_slots: list[Mapping[str, Any]] = []
+    alternate_local_slots: list[Mapping[str, Any]] = []
+    cloud_slots: list[Mapping[str, Any]] = []
+    for entry in _normalize_model_entries(models_catalog):
+        adapter_type = str(entry.get("adapter_type", "")).strip()
+        profile = entry.get("onboarding_profile")
+        mode = (
+            str(profile.get("deployment_mode", "")).strip() if isinstance(profile, Mapping) else ""
+        )
+        if adapter_type == "ollama":
+            ollama_slots.append(entry)
+        elif mode == "local_endpoint" or str(entry.get("privacy_tier", "")) == "local_only":
+            alternate_local_slots.append(entry)
+        else:
+            cloud_slots.append(entry)
+    return ollama_slots, alternate_local_slots, cloud_slots
+
+
+def _build_ollama_prompt_choices(
+    ollama_ids: Sequence[str],
+    alternate_local_ids: Sequence[str],
+    cloud_ids: Sequence[str],
+    secret_options: Sequence[Mapping[str, Any]],
+) -> list[dict[str, Any]]:
+    """Build affirmative plain-English runtime path choices for end-user setup."""
+    preferred = next(
+        (opt["adapter_id"] for opt in secret_options if opt.get("recommended_tier") == "preferred"),
+        secret_options[0]["adapter_id"] if secret_options else "bitwarden",
+    )
+    fast_paths = [
+        str(opt["adapter_id"])
+        for opt in secret_options
+        if opt.get("recommended_tier") == "fast_path"
+    ]
+    fast_label = ", ".join(fast_paths) if fast_paths else "os_keyring, local_env"
+    return [
+        {
+            "choice_id": "local_ollama",
+            "label": "Use Local Ollama (Private, Zero API Keys)",
+            "when_to_choose": "Select when Ollama is already installed and running locally.",
+            "candidate_model_slots": list(ollama_ids),
+            "requires_secret_store": False,
+        },
+        {
+            "choice_id": "start_local_ollama",
+            "label": "Install or Start Ollama First",
+            "when_to_choose": (
+                "Select to install Ollama, start 'ollama serve', pull a model tag, and re-check."
+            ),
+            "candidate_model_slots": list(ollama_ids),
+            "requires_secret_store": False,
+        },
+        {
+            "choice_id": "alternate_local_server",
+            "label": "Use Another Local OpenAI-Compatible Server (LM Studio, vLLM, llama.cpp)",
+            "when_to_choose": (
+                "Select when another local inference server is running on your workstation."
+            ),
+            "candidate_model_slots": list(alternate_local_ids),
+            "requires_secret_store": False,
+        },
+        {
+            "choice_id": "cloud_fallback",
+            "label": "Use a Cloud or Routed Model with an External Secret Store",
+            "when_to_choose": (
+                f"Select when running without local Ollama; store credentials safely outside Git "
+                f"using preferred '{preferred}' or fast-path backends ({fast_label})."
+            ),
+            "candidate_model_slots": list(cloud_ids),
+            "requires_secret_store": True,
+        },
+    ]
+
+
+def _resolve_ollama_endpoint(
+    ollama_slots: Sequence[Mapping[str, Any]],
+    endpoint_url_override: str | None,
+) -> str:
+    """Resolve the candidate Ollama endpoint URL from user override or catalog slot."""
+    if isinstance(endpoint_url_override, str) and endpoint_url_override.strip():
+        return endpoint_url_override.strip()
+    if ollama_slots:
+        return str(ollama_slots[0].get("endpoint_url") or "http://localhost:11434/v1")
+    return "http://localhost:11434/v1"
+
+
+def _summarize_ollama_state(
+    available: bool | None,
+    *,
+    primary_endpoint: str,
+    cloud_ids: Sequence[str],
+    endpoint_probe: Mapping[str, Any] | None,
+) -> tuple[str, str, str]:
+    """Return ``(status, recommended_path, guidance)`` for an Ollama readiness assessment."""
+    if available is None:
+        return (
+            "prompt_required",
+            "prompt_user",
+            (
+                "Confirm whether Ollama is running locally ahead of selecting a model path. "
+                "You can use local Ollama, another local OpenAI-compatible server, or a cloud slot "
+                "backed by Bitwarden (preferred), OS keyring, or local_env."
+            ),
+        )
+    if available:
+        discovered = endpoint_probe.get("discovered_models", []) if endpoint_probe else []
+        model_note = f" Discovered local models: {', '.join(discovered)}." if discovered else ""
+        return (
+            "local_ready",
+            "local_ollama",
+            (
+                f"Local Ollama is available at {primary_endpoint}.{model_note} "
+                "Proceed with local Ollama slots for private, zero-API-key execution, and "
+                "optionally add a cloud fallback slot for high-stakes tasks."
+            ),
+        )
+    recommended = "cloud_fallback" if cloud_ids else "alternate_local_server"
+    return (
+        "fallback_recommended",
+        recommended,
+        (
+            f"Ollama is currently offline or absent at {primary_endpoint}. "
+            "You can start Ollama ('ollama serve'), point to another local OpenAI-compatible "
+            "server (LM Studio, vLLM, llama.cpp), or proceed cleanly with a cloud slot using "
+            "Bitwarden (preferred), OS keyring, or ephemeral local_env credentials."
+        ),
+    )
+
+
+def assess_ollama_readiness(  # noqa: PLR0913
+    models_catalog: Sequence[Mapping[str, Any]] | Mapping[str, Any],
+    *,
+    secrets_catalog: Mapping[str, Any] | None = None,
+    ollama_running: bool | None = None,
+    probe_endpoint: bool = False,
+    endpoint_url_override: str | None = None,
+    health_path: str = DEFAULT_HEALTH_PATH,
+    probe_transport: HttpProbeCallable | None = None,
+    environment: str = "local",
+) -> dict[str, Any]:
+    """Explicitly check or prompt on Ollama availability and offer local vs. cloud paths.
+
+    Checks Ollama readiness declaratively from ``catalogs/models.json`` without assuming
+    Ollama is installed or running. Callers may pass ``ollama_running`` from an interactive
+    prompt, enable ``probe_endpoint=True`` for an opt-in redacted HTTP GET probe, or leave
+    both unset to receive a structured ``prompt_required`` decision card.
+    """
+    ollama_slots, alt_local_slots, cloud_slots = _partition_slots_by_runtime(models_catalog)
+    ollama_ids = [str(slot["model_id"]) for slot in ollama_slots]
+    alt_local_ids = [str(slot["model_id"]) for slot in alt_local_slots]
+    cloud_ids = [str(slot["model_id"]) for slot in cloud_slots]
+    secret_options = list_secret_backend_options(secrets_catalog, environment=environment)
+    choices = _build_ollama_prompt_choices(ollama_ids, alt_local_ids, cloud_ids, secret_options)
+    primary_endpoint = _resolve_ollama_endpoint(ollama_slots, endpoint_url_override)
+    prompt_question = (
+        f"Is Ollama currently installed and running on your machine ({primary_endpoint})? "
+        "Confirm local availability or pick an alternate local or cloud path."
+    )
+
+    endpoint_probe: dict[str, Any] | None = None
+    available: bool | None = ollama_running
+    if available is None and probe_endpoint and ollama_slots:
+        adapter = GenericCatalogModelAdapter.for_catalog_models(
+            models_catalog,
+            http_probe=probe_transport,
+        )
+        endpoint_probe = adapter.probe_endpoint_reachability(
+            ollama_slots[0],
+            endpoint_url_override=endpoint_url_override,
+            health_path=health_path,
+            probe_transport=probe_transport,
+        )
+        available = bool(endpoint_probe["reachable"])
+
+    status, recommended_path, guidance = _summarize_ollama_state(
+        available,
+        primary_endpoint=primary_endpoint,
+        cloud_ids=cloud_ids,
+        endpoint_probe=endpoint_probe,
+    )
     return {
-        str(entry["id"]).strip(): entry
-        for entry in raw_adapters
-        if isinstance(entry, Mapping) and isinstance(entry.get("id"), str) and entry["id"].strip()
+        "status": status,
+        "ollama_assumed_running": False,
+        "ollama_available": available,
+        "endpoint_url": primary_endpoint,
+        "prompt_question": prompt_question,
+        "recommended_path": recommended_path,
+        "ollama_slots": ollama_ids,
+        "alternate_local_slots": alt_local_ids,
+        "cloud_fallback_slots": cloud_ids,
+        "endpoint_probe": endpoint_probe,
+        "choices": choices,
+        "guidance": guidance,
+    }
+
+
+def build_end_user_setup_walkthrough(  # noqa: PLR0913
+    models_catalog: Sequence[Mapping[str, Any]] | Mapping[str, Any],
+    secrets_catalog: Mapping[str, Any],
+    *,
+    ollama_running: bool | None = None,
+    probe_ollama: bool = False,
+    endpoint_url_override: str | None = None,
+    probe_transport: HttpProbeCallable | None = None,
+    secret_resolver: SecretResolver | None = None,
+    environment: str = "local",
+) -> dict[str, Any]:
+    """Build a complete non-technical step-by-step setup walkthrough from live catalogs."""
+    readiness = assess_ollama_readiness(
+        models_catalog,
+        secrets_catalog=secrets_catalog,
+        ollama_running=ollama_running,
+        probe_endpoint=probe_ollama,
+        endpoint_url_override=endpoint_url_override,
+        probe_transport=probe_transport,
+        environment=environment,
+    )
+    active_resolver = (
+        secret_resolver
+        if secret_resolver is not None
+        else build_default_secret_resolver_registry(secrets_catalog=secrets_catalog)
+    )
+    secret_options = list_secret_backend_options(
+        secrets_catalog,
+        environment=environment,
+        secret_resolver=active_resolver,
+    )
+    preferred_backend = next(
+        (opt["adapter_id"] for opt in secret_options if opt.get("recommended_tier") == "preferred"),
+        secret_options[0]["adapter_id"] if secret_options else None,
+    )
+    fast_path_backends = [
+        str(opt["adapter_id"])
+        for opt in secret_options
+        if opt.get("recommended_tier") == "fast_path"
+    ]
+
+    steps = [
+        {
+            "step_number": 1,
+            "title": "Prepare Your Local Workspace Environment",
+            "summary": (
+                "Create or activate the project-local .venv and run deterministic gates so your "
+                "workspace starts in a verified baseline state."
+            ),
+            "commands": [
+                "python -m venv .venv",
+                ".venv\\Scripts\\python.exe -m pip install -e . --group dev",
+                "PYTHONPATH=src PYTHONUTF8=1 python -m mprovenAI.harness.run_gates",
+            ],
+        },
+        {
+            "step_number": 2,
+            "title": "Check Ollama Availability and Pick Local vs. Cloud Path",
+            "summary": readiness["prompt_question"],
+            "status": readiness["status"],
+            "recommended_path": readiness["recommended_path"],
+            "guidance": readiness["guidance"],
+        },
+        {
+            "step_number": 3,
+            "title": "Configure External Secret Storage for Cloud or Routed Models",
+            "summary": (
+                f"Skip this step for local-only Ollama runs. For cloud slots, select "
+                f"'{preferred_backend}' (preferred encrypted vault) or fast-path backends "
+                f"({', '.join(fast_path_backends)}) for quick Point A to Point B testing while "
+                "keeping raw keys strictly outside Git, catalogs, logs, and telemetry."
+            ),
+            "preferred_backend": preferred_backend,
+            "fast_path_backends": fast_path_backends,
+        },
+        {
+            "step_number": 4,
+            "title": "Run Redacted Dry-Run Verification and Your First Microstep",
+            "summary": (
+                "Verify secret:// setup via verify_guided_secret_onboarding, confirm slot "
+                "readiness via verify_guided_model_onboarding, and run your first harness "
+                "microstep via build_live_execution_handler."
+            ),
+            "commands": [
+                "PYTHONPATH=src PYTHONUTF8=1 python -m unittest discover -s tests -v",
+            ],
+        },
+    ]
+
+    return {
+        "walkthrough_version": "0.1.0",
+        "environment": environment,
+        "ollama_readiness": readiness,
+        "preferred_secret_backend": preferred_backend,
+        "fast_path_secret_backends": fast_path_backends,
+        "secret_backend_options": secret_options,
+        "steps": steps,
+        "safety_guarantees": [
+            "Ollama availability is checked explicitly before selecting local execution.",
+            "Raw API keys stay strictly inside external secret stores behind SecretValue.",
+            "Deterministic gates validate every step ahead of any disk Ledger commit.",
+        ],
     }
 
 
@@ -65,31 +371,20 @@ def build_non_technical_onboarding_guide(
             }
         )
 
-    secret_options: list[dict[str, Any]] = []
-    if preset.get("requires_secret_ref"):
-        for adapter_id, entry in sorted(_index_secrets_by_id(secrets_catalog).items()):
-            guidance = entry.get("onboarding_guidance", {})
-            secret_options.append(
-                {
-                    "adapter_id": adapter_id,
-                    "storage_boundary": (
-                        str(guidance.get("storage_boundary", "external_vault"))
-                        if isinstance(guidance, Mapping)
-                        else "external_vault"
-                    ),
-                    "ref_template": (
-                        str(guidance.get("ref_template", f"secret://{adapter_id}/<scope>/<key>"))
-                        if isinstance(guidance, Mapping)
-                        else f"secret://{adapter_id}/<scope>/<key>"
-                    ),
-                    "setup_steps": (
-                        list(guidance.get("setup_steps", []))
-                        if isinstance(guidance, Mapping)
-                        and isinstance(guidance.get("setup_steps"), list)
-                        else []
-                    ),
-                }
-            )
+    secret_options = (
+        list_secret_backend_options(secrets_catalog) if preset.get("requires_secret_ref") else []
+    )
+    payload_template = preset.get("payload_template", {})
+    is_ollama_preset = str(preset.get("preset_id", "")) == "local_ollama_model" or (
+        isinstance(payload_template, Mapping)
+        and str(payload_template.get("adapter_type", "")) == "ollama"
+    )
+    readiness_prompt = (
+        "Check whether Ollama is installed and running locally ahead of saving; if Ollama is "
+        "absent or offline, choose local_openai_compatible_model or cloud_routed_model instead."
+        if is_ollama_preset
+        else None
+    )
 
     return {
         "preset_id": str(preset.get("preset_id", "")),
@@ -100,6 +395,7 @@ def build_non_technical_onboarding_guide(
         "steps": [str(step) for step in preset.get("plain_english_steps", [])],
         "questions": questions,
         "secret_store_options": secret_options,
+        "readiness_prompt": readiness_prompt,
         "safety_guarantees": [
             (
                 "Raw API keys and credentials remain strictly in your chosen external store "
@@ -111,6 +407,40 @@ def build_non_technical_onboarding_guide(
             ),
         ],
     }
+
+
+def _extract_lookup_hints(
+    secret_ref: str,
+    adapter_id: str | None,
+    secret_resolver: SecretResolver | None,
+) -> tuple[str | None, str | None]:
+    """Extract optional ``(expected_env_var, expected_lookup_hint)`` without revealing secrets."""
+    if secret_resolver is None:
+        return None, None
+    get_fn = getattr(secret_resolver, "get_resolver", None)
+    target = (
+        get_fn(adapter_id)
+        if callable(get_fn) and isinstance(adapter_id, str) and adapter_id
+        else secret_resolver
+    )
+    if target is None:
+        return None, None
+    hints: tuple[str | None, str | None] = (None, None)
+    try:
+        env_fn = getattr(target, "expected_env_var", None)
+        item_fn = getattr(target, "expected_item_name", None)
+        kr_fn = getattr(target, "expected_service_and_account", None)
+        if callable(env_fn):
+            env_var = str(env_fn(secret_ref))
+            hints = (env_var, f"env:{env_var}")
+        elif callable(item_fn):
+            hints = (None, f"bitwarden_item:{item_fn(secret_ref)}")
+        elif callable(kr_fn):
+            service, account = kr_fn(secret_ref)
+            hints = (None, f"os_keyring:{service}/{account}")
+    except ValueError:
+        hints = (None, None)
+    return hints
 
 
 def verify_guided_secret_onboarding(  # noqa: PLR0913
@@ -139,6 +469,7 @@ def verify_guided_secret_onboarding(  # noqa: PLR0913
             "adapter_id": None,
             "environment": environment,
             "expected_env_var": None,
+            "expected_lookup_hint": None,
             "setup_steps": [],
             "errors": [
                 "invalid secret reference components; supply a cataloged adapter_id from "
@@ -157,13 +488,11 @@ def verify_guided_secret_onboarding(  # noqa: PLR0913
         environment=environment,
         probe_resolve=probe_resolve,
     )
-    env_var_hint: str | None = None
-    env_fn = getattr(secret_resolver, "expected_env_var", None)
-    if callable(env_fn):
-        try:
-            env_var_hint = str(env_fn(secret_ref))
-        except ValueError:
-            env_var_hint = None
+    env_var_hint, lookup_hint = _extract_lookup_hints(
+        secret_ref,
+        result.adapter_id,
+        secret_resolver,
+    )
 
     return {
         "ready": result.ready,
@@ -172,6 +501,7 @@ def verify_guided_secret_onboarding(  # noqa: PLR0913
         "adapter_id": result.adapter_id,
         "environment": result.environment,
         "expected_env_var": env_var_hint,
+        "expected_lookup_hint": lookup_hint,
         "setup_steps": list(result.setup_steps),
         "errors": list(result.errors),
         "guidance": result.guidance,
@@ -235,10 +565,7 @@ def build_live_execution_handler(  # noqa: PLR0913
     active_resolver: SecretResolver = (
         secret_resolver
         if secret_resolver is not None
-        else SecretResolverRegistry(
-            [EnvSecretResolver()],
-            secrets_catalog=secrets_catalog,
-        )
+        else build_default_secret_resolver_registry(secrets_catalog=secrets_catalog)
     )
     return build_routed_step_handler(
         models_catalog,

@@ -27,6 +27,7 @@ from adapters import (
     validate_model_onboarding_bundle,
     verify_guided_model_onboarding,
 )
+
 from mprovenAI.harness.code_checks import (
     complexity_cap_check,
     module_boundary_check,
@@ -90,7 +91,7 @@ class TestLocalAndCloudOnboardingReadiness(unittest.TestCase):
     """Verify local/cloud onboarding readiness, overrides, endpoint probes, and redaction."""
 
     def test_bundle_and_guided_onboarding_support_cloud_endpoint_overrides_and_probes(self) -> None:
-        """Cloud slots with null catalog endpoints validate cleanly with user overrides and probes."""
+        """Cloud slots with null endpoints validate cleanly with user overrides and probes."""
         models_catalog = json.loads(Path("catalogs/models.json").read_text(encoding="utf-8"))
         secrets_catalog = json.loads(Path("catalogs/secrets.json").read_text(encoding="utf-8"))
         by_id = {entry["model_id"]: entry for entry in models_catalog["models"]}
@@ -109,7 +110,9 @@ class TestLocalAndCloudOnboardingReadiness(unittest.TestCase):
 
         probe_calls: list[dict[str, Any]] = []
 
-        def fake_probe(url: str, headers: Mapping[str, str], _timeout: int) -> HttpTransportResponse:
+        def fake_probe(
+            url: str, headers: Mapping[str, str], _timeout: int
+        ) -> HttpTransportResponse:
             probe_calls.append({"url": url, "headers": dict(headers)})
             if "localhost:11434" in url:
                 return HttpTransportResponse(
@@ -236,7 +239,11 @@ class TestMultiTierDelegationRoutingAndExecution(unittest.TestCase):
         """Catalog rules separate routine local microsteps from complex high-stakes reasoning."""
         # 1. Routine minimal goal selects fast local slot.
         routine_dec, routine_err = route_from_catalogs(
-            goal={"complexity": "minimal", "task_priority": "low", "delegation_tier": "routine_local"},
+            goal={
+                "complexity": "minimal",
+                "task_priority": "low",
+                "delegation_tier": "routine_local",
+            },
             allowed_model_statuses=("active", "planned"),
         )
         self.assertIsNone(routine_err)
@@ -245,7 +252,7 @@ class TestMultiTierDelegationRoutingAndExecution(unittest.TestCase):
         self.assertEqual(routine_dec["selected_delegation_tier"], "routine_local")
         self.assertEqual(routine_dec["matched_rule_id"], "delegation_routine_local")
 
-        # 2. High-stakes critical goal routes to complex_reasoning cloud slot even for short prompts.
+        # 2. High-stakes goal routes to complex_reasoning cloud slot even for short prompts.
         complex_dec, complex_err = route_from_catalogs(
             goal={
                 "complexity": "high_stakes",
@@ -261,7 +268,7 @@ class TestMultiTierDelegationRoutingAndExecution(unittest.TestCase):
         self.assertEqual(complex_dec["selected_delegation_tier"], "complex_reasoning")
         self.assertEqual(complex_dec["matched_rule_id"], "high_stakes_reasoning")
 
-        # 3. Newly onboarded local slot matching delegation_tier is discovered with zero router edits.
+        # 3. Newly onboarded slot matching delegation_tier is discovered without router edits.
         models, _ = load_models_catalog()
         routers, _ = load_routers_catalog()
         router = next(r for r in routers if r["router_id"] == "deterministic_rule_router")
@@ -308,7 +315,9 @@ class TestMultiTierDelegationRoutingAndExecution(unittest.TestCase):
                     "enforce_strict_tier": True,
                 },
             }
-            strict_router_path.write_text(json.dumps({"routers": [strict_router]}), encoding="utf-8")
+            strict_router_path.write_text(
+                json.dumps({"routers": [strict_router]}), encoding="utf-8"
+            )
             strict_dec, strict_err = route_from_catalogs(
                 routers_catalog_path=strict_router_path,
                 goal={"complexity": "standard", "delegation_tier": "extended_synthesis"},
@@ -319,10 +328,10 @@ class TestMultiTierDelegationRoutingAndExecution(unittest.TestCase):
             self.assertEqual(strict_dec["selected_model_id"], "cloud_long_context_synthesis")
             self.assertIn("local_gpu_default", strict_dec["rejected_candidates"])
 
-    def test_routed_handler_executes_multi_tier_local_and_cloud_steps_with_failover_and_redaction(
+    def test_routed_handler_executes_multi_tier_local_and_cloud_steps_with_failover_and_redaction(  # noqa: PLR0915
         self,
     ) -> None:
-        """One routed handler executes routine local and complex cloud steps plus offline failover."""
+        """One routed handler executes local and cloud steps plus offline failover."""
         models_catalog = json.loads(Path("catalogs/models.json").read_text(encoding="utf-8"))
         secrets_catalog = json.loads(Path("catalogs/secrets.json").read_text(encoding="utf-8"))
         step_schema = load_schema(STEP_DECISION_SCHEMA_PATH)
@@ -400,7 +409,11 @@ class TestMultiTierDelegationRoutingAndExecution(unittest.TestCase):
                 ledger_path=routine_ledger,
                 skill_names=(),
                 handler=handler,
-                goal={"complexity": "minimal", "task_priority": "low", "delegation_tier": "routine_local"},
+                goal={
+                    "complexity": "minimal",
+                    "task_priority": "low",
+                    "delegation_tier": "routine_local",
+                },
                 allow_planned_models=True,
                 require_model_slot=True,
             )
@@ -408,7 +421,9 @@ class TestMultiTierDelegationRoutingAndExecution(unittest.TestCase):
             self.assertEqual(transport_log[-1]["url"], "http://localhost:11434/v1/chat/completions")
             self.assertEqual(transport_log[-1]["model"], "qwen2.5:3b-instruct")
             self.assertNotIn("Authorization", transport_log[-1]["headers"])
-            self.assertEqual(routine_res["telemetry_events"][0]["selected_model_id"], "local_cpu_fast")
+            self.assertEqual(
+                routine_res["telemetry_events"][0]["selected_model_id"], "local_cpu_fast"
+            )
             self.assertEqual(
                 routine_res["telemetry_events"][0]["selected_delegation_tier"],
                 "routine_local",
@@ -515,7 +530,7 @@ class TestMultiTierDelegationRoutingAndExecution(unittest.TestCase):
                                     "content": json.dumps(
                                         build_step_decision(
                                             phase_delta="INIT_COMPLETE",
-                                            handoff_summary="Outcome: unbound default candidate ok.",
+                                            handoff_summary="Outcome: unbound candidate ok.",
                                         )
                                     )
                                 }
@@ -535,9 +550,7 @@ class TestMultiTierDelegationRoutingAndExecution(unittest.TestCase):
         )
         delta = handler({"phase": "INIT"})
         self.assertEqual(delta["phase_delta"], "INIT_COMPLETE")
-        py_files = sorted(
-            [*Path("src/mprovenAI").rglob("*.py"), *Path("adapters").rglob("*.py")]
-        )
+        py_files = sorted([*Path("src/mprovenAI").rglob("*.py"), *Path("adapters").rglob("*.py")])
         self.assertEqual(module_boundary_check(), [])
         self.assertEqual(complexity_cap_check(py_files, max_complexity=10), [])
         self.assertEqual(static_security_scan(py_files), [])

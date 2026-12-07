@@ -514,6 +514,57 @@
         "cloud_fast_routine_routed"
       ],
       "notes": "Merged to main via PR #67 (commit cb8220193ede94375df2de9a481e4a09b6267b96); delivered catalog check-selection skill and plain-English guided onboarding presets and helpers."
+    },
+    {
+      "slice_id": "5.8.4",
+      "milestone": 5,
+      "title": "Live Local/Cloud Execution Testing and Multi-Tier Task Delegation",
+      "status": "completed",
+      "branch_name": "feat/milestone5-slice-5-8-4-live-execution-and-delegation",
+      "pr_ref": "#68",
+      "merged_commit": "c60c1211c0b9b7c38097e12b7e6d5fcb660abe98",
+      "objective": "Exercise live local GPU/endpoint and cloud model slots end-to-end through GenericCatalogModelAdapter and catalog-driven multi-tier delegation, routing large complex reasoning tasks to high-capability slots while delegating routine microsteps to fast local slots.",
+      "deliverables": [
+        "Archived Slice 5.8.3 (#67, cb8220193ede94375df2de9a481e4a09b6267b96) in catalogs/roadmap_completed.json with updated roadmap_archiving_gate provenance.",
+        "Catalog-driven multi-tier delegation policy and selection rules in catalogs/routers.json, catalogs/schemas/routers.json, catalogs/schemas/goal_context.json, and src/mprovenAI/harness/routing.py separating complex high-stakes reasoning tasks from smaller routine local microsteps.",
+        "Routing-bound adapter execution (build_routed_step_handler and bind_routing_decision), cloud endpoint_url_overrides readiness handling, and opt-in endpoint reachability probing in adapters/contracts.py, adapters/transport.py, and adapters/onboarding.py with redacted secret:// resolution and fallback failover.",
+        "Lightweight notebook-to-catalog candidate staging format in docs/architecture.md and HANDOFF.md for preparing planned skill, tool, and model entries externally during quota cooldowns.",
+        "Unit and opt-in/mocked live-adapter tests verifying local vs. cloud onboarding, secret:// redaction, multi-tier delegation, offline failover, and usage/RL trajectory telemetry."
+      ],
+      "dependencies": [
+        "5.8.3"
+      ],
+      "exit_criteria": [
+        "Live and mocked local/cloud execution tests verify deterministic pre/post-call gates, secret redaction, endpoint reachability diagnostics, fallback failover, and crash-safe disk Ledger commits.",
+        "Multi-tier delegation routes complex high-stakes tasks and routine microsteps to matching cataloged delegation_tier slots with zero hardcoded model IDs in Python.",
+        "All local .venv pre-commit hooks, deterministic gates, and >= 80% coverage checks pass."
+      ],
+      "catalog_impacts": [
+        "catalogs/models.json",
+        "catalogs/routers.json",
+        "catalogs/schemas/routers.json",
+        "catalogs/schemas/goal_context.json",
+        "catalogs/schemas/rl_trajectory_record.json",
+        "catalogs/gates.json",
+        "catalogs/roadmap.json",
+        "catalogs/roadmap_completed.json"
+      ],
+      "adaptation_hooks": [
+        "Feed live execution trajectory samples into catalogs/adrs.json revisit triggers and contextual_bandit_router offline evaluation.",
+        "Tune multi-tier delegation tier_fallback_order, prefer_local_for_tiers, and fallback chains declaratively in catalogs/routers.json from empirical pass-rate data."
+      ],
+      "adr_required": false,
+      "live_models_active": true,
+      "target_model_slots": [
+        "local_cpu_fast",
+        "local_gpu_default",
+        "local_vllm_high_throughput",
+        "local_openai_compatible_workstation",
+        "coordination_routed_default",
+        "cloud_reasoning_high_stakes",
+        "cloud_fast_routine_routed"
+      ],
+      "notes": "Merged to main via PR #68 (commit c60c1211c0b9b7c38097e12b7e6d5fcb660abe98); delivered live local/cloud execution wiring, multi-tier delegation, opt-in endpoint reachability probes, and notebook-to-catalog staging guidance."
     }
   ]
 }

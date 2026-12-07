@@ -78,6 +78,7 @@ class TestRoadmapArchivingGate(unittest.TestCase):
                 {"entry_id": "5.8.1", "pr_ref": "#65"},
                 {"entry_id": "5.8.2", "pr_ref": "#66"},
                 {"entry_id": "5.8.3", "pr_ref": "#67"},
+                {"entry_id": "5.8.4", "pr_ref": "#68"},
             ],
         )
 
@@ -87,11 +88,24 @@ class TestRoadmapArchivingGate(unittest.TestCase):
         self.assertEqual(load_errors, [])
         self.assertEqual(
             [item["slice_id"] for item in active],
-            ["5.8.4", "5.9", "5.10"],
+            ["5.8.5", "5.9", "5.10"],
         )
         self.assertEqual(
             [item["slice_id"] for item in completed],
-            ["5.1", "5.2", "5.3", "5.4", "5.5", "5.6", "5.7", "5.8", "5.8.1", "5.8.2", "5.8.3"],
+            [
+                "5.1",
+                "5.2",
+                "5.3",
+                "5.4",
+                "5.5",
+                "5.6",
+                "5.7",
+                "5.8",
+                "5.8.1",
+                "5.8.2",
+                "5.8.3",
+                "5.8.4",
+            ],
         )
 
     def test_validate_roadmap_archiving_blocks_completed_in_forward_and_duplicates(self) -> None:
