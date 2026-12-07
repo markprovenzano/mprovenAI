@@ -300,9 +300,7 @@ class OsKeyringSecretResolver:
         )
         self._keyring_getter = keyring_getter
         self._module_loader: Callable[[str], Any] = (
-            (lambda name: importlib.import_module(name))
-            if module_loader is None
-            else module_loader
+            (lambda name: importlib.import_module(name)) if module_loader is None else module_loader
         )
 
     @property

@@ -565,6 +565,55 @@
         "cloud_fast_routine_routed"
       ],
       "notes": "Merged to main via PR #68 (commit c60c1211c0b9b7c38097e12b7e6d5fcb660abe98); delivered live local/cloud execution wiring, multi-tier delegation, opt-in endpoint reachability probes, and notebook-to-catalog staging guidance."
+    },
+    {
+      "slice_id": "5.8.5",
+      "milestone": 5,
+      "title": "End-User Setup Walkthrough, Ollama Readiness Prompting, and Multi-Backend Secret Resolvers",
+      "status": "completed",
+      "branch_name": "feat/milestone5-walkthrough-ollama-and-secrets",
+      "pr_ref": "#69",
+      "merged_commit": "86d40cef970048b52038b383e3a9b17991b21c7f",
+      "objective": "Deliver a clear non-technical setup walkthrough and onboarding helpers that explicitly check or prompt on Ollama availability while offering local vs. cloud fallback paths cleanly, backed by catalog-driven secret backend selection highlighting Bitwarden (preferred) alongside OS keyring and ephemeral env fast paths strictly under adapters/.",
+      "deliverables": [
+        "Archived Slice 5.8.4 (#68, c60c1211c0b9b7c38097e12b7e6d5fcb660abe98) in catalogs/roadmap_completed.json with updated roadmap_archiving_gate provenance.",
+        "Declarative backend preference ranking and onboarding tiers in catalogs/secrets.json and catalogs/schemas/secrets.json highlighting Bitwarden as preferred alongside OS keyring and local_env fast paths, plus aligned onboarding presets in catalogs/onboarding_presets.json.",
+        "Isolated BitwardenSecretResolver, OsKeyringSecretResolver, catalog-driven default registry builder, and Ollama-readiness prompting plus non-technical setup walkthrough helpers under adapters/ keeping raw credentials strictly behind SecretValue and secret:// URIs.",
+        "Clear non-technical end-user setup walkthrough in docs/architecture.md and HANDOFF.md covering explicit Ollama readiness checks, local vs. cloud/fallback paths, and Bitwarden / OS keyring / local_env setup.",
+        "Unit tests verifying Ollama-not-assumed prompting and fallback guidance, secret:// resolution and redaction across Bitwarden, OS keyring, and local_env backends, and live/mocked adapter execution."
+      ],
+      "dependencies": [
+        "5.8.4"
+      ],
+      "exit_criteria": [
+        "Setup walkthrough and onboarding helpers explicitly check or prompt on Ollama availability and surface local, alternate-local, and cloud fallback paths cleanly without assuming Ollama is running.",
+        "Secret backend selection remains catalog-driven in catalogs/secrets.json with Bitwarden preferred alongside OS keyring and local_env fast paths resolved strictly behind adapters/ and SecretValue.",
+        "All local .venv pre-commit hooks, deterministic gates, module_boundary_check, projection purity, and >= 80% coverage checks pass."
+      ],
+      "catalog_impacts": [
+        "catalogs/secrets.json",
+        "catalogs/schemas/secrets.json",
+        "catalogs/onboarding_presets.json",
+        "catalogs/models.json",
+        "catalogs/adrs.json",
+        "catalogs/gates.json",
+        "catalogs/roadmap.json",
+        "catalogs/roadmap_completed.json"
+      ],
+      "adaptation_hooks": [
+        "Reorder or expand secret backends (such as activating openbao or infisical) purely through preference_rank and recommended_tier in catalogs/secrets.json.",
+        "Extend local runtime readiness probing to new local inference servers purely by adding entries in catalogs/models.json."
+      ],
+      "adr_required": false,
+      "live_models_active": true,
+      "target_model_slots": [
+        "local_cpu_fast",
+        "local_gpu_default",
+        "local_openai_compatible_workstation",
+        "cloud_fast_routine_routed",
+        "cloud_reasoning_high_stakes"
+      ],
+      "notes": "Merged to main via PR #69 (commit 86d40cef970048b52038b383e3a9b17991b21c7f); delivered Point A to Point B end-user setup walkthrough, explicit Ollama readiness prompting, and Bitwarden, OS keyring, and local_env secret resolvers."
     }
   ]
 }

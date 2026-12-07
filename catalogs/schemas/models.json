@@ -70,7 +70,15 @@
           "api_path": {
             "type": ["string", "null"],
             "minLength": 1,
-            "description": "Optional relative HTTP transport path appended to endpoint_url (for example /chat/completions), or null when omitted."
+            "description": "Optional relative HTTP transport path appended to endpoint_url (for example /chat/completions or /v1/chat/completions), or null when omitted."
+          },
+          "health_paths": {
+            "type": "array",
+            "description": "Optional ordered relative HTTP GET reachability probe paths attempted sequentially across 404 or 405 subpath responses.",
+            "items": {
+              "type": "string",
+              "minLength": 1
+            }
           },
           "auth_header": {
             "type": ["string", "null"],

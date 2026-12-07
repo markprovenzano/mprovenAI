@@ -27,6 +27,7 @@ from adapters import (
     list_secret_backend_options,
     verify_guided_secret_onboarding,
 )
+
 from mprovenAI.harness.code_checks import (
     complexity_cap_check,
     module_boundary_check,
@@ -102,7 +103,9 @@ class TestOllamaReadinessPromptingAndWalkthrough(unittest.TestCase):
         models_catalog = _load_catalog("catalogs/models.json")
         secrets_catalog = _load_catalog("catalogs/secrets.json")
 
-        def ok_probe(_url: str, _headers: Mapping[str, str], _timeout: int) -> HttpTransportResponse:
+        def ok_probe(
+            _url: str, _headers: Mapping[str, str], _timeout: int
+        ) -> HttpTransportResponse:
             return HttpTransportResponse(
                 status_code=200,
                 body=json.dumps({"data": [{"id": "qwen2.5:7b-instruct"}]}),
@@ -125,7 +128,9 @@ class TestOllamaReadinessPromptingAndWalkthrough(unittest.TestCase):
         def offline_probe(
             url: str, _headers: Mapping[str, str], _timeout: int
         ) -> HttpTransportResponse:
-            raise AdapterTransportError(f"connection refused at {url}", failure_id="model_unavailable")
+            raise AdapterTransportError(
+                f"connection refused at {url}", failure_id="model_unavailable"
+            )
 
         probed_offline = assess_ollama_readiness(
             models_catalog,
@@ -137,6 +142,36 @@ class TestOllamaReadinessPromptingAndWalkthrough(unittest.TestCase):
         self.assertIs(probed_offline["ollama_available"], False)
         assert probed_offline["endpoint_probe"] is not None
         self.assertFalse(probed_offline["endpoint_probe"]["reachable"])
+
+        # Bare http://localhost:11434 falls back cleanly across 404 to /api/tags.
+        def bare_ollama_tags_probe(
+            url: str, _headers: Mapping[str, str], _timeout: int
+        ) -> HttpTransportResponse:
+            if url == "http://localhost:11434/api/tags":
+                return HttpTransportResponse(
+                    status_code=200,
+                    body=json.dumps({"models": [{"name": "qwen3:32b"}]}),
+                    headers={},
+                    latency_ms=7,
+                )
+            return HttpTransportResponse(status_code=404, body="404 page not found", headers={})
+
+        probed_bare_ollama = assess_ollama_readiness(
+            models_catalog,
+            secrets_catalog=secrets_catalog,
+            probe_endpoint=True,
+            endpoint_url_override="http://localhost:11434",
+            probe_transport=bare_ollama_tags_probe,
+        )
+        self.assertEqual(probed_bare_ollama["status"], "local_ready")
+        self.assertIs(probed_bare_ollama["ollama_available"], True)
+        self.assertIn("qwen3:32b", probed_bare_ollama["guidance"])
+        assert probed_bare_ollama["endpoint_probe"] is not None
+        self.assertTrue(probed_bare_ollama["endpoint_probe"]["fallback_used"])
+        self.assertEqual(
+            probed_bare_ollama["endpoint_probe"]["url"],
+            "http://localhost:11434/api/tags",
+        )
 
     def test_end_user_walkthrough_and_preset_guides_are_catalog_driven_and_positively_framed(
         self,
@@ -192,12 +227,28 @@ class TestMultiBackendSecretResolversAndRedaction(unittest.TestCase):
     def test_bitwarden_resolver_reads_password_field_and_notes_with_redaction_and_status(
         self,
     ) -> None:
-        """BitwardenSecretResolver resolves items safely, checks vault status, and redacts errors."""
+        """BitwardenSecretResolver resolves items safely, checks status, and redacts errors."""
         pw_secret = "".join(["sk-proj-", "B" * 24])
         field_secret = "".join(["sk-proj-", "C" * 24])
         note_secret = "".join(["sk-proj-", "D" * 24])
         bw_session = "synthetic-bw-session-token"
         captured_cmds: list[list[str]] = []
+        item_responses: dict[str, BitwardenCommandResult] = {
+            "mprovenAI/workspace/cloud_key": BitwardenCommandResult(
+                0, json.dumps({"login": {"password": pw_secret}}), ""
+            ),
+            "mprovenAI/workspace/custom_key": BitwardenCommandResult(
+                0,
+                json.dumps({"fields": [{"name": "custom_key", "value": field_secret}]}),
+                "",
+            ),
+            "mprovenAI/workspace/note_key": BitwardenCommandResult(
+                0, json.dumps({"notes": note_secret}), ""
+            ),
+            "mprovenAI/workspace/locked_key": BitwardenCommandResult(
+                1, "", f"Vault is locked ({pw_secret})"
+            ),
+        }
 
         def fake_bw(args: Sequence[str]) -> BitwardenCommandResult:
             cmd = list(args)
@@ -205,22 +256,7 @@ class TestMultiBackendSecretResolversAndRedaction(unittest.TestCase):
             if cmd[0] == "status":
                 return BitwardenCommandResult(0, json.dumps({"status": "unlocked"}), "")
             if cmd[:2] == ["get", "item"]:
-                item_name = cmd[2]
-                if item_name == "mprovenAI/workspace/cloud_key":
-                    return BitwardenCommandResult(
-                        0, json.dumps({"login": {"password": pw_secret}}), ""
-                    )
-                if item_name == "mprovenAI/workspace/custom_key":
-                    return BitwardenCommandResult(
-                        0,
-                        json.dumps({"fields": [{"name": "custom_key", "value": field_secret}]}),
-                        "",
-                    )
-                if item_name == "mprovenAI/workspace/note_key":
-                    return BitwardenCommandResult(0, json.dumps({"notes": note_secret}), "")
-                if item_name == "mprovenAI/workspace/locked_key":
-                    return BitwardenCommandResult(1, "", f"Vault is locked ({pw_secret})")
-                return BitwardenCommandResult(1, "", "Not found.")
+                return item_responses.get(cmd[2], BitwardenCommandResult(1, "", "Not found."))
             return BitwardenCommandResult(1, "", "Unsupported command")
 
         resolver = BitwardenSecretResolver(
@@ -281,7 +317,9 @@ class TestMultiBackendSecretResolversAndRedaction(unittest.TestCase):
             keyring_getter=lambda svc, acct: store.get((svc, acct))
         )
         self.assertEqual(
-            getter_resolver.expected_service_and_account("secret://os_keyring/workspace/desktop_key"),
+            getter_resolver.expected_service_and_account(
+                "secret://os_keyring/workspace/desktop_key"
+            ),
             ("mprovenAI:workspace", "desktop_key"),
         )
         self.assertTrue(getter_resolver.check_backend_readiness()["available"])
@@ -337,9 +375,7 @@ class TestMultiBackendSecretResolversAndRedaction(unittest.TestCase):
                 kr_secret if (svc, acct) == ("mprovenAI:workspace", "kr_key") else None
             )
         )
-        env = EnvSecretResolver(
-            env_getter={"MPROVENAI_SECRET_WORKSPACE_ENV_KEY": env_secret}.get
-        )
+        env = EnvSecretResolver(env_getter={"MPROVENAI_SECRET_WORKSPACE_ENV_KEY": env_secret}.get)
         registry = build_default_secret_resolver_registry(
             secrets_catalog=secrets_catalog,
             bitwarden_resolver=bw,
@@ -414,9 +450,7 @@ class TestLiveMockedExecutionWithBitwardenAndKeyringFallback(unittest.TestCase):
         )
         kr = OsKeyringSecretResolver(
             keyring_getter=lambda svc, acct: (
-                kr_secret
-                if (svc, acct) == ("mprovenAI:workspace", "cloud_reasoning_key")
-                else None
+                kr_secret if (svc, acct) == ("mprovenAI:workspace", "cloud_reasoning_key") else None
             )
         )
         registry = build_default_secret_resolver_registry(
@@ -512,9 +546,7 @@ class TestLiveMockedExecutionWithBitwardenAndKeyringFallback(unittest.TestCase):
             self.assertEqual(scan_text_for_secrets(json.dumps(complex_res)), [])
 
         # Confirm layered purity, complexity cap, and static security scan pass cleanly.
-        py_files = sorted(
-            [*Path("src/mprovenAI").rglob("*.py"), *Path("adapters").rglob("*.py")]
-        )
+        py_files = sorted([*Path("src/mprovenAI").rglob("*.py"), *Path("adapters").rglob("*.py")])
         self.assertEqual(module_boundary_check(), [])
         self.assertEqual(complexity_cap_check(py_files, max_complexity=10), [])
         self.assertEqual(static_security_scan(py_files), [])

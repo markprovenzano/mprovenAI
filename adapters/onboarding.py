@@ -25,7 +25,6 @@ from adapters.secrets import (
     list_secret_backend_options,
 )
 from adapters.transport import (
-    DEFAULT_HEALTH_PATH,
     GenericCatalogModelAdapter,
     HttpProbeCallable,
     HttpTransportCallable,
@@ -186,7 +185,8 @@ def assess_ollama_readiness(  # noqa: PLR0913
     ollama_running: bool | None = None,
     probe_endpoint: bool = False,
     endpoint_url_override: str | None = None,
-    health_path: str = DEFAULT_HEALTH_PATH,
+    health_path: str | None = None,
+    health_paths: Sequence[str] | None = None,
     probe_transport: HttpProbeCallable | None = None,
     environment: str = "local",
 ) -> dict[str, Any]:
@@ -220,6 +220,7 @@ def assess_ollama_readiness(  # noqa: PLR0913
             ollama_slots[0],
             endpoint_url_override=endpoint_url_override,
             health_path=health_path,
+            health_paths=health_paths,
             probe_transport=probe_transport,
         )
         available = bool(endpoint_probe["reachable"])
@@ -253,6 +254,7 @@ def build_end_user_setup_walkthrough(  # noqa: PLR0913
     ollama_running: bool | None = None,
     probe_ollama: bool = False,
     endpoint_url_override: str | None = None,
+    health_paths: Sequence[str] | None = None,
     probe_transport: HttpProbeCallable | None = None,
     secret_resolver: SecretResolver | None = None,
     environment: str = "local",
@@ -264,6 +266,7 @@ def build_end_user_setup_walkthrough(  # noqa: PLR0913
         ollama_running=ollama_running,
         probe_endpoint=probe_ollama,
         endpoint_url_override=endpoint_url_override,
+        health_paths=health_paths,
         probe_transport=probe_transport,
         environment=environment,
     )
@@ -519,7 +522,8 @@ def verify_guided_model_onboarding(  # noqa: PLR0913
     endpoint_url_override: str | None = None,
     upstream_model_override: str | None = None,
     probe_endpoint: bool = False,
-    health_path: str = DEFAULT_HEALTH_PATH,
+    health_path: str | None = None,
+    health_paths: Sequence[str] | None = None,
     probe_transport: HttpProbeCallable | None = None,
 ) -> dict[str, Any]:
     """Verify edge transport, external secret, and optional endpoint reachability readiness."""
@@ -537,6 +541,7 @@ def verify_guided_model_onboarding(  # noqa: PLR0913
         upstream_model_override=upstream_model_override,
         probe_endpoint=probe_endpoint,
         health_path=health_path,
+        health_paths=health_paths,
         probe_transport=probe_transport,
     )
 
