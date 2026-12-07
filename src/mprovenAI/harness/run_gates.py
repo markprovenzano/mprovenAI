@@ -660,7 +660,7 @@ def check_skill_contracts(
     for entry in active_entries:
         raw_path = entry.get("file_path")
         if not isinstance(raw_path, str) or not raw_path.strip():
-            errors = validate_inline_skill_entry(entry)
+            errors = validate_inline_skill_entry(entry, base_dir=base_dir)
             label = f"catalog:{entry['skill_id']}"
         else:
             skill_path = base_dir / raw_path

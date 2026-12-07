@@ -36,11 +36,11 @@ class TestMilestone5RoadmapCatalog(unittest.TestCase):
         self.assertFalse(check_catalog_integrity())
 
     def test_milestone5_slices_are_modular_ordered_and_reference_catalog_slots(self) -> None:
-        """Milestone 5 slices 5.1-5.6 declare adaptation hooks, valid model slots, and gating."""
+        """Milestone 5 slices 5.1-5.8 declare adaptation hooks, valid model slots, and gating."""
         roadmap = json.loads(ROADMAP_CATALOG_PATH.read_text(encoding="utf-8"))
         slices = roadmap["slices"]
         slice_ids = [entry["slice_id"] for entry in slices]
-        self.assertEqual(slice_ids, ["5.1", "5.2", "5.3", "5.4", "5.5", "5.6"])
+        self.assertEqual(slice_ids, ["5.1", "5.2", "5.3", "5.4", "5.5", "5.6", "5.7", "5.8"])
 
         by_id = {entry["slice_id"]: entry for entry in slices}
         self.assertEqual(by_id["5.1"]["status"], "completed")
@@ -51,8 +51,11 @@ class TestMilestone5RoadmapCatalog(unittest.TestCase):
         self.assertEqual(by_id["5.3"]["pr_ref"], "#59")
         self.assertEqual(by_id["5.4"]["status"], "completed")
         self.assertEqual(by_id["5.4"]["pr_ref"], "#60")
-        self.assertEqual(by_id["5.5"]["status"], "in_progress")
-        self.assertEqual(by_id["5.6"]["status"], "planned")
+        self.assertEqual(by_id["5.5"]["status"], "completed")
+        self.assertEqual(by_id["5.5"]["pr_ref"], "#61")
+        self.assertEqual(by_id["5.6"]["status"], "in_progress")
+        self.assertEqual(by_id["5.7"]["status"], "planned")
+        self.assertEqual(by_id["5.8"]["status"], "planned")
 
         for entry in slices:
             self.assertTrue(entry["deliverables"], entry["slice_id"])

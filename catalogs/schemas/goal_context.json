@@ -112,6 +112,20 @@
       "minimum": 0,
       "description": "Provisional estimated projected input token count guiding context-tier routing and quota checks."
     },
+    "require_model_slot": {
+      "type": "boolean",
+      "description": "Provisional flag requiring an eligible model slot from catalogs/models.json; blocks with plain-English guidance when every candidate slot is offline, rate-limited, or filtered."
+    },
+    "pacing_mode": {
+      "type": "string",
+      "enum": ["schedule_only", "sleep_enabled"],
+      "description": "Provisional retry pacing mode overriding the resilience policy default for comparative or live runs."
+    },
+    "usage_update_mode": {
+      "type": "string",
+      "enum": ["none", "in_memory_retry", "propagate_to_caller"],
+      "description": "Provisional usage_snapshot update mode overriding the resilience policy default across retries and fallbacks."
+    },
     "schema_maturity": {
       "type": "string",
       "enum": ["stable", "provisional"],

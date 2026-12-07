@@ -189,8 +189,20 @@
     {
       "skill_id": "init-microstep",
       "description": "Advance the Ledger phase deterministically for the init microstep and emit one schema-valid step decision.",
-      "file_path": "skills/init-microstep.md",
+      "file_path": null,
       "is_core": false,
+      "purpose": "Advance the Ledger phase deterministically for the init microstep from a minimal projected slice and emit one schema-valid step decision with a compact Handoff.",
+      "context_requirements": [
+        "Read only the projected phase field supplied in the Context projection slice.",
+        "Preserve stateless execution driven solely by the projected Ledger slice with zero external side effects.",
+        "Express all instructions, summaries, and status notes in positive framing."
+      ],
+      "output_contract": [
+        "Return one JSON object conforming to catalogs/schemas/step_decision.json (phase_delta, artifacts_added, handoff_summary, plus optional decision_status and next_step).",
+        "Transition INIT to INIT_COMPLETE, INIT_COMPLETE to COMPLETE, and keep COMPLETE at COMPLETE.",
+        "Provide a concise, non-blank affirmative handoff_summary covering outcome, artifacts, and next phase."
+      ],
+      "exit_condition": "The microstep emits one schema-valid step decision that passes all pre-commit Deterministic gates and advances the Ledger atomically.",
       "applies_to_harnesses": [
         "all"
       ],
@@ -213,8 +225,14 @@
     {
       "skill_id": "gate-ratchet-review",
       "description": "Evaluate a model-crossed gap and decide whether to promote a new deterministic gate or retain model judgment.",
-      "file_path": "skills/gate-ratchet-review.md",
+      "file_path": null,
       "is_core": false,
+      "purpose": "Evaluate a model-crossed gap and record a structured promote_to_gate or keep_model_only decision with affirmative stateless rationale.",
+      "context_requirements": [
+        "Read only the projected gap summary, candidate gate scope, and failure evidence.",
+        "Express rationale and rollout target paths in positive framing."
+      ],
+      "exit_condition": "The review emits one schema-valid gate_ratchet_record ready for deterministic gate verification.",
       "applies_to_harnesses": [
         "dev",
         "ci_review",
@@ -239,8 +257,14 @@
     {
       "skill_id": "adversarial-challenge",
       "description": "Challenge candidate outputs with targeted edge-case checks ahead of commit under the disagreeable harness pattern.",
-      "file_path": "skills/adversarial-challenge.md",
+      "file_path": null,
       "is_core": false,
+      "purpose": "Inspect candidate microstep outputs independently for edge cases, schema gaps, and unsupported claims ahead of commit.",
+      "context_requirements": [
+        "Read only the projected slice and candidate output payload.",
+        "Emit explicit disagreement flags whenever assumptions or prerequisites conflict."
+      ],
+      "exit_condition": "The review approves the candidate or records structured disagreement findings for deterministic review.",
       "applies_to_harnesses": [
         "dev",
         "ci_review",
@@ -265,8 +289,14 @@
     {
       "skill_id": "crawling-consistency-audit",
       "description": "Inspect Ledger snapshots, catalogs, and deterministic gates for stale rules or cross-document inconsistencies.",
-      "file_path": "skills/crawling-consistency-audit.md",
+      "file_path": null,
       "is_core": false,
+      "purpose": "Scan catalogs, deterministic gates, documentation, and Ledger snapshots to surface drift or stale checks for review.",
+      "context_requirements": [
+        "Operate in read-only audit mode over the projected repository and catalog slices.",
+        "Report concrete file references and discrepancy summaries for human or council review."
+      ],
+      "exit_condition": "The audit emits a structured read-only consistency report without mutating repository state.",
       "applies_to_harnesses": [
         "crawling_review",
         "ci_review"

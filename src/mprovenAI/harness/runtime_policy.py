@@ -8,6 +8,7 @@ capture/deduplication, and schema-valid RL trajectory construction.
 
 import json
 import re
+import time
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
@@ -53,6 +54,18 @@ VALID_ROADBLOCK_PERSISTENCE_MODES: frozenset[str] = frozenset(
         "callback_only",
     }
 )
+VALID_PACING_MODES: frozenset[str] = frozenset({"schedule_only", "sleep_enabled"})
+VALID_USAGE_UPDATE_MODES: frozenset[str] = frozenset(
+    {"none", "in_memory_retry", "propagate_to_caller"}
+)
+DEFAULT_RATE_LIMIT_COOLDOWN_SECONDS = 60
+DEFAULT_OFFLINE_COOLDOWN_SECONDS = 30
+DEFAULT_USAGE_UPDATE_POLICY: dict[str, Any] = {
+    "mode": "none",
+    "rate_limit_cooldown_seconds": 0,
+    "offline_cooldown_seconds": 0,
+    "mark_degraded_on_timeout": False,
+}
 
 VALID_GOAL_COMPLEXITIES: frozenset[str] = frozenset({"minimal", "standard", "high_stakes"})
 VALID_APPROVAL_MODES: frozenset[str] = frozenset(
@@ -87,6 +100,8 @@ DEFAULT_RESILIENCE_POLICY: dict[str, Any] = {
     "max_retries": 0,
     "backoff_strategy": "none",
     "base_delay_ms": 0,
+    "pacing_mode": "schedule_only",
+    "usage_update_policy": dict(DEFAULT_USAGE_UPDATE_POLICY),
     "circuit_breaker_threshold": 1,
     "idempotency_required": True,
     "rl_reward_penalty": -1.0,
@@ -1060,6 +1075,35 @@ def _extract_retry_triggers(policy: Mapping[str, Any]) -> set[str]:
     return {str(item).strip() for item in raw_triggers if isinstance(item, str) and item.strip()}
 
 
+def lookup_failure_metadata(
+    failure_id: str,
+    failures_path: Path = FAILURES_CATALOG_PATH,
+) -> dict[str, Any]:
+    """Look up catalog rl_penalty, retryable flag, and resilience_policy_id for ``failure_id``."""
+    failures, _errors = load_runtime_failures(failures_path)
+    for entry in failures:
+        if str(entry.get("failure_id", "")).strip() == failure_id:
+            penalty = _extract_penalty(entry, "rl_penalty")
+            raw_policy = entry.get("resilience_policy_id")
+            policy_id = (
+                raw_policy.strip() if isinstance(raw_policy, str) and raw_policy.strip() else None
+            )
+            return {
+                "found": True,
+                "rl_penalty": penalty,
+                "retryable": entry.get("retryable") is True,
+                "resilience_policy_id": policy_id,
+                "recovery_action": str(entry.get("recovery_action", "block_step")),
+            }
+    return {
+        "found": False,
+        "rl_penalty": None,
+        "retryable": False,
+        "resilience_policy_id": None,
+        "recovery_action": "block_step",
+    }
+
+
 def should_retry_failure(
     policy: Mapping[str, Any],
     *,
@@ -1070,9 +1114,13 @@ def should_retry_failure(
 ) -> bool:
     """Return True when a failed stage qualifies for bounded retry under ``policy``."""
     max_retries = int(policy.get("max_retries", 0))
-    if max_retries <= 0 or stage_name not in {"post_call_gates", "adversarial_review"}:
+    if max_retries <= 0 or stage_name not in {
+        "invoke_handler",
+        "post_call_gates",
+        "adversarial_review",
+    }:
         return False
-    if stage_name == "post_call_gates" and not retryable:
+    if stage_name in {"invoke_handler", "post_call_gates"} and not retryable:
         return False
     triggers = _extract_retry_triggers(policy)
     if "*" in triggers or (gate_id and gate_id in triggers):
@@ -1082,9 +1130,72 @@ def should_retry_failure(
     stage_trigger = (
         "adversarial_challenge_failed"
         if stage_name == "adversarial_review"
-        else "schema_validation_failed"
+        else ("model_unavailable" if stage_name == "invoke_handler" else "schema_validation_failed")
     )
     return stage_trigger in triggers
+
+
+def _route_unavailability_guidance(
+    routing_decision: Mapping[str, Any] | None,
+    failure_ids: Sequence[str],
+) -> str | None:
+    """Extract redacted routing guidance when zero model slots were eligible."""
+    if not isinstance(routing_decision, Mapping):
+        return None
+    route_guidance = routing_decision.get("user_guidance")
+    if (
+        isinstance(route_guidance, str)
+        and route_guidance.strip()
+        and routing_decision.get("selected_model_id") is None
+        and any(fid in {"rate_limit_exceeded", "model_unavailable"} for fid in failure_ids)
+    ):
+        return redact_sensitive_text(route_guidance.strip(), redact_pii=True)
+    return None
+
+
+def build_plain_english_guidance(  # noqa: PLR0913
+    *,
+    stage_error: str,
+    failure_ids: Sequence[str] = (),
+    circuit_breaker_tripped: bool = False,
+    explicit_guidance: str | None = None,
+    routing_decision: Mapping[str, Any] | None = None,
+) -> str:
+    """Build concise, affirmative, redacted plain-English guidance for a blocked step."""
+    route_msg = _route_unavailability_guidance(routing_decision, failure_ids)
+    if isinstance(explicit_guidance, str) and explicit_guidance.strip():
+        message = redact_sensitive_text(explicit_guidance.strip(), redact_pii=True)
+    elif route_msg is not None:
+        message = route_msg
+    elif circuit_breaker_tripped:
+        message = (
+            "Automatic retries halted cleanly after repeated failures while preserving the disk "
+            "Ledger intact. Inspect the captured roadblock record, verify local or routed model "
+            "availability, and retry once the underlying issue is resolved."
+        )
+    elif "human_approval_required" in stage_error:
+        message = (
+            "Explicit human approval is required ahead of committing this change. Review the "
+            "proposed step delta and approve or adjust the request to continue."
+        )
+    elif "rate_limit_exceeded" in failure_ids:
+        message = (
+            "The selected model slot reached its rate or quota ceiling. Wait for quota cooldown, "
+            "switch to a local slot in catalogs/models.json, or adjust budget limits."
+        )
+    elif "provider_timeout" in failure_ids or "model_unavailable" in failure_ids:
+        message = (
+            "The selected model endpoint is offline, unreachable, or timed out while keeping "
+            "the disk Ledger intact. Start a local inference runtime or choose another reachable "
+            "slot in catalogs/models.json."
+        )
+    else:
+        message = (
+            "A deterministic safety or schema gate blocked this microstep while preserving the "
+            "disk Ledger intact. Review the blocked reason and roadblock record, adjust the "
+            "input or catalog configuration, and rerun."
+        )
+    return message
 
 
 def compute_backoff_ms(policy: Mapping[str, Any], retry_attempt: int) -> int:
@@ -1096,6 +1207,93 @@ def compute_backoff_ms(policy: Mapping[str, Any], retry_attempt: int) -> int:
     if strategy == "fixed":
         return base
     return int(base * (2 ** (retry_attempt - 1)))
+
+
+def resolve_pacing_mode(
+    policy: Mapping[str, Any] | None = None,
+    *,
+    goal: Mapping[str, Any] | None = None,
+    explicit_mode: str | None = None,
+) -> tuple[str | None, str | None]:
+    """Resolve retry pacing mode from explicit override, goal_context, or resilience catalog."""
+    requested = _non_blank_str(explicit_mode)
+    if requested is None and isinstance(goal, Mapping):
+        requested = _non_blank_str(goal.get("pacing_mode"))
+    if requested is None and isinstance(policy, Mapping):
+        requested = _non_blank_str(policy.get("pacing_mode"))
+    active_mode = (requested or "schedule_only").lower()
+    if active_mode not in VALID_PACING_MODES:
+        return (
+            None,
+            f"pacing_mode {active_mode!r} outside allowed modes {sorted(VALID_PACING_MODES)}",
+        )
+    return active_mode, None
+
+
+def _non_negative_int_or_default(value: Any, default: int) -> int:
+    """Return non-negative integer ``value`` (excluding booleans) or ``default``."""
+    if isinstance(value, int) and not isinstance(value, bool) and value >= 0:
+        return value
+    return default
+
+
+def resolve_usage_update_policy(
+    policy: Mapping[str, Any] | None = None,
+    *,
+    goal: Mapping[str, Any] | None = None,
+    explicit_mode: str | None = None,
+) -> tuple[dict[str, Any] | None, str | None]:
+    """Resolve live ``usage_snapshot`` update policy from override, goal, or resilience catalog."""
+    raw_block = policy.get("usage_update_policy") if isinstance(policy, Mapping) else None
+    base: Mapping[str, Any] = (
+        raw_block if isinstance(raw_block, Mapping) else DEFAULT_USAGE_UPDATE_POLICY
+    )
+    catalog_mode = (_non_blank_str(base.get("mode")) or "none").lower()
+    requested = _non_blank_str(explicit_mode)
+    if requested is None and isinstance(goal, Mapping):
+        requested = _non_blank_str(goal.get("usage_update_mode"))
+    active_mode = (requested or catalog_mode).lower()
+    if active_mode not in VALID_USAGE_UPDATE_MODES:
+        return (
+            None,
+            f"usage_update_mode {active_mode!r} outside allowed modes "
+            f"{sorted(VALID_USAGE_UPDATE_MODES)}",
+        )
+
+    rl_default = DEFAULT_RATE_LIMIT_COOLDOWN_SECONDS if active_mode != "none" else 0
+    off_default = DEFAULT_OFFLINE_COOLDOWN_SECONDS if active_mode != "none" else 0
+    raw_rl = _non_negative_int_or_default(base.get("rate_limit_cooldown_seconds"), rl_default)
+    raw_off = _non_negative_int_or_default(base.get("offline_cooldown_seconds"), off_default)
+    if active_mode != "none" and catalog_mode == "none" and raw_rl == 0 and raw_off == 0:
+        raw_rl = DEFAULT_RATE_LIMIT_COOLDOWN_SECONDS
+        raw_off = DEFAULT_OFFLINE_COOLDOWN_SECONDS
+    mark_degraded = bool(
+        base.get("mark_degraded_on_timeout", active_mode != "none" and catalog_mode == "none")
+    )
+    return (
+        {
+            "mode": active_mode,
+            "rate_limit_cooldown_seconds": raw_rl,
+            "offline_cooldown_seconds": raw_off,
+            "mark_degraded_on_timeout": mark_degraded,
+        },
+        None,
+    )
+
+
+def apply_retry_pacing(
+    delay_ms: int,
+    *,
+    pacing_mode: str,
+    sleep_fn: Callable[[float], None] | None = None,
+) -> int:
+    """Invoke ``sleep_fn`` (or ``time.sleep``) strictly when ``pacing_mode`` is sleep_enabled."""
+    bounded_ms = max(0, int(delay_ms))
+    if pacing_mode == "sleep_enabled" and bounded_ms > 0:
+        sleeper = time.sleep if sleep_fn is None else sleep_fn
+        sleeper(bounded_ms / 1000.0)
+        return bounded_ms
+    return 0
 
 
 def redact_secret_text(text: str) -> str:
@@ -1290,6 +1488,11 @@ def build_roadblock_record(  # noqa: PLR0913
     failure_id: str | None = None,
     occurrence_count: int = 1,
     ratchet_status: str = "captured",
+    attempt_count: int | None = None,
+    attempted_models: Sequence[str] = (),
+    pacing_mode: str | None = None,
+    usage_update_mode: str | None = None,
+    total_tokens: int | None = None,
 ) -> dict[str, Any]:
     """Construct a schema-valid, redacted ``roadblock_record`` payload."""
     normalized_source = source if source in VALID_ROADBLOCK_SOURCES else "post_call_gate"
@@ -1307,7 +1510,7 @@ def build_roadblock_record(  # noqa: PLR0913
         ]
     )
     digest = sha256(fingerprint_basis.encode("utf-8")).hexdigest()
-    return {
+    record: dict[str, Any] = {
         "roadblock_id": f"rb-{digest[:12]}",
         "captured_at_utc": _utc_now_iso(),
         "source": normalized_source,
@@ -1324,6 +1527,42 @@ def build_roadblock_record(  # noqa: PLR0913
         "ratchet_status": ratchet_status,
         "schema_maturity": "provisional",
     }
+    _attach_optional_roadblock_metrics(
+        record,
+        attempt_count=attempt_count,
+        attempted_models=attempted_models,
+        pacing_mode=pacing_mode,
+        usage_update_mode=usage_update_mode,
+        total_tokens=total_tokens,
+    )
+    return record
+
+
+def _attach_optional_roadblock_metrics(  # noqa: PLR0913
+    record: dict[str, Any],
+    *,
+    attempt_count: int | None,
+    attempted_models: Sequence[str],
+    pacing_mode: str | None,
+    usage_update_mode: str | None,
+    total_tokens: int | None,
+) -> None:
+    """Attach optional provisional retry, routing, and token fields onto a roadblock record."""
+    if (
+        isinstance(attempt_count, int)
+        and not isinstance(attempt_count, bool)
+        and attempt_count >= 1
+    ):
+        record["attempt_count"] = attempt_count
+    cleaned_models = _clean_string_list(attempted_models, deduplicate=True)
+    if cleaned_models:
+        record["attempted_models"] = cleaned_models
+    if _non_blank_str(pacing_mode) in VALID_PACING_MODES:
+        record["pacing_mode"] = _non_blank_str(pacing_mode)
+    if _non_blank_str(usage_update_mode) in VALID_USAGE_UPDATE_MODES:
+        record["usage_update_mode"] = _non_blank_str(usage_update_mode)
+    if isinstance(total_tokens, int) and not isinstance(total_tokens, bool) and total_tokens >= 0:
+        record["total_tokens"] = total_tokens
 
 
 def to_ledger_roadblock_summary(record: Mapping[str, Any]) -> dict[str, Any]:
@@ -1385,6 +1624,44 @@ def _clean_string_list(values: Sequence[str], *, deduplicate: bool = False) -> l
     return [str(item) for item in items if str(item)]
 
 
+def _attach_comparative_telemetry(  # noqa: PLR0913
+    event: dict[str, Any],
+    *,
+    input_tokens: int | None,
+    output_tokens: int | None,
+    attempt_count: int | None,
+    attempted_models: Sequence[str],
+    pacing_mode: str | None,
+    sleep_applied_ms: int | None,
+    usage_update_mode: str | None,
+    usage_updates_applied: int | None,
+) -> None:
+    """Attach optional token, retry, pacing, and usage-update telemetry fields cleanly."""
+    if input_tokens is not None or output_tokens is not None:
+        in_tok = _non_negative_int_or_default(input_tokens, 0)
+        out_tok = _non_negative_int_or_default(output_tokens, 0)
+        event["input_tokens"] = in_tok
+        event["output_tokens"] = out_tok
+        event["total_tokens"] = in_tok + out_tok
+    if (
+        isinstance(attempt_count, int)
+        and not isinstance(attempt_count, bool)
+        and attempt_count >= 1
+    ):
+        event["attempt_count"] = attempt_count
+    cleaned_models = _clean_string_list(attempted_models, deduplicate=True)
+    if cleaned_models:
+        event["attempted_models"] = cleaned_models
+    if _non_blank_str(pacing_mode) in VALID_PACING_MODES:
+        event["pacing_mode"] = _non_blank_str(pacing_mode)
+    if sleep_applied_ms is not None:
+        event["sleep_applied_ms"] = _non_negative_int_or_default(sleep_applied_ms, 0)
+    if _non_blank_str(usage_update_mode) in VALID_USAGE_UPDATE_MODES:
+        event["usage_update_mode"] = _non_blank_str(usage_update_mode)
+    if usage_updates_applied is not None:
+        event["usage_updates_applied"] = _non_negative_int_or_default(usage_updates_applied, 0)
+
+
 def build_trajectory_record(  # noqa: PLR0913
     *,
     profile: Mapping[str, Any],
@@ -1407,6 +1684,14 @@ def build_trajectory_record(  # noqa: PLR0913
     roadblock_persistence_mode: str | None = None,
     shadow_evaluation: Mapping[str, Any] | None = None,
     redact_pii: bool = True,
+    input_tokens: int | None = None,
+    output_tokens: int | None = None,
+    attempt_count: int | None = None,
+    attempted_models: Sequence[str] = (),
+    pacing_mode: str | None = None,
+    sleep_applied_ms: int | None = None,
+    usage_update_mode: str | None = None,
+    usage_updates_applied: int | None = None,
 ) -> dict[str, Any]:
     """Construct a schema-valid, redacted ``rl_trajectory_record`` for any step outcome."""
     rl_tuning = profile.get("rl_tuning")
@@ -1447,4 +1732,15 @@ def build_trajectory_record(  # noqa: PLR0913
         event["episode_id"] = clean_episode
     if isinstance(step_index, int) and not isinstance(step_index, bool) and step_index >= 1:
         event["step_index"] = step_index
+    _attach_comparative_telemetry(
+        event,
+        input_tokens=input_tokens,
+        output_tokens=output_tokens,
+        attempt_count=attempt_count,
+        attempted_models=attempted_models,
+        pacing_mode=pacing_mode,
+        sleep_applied_ms=sleep_applied_ms,
+        usage_update_mode=usage_update_mode,
+        usage_updates_applied=usage_updates_applied,
+    )
     return dict(redact_payload_values(event, redact_pii=redact_pii))

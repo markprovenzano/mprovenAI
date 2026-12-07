@@ -24,8 +24,10 @@ from mprovenAI.harness.skills import (
     SKILLS_CATALOG_PATH,
     core_skill_names,
     load_skill_summary,
+    resolve_skill_entry,
     resolve_skill_path,
     resolve_step_skills,
+    validate_inline_skill_entry,
     validate_skill_contract,
     validate_skill_contract_file,
 )
@@ -54,15 +56,11 @@ class TestSkillContracts(unittest.TestCase):
         )
         self.assertEqual(resolve_step_skills("init", SKILLS_CATALOG_PATH), ("init-microstep",))
 
-        step_path = resolve_skill_path("init-microstep", SKILLS_CATALOG_PATH)
-        self.assertEqual(
-            validate_skill_contract_file(
-                step_path,
-                require_step_metadata=True,
-                catalog_path=SKILLS_CATALOG_PATH,
-            ),
-            [],
-        )
+        init_entry = resolve_skill_entry("init-microstep", SKILLS_CATALOG_PATH)
+        self.assertIsNone(init_entry["file_path"])
+        self.assertEqual(validate_inline_skill_entry(init_entry), [])
+        with self.assertRaises(FileNotFoundError):
+            resolve_skill_path("init-microstep", SKILLS_CATALOG_PATH)
 
         summary = load_skill_summary("init-microstep", SKILLS_CATALOG_PATH)
         self.assertIn("init-microstep (v1.0.0):", summary)

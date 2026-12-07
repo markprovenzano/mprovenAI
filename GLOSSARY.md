@@ -29,7 +29,13 @@ The lifecycle classification (`"stable"` or `"provisional"`) declared in `catalo
 A strict schema-validated invocation envelope (`catalogs/schemas/goal_context.json`) passing goal complexity, provisional task priority, capability requirements, privacy tier, budget/latency bounds, and mutation triggers into an adaptive **Harness** loop.
 
 **Usage snapshot**:
-A pure, caller-supplied quota and budget reading (`catalogs/schemas/usage_snapshot.json`) exposing remaining spend, per-slot rate/token headroom, cooldown timestamps, and slot health to stateless routers.
+A pure, caller-supplied quota and budget reading (`catalogs/schemas/usage_snapshot.json`) exposing remaining spend, per-slot rate/token headroom, cooldown timestamps, and slot health to stateless routers. Live retry and fallback updates are governed declaratively by the active **Usage update policy** (`apply_usage_snapshot_update`) without mutating caller input dictionaries.
+
+**Retry pacing mode**:
+The selectable `pacing_mode` setting in `catalogs/resilience.json` (and `catalogs/schemas/goal_context.json`) choosing between non-blocking deterministic backoff recording (`schedule_only`, default in tests) and invoking an injectable `sleep_fn` (`sleep_enabled`), enabling comparative evaluation across modes without hardcoding sleep behavior in harness code.
+
+**Usage update policy**:
+The selectable `usage_update_policy` configuration in `catalogs/resilience.json` (`mode`: `none`, `in_memory_retry`, or `propagate_to_caller`; `rate_limit_cooldown_seconds`; `offline_cooldown_seconds`; `mark_degraded_on_timeout`) controlling whether `usage_snapshot` remains static, updates isolated per-run retry/fallback state, or propagates schema-valid updated cooldown and quota snapshots to callers and across `run_loop` iterations.
 
 **Roadblock record**:
 A structured, redacted capture payload (`catalogs/schemas/roadblock_record.json`) emitted via `roadblock_callback` and persisted according to the active **Roadblock persistence policy** whenever deterministic gates block, adversarial review surfaces disagreement, human approval declines, or resilience circuit breakers trip, feeding the automated roadblock-to-gate ratchet loop.
@@ -47,7 +53,7 @@ Counterfactual routing evaluation (`evaluate_shadow_routing` in `src/mprovenAI/h
 An active, non-blocking deterministic advisory check (`dev_preflight_check` in `src/mprovenAI/harness/code_checks.py` and `run_gates.py`) verifying local `.venv`, `pre-commit`, and `PYTHONUTF8`/`PYTHONPATH` prerequisites and emitting actionable guidance without causing CI false failures.
 
 **RL trajectory record**:
-A compact, schema-validated step transition payload (`catalogs/schemas/rl_trajectory_record.json`) emitted across both passing (`committed`, `reviewed`) and `blocked` microstep outcomes, capturing `harness_id`, `step_name`, `phase_before`, `phase_after`, `status`, catalog-weighted `reward_signal`, `goal_complexity`, and provisional RL evaluation fields.
+A compact, schema-validated step transition payload (`catalogs/schemas/rl_trajectory_record.json`) emitted across both passing (`committed`, `reviewed`) and `blocked` microstep outcomes, capturing `harness_id`, `step_name`, `phase_before`, `phase_after`, `status`, catalog-weighted `reward_signal`, `goal_complexity`, and provisional RL and comparative evaluation fields (`input_tokens`, `output_tokens`, `total_tokens`, `attempt_count`, `attempted_models`, `pacing_mode`, `sleep_applied_ms`, `usage_update_mode`, `usage_updates_applied`).
 
 **RL tuning policy**:
 The structured `rl_tuning` or `rl_policy` configuration inside `catalogs/harnesses.json` and `catalogs/routers.json` defining reward weights, policy modes (`deterministic_only`, `shadow_eval`, `offline_bandit`, `online_constrained_rl`), exploration bounds, and locked deterministic safety invariants for future machine-learning and reinforcement-learning optimization loops.
@@ -65,10 +71,13 @@ Per-user settings (preferred models, tools, password stores, coordination layers
 A narrow, universal execution skill defined inline in `catalogs/skills.json` (`is_core: true`) that every microstep inherits by default: `compact-handoff`, `one-primary-output`, `positive-framing`, and `scope-to-projected-slice`. Broader governance and review skills (`glossary-compliance`, `source-of-truth-alignment`, `surface-disagreement`) activate selectively via `steps` and `applies_to_harnesses` so lean microstep runs stay focused.
 
 **Skill**:
-A versioned, isolated contract stored directly in `catalogs/skills.json` (or optionally backed by a markdown file under `skills/` referenced via `file_path`) that tells an **Agent** how to perform one kind of step, plus its exit conditions. Narrow **Core skills** apply universally while step and governance skills load selectively by `steps` and `applies_to_harnesses`.
+A versioned, isolated contract stored inline in `catalogs/skills.json` (the sole single source of truth; the legacy `skills/` directory is retired) that tells an **Agent** how to perform one kind of step, plus its context requirements, output contract, and exit conditions. Narrow **Core skills** apply universally while step, governance, and review skills load selectively by `steps` and `applies_to_harnesses`.
 
 **Adapter boundary**:
-The strict architectural boundary isolating external model, secret-store, and telemetry protocols under `adapters/` (`adapters/contracts.py`) outside `src/mprovenAI/`. Core runtime modules keep zero imports from `adapters/` (enforced by the **Module boundary check**), while callers compose concrete adapters at the edge into dependency-inverted `StepHandler` and `TelemetryCallback` callables.
+The strict architectural boundary isolating external model transports, multi-backend secret-store resolvers (`SecretResolverRegistry`), fallback-chain execution (`build_fallback_step_handler`), and telemetry exporters under `adapters/` (`adapters/contracts.py` and `adapters/transport.py`) outside `src/mprovenAI/`. Core runtime modules keep zero imports from `adapters/` (enforced by the **Module boundary check**), while callers compose concrete adapters at the edge into dependency-inverted `StepHandler` and `TelemetryCallback` callables.
+
+**Generic transport adapter**:
+The stdlib-only HTTP `ModelAdapter` implementation (`GenericCatalogModelAdapter` in `adapters/transport.py`) that constructs outbound URLs, headers, JSON payloads, and cost estimates strictly from `catalogs/models.json` parameters (`endpoint_url`, `upstream_model`, `api_path`, `auth_header`, `auth_scheme`, sampling bounds, and pricing), classifies offline, timeout, and quota-exhausted responses into structured `AdapterTransportError` exceptions with plain-English guidance, and resolves `secret://` credentials strictly at the outbound edge with zero hardcoded model, router, or secret-backend identifiers.
 
 **Secret reference**:
 An opaque logical URI (`secret://<adapter_id>/<scope>/<key_name>`) recorded in catalogs and passed across the **Adapter boundary** so `src/mprovenAI/`, the **Ledger**, projected prompts, roadblocks, and telemetry stay free of raw credentials while `SecretResolver` resolves credentials strictly at the outbound adapter edge behind a redacting `SecretValue` wrapper.
@@ -107,7 +116,7 @@ A deterministic check in `src/mprovenAI/harness/run_gates.py` that flags common 
 A deterministic check in `src/mprovenAI/harness/run_gates.py` verifying that every primary-output delta carries a non-empty `handoff_summary`.
 
 **README reflection loop**:
-A dedicated entry point (`src/mprovenAI/harness/reflect_readme.py`) outside the main **Harness** loop that consults `catalogs/file_relationships.json` to read live catalog/architecture status and write a concise derived summary into `README.md`.
+A dedicated entry point (`src/mprovenAI/harness/reflect_readme.py`) outside the main **Harness** loop that consults `catalogs/file_relationships.json` to read live catalog/architecture status and refresh the marker-delimited derived status block inside `README.md`.
 
 **Domain-term check**:
 A deterministic check in `src/mprovenAI/harness/run_gates.py` verifying that newly introduced domain terms (bolded headers) in target files have a matching definition in `GLOSSARY.md`. Ordinary English words, file names, and catalog section names are left undefined. Terms defined in the same change count as defined.
@@ -221,10 +230,10 @@ The structured catalog of observability and RL trajectory export pipelines (`loc
 The structured catalog of stateless execution and review roles (`microstep_executor`, `adversarial_reviewer`, `gate_ratchet_auditor`, `crawling_auditor`) stored in `catalogs/roles.json` and validated by `catalogs/schemas/roles.json`.
 
 **Skills catalog**:
-The single-source-of-truth catalog (`catalogs/skills.json`, validated by `catalogs/schemas/skills.json`) defining inline narrow **Core skills**, harness/step-scoped governance **Skills**, and optional file-backed step contracts under `skills/`, consulted dynamically by `src/mprovenAI/harness/skills.py`.
+The sole single-source-of-truth catalog (`catalogs/skills.json`, validated by `catalogs/schemas/skills.json`) defining inline narrow **Core skills** and harness/step-scoped step, governance, and review **Skills** (with the legacy `skills/` directory retired), consulted dynamically by `src/mprovenAI/harness/skills.py`.
 
 **Failure catalog**:
-A growing list of known failure conditions stored as structured data in `catalogs/failures.json` and validated by `catalogs/schemas/failures.json` so **Deterministic gates** evaluate active rules, recovery actions, and RL penalties dynamically.
+A growing list of known failure conditions (including active availability, timeout, and quota rules `model_unavailable`, `provider_timeout`, and `rate_limit_exceeded`) stored as structured data in `catalogs/failures.json` and validated by `catalogs/schemas/failures.json` so **Deterministic gates** and runtime handlers evaluate active rules, recovery actions, and RL penalties dynamically.
 
 **Secrets catalog**:
 A catalog of abstract credential-store adapters (`bitwarden`, `os_keyring`, `openbao`, `infisical`) stored in `catalogs/secrets.json` and validated by `catalogs/schemas/secrets.json`; actual secrets stay strictly outside public repositories.
@@ -245,7 +254,7 @@ The structured catalog of harness execution variants (`dev`, `prod`, `ci_review`
 The structured catalog of deterministic-rules-first routers, optional **Coordination layer** proxies, `council_reducer`, and `contextual_bandit_router` stored in `catalogs/routers.json` and validated by `catalogs/schemas/routers.json`.
 
 **Resilience catalog**:
-The structured catalog of retry triggers, backoff curves, circuit breakers, escalation sequences, idempotency rules, and RL penalties stored in `catalogs/resilience.json` and validated by `catalogs/schemas/resilience.json`.
+The structured catalog of retry triggers, backoff curves, circuit breakers, escalation sequences (including active `deterministic_gate_block` and `model_fallback_escalation`), idempotency rules, and RL penalties stored in `catalogs/resilience.json` and validated by `catalogs/schemas/resilience.json`.
 
 **Catalog meta-description**:
 The description in `catalogs/meta.json` (validated by `catalogs/schemas/meta.json`) of how catalogs themselves are structured and governed.
@@ -311,7 +320,7 @@ A deterministic check that flags a projected agent prompt payload containing raw
 The Milestone 4 operating model where enduring capabilities and planned enterprise guardrails live in strict JSON catalogs (`"status": "planned"`) while active backlog slicing lives in GitHub Issues.
 
 **Roadmap catalog**:
-The strict Draft 2020-12 schema-validated slice plan stored in `catalogs/roadmap.json` and validated by `catalogs/schemas/roadmap.json`, recording modular milestone slices, deliverables, dependencies, exit criteria, live-model activation gates, and empirical adaptation hooks.
+The strict Draft 2020-12 schema-validated slice plan stored in `catalogs/roadmap.json` and validated by `catalogs/schemas/roadmap.json`, recording modular milestone slices (currently Milestone 5 Slices 5.1–5.8), deliverables, dependencies, exit criteria, live-model activation gates, large-scale onboarding/labeling plans, claim-vs.-execution verification plans, and empirical adaptation hooks.
 
 **Prioritization**:
 Ordering open items by compounding value so high-compound work (gates, catalogs, source of truth) precedes lower-compound work. Simple design-to-data items may be combined in one change.

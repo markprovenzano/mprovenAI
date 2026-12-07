@@ -12,7 +12,6 @@
         "README.md",
         "docs/architecture.md",
         "docs/adr/*.md",
-        "skills/*.md",
         "projected_context",
         "step_decision"
       ],
@@ -30,7 +29,7 @@
       "status": "active",
       "detector_ref": "negative_framing_detector",
       "failure_id": "negative_framing",
-      "description": "Verifies that source-of-truth files, skills, projected prompts, and outputs maintain positive framing."
+      "description": "Verifies that source-of-truth files, projected prompts, and outputs maintain positive framing."
     },
     {
       "check_id": "structural_validator",
@@ -69,7 +68,6 @@
         "README.md",
         "docs/architecture.md",
         "docs/adr/*.md",
-        "skills/*.md",
         "projected_context",
         "step_decision"
       ],
@@ -137,8 +135,7 @@
         "GLOSSARY.md",
         "HANDOFF.md",
         "docs/architecture.md",
-        "docs/adr/*.md",
-        "skills/*.md"
+        "docs/adr/*.md"
       ],
       "command_template": "python -m mprovenAI.harness.run_gates",
       "on_fail_action": "block_commit",
@@ -156,8 +153,7 @@
       "blocking": true,
       "target_scope": [
         "projected_context",
-        "step_decision",
-        "skills/*.md"
+        "step_decision"
       ],
       "command_template": "python -m mprovenAI.harness.run_gates",
       "on_fail_action": "block_step",
@@ -172,7 +168,7 @@
       ],
       "detector_ref": "conversation_history_hits",
       "failure_id": "raw_conversation_history",
-      "description": "Confirms projected contexts, skills, and outputs remain free of raw conversation-history markers."
+      "description": "Confirms projected contexts and outputs remain free of raw conversation-history markers."
     },
     {
       "check_id": "projected_prompt_history_check",
@@ -262,8 +258,7 @@
       "execution_phase": "pre_commit",
       "blocking": true,
       "target_scope": [
-        "catalogs/skills.json",
-        "skills/*.md"
+        "catalogs/skills.json"
       ],
       "command_template": "python -m mprovenAI.harness.run_gates",
       "on_fail_action": "block_commit",
@@ -271,7 +266,7 @@
       "rl_penalty_weight": -0.75,
       "status": "active",
       "catalog_ref": "catalogs/skills.json",
-      "description": "Validates active cataloged core and step skill contracts for required metadata, sections, and policy compliance."
+      "description": "Validates cataloged core and step skill contracts in catalogs/skills.json for required metadata, sections, output schemas, and policy compliance."
     },
     {
       "check_id": "catalog_integrity_check",
