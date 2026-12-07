@@ -1,7 +1,9 @@
 {
   "required_now": [
     "list of entries",
-    "strict Draft 2020-12 JSON schema validation"
+    "strict Draft 2020-12 JSON schema validation",
+    "catalog registry entry with retention_class and curation_policy",
+    "deterministic entry onboarding validation ahead of activation"
   ],
   "later": [
     "stable global identifier",
@@ -13,5 +15,542 @@
   "maturity_levels": [
     "stable",
     "provisional"
+  ],
+  "retention_classes": [
+    "protected_core",
+    "long_term_foundation",
+    "curated_operational",
+    "ephemeral_staging"
+  ],
+  "protected_retention_classes": [
+    "protected_core",
+    "long_term_foundation"
+  ],
+  "catalog_registry": [
+    {
+      "catalog_file": "adrs.json",
+      "schema_path": "catalogs/schemas/adrs.json",
+      "collection_key": "adrs",
+      "entry_id_field": "adr_id",
+      "retention_class": "protected_core",
+      "allow_retirement": false,
+      "onboarding_status": "active",
+      "curation_policy": {
+        "max_recommended_lines": 500,
+        "max_recommended_entries": 30,
+        "split_strategy": "keep_unified",
+        "overlap_watch_targets": ["roadmap.json"],
+        "split_plan_note": null
+      },
+      "entry_onboarding_requirements": {
+        "require_schema_validation": true,
+        "require_unique_id": true,
+        "require_positive_framing": true,
+        "require_secret_scan": true,
+        "required_fields": ["adr_id", "title", "file_path", "document_status", "review_disposition"],
+        "cross_catalog_checks": ["adr_option_sync"]
+      },
+      "description": "Tracks Architecture Decision Records, dynamic catalog-backed option bindings, and machine-evaluable revisit triggers."
+    },
+    {
+      "catalog_file": "failures.json",
+      "schema_path": "catalogs/schemas/failures.json",
+      "collection_key": "failures",
+      "entry_id_field": "failure_id",
+      "retention_class": "protected_core",
+      "allow_retirement": false,
+      "onboarding_status": "active",
+      "curation_policy": {
+        "max_recommended_lines": 500,
+        "max_recommended_entries": 35,
+        "split_strategy": "keep_unified",
+        "overlap_watch_targets": ["gates.json", "resilience.json"],
+        "split_plan_note": null
+      },
+      "entry_onboarding_requirements": {
+        "require_schema_validation": true,
+        "require_unique_id": true,
+        "require_positive_framing": true,
+        "require_secret_scan": true,
+        "required_fields": ["failure_id", "trigger_condition", "recovery_action", "severity"],
+        "cross_catalog_checks": []
+      },
+      "description": "Defines known failure modes, safeguard check rules, resilience policy links, and RL penalty weights."
+    },
+    {
+      "catalog_file": "file_relationships.json",
+      "schema_path": "catalogs/schemas/file_relationships.json",
+      "collection_key": "relationships",
+      "entry_id_field": "source",
+      "retention_class": "protected_core",
+      "allow_retirement": false,
+      "onboarding_status": "active",
+      "curation_policy": {
+        "max_recommended_lines": 200,
+        "max_recommended_entries": 20,
+        "split_strategy": "keep_unified",
+        "overlap_watch_targets": [],
+        "split_plan_note": null
+      },
+      "entry_onboarding_requirements": {
+        "require_schema_validation": true,
+        "require_unique_id": true,
+        "require_positive_framing": true,
+        "require_secret_scan": true,
+        "required_fields": ["source", "targets", "action", "status"],
+        "cross_catalog_checks": []
+      },
+      "description": "Maps authoritative repository sources to derived reflection and glossary verification targets."
+    },
+    {
+      "catalog_file": "gates.json",
+      "schema_path": "catalogs/schemas/gates.json",
+      "collection_key": "gates",
+      "entry_id_field": "check_id",
+      "retention_class": "protected_core",
+      "allow_retirement": false,
+      "onboarding_status": "split_candidate",
+      "curation_policy": {
+        "max_recommended_lines": 600,
+        "max_recommended_entries": 30,
+        "split_strategy": "split_by_lifecycle_status",
+        "overlap_watch_targets": ["tools.json", "failures.json"],
+        "split_plan_note": "Separate active runtime and pre-commit gates from planned enterprise CI gates as enterprise guardrails expand."
+      },
+      "entry_onboarding_requirements": {
+        "require_schema_validation": true,
+        "require_unique_id": true,
+        "require_positive_framing": true,
+        "require_secret_scan": true,
+        "required_fields": ["check_id", "gate_type", "blocking", "target_scope", "command_template"],
+        "cross_catalog_checks": ["tool_gate_cross_ref"]
+      },
+      "description": "Declares active and planned deterministic zero-token gates, execution phases, scopes, and RL penalty weights."
+    },
+    {
+      "catalog_file": "harnesses.json",
+      "schema_path": "catalogs/schemas/harnesses.json",
+      "collection_key": "harnesses",
+      "entry_id_field": "harness_id",
+      "retention_class": "protected_core",
+      "allow_retirement": false,
+      "onboarding_status": "active",
+      "curation_policy": {
+        "max_recommended_lines": 600,
+        "max_recommended_entries": 20,
+        "split_strategy": "keep_unified",
+        "overlap_watch_targets": ["loop_topologies.json"],
+        "split_plan_note": null
+      },
+      "entry_onboarding_requirements": {
+        "require_schema_validation": true,
+        "require_unique_id": true,
+        "require_positive_framing": true,
+        "require_secret_scan": true,
+        "required_fields": ["harness_id", "harness_type", "default_loop_topology_id", "max_iterations"],
+        "cross_catalog_checks": ["harness_topology_parity"]
+      },
+      "description": "Defines harness execution profiles pairing default loop topologies, approval policies, isolation bounds, and RL reward weights."
+    },
+    {
+      "catalog_file": "input_formats.json",
+      "schema_path": "catalogs/schemas/input_formats.json",
+      "collection_key": "input_formats",
+      "entry_id_field": "format_id",
+      "retention_class": "long_term_foundation",
+      "allow_retirement": false,
+      "onboarding_status": "active",
+      "curation_policy": {
+        "max_recommended_lines": 250,
+        "max_recommended_entries": 15,
+        "split_strategy": "keep_unified",
+        "overlap_watch_targets": ["output_formats.json"],
+        "split_plan_note": null
+      },
+      "entry_onboarding_requirements": {
+        "require_schema_validation": true,
+        "require_unique_id": true,
+        "require_positive_framing": true,
+        "require_secret_scan": true,
+        "required_fields": ["format_id", "description", "serialization", "allowed_ledger_fields"],
+        "cross_catalog_checks": []
+      },
+      "description": "Defines selectable pure context-projection slice profiles governing whitelisted Ledger fields, retry hydration, and token caps."
+    },
+    {
+      "catalog_file": "loop_topologies.json",
+      "schema_path": "catalogs/schemas/loop_topologies.json",
+      "collection_key": "loop_topologies",
+      "entry_id_field": "topology_id",
+      "retention_class": "protected_core",
+      "allow_retirement": false,
+      "onboarding_status": "active",
+      "curation_policy": {
+        "max_recommended_lines": 500,
+        "max_recommended_entries": 20,
+        "split_strategy": "keep_unified",
+        "overlap_watch_targets": ["harnesses.json"],
+        "split_plan_note": null
+      },
+      "entry_onboarding_requirements": {
+        "require_schema_validation": true,
+        "require_unique_id": true,
+        "require_positive_framing": true,
+        "require_secret_scan": true,
+        "required_fields": ["topology_id", "label", "adr_ref", "execution_stages", "commits_state"],
+        "cross_catalog_checks": ["harness_topology_parity"]
+      },
+      "description": "Authoritative single source of truth for selectable microstep loop stage sequences, control-plane modes, and adaptive defaults."
+    },
+    {
+      "catalog_file": "memory.json",
+      "schema_path": "catalogs/schemas/memory.json",
+      "collection_key": "memory",
+      "entry_id_field": "memory_id",
+      "retention_class": "long_term_foundation",
+      "allow_retirement": false,
+      "onboarding_status": "active",
+      "curation_policy": {
+        "max_recommended_lines": 250,
+        "max_recommended_entries": 15,
+        "split_strategy": "keep_unified",
+        "overlap_watch_targets": [],
+        "split_plan_note": null
+      },
+      "entry_onboarding_requirements": {
+        "require_schema_validation": true,
+        "require_unique_id": true,
+        "require_positive_framing": true,
+        "require_secret_scan": true,
+        "required_fields": ["memory_id", "memory_backend", "adapter_type", "access_mode"],
+        "cross_catalog_checks": []
+      },
+      "description": "Defines durable Ledger storage, companion JSONL roadblock queues, and multi-tenant checkpoint or vector backends."
+    },
+    {
+      "catalog_file": "meta.json",
+      "schema_path": "catalogs/schemas/meta.json",
+      "collection_key": null,
+      "entry_id_field": null,
+      "retention_class": "protected_core",
+      "allow_retirement": false,
+      "onboarding_status": "active",
+      "curation_policy": {
+        "max_recommended_lines": 900,
+        "max_recommended_entries": 40,
+        "split_strategy": "keep_unified",
+        "overlap_watch_targets": ["gates.json"],
+        "split_plan_note": null
+      },
+      "entry_onboarding_requirements": {
+        "require_schema_validation": true,
+        "require_unique_id": true,
+        "require_positive_framing": true,
+        "require_secret_scan": true,
+        "required_fields": ["catalog_file", "schema_path", "retention_class", "allow_retirement"],
+        "cross_catalog_checks": []
+      },
+      "description": "Authoritative meta-description governing catalog conventions, schema maturity, retention protection classes, curation bounds, and onboarding contracts."
+    },
+    {
+      "catalog_file": "models.json",
+      "schema_path": "catalogs/schemas/models.json",
+      "collection_key": "models",
+      "entry_id_field": "model_id",
+      "retention_class": "long_term_foundation",
+      "allow_retirement": false,
+      "onboarding_status": "active",
+      "curation_policy": {
+        "max_recommended_lines": 600,
+        "max_recommended_entries": 30,
+        "split_strategy": "split_by_domain_category",
+        "overlap_watch_targets": ["routers.json", "secrets.json"],
+        "split_plan_note": "Partition local runtime slots and cloud/routed model slots by capability family once bulk model onboarding scales."
+      },
+      "entry_onboarding_requirements": {
+        "require_schema_validation": true,
+        "require_unique_id": true,
+        "require_positive_framing": true,
+        "require_secret_scan": true,
+        "required_fields": ["model_id", "provider", "adapter_type", "privacy_tier", "context_window"],
+        "cross_catalog_checks": ["model_activation_gate"]
+      },
+      "description": "Defines selectable provider-agnostic local, routed, and cloud model slots with transport metadata, fallback chains, and eval priors."
+    },
+    {
+      "catalog_file": "output_formats.json",
+      "schema_path": "catalogs/schemas/output_formats.json",
+      "collection_key": "output_formats",
+      "entry_id_field": "format_id",
+      "retention_class": "long_term_foundation",
+      "allow_retirement": false,
+      "onboarding_status": "active",
+      "curation_policy": {
+        "max_recommended_lines": 250,
+        "max_recommended_entries": 15,
+        "split_strategy": "keep_unified",
+        "overlap_watch_targets": ["input_formats.json"],
+        "split_plan_note": null
+      },
+      "entry_onboarding_requirements": {
+        "require_schema_validation": true,
+        "require_unique_id": true,
+        "require_positive_framing": true,
+        "require_secret_scan": true,
+        "required_fields": ["format_id", "description", "recipient_type", "format_type"],
+        "cross_catalog_checks": []
+      },
+      "description": "Defines recipient-bound human and machine output cards, schema references, and parser contracts."
+    },
+    {
+      "catalog_file": "principles.json",
+      "schema_path": "catalogs/schemas/principles.json",
+      "collection_key": "principles",
+      "entry_id_field": "principle_id",
+      "retention_class": "protected_core",
+      "allow_retirement": false,
+      "onboarding_status": "active",
+      "curation_policy": {
+        "max_recommended_lines": 250,
+        "max_recommended_entries": 25,
+        "split_strategy": "keep_unified",
+        "overlap_watch_targets": [],
+        "split_plan_note": null
+      },
+      "entry_onboarding_requirements": {
+        "require_schema_validation": true,
+        "require_unique_id": true,
+        "require_positive_framing": true,
+        "require_secret_scan": true,
+        "required_fields": ["principle_id", "statement", "context_tags", "status"],
+        "cross_catalog_checks": []
+      },
+      "description": "Records enduring architectural principles linked to enforcing deterministic gates."
+    },
+    {
+      "catalog_file": "resilience.json",
+      "schema_path": "catalogs/schemas/resilience.json",
+      "collection_key": "resilience",
+      "entry_id_field": "policy_id",
+      "retention_class": "protected_core",
+      "allow_retirement": false,
+      "onboarding_status": "active",
+      "curation_policy": {
+        "max_recommended_lines": 400,
+        "max_recommended_entries": 20,
+        "split_strategy": "keep_unified",
+        "overlap_watch_targets": ["failures.json"],
+        "split_plan_note": null
+      },
+      "entry_onboarding_requirements": {
+        "require_schema_validation": true,
+        "require_unique_id": true,
+        "require_positive_framing": true,
+        "require_secret_scan": true,
+        "required_fields": ["policy_id", "retry_triggers", "escalation_sequence", "max_retries"],
+        "cross_catalog_checks": []
+      },
+      "description": "Defines bounded retry triggers, pacing modes, usage-update policies, and circuit-breaker escalations."
+    },
+    {
+      "catalog_file": "roadmap.json",
+      "schema_path": "catalogs/schemas/roadmap.json",
+      "collection_key": "slices",
+      "entry_id_field": "slice_id",
+      "retention_class": "curated_operational",
+      "allow_retirement": false,
+      "onboarding_status": "split_candidate",
+      "curation_policy": {
+        "max_recommended_lines": 350,
+        "max_recommended_entries": 12,
+        "split_strategy": "archive_completed_slices",
+        "overlap_watch_targets": ["adrs.json"],
+        "split_plan_note": "Archive completed milestone slice details into milestone history once Milestone 5 closes while retaining active and planned slices."
+      },
+      "entry_onboarding_requirements": {
+        "require_schema_validation": true,
+        "require_unique_id": true,
+        "require_positive_framing": true,
+        "require_secret_scan": true,
+        "required_fields": ["slice_id", "milestone", "title", "status", "deliverables", "exit_criteria"],
+        "cross_catalog_checks": []
+      },
+      "description": "Tracks modular milestone slices, deliverables, exit criteria, catalog impacts, and empirical adaptation hooks."
+    },
+    {
+      "catalog_file": "roles.json",
+      "schema_path": "catalogs/schemas/roles.json",
+      "collection_key": "roles",
+      "entry_id_field": "role_id",
+      "retention_class": "long_term_foundation",
+      "allow_retirement": false,
+      "onboarding_status": "active",
+      "curation_policy": {
+        "max_recommended_lines": 300,
+        "max_recommended_entries": 20,
+        "split_strategy": "keep_unified",
+        "overlap_watch_targets": ["skills.json"],
+        "split_plan_note": null
+      },
+      "entry_onboarding_requirements": {
+        "require_schema_validation": true,
+        "require_unique_id": true,
+        "require_positive_framing": true,
+        "require_secret_scan": true,
+        "required_fields": ["role_id", "role_name", "description", "perspective"],
+        "cross_catalog_checks": []
+      },
+      "description": "Defines stateless execution, adversarial review, gate-ratchet audit, and crawling-review agent roles."
+    },
+    {
+      "catalog_file": "routers.json",
+      "schema_path": "catalogs/schemas/routers.json",
+      "collection_key": "routers",
+      "entry_id_field": "router_id",
+      "retention_class": "long_term_foundation",
+      "allow_retirement": false,
+      "onboarding_status": "active",
+      "curation_policy": {
+        "max_recommended_lines": 500,
+        "max_recommended_entries": 20,
+        "split_strategy": "keep_unified",
+        "overlap_watch_targets": ["models.json"],
+        "split_plan_note": null
+      },
+      "entry_onboarding_requirements": {
+        "require_schema_validation": true,
+        "require_unique_id": true,
+        "require_positive_framing": true,
+        "require_secret_scan": true,
+        "required_fields": ["router_id", "router_type", "adapter_type", "confidence_threshold"],
+        "cross_catalog_checks": []
+      },
+      "description": "Defines deterministic rule routers, optional coordination layers, council reducers, and contextual-bandit RL routers."
+    },
+    {
+      "catalog_file": "secrets.json",
+      "schema_path": "catalogs/schemas/secrets.json",
+      "collection_key": "adapters",
+      "entry_id_field": "id",
+      "retention_class": "long_term_foundation",
+      "allow_retirement": false,
+      "onboarding_status": "active",
+      "curation_policy": {
+        "max_recommended_lines": 250,
+        "max_recommended_entries": 15,
+        "split_strategy": "keep_unified",
+        "overlap_watch_targets": ["models.json"],
+        "split_plan_note": null
+      },
+      "entry_onboarding_requirements": {
+        "require_schema_validation": true,
+        "require_unique_id": true,
+        "require_positive_framing": true,
+        "require_secret_scan": true,
+        "required_fields": ["id", "adapter_type", "supports_rotation", "tenant_scope"],
+        "cross_catalog_checks": []
+      },
+      "description": "Defines abstract secret-store backends dispatched dynamically behind adapters/ via opaque secret:// references."
+    },
+    {
+      "catalog_file": "skills.json",
+      "schema_path": "catalogs/schemas/skills.json",
+      "collection_key": "skills",
+      "entry_id_field": "skill_id",
+      "retention_class": "protected_core",
+      "allow_retirement": false,
+      "onboarding_status": "active",
+      "curation_policy": {
+        "max_recommended_lines": 600,
+        "max_recommended_entries": 30,
+        "split_strategy": "keep_unified",
+        "overlap_watch_targets": ["roles.json"],
+        "split_plan_note": null
+      },
+      "entry_onboarding_requirements": {
+        "require_schema_validation": true,
+        "require_unique_id": true,
+        "require_positive_framing": true,
+        "require_secret_scan": true,
+        "required_fields": ["skill_id", "description", "is_core", "status"],
+        "cross_catalog_checks": ["skill_contracts_check"]
+      },
+      "description": "Sole single source of truth for narrow universal Core skills and selectively scoped step, governance, and review skills."
+    },
+    {
+      "catalog_file": "telemetry.json",
+      "schema_path": "catalogs/schemas/telemetry.json",
+      "collection_key": "telemetry",
+      "entry_id_field": "telemetry_id",
+      "retention_class": "long_term_foundation",
+      "allow_retirement": false,
+      "onboarding_status": "active",
+      "curation_policy": {
+        "max_recommended_lines": 250,
+        "max_recommended_entries": 15,
+        "split_strategy": "keep_unified",
+        "overlap_watch_targets": [],
+        "split_plan_note": null
+      },
+      "entry_onboarding_requirements": {
+        "require_schema_validation": true,
+        "require_unique_id": true,
+        "require_positive_framing": true,
+        "require_secret_scan": true,
+        "required_fields": ["telemetry_id", "adapter_type", "trace_level", "redact_pii"],
+        "cross_catalog_checks": []
+      },
+      "description": "Defines redacted observability and RL trajectory export pipelines operating behind adapters/."
+    },
+    {
+      "catalog_file": "templates.json",
+      "schema_path": "catalogs/schemas/templates.json",
+      "collection_key": "templates",
+      "entry_id_field": "id",
+      "retention_class": "curated_operational",
+      "allow_retirement": false,
+      "onboarding_status": "active",
+      "curation_policy": {
+        "max_recommended_lines": 250,
+        "max_recommended_entries": 25,
+        "split_strategy": "keep_unified",
+        "overlap_watch_targets": [],
+        "split_plan_note": null
+      },
+      "entry_onboarding_requirements": {
+        "require_schema_validation": true,
+        "require_unique_id": true,
+        "require_positive_framing": true,
+        "require_secret_scan": true,
+        "required_fields": ["id", "path", "category", "status"],
+        "cross_catalog_checks": []
+      },
+      "description": "Catalogs structured planning, execution, review, and operations repository templates."
+    },
+    {
+      "catalog_file": "tools.json",
+      "schema_path": "catalogs/schemas/tools.json",
+      "collection_key": "tools",
+      "entry_id_field": "tool_id",
+      "retention_class": "curated_operational",
+      "allow_retirement": false,
+      "onboarding_status": "split_candidate",
+      "curation_policy": {
+        "max_recommended_lines": 600,
+        "max_recommended_entries": 25,
+        "split_strategy": "split_by_domain_category",
+        "overlap_watch_targets": ["gates.json"],
+        "split_plan_note": "Partition local quality and security tooling from enterprise runtime, sandbox, and observability tooling as tool onboarding scales."
+      },
+      "entry_onboarding_requirements": {
+        "require_schema_validation": true,
+        "require_unique_id": true,
+        "require_positive_framing": true,
+        "require_secret_scan": true,
+        "required_fields": ["tool_id", "category", "adapter_type", "status"],
+        "cross_catalog_checks": []
+      },
+      "description": "Catalogs active and planned open-source quality, security, coverage, evaluation, tracing, sandbox, and orchestration tools."
+    }
   ]
 }

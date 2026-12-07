@@ -68,7 +68,7 @@
                 "collection_key",
                 "option_id_field",
                 "default_option_id",
-                "selectable_option_ids",
+                "option_resolution_mode",
                 "selection_mode",
                 "description"
               ],
@@ -103,10 +103,35 @@
                   "minLength": 1,
                   "description": "Default selectable option identifier currently active for this architectural dimension."
                 },
+                "option_resolution_mode": {
+                  "type": "string",
+                  "enum": [
+                    "catalog_all",
+                    "catalog_active",
+                    "catalog_eligible",
+                    "explicit_list"
+                  ],
+                  "description": "Dynamic resolution strategy deriving selectable option IDs directly from the backing catalog (catalog_all, catalog_active, catalog_eligible) or from an explicit_list allowlist."
+                },
+                "allowed_statuses": {
+                  "type": "array",
+                  "description": "Optional lifecycle status filter applied by catalog_eligible or catalog_all resolution modes.",
+                  "items": {
+                    "type": "string",
+                    "enum": ["active", "planned"]
+                  }
+                },
+                "excluded_option_ids": {
+                  "type": "array",
+                  "description": "Optional catalog option identifiers excluded from dynamic catalog-derived option sets.",
+                  "items": {
+                    "type": "string",
+                    "minLength": 1
+                  }
+                },
                 "selectable_option_ids": {
                   "type": "array",
-                  "minItems": 1,
-                  "description": "Explicit list of catalog option identifiers selectable dynamically for this ADR topic.",
+                  "description": "Explicit option allowlist required strictly when option_resolution_mode equals explicit_list.",
                   "items": {
                     "type": "string",
                     "minLength": 1

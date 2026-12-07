@@ -110,7 +110,8 @@
         "src/mprovenAI/harness/gates.py",
         "src/mprovenAI/harness/validate.py",
         "src/mprovenAI/harness/skills.py",
-        "src/mprovenAI/harness/code_checks.py"
+        "src/mprovenAI/harness/code_checks.py",
+        "src/mprovenAI/harness/catalog_hygiene.py"
       ],
       "command_template": "python -m mprovenAI.harness.run_gates",
       "on_fail_action": "block_commit",
@@ -888,6 +889,55 @@
       "schema_maturity": "stable",
       "status": "active",
       "description": "Verifies model adapter readiness, acyclic fallback chains, secret:// references, privacy tiers, and active redaction compliance across catalogs/models.json."
+    },
+    {
+      "check_id": "harness_topology_parity_check",
+      "gate_type": "python_check",
+      "execution_phase": "pre_commit",
+      "blocking": true,
+      "target_scope": [
+        "catalogs/harnesses.json",
+        "catalogs/loop_topologies.json"
+      ],
+      "command_template": "python -m mprovenAI.harness.run_gates",
+      "on_fail_action": "block_commit",
+      "max_gate_retries": 0,
+      "catalog_ref": "catalogs/loop_topologies.json",
+      "rl_penalty_weight": -1.0,
+      "applies_to_harnesses": [
+        "all"
+      ],
+      "provenance": {
+        "origin": "core"
+      },
+      "schema_maturity": "stable",
+      "status": "active",
+      "description": "Enforces single-source-of-truth loop stage definitions in catalogs/loop_topologies.json and verifies default_loop_topology_id parity across catalogs/harnesses.json."
+    },
+    {
+      "check_id": "catalog_onboarding_and_retention_gate",
+      "gate_type": "python_check",
+      "execution_phase": "pre_commit",
+      "blocking": true,
+      "target_scope": [
+        "catalogs/meta.json",
+        "catalogs/*.json",
+        "catalogs/schemas/*.json"
+      ],
+      "command_template": "python -m mprovenAI.harness.run_gates",
+      "on_fail_action": "block_commit",
+      "max_gate_retries": 0,
+      "catalog_ref": "catalogs/meta.json",
+      "rl_penalty_weight": -1.0,
+      "applies_to_harnesses": [
+        "all"
+      ],
+      "provenance": {
+        "origin": "core"
+      },
+      "schema_maturity": "stable",
+      "status": "active",
+      "description": "Validates catalog registry completeness, deterministic catalog and entry onboarding contracts, long-term retention protection for core and foundational catalogs, and curation split metadata for oversized catalogs."
     }
   ]
 }

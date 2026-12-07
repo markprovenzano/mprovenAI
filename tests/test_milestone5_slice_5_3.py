@@ -49,14 +49,7 @@ def _custom_profile(**overrides: Any) -> dict[str, Any]:
         "loop_detection_threshold": 3,
         "max_wall_clock_seconds": 60,
         "human_approval_gate": False,
-        "execution_stages": [
-            "load_state",
-            "project_context",
-            "pre_call_gates",
-            "invoke_handler",
-            "post_call_gates",
-            "commit_state",
-        ],
+        "default_loop_topology_id": "deterministic_six_step",
         "status": "active",
     }
     base.update(overrides)

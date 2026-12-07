@@ -440,6 +440,7 @@ class TestValidation(unittest.TestCase):
             "loop_detection_threshold": 3,
             "max_wall_clock_seconds": 120,
             "human_approval_gate": True,
+            "default_loop_topology_id": "deterministic_six_step",
         }
         self.assertEqual(
             validate_payload({"harnesses": [valid_harness_entry]}, harnesses_schema),

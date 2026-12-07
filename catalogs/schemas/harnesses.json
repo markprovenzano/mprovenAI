@@ -1,7 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "title": "Harnesses Catalog Schema",
-  "description": "Strict catalog schema defining harness variants, adaptive execution stages, RL tuning policies, isolation bounds, and approval gates.",
+  "description": "Strict catalog schema defining harness variants, default_loop_topology_id references into catalogs/loop_topologies.json, RL tuning policies, isolation bounds, and approval gates.",
   "type": "object",
   "additionalProperties": false,
   "required": ["harnesses"],
@@ -23,7 +23,8 @@
           "stop_conditions",
           "loop_detection_threshold",
           "max_wall_clock_seconds",
-          "human_approval_gate"
+          "human_approval_gate",
+          "default_loop_topology_id"
         ],
         "properties": {
           "harness_id": {
@@ -138,25 +139,6 @@
             "minimum": 0,
             "description": "Provisional hard monetary spend ceiling in US dollars for a bounded harness loop."
           },
-          "execution_stages": {
-            "type": "array",
-            "description": "Ordered sequence of deterministic microstep stages executed by this harness profile.",
-            "items": {
-              "type": "string",
-              "enum": [
-                "load_state",
-                "project_context",
-                "pre_call_gates",
-                "invoke_handler",
-                "adversarial_review",
-                "post_call_gates",
-                "gate_ratchet_review",
-                "human_approval_gate",
-                "commit_state",
-                "emit_telemetry"
-              ]
-            }
-          },
           "adaptive_loop_policy": {
             "type": "object",
             "description": "Bounds governing dynamic goal-driven expansion and contraction of execution stages and iterations.",
@@ -240,7 +222,7 @@
           "default_loop_topology_id": {
             "type": "string",
             "minLength": 1,
-            "description": "Provisional default topology_id from catalogs/loop_topologies.json selecting the base microstep loop sequence."
+            "description": "Authoritative topology_id referencing catalogs/loop_topologies.json as the single source of truth for the base microstep loop stage sequence."
           },
           "default_input_format_id": {
             "type": "string",

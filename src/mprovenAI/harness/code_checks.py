@@ -125,6 +125,10 @@ ADR_FILENAME_PATTERN = re.compile(r"^\d{4}-[a-z0-9-]+\.md$")
 ADRS_CATALOG_PATH = Path("catalogs/adrs.json")
 ROADMAP_CATALOG_PATH = Path("catalogs/roadmap.json")
 FIRST_PARTY_ROOTS: frozenset[str] = frozenset({"mprovenAI"})
+VALID_ADR_OPTION_RESOLUTION_MODES: frozenset[str] = frozenset(
+    {"catalog_all", "catalog_active", "catalog_eligible", "explicit_list"}
+)
+INELIGIBLE_ONBOARDING_STATUSES: frozenset[str] = frozenset({"draft", "quarantined", "retired"})
 
 
 def scan_text_for_secrets(text: str) -> list[str]:
@@ -517,15 +521,179 @@ def load_adrs_catalog(
 def _extract_catalog_option_ids(
     entries: Sequence[Any],
     id_field: str,
-) -> set[str]:
-    """Collect non-blank option identifiers from a catalog entry sequence."""
-    ids: set[str] = set()
+) -> list[str]:
+    """Collect unique non-blank option identifiers in catalog order."""
+    ids: list[str] = []
+    seen: set[str] = set()
     for item in entries:
         if isinstance(item, Mapping):
             raw_id = item.get(id_field)
             if isinstance(raw_id, str) and raw_id.strip():
-                ids.add(raw_id.strip())
+                cleaned = raw_id.strip()
+                if cleaned not in seen:
+                    seen.add(cleaned)
+                    ids.append(cleaned)
     return ids
+
+
+def _resolve_binding_mode(binding: Mapping[str, Any]) -> str:
+    """Resolve effective option_resolution_mode with legacy fallback for explicit lists."""
+    raw_mode = binding.get("option_resolution_mode")
+    if isinstance(raw_mode, str) and raw_mode.strip():
+        return raw_mode.strip()
+    if "selectable_option_ids" in binding:
+        return "explicit_list"
+    return "catalog_eligible"
+
+
+def _is_entry_eligible_for_mode(
+    item: Mapping[str, Any],
+    *,
+    mode: str,
+    allowed_statuses: set[str],
+) -> bool:
+    """Return True when a catalog entry satisfies dynamic ADR resolution filters."""
+    onboarding = str(item.get("onboarding_status", "")).strip().lower()
+    if mode in {"catalog_active", "catalog_eligible"} and (
+        onboarding in INELIGIBLE_ONBOARDING_STATUSES
+    ):
+        return False
+    status = str(item.get("status", "active")).strip()
+    if mode == "catalog_active":
+        return status == "active"
+    if allowed_statuses:
+        return status in allowed_statuses
+    return True
+
+
+def _extract_excluded_ids(
+    binding: Mapping[str, Any],
+    actual_set: set[str],
+    label: str,
+) -> tuple[set[str], list[str]]:
+    """Parse optional excluded_option_ids and flag any identifier absent from the catalog."""
+    raw_excluded = binding.get("excluded_option_ids")
+    if raw_excluded is None:
+        return set(), []
+    if not isinstance(raw_excluded, list):
+        return set(), [f"{label}: excluded_option_ids must be an array"]
+    excluded: set[str] = set()
+    errors: list[str] = []
+    for item in raw_excluded:
+        if isinstance(item, str) and item.strip():
+            cleaned = item.strip()
+            excluded.add(cleaned)
+            if cleaned not in actual_set:
+                errors.append(f"{label}: excluded option {cleaned!r} absent from catalog")
+    return excluded, errors
+
+
+def _resolve_allowed_statuses(binding: Mapping[str, Any], mode: str) -> set[str]:
+    """Resolve lifecycle status filter set for a dynamic ADR option resolution mode."""
+    raw_statuses = binding.get("allowed_statuses")
+    if isinstance(raw_statuses, list) and raw_statuses:
+        return {str(status).strip() for status in raw_statuses if isinstance(status, str)}
+    if mode == "catalog_eligible":
+        return {"active", "planned"}
+    if mode == "catalog_active":
+        return {"active"}
+    return set()
+
+
+def _resolve_dynamic_option_ids(
+    entries: Sequence[Any],
+    *,
+    id_field: str,
+    mode: str,
+    binding: Mapping[str, Any],
+    excluded: set[str],
+) -> list[str]:
+    """Derive selectable option IDs dynamically from catalog entries for non-explicit modes."""
+    allowed_statuses = _resolve_allowed_statuses(binding, mode)
+    selected: list[str] = []
+    seen: set[str] = set()
+    for item in entries:
+        if not isinstance(item, Mapping):
+            continue
+        raw_id = item.get(id_field)
+        if not isinstance(raw_id, str) or not raw_id.strip():
+            continue
+        opt_id = raw_id.strip()
+        if opt_id in excluded or opt_id in seen:
+            continue
+        if _is_entry_eligible_for_mode(item, mode=mode, allowed_statuses=allowed_statuses):
+            seen.add(opt_id)
+            selected.append(opt_id)
+    return selected
+
+
+def _resolve_explicit_option_ids(
+    binding: Mapping[str, Any],
+    actual_set: set[str],
+    excluded: set[str],
+    label: str,
+) -> tuple[list[str], list[str]]:
+    """Resolve and validate selectable_option_ids for explicit_list mode."""
+    raw_selectable = binding.get("selectable_option_ids")
+    selectable = (
+        [str(item).strip() for item in raw_selectable if isinstance(item, str) and item.strip()]
+        if isinstance(raw_selectable, list)
+        else []
+    )
+    errors: list[str] = []
+    if not selectable:
+        errors.append(f"{label}: selectable_option_ids must be non-empty for explicit_list mode")
+    for opt_id in selectable:
+        if opt_id not in actual_set:
+            errors.append(f"{label}: option {opt_id!r} absent from catalog")
+    return [opt_id for opt_id in selectable if opt_id not in excluded], errors
+
+
+def resolve_adr_selectable_options(
+    binding: Mapping[str, Any],
+    catalog_data: Mapping[str, Any],
+    *,
+    label: str = "adr",
+) -> tuple[list[str], list[str]]:
+    """Resolve effective selectable option IDs dynamically from a catalog-backed ADR binding."""
+    collection_key = str(binding.get("collection_key", "")).strip()
+    id_field = str(binding.get("option_id_field", "")).strip()
+    entries = catalog_data.get(collection_key)
+    if not isinstance(entries, list):
+        return [], [f"{label}: missing array {collection_key!r} in catalog"]
+
+    mode = _resolve_binding_mode(binding)
+    if mode not in VALID_ADR_OPTION_RESOLUTION_MODES:
+        return [], [f"{label}: unsupported option_resolution_mode {mode!r}"]
+
+    actual_set = set(_extract_catalog_option_ids(entries, id_field))
+    excluded, errors = _extract_excluded_ids(binding, actual_set, label)
+
+    if mode == "explicit_list":
+        selectable, explicit_errors = _resolve_explicit_option_ids(
+            binding,
+            actual_set,
+            excluded,
+            label,
+        )
+        errors.extend(explicit_errors)
+    else:
+        if "selectable_option_ids" in binding:
+            errors.append(
+                f"{label}: dynamic option_resolution_mode {mode!r} omits hardcoded "
+                "selectable_option_ids"
+            )
+        selectable = _resolve_dynamic_option_ids(
+            entries,
+            id_field=id_field,
+            mode=mode,
+            binding=binding,
+            excluded=excluded,
+        )
+
+    if not selectable and not errors:
+        errors.append(f"{label}: resolved selectable option set is empty")
+    return selectable, errors
 
 
 def _validate_binding_option_ids(
@@ -534,33 +702,21 @@ def _validate_binding_option_ids(
     binding: Mapping[str, Any],
     catalog_data: Mapping[str, Any],
 ) -> list[str]:
-    """Verify default_option_id and selectable_option_ids exist inside ``catalog_data``."""
+    """Verify default_option_id and dynamically resolved option IDs align with ``catalog_data``."""
+    label = f"adr {adr_id} ({topic_id})"
+    selectable, errors = resolve_adr_selectable_options(binding, catalog_data, label=label)
     collection_key = str(binding.get("collection_key", "")).strip()
     id_field = str(binding.get("option_id_field", "")).strip()
     entries = catalog_data.get(collection_key)
-    if not isinstance(entries, list):
-        return [f"adr {adr_id} ({topic_id}): missing array {collection_key!r} in catalog"]
-
-    actual_ids = _extract_catalog_option_ids(entries, id_field)
-    errors: list[str] = []
-    raw_selectable = binding.get("selectable_option_ids")
-    selectable = (
-        [str(item).strip() for item in raw_selectable if isinstance(item, str) and item.strip()]
-        if isinstance(raw_selectable, list)
-        else []
+    actual_ids = (
+        set(_extract_catalog_option_ids(entries, id_field)) if isinstance(entries, list) else set()
     )
-    if not selectable:
-        errors.append(f"adr {adr_id} ({topic_id}): selectable_option_ids must be non-empty")
-    for opt_id in selectable:
-        if opt_id not in actual_ids:
-            errors.append(f"adr {adr_id} ({topic_id}): option {opt_id!r} absent from catalog")
+
     default_id = str(binding.get("default_option_id", "")).strip()
     if not default_id or default_id not in actual_ids:
-        errors.append(f"adr {adr_id} ({topic_id}): default_option_id {default_id!r} absent")
+        errors.append(f"{label}: default_option_id {default_id!r} absent")
     elif selectable and default_id not in selectable:
-        errors.append(
-            f"adr {adr_id} ({topic_id}): default_option_id {default_id!r} outside selectable set"
-        )
+        errors.append(f"{label}: default_option_id {default_id!r} outside selectable set")
     return errors
 
 
@@ -691,6 +847,51 @@ def _find_adr_topic_binding(
     return None, f"adr {adr_id}: topic_id missing from option_catalogs: {topic_id}"
 
 
+def _load_adr_binding_and_target(
+    adr_id: str,
+    topic_id: str,
+    *,
+    base_dir: Path,
+    adrs_catalog_path: Path | None,
+) -> tuple[Mapping[str, Any] | None, dict[str, Any] | None, str | None]:
+    """Load an ADR topic binding alongside its backing JSON catalog payload."""
+    catalog_path = adrs_catalog_path or (base_dir / ADRS_CATALOG_PATH)
+    entries, load_errors = load_adrs_catalog(catalog_path)
+    if load_errors:
+        return None, None, "; ".join(load_errors)
+    binding, bind_err = _find_adr_topic_binding(entries, adr_id.strip(), topic_id.strip())
+    if bind_err is not None or binding is None:
+        return None, None, bind_err
+    target_data, read_err = _read_catalog_json(base_dir / str(binding["catalog_path"]))
+    if read_err is not None or target_data is None:
+        return None, None, read_err
+    return binding, target_data, None
+
+
+def list_adr_selectable_options(
+    adr_id: str,
+    topic_id: str,
+    *,
+    base_dir: Path = Path("."),
+    adrs_catalog_path: Path | None = None,
+) -> tuple[list[str], str | None]:
+    """Return the dynamically resolved selectable option IDs for one ADR topic binding."""
+    binding, target_data, err = _load_adr_binding_and_target(
+        adr_id,
+        topic_id,
+        base_dir=base_dir,
+        adrs_catalog_path=adrs_catalog_path,
+    )
+    if err is not None or binding is None or target_data is None:
+        return [], err
+    selectable, sel_errors = resolve_adr_selectable_options(
+        binding,
+        target_data,
+        label=f"adr {adr_id} ({topic_id})",
+    )
+    return ([], "; ".join(sel_errors)) if sel_errors else (selectable, None)
+
+
 def resolve_adr_option(
     adr_id: str,
     topic_id: str,
@@ -700,20 +901,23 @@ def resolve_adr_option(
     adrs_catalog_path: Path | None = None,
 ) -> tuple[dict[str, Any] | None, str | None]:
     """Dynamically resolve one selectable architectural option from an ADR-backed catalog."""
-    catalog_path = adrs_catalog_path or (base_dir / ADRS_CATALOG_PATH)
-    entries, load_errors = load_adrs_catalog(catalog_path)
-    if load_errors:
-        return None, "; ".join(load_errors)
+    binding, target_data, err = _load_adr_binding_and_target(
+        adr_id,
+        topic_id,
+        base_dir=base_dir,
+        adrs_catalog_path=adrs_catalog_path,
+    )
+    if err is not None or binding is None or target_data is None:
+        return None, err
 
-    binding, bind_err = _find_adr_topic_binding(entries, adr_id.strip(), topic_id.strip())
-    if bind_err is not None or binding is None:
-        return None, bind_err
+    selectable, sel_errors = resolve_adr_selectable_options(
+        binding,
+        target_data,
+        label=f"adr {adr_id} ({topic_id})",
+    )
+    if sel_errors:
+        return None, "; ".join(sel_errors)
 
-    selectable = [
-        str(item).strip()
-        for item in binding.get("selectable_option_ids", [])
-        if isinstance(item, str) and item.strip()
-    ]
     option_id = (
         requested_option_id.strip()
         if isinstance(requested_option_id, str) and requested_option_id.strip()
@@ -722,13 +926,17 @@ def resolve_adr_option(
     if option_id not in selectable:
         return None, f"adr {adr_id} ({topic_id}): option {option_id!r} outside {selectable}"
 
-    target_data, read_err = _read_catalog_json(base_dir / str(binding["catalog_path"]))
-    if read_err is not None or target_data is None:
-        return None, read_err
     id_field = str(binding["option_id_field"])
-    for item in target_data.get(str(binding["collection_key"]), []):
-        if isinstance(item, Mapping) and str(item.get(id_field, "")).strip() == option_id:
-            return dict(item), None
+    match = next(
+        (
+            dict(item)
+            for item in target_data.get(str(binding["collection_key"]), [])
+            if isinstance(item, Mapping) and str(item.get(id_field, "")).strip() == option_id
+        ),
+        None,
+    )
+    if match is not None:
+        return match, None
     return None, f"adr {adr_id} ({topic_id}): option {option_id!r} absent from backing catalog"
 
 

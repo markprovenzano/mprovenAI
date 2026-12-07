@@ -1,0 +1,156 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Catalog Onboarding Record Schema",
+  "description": "Strict Draft 2020-12 schema governing deterministic onboarding validation ahead of admitting a new JSON catalog into catalogs/.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "catalog_file",
+    "schema_path",
+    "collection_key",
+    "entry_id_field",
+    "retention_class",
+    "allow_retirement",
+    "curation_policy",
+    "entry_onboarding_requirements",
+    "owner_role",
+    "single_responsibility_rationale",
+    "schema_maturity",
+    "status"
+  ],
+  "properties": {
+    "catalog_file": {
+      "type": "string",
+      "minLength": 6,
+      "description": "Filename under catalogs/ ending in .json (for example capabilities.json)."
+    },
+    "schema_path": {
+      "type": "string",
+      "minLength": 1,
+      "description": "Repository path to the strict Draft 2020-12 schema validating catalog_file."
+    },
+    "collection_key": {
+      "type": ["string", "null"],
+      "minLength": 1,
+      "description": "Root JSON array property holding catalog entries, or null for object-root metadata catalogs."
+    },
+    "entry_id_field": {
+      "type": ["string", "null"],
+      "minLength": 1,
+      "description": "Unique identifier property name inside each entry of collection_key."
+    },
+    "retention_class": {
+      "type": "string",
+      "enum": [
+        "protected_core",
+        "long_term_foundation",
+        "curated_operational",
+        "ephemeral_staging"
+      ],
+      "description": "Long-term retention tier protecting foundational catalogs from automated retirement or removal."
+    },
+    "allow_retirement": {
+      "type": "boolean",
+      "description": "Indicates whether curation workflows may retire this catalog; protected_core and long_term_foundation require false."
+    },
+    "curation_policy": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "max_recommended_lines",
+        "max_recommended_entries",
+        "split_strategy",
+        "overlap_watch_targets"
+      ],
+      "properties": {
+        "max_recommended_lines": {
+          "type": "integer",
+          "minimum": 1,
+          "description": "Recommended line ceiling ahead of declaring a modular split plan."
+        },
+        "max_recommended_entries": {
+          "type": "integer",
+          "minimum": 1,
+          "description": "Recommended entry count ceiling ahead of declaring a modular split plan."
+        },
+        "split_strategy": {
+          "type": "string",
+          "enum": [
+            "keep_unified",
+            "split_by_domain_category",
+            "split_by_lifecycle_status",
+            "archive_completed_slices"
+          ],
+          "description": "Declarative curation and splitting strategy applied when this catalog grows beyond recommended bounds."
+        },
+        "overlap_watch_targets": {
+          "type": "array",
+          "description": "Related catalog filenames monitored for schema or single-source-of-truth overlap.",
+          "items": {
+            "type": "string",
+            "minLength": 1
+          }
+        },
+        "split_plan_note": {
+          "type": ["string", "null"],
+          "minLength": 1,
+          "description": "Affirmative split or archival rationale recorded when a catalog reaches split_candidate thresholds."
+        }
+      }
+    },
+    "entry_onboarding_requirements": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "require_schema_validation",
+        "require_unique_id",
+        "require_positive_framing",
+        "require_secret_scan",
+        "required_fields",
+        "cross_catalog_checks"
+      ],
+      "properties": {
+        "require_schema_validation": { "type": "boolean" },
+        "require_unique_id": { "type": "boolean" },
+        "require_positive_framing": { "type": "boolean" },
+        "require_secret_scan": { "type": "boolean" },
+        "required_fields": {
+          "type": "array",
+          "items": { "type": "string", "minLength": 1 }
+        },
+        "cross_catalog_checks": {
+          "type": "array",
+          "items": { "type": "string", "minLength": 1 }
+        }
+      }
+    },
+    "owner_role": {
+      "type": "string",
+      "enum": ["developer", "code_owner", "end_user"],
+      "description": "Designated role accountable for maintaining this catalog contract."
+    },
+    "single_responsibility_rationale": {
+      "type": "string",
+      "minLength": 1,
+      "description": "Affirmative statement explaining the distinct architectural dimension owned by this catalog."
+    },
+    "adr_ref": {
+      "type": ["string", "null"],
+      "minLength": 4,
+      "description": "Optional ADR identifier in catalogs/adrs.json associated with this catalog."
+    },
+    "checks_passed": {
+      "type": "array",
+      "description": "Deterministic onboarding verification checks satisfied ahead of registration.",
+      "items": { "type": "string", "minLength": 1 }
+    },
+    "schema_maturity": {
+      "type": "string",
+      "enum": ["stable", "provisional"]
+    },
+    "status": {
+      "type": "string",
+      "enum": ["draft", "validated", "active", "split_candidate"]
+    }
+  }
+}

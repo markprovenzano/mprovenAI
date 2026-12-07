@@ -1,0 +1,78 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Catalog Entry Onboarding Record Schema",
+  "description": "Strict Draft 2020-12 schema validating an individual candidate catalog entry ahead of becoming active or dynamically selectable.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "target_catalog",
+    "entry_id",
+    "target_status",
+    "entry_payload",
+    "provenance",
+    "onboarding_stage",
+    "schema_maturity"
+  ],
+  "properties": {
+    "target_catalog": {
+      "type": "string",
+      "minLength": 6,
+      "description": "Registered catalog filename under catalogs/ receiving this candidate entry (for example models.json)."
+    },
+    "entry_id": {
+      "type": "string",
+      "minLength": 1,
+      "description": "Unique candidate identifier matching the target catalog's declared entry_id_field."
+    },
+    "target_status": {
+      "type": "string",
+      "enum": ["planned", "active"],
+      "description": "Requested lifecycle status once deterministic onboarding validation succeeds."
+    },
+    "entry_payload": {
+      "type": "object",
+      "description": "Candidate JSON entry object validated against the target catalog's Draft 2020-12 schema."
+    },
+    "provenance": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["submitted_by", "source"],
+      "properties": {
+        "submitted_by": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Role or workflow submitting the candidate entry."
+        },
+        "source": {
+          "type": "string",
+          "enum": ["manual_pr", "batch_onboarding", "gate_ratchet", "benchmark_calibration"],
+          "description": "Onboarding channel through which this candidate entry arrived."
+        },
+        "source_ref": {
+          "type": ["string", "null"],
+          "minLength": 1,
+          "description": "Optional issue, ADR, or benchmark reference supporting this entry."
+        }
+      }
+    },
+    "capability_tags": {
+      "type": "array",
+      "description": "Optional normalized capability labels assisting cross-catalog routing and compatibility checks.",
+      "items": { "type": "string", "minLength": 1 }
+    },
+    "onboarding_stage": {
+      "type": "string",
+      "enum": ["candidate", "validated", "promoted"],
+      "description": "Deterministic onboarding stage tracking validation ahead of active catalog selection."
+    },
+    "checks_passed": {
+      "type": "array",
+      "description": "List of deterministic checks passed during entry onboarding verification.",
+      "items": { "type": "string", "minLength": 1 }
+    },
+    "schema_maturity": {
+      "type": "string",
+      "enum": ["stable", "provisional"]
+    }
+  }
+}
