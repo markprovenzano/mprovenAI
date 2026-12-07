@@ -1,14 +1,14 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "title": "Roadmap Catalog Schema",
-  "description": "Strict catalog schema defining modular milestone slices, dependencies, exit criteria, catalog impacts, and empirical adaptation hooks.",
+  "description": "Strict Draft 2020-12 catalog schema defining lean forward-looking active, planned, and deferred milestone slices, dependencies, exit criteria, catalog impacts, and empirical adaptation hooks.",
   "type": "object",
   "additionalProperties": false,
   "required": ["slices"],
   "properties": {
     "slices": {
       "type": "array",
-      "description": "Ordered list of modular implementation slices across active and planned milestones.",
+      "description": "Ordered list of forward-looking implementation slices across active, planned, and deferred milestones (completed slices reside in catalogs/roadmap_completed.json).",
       "items": {
         "type": "object",
         "additionalProperties": false,
@@ -45,8 +45,8 @@
           },
           "status": {
             "type": "string",
-            "enum": ["completed", "in_progress", "planned", "deferred"],
-            "description": "Current execution lifecycle status of the slice."
+            "enum": ["in_progress", "planned", "deferred"],
+            "description": "Current forward-looking execution lifecycle status of the slice; completed slices move into catalogs/roadmap_completed.json."
           },
           "branch_name": {
             "type": "string",

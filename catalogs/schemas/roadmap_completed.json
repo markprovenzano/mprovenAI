@@ -1,0 +1,137 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Completed Roadmap Catalog Schema",
+  "description": "Strict Draft 2020-12 catalog schema governing archived completed milestone slices, merged pull request provenance, deliverables, exit criteria, and adaptation hooks.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["completed_slices"],
+  "properties": {
+    "completed_slices": {
+      "type": "array",
+      "description": "Ordered list of completed implementation slices archived from catalogs/roadmap.json.",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "slice_id",
+          "milestone",
+          "title",
+          "status",
+          "branch_name",
+          "pr_ref",
+          "objective",
+          "deliverables",
+          "dependencies",
+          "exit_criteria",
+          "catalog_impacts",
+          "adaptation_hooks",
+          "adr_required",
+          "live_models_active"
+        ],
+        "properties": {
+          "slice_id": {
+            "type": "string",
+            "minLength": 1,
+            "description": "Unique stable slice identifier such as 5.1 or 5.8."
+          },
+          "milestone": {
+            "type": "integer",
+            "minimum": 1,
+            "description": "Milestone number grouping related slices."
+          },
+          "title": {
+            "type": "string",
+            "minLength": 1,
+            "description": "Concise affirmative completed slice title."
+          },
+          "status": {
+            "type": "string",
+            "enum": ["completed"],
+            "description": "Completed archive lifecycle status for merged slices."
+          },
+          "branch_name": {
+            "type": "string",
+            "minLength": 1,
+            "description": "Merged git branch name for this completed slice."
+          },
+          "pr_ref": {
+            "type": "string",
+            "minLength": 1,
+            "description": "Merged pull request reference such as #64."
+          },
+          "merged_commit": {
+            "type": ["string", "null"],
+            "minLength": 7,
+            "description": "Optional git commit SHA recorded when this slice merged onto main."
+          },
+          "objective": {
+            "type": "string",
+            "minLength": 1,
+            "description": "Affirmative statement of the slice goal and architectural value."
+          },
+          "deliverables": {
+            "type": "array",
+            "description": "Concrete scoped outputs delivered by this slice.",
+            "items": {
+              "type": "string",
+              "minLength": 1
+            }
+          },
+          "dependencies": {
+            "type": "array",
+            "description": "Upstream slice_id prerequisites satisfied ahead of this slice.",
+            "items": {
+              "type": "string",
+              "minLength": 1
+            }
+          },
+          "exit_criteria": {
+            "type": "array",
+            "description": "Verifiable deterministic checks and conditions satisfied on merge.",
+            "items": {
+              "type": "string",
+              "minLength": 1
+            }
+          },
+          "catalog_impacts": {
+            "type": "array",
+            "description": "Catalog and schema paths created or updated by this slice.",
+            "items": {
+              "type": "string",
+              "minLength": 1
+            }
+          },
+          "adaptation_hooks": {
+            "type": "array",
+            "description": "Modular adjustment points allowing subsequent slices to evolve from empirical findings.",
+            "items": {
+              "type": "string",
+              "minLength": 1
+            }
+          },
+          "adr_required": {
+            "type": "boolean",
+            "description": "Indicates whether the slice triggered a candidate ADR governed by the ADR human gate."
+          },
+          "live_models_active": {
+            "type": "boolean",
+            "description": "Indicates whether live model execution slots were active during this slice."
+          },
+          "target_model_slots": {
+            "type": "array",
+            "description": "Optional selectable model_id slots from catalogs/models.json targeted by this slice.",
+            "items": {
+              "type": "string",
+              "minLength": 1
+            }
+          },
+          "notes": {
+            "type": "string",
+            "minLength": 1,
+            "description": "Optional supplementary provenance context for future stateless sessions."
+          }
+        }
+      }
+    }
+  }
+}

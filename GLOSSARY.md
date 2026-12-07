@@ -164,7 +164,10 @@ A strict Draft 2020-12 schema-validated record (`catalogs/schemas/catalog_onboar
 A strict Draft 2020-12 schema-validated record (`catalogs/schemas/catalog_entry_onboarding.json`) evaluated deterministically by `validate_catalog_entry_onboarding` ahead of activating or selecting an individual candidate catalog entry, verifying target schema compliance, unique entry IDs, positive framing, secret hygiene, and cross-catalog checks.
 
 **Catalog onboarding and retention gate**:
-An active blocking **Deterministic gate** (`catalog_onboarding_and_retention_gate` in `catalogs/gates.json`, `src/mprovenAI/harness/catalog_hygiene.py`, and `run_gates.py`) auditing **Catalog registry** completeness, schema-map parity, unique entry IDs, long-term **Catalog retention class** protection against retirement, deterministic onboarding guards, and explicit split/curation metadata for oversized catalogs such as `tools.json`, `gates.json`, and `roadmap.json`.
+An active blocking **Deterministic gate** (`catalog_onboarding_and_retention_gate` in `catalogs/gates.json`, `src/mprovenAI/harness/catalog_hygiene.py`, and `run_gates.py`) auditing **Catalog registry** completeness, schema-map parity, unique entry IDs, long-term **Catalog retention class** protection against retirement, deterministic onboarding guards, and explicit split/curation metadata for oversized catalogs such as `tools.json` and `gates.json`.
+
+**Roadmap archiving gate**:
+An active blocking **Deterministic gate** (`roadmap_archiving_gate` in `catalogs/gates.json`, `src/mprovenAI/harness/catalog_hygiene.py`, and `run_gates.py`) enforcing declarative `archive_policy` separation between the lean forward **Roadmap catalog** (`catalogs/roadmap.json`) and the **Completed roadmap catalog** (`catalogs/roadmap_completed.json`), verifying strict Draft 2020-12 schema compliance, unique `slice_id` values across both stores, resolved cross-store dependencies, and recorded completed milestone provenance.
 
 **Loop topology catalog**:
 The strict Draft 2020-12 catalog (`catalogs/loop_topologies.json`, validated by `catalogs/schemas/loop_topologies.json`) defining selectable microstep loop topologies — positioning the classic 6-step loop (`deterministic_six_step`) alongside `read_only_five_step_review`, `telemetry_seven_step`, `human_gated_seven_step`, `adversarial_eight_step`, `crawling_audit_seven_step`, and `council_nine_step_arbitration` — loaded dynamically by `src/mprovenAI/harness/runtime_policy.py` and `harness.py` while keeping locked core deterministic safety invariants intact.
@@ -344,7 +347,10 @@ A deterministic check that flags a projected agent prompt payload containing raw
 The Milestone 4 operating model where enduring capabilities and planned enterprise guardrails live in strict JSON catalogs (`"status": "planned"`) while active backlog slicing lives in GitHub Issues.
 
 **Roadmap catalog**:
-The strict Draft 2020-12 schema-validated slice plan stored in `catalogs/roadmap.json` and validated by `catalogs/schemas/roadmap.json`, recording modular milestone slices (currently Milestone 5 Slices 5.1–5.9), deliverables, dependencies, exit criteria, catalog-backed ADR options, live-model activation gates, large-scale onboarding/labeling plans, claim-vs.-execution verification plans, and empirical adaptation hooks.
+The strict Draft 2020-12 schema-validated forward-looking slice plan stored in `catalogs/roadmap.json` and validated by `catalogs/schemas/roadmap.json`, recording active (`in_progress`), `planned`, and `deferred` modular milestone slices (currently Milestone 5 Slices 5.8.1, 5.9, and 5.10 covering roadmap archiving, claim-vs.-execution verification, and normalized catalog storage evaluation across SQLite, PostgreSQL, and DuckDB), deliverables, dependencies, exit criteria, catalog impacts, and empirical adaptation hooks while completed slices reside in the **Completed roadmap catalog**.
+
+**Completed roadmap catalog**:
+The strict Draft 2020-12 schema-validated historical archive stored in `catalogs/roadmap_completed.json` and validated by `catalogs/schemas/roadmap_completed.json` (protected under `long_term_foundation` in `catalogs/meta.json`), preserving completed milestone slices (Milestone 5 Slices 5.1–5.8, including Slice 5.8 `#64`) with merged pull request references and provenance metadata outside the forward **Roadmap catalog**.
 
 **Prioritization**:
 Ordering open items by compounding value so high-compound work (gates, catalogs, source of truth) precedes lower-compound work. Simple design-to-data items may be combined in one change.

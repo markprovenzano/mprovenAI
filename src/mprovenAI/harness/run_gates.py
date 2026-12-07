@@ -17,10 +17,12 @@ from typing import Any
 
 from mprovenAI.harness.catalog_hygiene import (
     audit_catalog_hygiene,
+    load_roadmap_slices,
     validate_catalog_curation_action,
     validate_catalog_entry_onboarding,
     validate_catalog_onboarding_record,
     validate_harness_topology_parity,
+    validate_roadmap_archiving,
 )
 from mprovenAI.harness.code_checks import (
     adr_presence_check,
@@ -1495,6 +1497,29 @@ def _run_catalog_onboarding_and_retention_gate(
     return _sample_onboarding_checks(base_dir)
 
 
+def _run_roadmap_archiving_gate(
+    gate: Mapping[str, Any],
+    base_dir: Path,
+    _failures_path: Path,
+) -> bool:
+    """Verify completed slices reside in roadmap_completed.json with unique IDs and provenance."""
+    raw_policy = gate.get("archive_policy")
+    archive_policy = raw_policy if isinstance(raw_policy, Mapping) else None
+    errors = validate_roadmap_archiving(base_dir, archive_policy=archive_policy)
+    if errors:
+        print(f"HIT roadmap_archiving_gate: {errors}")
+        return True
+    active_slices, completed_slices, load_errors = load_roadmap_slices(base_dir)
+    if load_errors:
+        print(f"HIT roadmap_archiving_gate: {load_errors}")
+        return True
+    print(
+        f"PASS roadmap_archiving_gate "
+        f"(active={len(active_slices)}, completed={len(completed_slices)})"
+    )
+    return False
+
+
 GateRunner = Callable[[Mapping[str, Any], Path, Path], bool]
 
 PYTHON_GATE_RUNNERS: dict[str, GateRunner] = {
@@ -1525,6 +1550,7 @@ PYTHON_GATE_RUNNERS: dict[str, GateRunner] = {
     "model_activation_gate": _run_model_activation_gate,
     "harness_topology_parity_check": _run_harness_topology_parity_gate,
     "catalog_onboarding_and_retention_gate": _run_catalog_onboarding_and_retention_gate,
+    "roadmap_archiving_gate": _run_roadmap_archiving_gate,
 }
 
 

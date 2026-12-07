@@ -24,8 +24,24 @@ META_CATALOG_PATH = Path("catalogs/meta.json")
 GATES_CATALOG_PATH = Path("catalogs/gates.json")
 HARNESSES_CATALOG_PATH = Path("catalogs/harnesses.json")
 LOOP_TOPOLOGIES_CATALOG_PATH = Path("catalogs/loop_topologies.json")
+ROADMAP_CATALOG_PATH = Path("catalogs/roadmap.json")
+ROADMAP_COMPLETED_CATALOG_PATH = Path("catalogs/roadmap_completed.json")
+ROADMAP_SCHEMA_PATH = Path("catalogs/schemas/roadmap.json")
+ROADMAP_COMPLETED_SCHEMA_PATH = Path("catalogs/schemas/roadmap_completed.json")
 CATALOG_ONBOARDING_SCHEMA_PATH = Path("catalogs/schemas/catalog_onboarding.json")
 CATALOG_ENTRY_ONBOARDING_SCHEMA_PATH = Path("catalogs/schemas/catalog_entry_onboarding.json")
+
+DEFAULT_ROADMAP_ARCHIVE_POLICY: dict[str, Any] = {
+    "active_catalog_path": "catalogs/roadmap.json",
+    "completed_catalog_path": "catalogs/roadmap_completed.json",
+    "active_schema_path": "catalogs/schemas/roadmap.json",
+    "completed_schema_path": "catalogs/schemas/roadmap_completed.json",
+    "active_collection_key": "slices",
+    "completed_collection_key": "completed_slices",
+    "entry_id_field": "slice_id",
+    "completed_status_value": "completed",
+    "required_completed_entries": [],
+}
 
 DEFAULT_PROTECTED_RETENTION_CLASSES: frozenset[str] = frozenset(
     {"protected_core", "long_term_foundation"}
@@ -344,9 +360,7 @@ def _check_catalog_onboarding_ownership(
             None,
         )
         if owner is not None:
-            errors.append(
-                f"{label}: collection_key {collection_key!r} already owned by {owner!r}"
-            )
+            errors.append(f"{label}: collection_key {collection_key!r} already owned by {owner!r}")
     return errors
 
 
@@ -373,7 +387,8 @@ def validate_catalog_onboarding_record(
     retention_class = str(record.get("retention_class", "")).strip()
     if retention_class in protected_classes and record.get("allow_retirement") is not False:
         errors.append(
-            f"{label}: protected retention_class {retention_class!r} requires allow_retirement=false"
+            f"{label}: protected retention_class {retention_class!r} "
+            "requires allow_retirement=false"
         )
 
     target_schema_ref = str(record.get("schema_path", "")).strip()
@@ -424,6 +439,16 @@ def _check_entry_cross_catalog(  # noqa: PLR0913
         return validate_inline_skill_entry(entry_payload, base_dir=base_dir)
     if check_name == "tool_gate_cross_ref" and target_catalog == "gates.json":
         return _check_candidate_gate_tool_ref(entry_payload, base_dir=base_dir)
+    if check_name == "roadmap_archiving_hygiene" and target_catalog in {
+        "roadmap.json",
+        "roadmap_completed.json",
+    }:
+        return _check_candidate_roadmap_entry(
+            target_catalog,
+            entry_payload,
+            target_status=target_status,
+            base_dir=base_dir,
+        )
     return []
 
 
@@ -506,6 +531,51 @@ def _check_candidate_gate_tool_ref(
     if tool_id.strip() not in known_tools:
         return [f"candidate gate references unknown tool_id {tool_id!r}"]
     return []
+
+
+def _check_candidate_roadmap_entry(
+    target_catalog: str,
+    entry_payload: Mapping[str, Any],
+    *,
+    target_status: str,
+    base_dir: Path,
+) -> list[str]:
+    """Enforce active-vs-completed roadmap placement and cross-store slice ID uniqueness."""
+    errors: list[str] = []
+    slice_id = str(entry_payload.get("slice_id", "")).strip()
+    if target_catalog == "roadmap.json":
+        if target_status == "completed" or entry_payload.get("status") == "completed":
+            errors.append(
+                f"roadmap.json ({slice_id}): completed slices belong in "
+                "catalogs/roadmap_completed.json"
+            )
+        companion_path = base_dir / ROADMAP_COMPLETED_CATALOG_PATH
+        companion_key = "completed_slices"
+    else:
+        if target_status != "completed" or entry_payload.get("status") != "completed":
+            errors.append(
+                f"roadmap_completed.json ({slice_id}): archive entries require status='completed'"
+            )
+        pr_ref = entry_payload.get("pr_ref")
+        if not isinstance(pr_ref, str) or not pr_ref.strip():
+            errors.append(f"roadmap_completed.json ({slice_id}): archive entries require pr_ref")
+        companion_path = base_dir / ROADMAP_CATALOG_PATH
+        companion_key = "slices"
+
+    companion_data, read_err = _read_json_dict(companion_path)
+    if read_err is not None or companion_data is None:
+        return [*errors, read_err or f"companion roadmap missing: {companion_path}"]
+    companion_ids = {
+        str(item.get("slice_id", "")).strip()
+        for item in companion_data.get(companion_key, [])
+        if isinstance(item, Mapping)
+    }
+    if slice_id and slice_id in companion_ids:
+        errors.append(
+            f"{target_catalog} ({slice_id}): duplicate slice_id already present in "
+            f"{companion_path.name}"
+        )
+    return errors
 
 
 def _check_candidate_required_and_unique(  # noqa: PLR0913
@@ -644,32 +714,17 @@ def validate_catalog_entry_onboarding(
     }
 
 
-def validate_catalog_curation_action(
-    action_payload: Mapping[str, Any],
-    *,
-    base_dir: Path = Path("."),
-    meta_path: Path | None = None,
+def _evaluate_registered_curation_action(
+    catalog_file: str,
+    action: str,
+    reg_entry: Mapping[str, Any],
+    protected_classes: set[str],
 ) -> dict[str, Any]:
-    """Enforce long-term retention protection and split-plan requirements on curation actions."""
-    resolved_meta = meta_path or (base_dir / META_CATALOG_PATH)
-    registry, protected_classes, reg_errors = load_catalog_registry(resolved_meta)
-    if reg_errors:
-        return {"status": "blocked", "retention_protected": True, "errors": reg_errors}
-
-    catalog_file = str(action_payload.get("catalog_file", "")).strip()
-    action = str(action_payload.get("action", "")).strip()
-    reg_entry = registry.get(catalog_file)
-    if reg_entry is None:
-        return {
-            "status": "blocked",
-            "retention_protected": True,
-            "errors": [f"curation_action: unregistered catalog {catalog_file!r}"],
-        }
-
+    """Evaluate retirement or split curation rules for a registered catalog entry."""
     retention_class = str(reg_entry.get("retention_class", "")).strip()
-    allow_retirement = reg_entry.get("allow_retirement") is True
-    is_protected = retention_class in protected_classes or not allow_retirement
-
+    is_protected = (
+        retention_class in protected_classes or reg_entry.get("allow_retirement") is not True
+    )
     if action in {"retire", "remove"}:
         if is_protected:
             return {
@@ -702,6 +757,30 @@ def validate_catalog_curation_action(
         "retention_protected": is_protected,
         "errors": [f"curation_action ({catalog_file}): unsupported action {action!r}"],
     }
+
+
+def validate_catalog_curation_action(
+    action_payload: Mapping[str, Any],
+    *,
+    base_dir: Path = Path("."),
+    meta_path: Path | None = None,
+) -> dict[str, Any]:
+    """Enforce long-term retention protection and split-plan requirements on curation actions."""
+    resolved_meta = meta_path or (base_dir / META_CATALOG_PATH)
+    registry, protected_classes, reg_errors = load_catalog_registry(resolved_meta)
+    if reg_errors:
+        return {"status": "blocked", "retention_protected": True, "errors": reg_errors}
+
+    catalog_file = str(action_payload.get("catalog_file", "")).strip()
+    action = str(action_payload.get("action", "")).strip()
+    reg_entry = registry.get(catalog_file)
+    if reg_entry is None:
+        return {
+            "status": "blocked",
+            "retention_protected": True,
+            "errors": [f"curation_action: unregistered catalog {catalog_file!r}"],
+        }
+    return _evaluate_registered_curation_action(catalog_file, action, reg_entry, protected_classes)
 
 
 def _load_gates_schema_map(gates_path: Path) -> dict[str, str]:
@@ -836,14 +915,16 @@ def audit_catalog_hygiene(
     meta_path: Path | None = None,
     gates_path: Path | None = None,
 ) -> dict[str, Any]:
-    """Audit catalog registry completeness, retention protection, unique IDs, and curation bounds."""
+    """Audit catalog registry, retention protection, unique IDs, and curation bounds."""
     resolved_meta = meta_path or (base_dir / META_CATALOG_PATH)
     resolved_gates = gates_path or (base_dir / GATES_CATALOG_PATH)
     registry, protected_classes, errors = load_catalog_registry(resolved_meta)
     schema_map = _load_gates_schema_map(resolved_gates)
 
     catalogs_dir = base_dir / "catalogs"
-    disk_files = sorted(path.name for path in catalogs_dir.glob("*.json")) if catalogs_dir.is_dir() else []
+    disk_files = (
+        sorted(path.name for path in catalogs_dir.glob("*.json")) if catalogs_dir.is_dir() else []
+    )
     for filename in disk_files:
         if filename not in registry:
             errors.append(f"unregistered catalog file absent from catalogs/meta.json: {filename}")
@@ -874,3 +955,254 @@ def audit_catalog_hygiene(
         "protected_catalogs": protected_catalogs,
         "catalog_metrics": metrics,
     }
+
+
+def _read_slice_array(path: Path, key: str) -> tuple[list[dict[str, Any]], str | None]:
+    """Defensively read one roadmap slice array from a JSON catalog file."""
+    data, err = _read_json_dict(path)
+    if err is not None or data is None:
+        return [], err or f"missing catalog: {path}"
+    raw = data.get(key)
+    if not isinstance(raw, list):
+        return [], f"{path}: missing or invalid {key!r} array"
+    return [item for item in raw if isinstance(item, dict)], None
+
+
+def load_roadmap_slices(
+    base_dir: Path = Path("."),
+    *,
+    roadmap_path: Path | None = None,
+    completed_roadmap_path: Path | None = None,
+) -> tuple[list[dict[str, Any]], list[dict[str, Any]], list[str]]:
+    """Defensively load forward active/planned slices and archived completed slices."""
+    active_slices, active_err = _read_slice_array(
+        roadmap_path or (base_dir / ROADMAP_CATALOG_PATH),
+        "slices",
+    )
+    completed_slices, completed_err = _read_slice_array(
+        completed_roadmap_path or (base_dir / ROADMAP_COMPLETED_CATALOG_PATH),
+        "completed_slices",
+    )
+    errors = [err for err in (active_err, completed_err) if err is not None]
+    if errors:
+        return [], [], errors
+    return active_slices, completed_slices, []
+
+
+def _resolve_archive_policy(  # noqa: PLR0913
+    base_dir: Path,
+    *,
+    archive_policy: Mapping[str, Any] | None,
+    roadmap_path: Path | None,
+    completed_roadmap_path: Path | None,
+    roadmap_schema_path: Path | None,
+    completed_schema_path: Path | None,
+    required_completed_entries: Sequence[Mapping[str, Any]] | None,
+) -> dict[str, Any]:
+    """Merge caller overrides onto the declarative roadmap archive policy."""
+    merged = {**DEFAULT_ROADMAP_ARCHIVE_POLICY, **(dict(archive_policy) if archive_policy else {})}
+    return {
+        "active_path": roadmap_path or (base_dir / str(merged["active_catalog_path"])),
+        "completed_path": completed_roadmap_path
+        or (base_dir / str(merged["completed_catalog_path"])),
+        "active_schema": roadmap_schema_path or (base_dir / str(merged["active_schema_path"])),
+        "completed_schema": completed_schema_path
+        or (base_dir / str(merged["completed_schema_path"])),
+        "active_key": str(merged["active_collection_key"]).strip(),
+        "completed_key": str(merged["completed_collection_key"]).strip(),
+        "id_field": str(merged["entry_id_field"]).strip(),
+        "completed_status": str(merged["completed_status_value"]).strip(),
+        "required_completed": (
+            list(required_completed_entries)
+            if required_completed_entries is not None
+            else list(merged.get("required_completed_entries", []))
+        ),
+    }
+
+
+def _load_and_validate_archive_store(
+    catalog_path: Path,
+    schema_path: Path,
+    collection_key: str,
+    label: str,
+) -> tuple[list[Mapping[str, Any]], list[str]]:
+    """Load one roadmap store, enforce strict Draft 2020-12 schema, and run text hygiene."""
+    data, read_err = _read_json_dict(catalog_path)
+    if read_err is not None or data is None:
+        return [], [read_err or f"{label}: missing catalog {catalog_path}"]
+
+    errors = _validate_strict_schema_file(schema_path, label)
+    if not errors:
+        schema_errs = validate_payload(data, load_schema(schema_path))
+        if schema_errs:
+            errors.append(f"{label}: schema errors={schema_errs}")
+    errors.extend(_check_text_hygiene(label, data))
+
+    raw_entries = data.get(collection_key)
+    if not isinstance(raw_entries, list):
+        errors.append(f"{label}: missing or invalid {collection_key!r} array")
+        return [], errors
+    entries = [item for item in raw_entries if isinstance(item, Mapping)]
+    return entries, errors
+
+
+def _index_and_check_archive_entries(
+    entries: Sequence[Mapping[str, Any]],
+    *,
+    id_field: str,
+    completed_status: str,
+    expect_completed: bool,
+    label: str,
+) -> tuple[dict[str, Mapping[str, Any]], list[str]]:
+    """Index entries by ID and enforce active-vs-completed status and PR provenance."""
+    by_id: dict[str, Mapping[str, Any]] = {}
+    errors: list[str] = []
+    for index, entry in enumerate(entries):
+        entry_id = str(entry.get(id_field, "")).strip()
+        if not entry_id:
+            errors.append(f"{label}[{index}]: missing {id_field}")
+            continue
+        if entry_id in by_id:
+            errors.append(f"{label}: duplicate {id_field} {entry_id!r}")
+            continue
+        by_id[entry_id] = entry
+        status = str(entry.get("status", "")).strip()
+        if expect_completed:
+            if status != completed_status:
+                errors.append(
+                    f"{label} ({entry_id}): archived entry status {status!r} must equal "
+                    f"{completed_status!r}"
+                )
+            pr_ref = entry.get("pr_ref")
+            if not isinstance(pr_ref, str) or not pr_ref.strip():
+                errors.append(f"{label} ({entry_id}): archived entry requires non-blank pr_ref")
+        elif status == completed_status:
+            errors.append(
+                f"{label} ({entry_id}): completed slice belongs in completed-roadmap archive"
+            )
+    return by_id, errors
+
+
+def _check_cross_store_dependencies(
+    active_by_id: Mapping[str, Mapping[str, Any]],
+    completed_by_id: Mapping[str, Mapping[str, Any]],
+) -> list[str]:
+    """Verify every slice dependency resolves cleanly across active and completed stores."""
+    errors: list[str] = []
+    all_ids = set(active_by_id) | set(completed_by_id)
+    for store_label, entries_map in (
+        ("roadmap.json", active_by_id),
+        ("roadmap_completed.json", completed_by_id),
+    ):
+        for entry_id, entry in entries_map.items():
+            raw_deps = entry.get("dependencies", [])
+            if not isinstance(raw_deps, list):
+                continue
+            for dep in raw_deps:
+                dep_id = str(dep).strip()
+                if dep_id == entry_id:
+                    errors.append(f"{store_label} ({entry_id}): self-dependency is invalid")
+                elif dep_id not in all_ids:
+                    errors.append(
+                        f"{store_label} ({entry_id}): dependency {dep_id!r} absent from "
+                        "active and completed roadmaps"
+                    )
+    return errors
+
+
+def _check_required_completed_provenance(
+    completed_by_id: Mapping[str, Mapping[str, Any]],
+    required_entries: Sequence[Mapping[str, Any]],
+    *,
+    completed_status: str,
+) -> list[str]:
+    """Verify declaratively required completed entries exist with matching merged PR references."""
+    errors: list[str] = []
+    for req in required_entries:
+        if not isinstance(req, Mapping):
+            continue
+        entry_id = str(req.get("entry_id", "")).strip()
+        expected_pr = str(req.get("pr_ref", "")).strip()
+        if not entry_id:
+            continue
+        archived = completed_by_id.get(entry_id)
+        if archived is None:
+            errors.append(
+                f"roadmap_completed.json: required completed slice {entry_id!r} "
+                f"({expected_pr}) absent from archive"
+            )
+            continue
+        actual_status = str(archived.get("status", "")).strip()
+        actual_pr = str(archived.get("pr_ref", "")).strip()
+        if actual_status != completed_status or (expected_pr and actual_pr != expected_pr):
+            errors.append(
+                f"roadmap_completed.json ({entry_id}): expected status={completed_status!r} "
+                f"pr_ref={expected_pr!r}, got status={actual_status!r} pr_ref={actual_pr!r}"
+            )
+    return errors
+
+
+def validate_roadmap_archiving(  # noqa: PLR0913
+    base_dir: Path = Path("."),
+    *,
+    archive_policy: Mapping[str, Any] | None = None,
+    roadmap_path: Path | None = None,
+    completed_roadmap_path: Path | None = None,
+    roadmap_schema_path: Path | None = None,
+    completed_schema_path: Path | None = None,
+    required_completed_entries: Sequence[Mapping[str, Any]] | None = None,
+) -> list[str]:
+    """Enforce active-vs-completed roadmap separation, schema validity, and slice provenance."""
+    cfg = _resolve_archive_policy(
+        base_dir,
+        archive_policy=archive_policy,
+        roadmap_path=roadmap_path,
+        completed_roadmap_path=completed_roadmap_path,
+        roadmap_schema_path=roadmap_schema_path,
+        completed_schema_path=completed_schema_path,
+        required_completed_entries=required_completed_entries,
+    )
+    active_entries, errors = _load_and_validate_archive_store(
+        cfg["active_path"], cfg["active_schema"], cfg["active_key"], "roadmap.json"
+    )
+    completed_entries, comp_errors = _load_and_validate_archive_store(
+        cfg["completed_path"],
+        cfg["completed_schema"],
+        cfg["completed_key"],
+        "roadmap_completed.json",
+    )
+    errors.extend(comp_errors)
+
+    active_by_id, active_entry_errors = _index_and_check_archive_entries(
+        active_entries,
+        id_field=cfg["id_field"],
+        completed_status=cfg["completed_status"],
+        expect_completed=False,
+        label="roadmap.json",
+    )
+    completed_by_id, comp_entry_errors = _index_and_check_archive_entries(
+        completed_entries,
+        id_field=cfg["id_field"],
+        completed_status=cfg["completed_status"],
+        expect_completed=True,
+        label="roadmap_completed.json",
+    )
+    errors.extend(active_entry_errors)
+    errors.extend(comp_entry_errors)
+
+    duplicates = sorted(set(active_by_id) & set(completed_by_id))
+    for dup_id in duplicates:
+        errors.append(
+            f"roadmap_archiving: duplicate {cfg['id_field']} {dup_id!r} present in both "
+            "roadmap.json and roadmap_completed.json"
+        )
+
+    errors.extend(_check_cross_store_dependencies(active_by_id, completed_by_id))
+    errors.extend(
+        _check_required_completed_provenance(
+            completed_by_id,
+            cfg["required_completed"],
+            completed_status=cfg["completed_status"],
+        )
+    )
+    return errors

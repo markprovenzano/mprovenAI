@@ -87,8 +87,13 @@ class TestHarnessTopologySingleSourceOfTruth(unittest.TestCase):
         harnesses_data = json.loads(Path("catalogs/harnesses.json").read_text(encoding="utf-8"))
         harnesses_schema = load_schema(Path("catalogs/schemas/harnesses.json"))
         self.assertEqual(validate_payload(harnesses_data, harnesses_schema), [])
-        self.assertIn("default_loop_topology_id", harnesses_schema["properties"]["harnesses"]["items"]["required"])
-        self.assertNotIn("execution_stages", harnesses_schema["properties"]["harnesses"]["items"]["properties"])
+        self.assertIn(
+            "default_loop_topology_id",
+            harnesses_schema["properties"]["harnesses"]["items"]["required"],
+        )
+        self.assertNotIn(
+            "execution_stages", harnesses_schema["properties"]["harnesses"]["items"]["properties"]
+        )
 
         topologies, topo_errors = load_loop_topologies_catalog(LOOP_TOPOLOGIES_CATALOG_PATH)
         self.assertEqual(topo_errors, [])
@@ -402,7 +407,7 @@ class TestCatalogOnboardingAndRetentionProtection(unittest.TestCase):
         registry, protected_classes, reg_errors = load_catalog_registry()
         self.assertEqual(reg_errors, [])
         self.assertEqual(protected_classes, {"protected_core", "long_term_foundation"})
-        self.assertEqual(len(registry), 21)
+        self.assertEqual(len(registry), 22)
 
         report = audit_catalog_hygiene(Path("."))
         self.assertEqual(report["errors"], [])
@@ -410,9 +415,11 @@ class TestCatalogOnboardingAndRetentionProtection(unittest.TestCase):
         self.assertIn("secrets.json", report["protected_catalogs"])
         self.assertIn("gates.json", report["protected_catalogs"])
         self.assertIn("loop_topologies.json", report["protected_catalogs"])
+        self.assertIn("roadmap_completed.json", report["protected_catalogs"])
 
         oversized_files = {item["catalog_file"] for item in report["oversized_catalogs"]}
-        self.assertTrue({"tools.json", "gates.json", "roadmap.json"}.issubset(oversized_files))
+        self.assertTrue({"tools.json", "gates.json"}.issubset(oversized_files))
+        self.assertNotIn("roadmap.json", oversized_files)
 
     def test_long_term_retention_protection_blocks_retiring_protected_catalogs(self) -> None:
         """Curation actions never retire protected_core or long_term_foundation catalogs."""
@@ -472,8 +479,8 @@ class TestCatalogOnboardingAndRetentionProtection(unittest.TestCase):
             self.assertIs(retire_staging["retention_protected"], False)
 
     def test_catalog_and_entry_onboarding_validate_clean_and_block_invalid_candidates(self) -> None:
-        """Catalog and individual entry onboarding catch schema, uniqueness, and cross-check errors."""
-        # 1. Clean catalog onboarding record passes; protected catalog with allow_retirement=True fails.
+        """Catalog and entry onboarding catch schema, uniqueness, and cross-check errors."""
+        # 1. Clean catalog record passes; protected catalog with allow_retirement=True fails.
         clean_cat = validate_catalog_onboarding_record(_valid_catalog_onboarding_record())
         self.assertEqual(clean_cat["status"], "validated")
 
@@ -568,12 +575,16 @@ class TestCatalogOnboardingAndRetentionProtection(unittest.TestCase):
         self.assertEqual(bad_gate_entry["status"], "blocked")
         self.assertTrue(any("unregistered_tool_xyz" in err for err in bad_gate_entry["errors"]))
 
-    def test_audit_catalog_hygiene_flags_unregistered_and_oversized_without_split_plan(self) -> None:
+    def test_audit_catalog_hygiene_flags_unregistered_and_oversized_without_split_plan(
+        self,
+    ) -> None:
         """audit_catalog_hygiene flags unregistered files and oversized catalogs lacking plans."""
         with tempfile.TemporaryDirectory() as tmp_dir:
             root = Path(tmp_dir)
             (root / "catalogs" / "schemas").mkdir(parents=True)
-            (root / "catalogs" / "rogue.json").write_text(json.dumps({"items": []}), encoding="utf-8")
+            (root / "catalogs" / "rogue.json").write_text(
+                json.dumps({"items": []}), encoding="utf-8"
+            )
             (root / "catalogs" / "big.json").write_text(
                 json.dumps({"items": [{"id": "a"}, {"id": "b"}, {"id": "c"}]}, indent=2),
                 encoding="utf-8",
@@ -724,9 +735,9 @@ class TestCatalogOnboardingAndRetentionProtection(unittest.TestCase):
             "blocked",
         )
         self.assertEqual(
-            validate_catalog_curation_action(
-                {"catalog_file": "missing.json", "action": "retire"}
-            )["status"],
+            validate_catalog_curation_action({"catalog_file": "missing.json", "action": "retire"})[
+                "status"
+            ],
             "blocked",
         )
 

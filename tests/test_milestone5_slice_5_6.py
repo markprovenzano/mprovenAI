@@ -484,25 +484,31 @@ class TestSkillsRemovalAndDocumentationAlignment(unittest.TestCase):
         self.assertNotIn("skills/init-microstep.md", agents_text)
 
     def test_roadmap_catalog_gates_and_boundary_checks_pass_for_slice_5_6(self) -> None:
-        """Roadmap records 5.5/5.6 completed, 5.7 in_progress, and planned 5.8/5.9 slices."""
+        """Completed archive holds 5.5-5.8 while forward roadmap holds 5.8.1, 5.9, and 5.10."""
         roadmap = json.loads(Path("catalogs/roadmap.json").read_text(encoding="utf-8"))
         schema = load_schema(Path("catalogs/schemas/roadmap.json"))
         self.assertEqual(validate_payload(roadmap, schema), [])
 
-        by_id = {entry["slice_id"]: entry for entry in roadmap["slices"]}
-        self.assertEqual(by_id["5.5"]["status"], "completed")
-        self.assertEqual(by_id["5.5"]["pr_ref"], "#61")
-        self.assertEqual(by_id["5.6"]["status"], "completed")
-        self.assertEqual(by_id["5.6"]["pr_ref"], "#62")
-        self.assertEqual(by_id["5.7"]["status"], "completed")
-        self.assertEqual(by_id["5.7"]["pr_ref"], "#63")
-        self.assertIn("ADR", by_id["5.7"]["title"])
-        self.assertEqual(by_id["5.8"]["status"], "in_progress")
-        self.assertIn("Onboarding", by_id["5.8"]["title"])
-        self.assertIn("Labeling", by_id["5.8"]["title"])
-        self.assertEqual(by_id["5.9"]["status"], "planned")
-        self.assertIn("Claim-vs.-Execution", by_id["5.9"]["title"])
-        self.assertIn("Hallucination", by_id["5.9"]["title"])
+        completed = json.loads(Path("catalogs/roadmap_completed.json").read_text(encoding="utf-8"))
+        completed_schema = load_schema(Path("catalogs/schemas/roadmap_completed.json"))
+        self.assertEqual(validate_payload(completed, completed_schema), [])
+
+        completed_by_id = {entry["slice_id"]: entry for entry in completed["completed_slices"]}
+        forward_by_id = {entry["slice_id"]: entry for entry in roadmap["slices"]}
+        self.assertEqual(completed_by_id["5.5"]["status"], "completed")
+        self.assertEqual(completed_by_id["5.5"]["pr_ref"], "#61")
+        self.assertEqual(completed_by_id["5.6"]["status"], "completed")
+        self.assertEqual(completed_by_id["5.6"]["pr_ref"], "#62")
+        self.assertEqual(completed_by_id["5.7"]["status"], "completed")
+        self.assertEqual(completed_by_id["5.7"]["pr_ref"], "#63")
+        self.assertIn("ADR", completed_by_id["5.7"]["title"])
+        self.assertEqual(completed_by_id["5.8"]["status"], "completed")
+        self.assertEqual(completed_by_id["5.8"]["pr_ref"], "#64")
+        self.assertIn("Onboarding", completed_by_id["5.8"]["title"])
+        self.assertIn("Labeling", completed_by_id["5.8"]["title"])
+        self.assertEqual(forward_by_id["5.9"]["status"], "planned")
+        self.assertIn("Claim-vs.-Execution", forward_by_id["5.9"]["title"])
+        self.assertIn("Hallucination", forward_by_id["5.9"]["title"])
 
         self.assertFalse(check_catalog_integrity())
         self.assertEqual(model_activation_check(Path(".")), [])

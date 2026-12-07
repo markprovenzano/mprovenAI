@@ -26,7 +26,7 @@
     },
     "target_status": {
       "type": "string",
-      "enum": ["planned", "active"],
+      "enum": ["planned", "active", "in_progress", "completed", "deferred"],
       "description": "Requested lifecycle status once deterministic onboarding validation succeeds."
     },
     "entry_payload": {

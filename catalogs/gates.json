@@ -298,6 +298,7 @@
         "principles.json": "catalogs/schemas/principles.json",
         "resilience.json": "catalogs/schemas/resilience.json",
         "roadmap.json": "catalogs/schemas/roadmap.json",
+        "roadmap_completed.json": "catalogs/schemas/roadmap_completed.json",
         "roles.json": "catalogs/schemas/roles.json",
         "routers.json": "catalogs/schemas/routers.json",
         "secrets.json": "catalogs/schemas/secrets.json",
@@ -938,6 +939,48 @@
       "schema_maturity": "stable",
       "status": "active",
       "description": "Validates catalog registry completeness, deterministic catalog and entry onboarding contracts, long-term retention protection for core and foundational catalogs, and curation split metadata for oversized catalogs."
+    },
+    {
+      "check_id": "roadmap_archiving_gate",
+      "gate_type": "python_check",
+      "execution_phase": "pre_commit",
+      "blocking": true,
+      "target_scope": [
+        "catalogs/roadmap.json",
+        "catalogs/roadmap_completed.json",
+        "catalogs/schemas/roadmap.json",
+        "catalogs/schemas/roadmap_completed.json"
+      ],
+      "command_template": "python -m mprovenAI.harness.run_gates",
+      "on_fail_action": "block_commit",
+      "max_gate_retries": 0,
+      "catalog_ref": "catalogs/roadmap.json",
+      "rl_penalty_weight": -1.0,
+      "applies_to_harnesses": [
+        "all"
+      ],
+      "provenance": {
+        "origin": "core"
+      },
+      "archive_policy": {
+        "active_catalog_path": "catalogs/roadmap.json",
+        "completed_catalog_path": "catalogs/roadmap_completed.json",
+        "active_schema_path": "catalogs/schemas/roadmap.json",
+        "completed_schema_path": "catalogs/schemas/roadmap_completed.json",
+        "active_collection_key": "slices",
+        "completed_collection_key": "completed_slices",
+        "entry_id_field": "slice_id",
+        "completed_status_value": "completed",
+        "required_completed_entries": [
+          {
+            "entry_id": "5.8",
+            "pr_ref": "#64"
+          }
+        ]
+      },
+      "schema_maturity": "stable",
+      "status": "active",
+      "description": "Verifies completed roadmap slices reside solely in catalogs/roadmap_completed.json with unique slice IDs across active and completed stores, strict Draft 2020-12 schema compliance, resolved dependencies, and recorded completed milestone provenance."
     }
   ]
 }
