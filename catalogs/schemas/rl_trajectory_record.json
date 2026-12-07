@@ -115,6 +115,54 @@
       "minimum": 0,
       "description": "Provisional estimated inference cost in US dollars, with zero for local or deterministic steps."
     },
+    "input_tokens": {
+      "type": "integer",
+      "minimum": 0,
+      "description": "Provisional observed prompt input token count for this step execution."
+    },
+    "output_tokens": {
+      "type": "integer",
+      "minimum": 0,
+      "description": "Provisional observed completion output token count for this step execution."
+    },
+    "total_tokens": {
+      "type": "integer",
+      "minimum": 0,
+      "description": "Provisional combined input and output token count supporting comparative cost and quality analysis."
+    },
+    "attempt_count": {
+      "type": "integer",
+      "minimum": 1,
+      "description": "Provisional total attempt count executed across bounded resilience retries for this step."
+    },
+    "attempted_models": {
+      "type": "array",
+      "description": "Provisional ordered catalog model_id slots attempted during execution and fallback traversal.",
+      "items": {
+        "type": "string",
+        "minLength": 1
+      }
+    },
+    "pacing_mode": {
+      "type": ["string", "null"],
+      "enum": ["schedule_only", "sleep_enabled", null],
+      "description": "Provisional retry pacing mode active for this microstep execution."
+    },
+    "sleep_applied_ms": {
+      "type": "integer",
+      "minimum": 0,
+      "description": "Provisional total retry pacing sleep duration in milliseconds invoked via sleep_fn (zero in schedule_only mode)."
+    },
+    "usage_update_mode": {
+      "type": ["string", "null"],
+      "enum": ["none", "in_memory_retry", "propagate_to_caller", null],
+      "description": "Provisional usage_snapshot live-update mode active during retries and fallback attempts."
+    },
+    "usage_updates_applied": {
+      "type": "integer",
+      "minimum": 0,
+      "description": "Provisional count of live usage_snapshot health or quota updates applied during this step."
+    },
     "input_format_id": {
       "type": ["string", "null"],
       "minLength": 1,

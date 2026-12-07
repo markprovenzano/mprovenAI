@@ -34,6 +34,8 @@ class AdapterTransportError(RuntimeError):
         status_code: int | None = None,
         attempted_models: Sequence[str] = (),
         plain_english_guidance: str = "",
+        retry_after_seconds: int | None = None,
+        attempt_records: Sequence[Mapping[str, Any]] = (),
     ) -> None:
         super().__init__(message)
         self.failure_id = failure_id.strip() or "model_unavailable"
@@ -44,6 +46,18 @@ class AdapterTransportError(RuntimeError):
             str(item).strip() for item in attempted_models if str(item).strip()
         )
         self.plain_english_guidance = plain_english_guidance.strip()
+        self.retry_after_seconds = (
+            retry_after_seconds
+            if (
+                isinstance(retry_after_seconds, int)
+                and not isinstance(retry_after_seconds, bool)
+                and retry_after_seconds >= 0
+            )
+            else None
+        )
+        self.attempt_records = tuple(
+            dict(rec) for rec in attempt_records if isinstance(rec, Mapping)
+        )
 
 
 class SecretValue:
@@ -406,6 +420,95 @@ def build_model_request_from_catalog(  # noqa: PLR0913
     )
 
 
+class _AdapterStepHandler:
+    """Stateless-leaning callable wrapping one ``ModelAdapter`` with duck-typed metrics."""
+
+    def __init__(  # noqa: PLR0913
+        self,
+        adapter: ModelAdapter,
+        model_entry: Mapping[str, Any],
+        *,
+        secret_resolver: SecretResolver | None,
+        output_schema: Mapping[str, Any] | None,
+        environment: str,
+        upstream_model_override: str | None,
+        endpoint_url_override: str | None,
+        system_instruction: str | None,
+        on_response: Callable[[ModelInvocationResponse], None] | None,
+    ) -> None:
+        self._adapter = adapter
+        self._model_entry = model_entry
+        self._secret_resolver = secret_resolver
+        self._output_schema = output_schema
+        self._environment = environment
+        self._upstream_override = upstream_model_override
+        self._endpoint_override = endpoint_url_override
+        self._system_instruction = system_instruction
+        self._on_response = on_response
+        self.last_invocation_metrics: dict[str, Any] | None = None
+
+    def __call__(self, projected_slice: dict[str, Any]) -> dict[str, Any]:
+        self.last_invocation_metrics = None
+        request = build_model_request_from_catalog(
+            self._model_entry,
+            projected_slice,
+            output_schema=self._output_schema,
+            environment=self._environment,
+            upstream_model_override=self._upstream_override,
+            endpoint_url_override=self._endpoint_override,
+            system_instruction=self._system_instruction,
+        )
+        try:
+            response = self._adapter.invoke(request, secret_resolver=self._secret_resolver)
+        except AdapterTransportError as exc:
+            slot_id = exc.model_id or request.model_id
+            attempted = list(exc.attempted_models) if exc.attempted_models else [slot_id]
+            records = (
+                list(exc.attempt_records)
+                if exc.attempt_records
+                else [
+                    {
+                        "model_id": slot_id,
+                        "status": "failed",
+                        "failure_id": exc.failure_id,
+                        "retryable": exc.retryable,
+                        "retry_after_seconds": exc.retry_after_seconds,
+                    }
+                ]
+            )
+            self.last_invocation_metrics = {
+                "model_id": slot_id,
+                "input_tokens": 0,
+                "output_tokens": 0,
+                "estimated_cost_usd": 0.0,
+                "latency_ms": 0,
+                "attempted_models": attempted,
+                "attempt_records": records,
+            }
+            raise
+        self.last_invocation_metrics = {
+            "model_id": response.model_id,
+            "input_tokens": response.input_tokens,
+            "output_tokens": response.output_tokens,
+            "estimated_cost_usd": response.estimated_cost_usd,
+            "latency_ms": response.latency_ms,
+            "attempted_models": [response.model_id],
+            "attempt_records": [
+                {
+                    "model_id": response.model_id,
+                    "status": "succeeded",
+                    "input_tokens": response.input_tokens,
+                    "output_tokens": response.output_tokens,
+                    "estimated_cost_usd": response.estimated_cost_usd,
+                    "latency_ms": response.latency_ms,
+                }
+            ],
+        }
+        if self._on_response is not None:
+            self._on_response(response)
+        return dict(response.delta)
+
+
 def build_step_handler_from_adapter(  # noqa: PLR0913
     adapter: ModelAdapter,
     model_entry: Mapping[str, Any],
@@ -419,23 +522,17 @@ def build_step_handler_from_adapter(  # noqa: PLR0913
     on_response: Callable[[ModelInvocationResponse], None] | None = None,
 ) -> Callable[[dict[str, Any]], dict[str, Any]]:
     """Wrap a ``ModelAdapter`` into a ``StepHandler`` callable without coupling core to adapters."""
-
-    def _handler(projected_slice: dict[str, Any]) -> dict[str, Any]:
-        request = build_model_request_from_catalog(
-            model_entry,
-            projected_slice,
-            output_schema=output_schema,
-            environment=environment,
-            upstream_model_override=upstream_model_override,
-            endpoint_url_override=endpoint_url_override,
-            system_instruction=system_instruction,
-        )
-        response = adapter.invoke(request, secret_resolver=secret_resolver)
-        if on_response is not None:
-            on_response(response)
-        return dict(response.delta)
-
-    return _handler
+    return _AdapterStepHandler(
+        adapter,
+        model_entry,
+        secret_resolver=secret_resolver,
+        output_schema=output_schema,
+        environment=environment,
+        upstream_model_override=upstream_model_override,
+        endpoint_url_override=endpoint_url_override,
+        system_instruction=system_instruction,
+        on_response=on_response,
+    )
 
 
 def _index_models_catalog(
@@ -487,17 +584,45 @@ def _resolve_adapter_for_slot(
     return adapters
 
 
-def _classify_fallback_exception(exc: Exception, model_id: str) -> tuple[str, bool, str]:
-    """Return ``(failure_id, retryable, detail)`` for one failed fallback slot attempt."""
+def _classify_fallback_exception(
+    exc: Exception,
+    model_id: str,
+) -> tuple[str, bool, str, int | None]:
+    """Return ``(failure_id, retryable, detail, retry_after)`` for a failed fallback attempt."""
     if isinstance(exc, AdapterTransportError):
-        return exc.failure_id, exc.retryable, str(exc)
+        return exc.failure_id, exc.retryable, str(exc), exc.retry_after_seconds
     if isinstance(exc, TimeoutError):
-        return "provider_timeout", True, f"{model_id}: request timed out"
+        return "provider_timeout", True, f"{model_id}: request timed out", None
     if isinstance(exc, ConnectionError | OSError):
-        return "model_unavailable", True, f"{model_id}: endpoint unreachable"
+        return "model_unavailable", True, f"{model_id}: endpoint unreachable", None
     if isinstance(exc, PermissionError):
-        return "model_unavailable", False, f"{model_id}: {exc}"
-    return "model_unavailable", False, f"{model_id}: {exc}"
+        return "model_unavailable", False, f"{model_id}: {exc}", None
+    return "model_unavailable", False, f"{model_id}: {exc}", None
+
+
+def _slot_blocked_by_usage(
+    slot_id: str,
+    usage_snapshot: Mapping[str, Any] | None,
+) -> str | None:
+    """Return skip reason when ``usage_snapshot`` marks ``slot_id`` unready or in cooldown."""
+    if not isinstance(usage_snapshot, Mapping):
+        return None
+    raw_models = usage_snapshot.get("models")
+    if not isinstance(raw_models, list):
+        return None
+    snap_at = usage_snapshot.get("snapshot_at_utc")
+    for entry in raw_models:
+        if not isinstance(entry, Mapping):
+            continue
+        if str(entry.get("model_id", "")).strip() != slot_id:
+            continue
+        health = str(entry.get("health_status", "healthy")).strip()
+        if health in {"unavailable", "rate_limited"}:
+            return f"{slot_id}: skipped via usage_snapshot ({health})"
+        cooldown = entry.get("cooldown_until_utc")
+        if isinstance(cooldown, str) and isinstance(snap_at, str) and cooldown > snap_at:
+            return f"{slot_id}: skipped via usage_snapshot cooldown until {cooldown}"
+    return None
 
 
 def _build_exhausted_guidance(
@@ -538,18 +663,23 @@ def _try_fallback_slot(  # noqa: PLR0913
     upstream_override: str | None,
     endpoint_override: str | None,
     system_instruction: str | None,
-) -> tuple[ModelInvocationResponse | None, tuple[str, bool, str] | None]:
+) -> tuple[ModelInvocationResponse | None, tuple[str, bool, str, int | None] | None]:
     """Attempt one catalog slot returning ``(response, None)`` or ``(None, failure_tuple)``."""
     adapter = _resolve_adapter_for_slot(adapters, str(model_entry.get("adapter_type", "")).strip())
     if adapter is None:
-        return None, ("model_unavailable", False, f"{slot_id}: matching adapter unconfigured")
+        return None, ("model_unavailable", False, f"{slot_id}: matching adapter unconfigured", None)
     readiness = adapter.check_readiness(
         model_entry,
         secret_resolver=secret_resolver,
         environment=environment,
     )
     if readiness:
-        return None, ("model_unavailable", False, f"{slot_id}: readiness {'; '.join(readiness)}")
+        return None, (
+            "model_unavailable",
+            False,
+            f"{slot_id}: readiness {'; '.join(readiness)}",
+            None,
+        )
     request = build_model_request_from_catalog(
         model_entry,
         projected_slice,
@@ -582,6 +712,32 @@ def _notify_attempt(
         on_attempt(payload)
 
 
+def _usage_skip_enabled(usage_update_policy: Mapping[str, Any] | None) -> bool:
+    """Return True unless ``usage_update_policy`` explicitly disables live usage skipping."""
+    if not isinstance(usage_update_policy, Mapping):
+        return True
+    return str(usage_update_policy.get("mode", "none")).strip().lower() != "none"
+
+
+def _build_fallback_metrics(
+    *,
+    model_id: str,
+    response: ModelInvocationResponse | None,
+    attempted: Sequence[str],
+    attempt_records: Sequence[dict[str, Any]],
+) -> dict[str, Any]:
+    """Build compact duck-typed invocation metrics for harness telemetry capture."""
+    return {
+        "model_id": model_id,
+        "input_tokens": response.input_tokens if response is not None else 0,
+        "output_tokens": response.output_tokens if response is not None else 0,
+        "estimated_cost_usd": response.estimated_cost_usd if response is not None else 0.0,
+        "latency_ms": response.latency_ms if response is not None else 0,
+        "attempted_models": list(attempted),
+        "attempt_records": [dict(rec) for rec in attempt_records],
+    }
+
+
 def _execute_fallback_chain(  # noqa: PLR0913
     ordered_ids: Sequence[str],
     models_by_id: Mapping[str, Mapping[str, Any]],
@@ -596,14 +752,25 @@ def _execute_fallback_chain(  # noqa: PLR0913
     system_instruction: str | None,
     on_response: Callable[[ModelInvocationResponse], None] | None,
     on_attempt: Callable[[dict[str, Any]], None] | None,
-) -> dict[str, Any]:
+    usage_snapshot: Mapping[str, Any] | None = None,
+) -> tuple[dict[str, Any], dict[str, Any]]:
     """Walk ``ordered_ids`` sequentially and raise ``AdapterTransportError`` when all fail."""
     attempted: list[str] = []
+    attempt_records: list[dict[str, Any]] = []
     errors: list[str] = []
     primary_failure = "model_unavailable"
+    primary_retry_after: int | None = None
     any_retryable = False
 
     for slot_id in ordered_ids:
+        skip_reason = _slot_blocked_by_usage(slot_id, usage_snapshot)
+        if skip_reason is not None:
+            skip_rec = {"model_id": slot_id, "status": "skipped", "detail": skip_reason}
+            attempt_records.append(skip_rec)
+            errors.append(skip_reason)
+            _notify_attempt(on_attempt, skip_rec)
+            continue
+
         attempted.append(slot_id)
         response, failure = _try_fallback_slot(
             slot_id,
@@ -618,26 +785,43 @@ def _execute_fallback_chain(  # noqa: PLR0913
             system_instruction=system_instruction,
         )
         if response is not None:
-            _notify_attempt(on_attempt, {"model_id": slot_id, "status": "succeeded"})
+            ok_rec = {
+                "model_id": slot_id,
+                "status": "succeeded",
+                "input_tokens": response.input_tokens,
+                "output_tokens": response.output_tokens,
+                "estimated_cost_usd": response.estimated_cost_usd,
+                "latency_ms": response.latency_ms,
+            }
+            attempt_records.append(ok_rec)
+            _notify_attempt(on_attempt, ok_rec)
             if on_response is not None:
                 on_response(response)
-            return dict(response.delta)
+            metrics = _build_fallback_metrics(
+                model_id=slot_id,
+                response=response,
+                attempted=attempted,
+                attempt_records=attempt_records,
+            )
+            return dict(response.delta), metrics
+
         assert failure is not None
-        fid, retryable, detail = failure
+        fid, retryable, detail, retry_after = failure
         if not errors or fid == "rate_limit_exceeded":
             primary_failure = fid
+            primary_retry_after = retry_after
         any_retryable = any_retryable or retryable
         errors.append(detail)
-        _notify_attempt(
-            on_attempt,
-            {
-                "model_id": slot_id,
-                "status": "failed",
-                "failure_id": fid,
-                "retryable": retryable,
-                "detail": detail,
-            },
-        )
+        fail_rec = {
+            "model_id": slot_id,
+            "status": "failed",
+            "failure_id": fid,
+            "retryable": retryable,
+            "retry_after_seconds": retry_after,
+            "detail": detail,
+        }
+        attempt_records.append(fail_rec)
+        _notify_attempt(on_attempt, fail_rec)
 
     guidance = _build_exhausted_guidance(attempted, primary_failure)
     summary = "; ".join(errors) if errors else "zero matching model slots available in catalog"
@@ -649,7 +833,89 @@ def _execute_fallback_chain(  # noqa: PLR0913
         retryable=any_retryable,
         attempted_models=attempted,
         plain_english_guidance=guidance,
+        retry_after_seconds=primary_retry_after,
+        attempt_records=attempt_records,
     )
+
+
+class _FallbackStepHandler:
+    """Stateless-leaning fallback-chain callable with live usage binding and metrics."""
+
+    def __init__(  # noqa: PLR0913
+        self,
+        ordered_ids: Sequence[str],
+        models_by_id: Mapping[str, Mapping[str, Any]],
+        adapters: ModelAdapter | Mapping[str, ModelAdapter],
+        *,
+        secret_resolver: SecretResolver | None,
+        output_schema: Mapping[str, Any] | None,
+        environment: str,
+        upstreams: Mapping[str, str],
+        endpoints: Mapping[str, str],
+        system_instruction: str | None,
+        on_response: Callable[[ModelInvocationResponse], None] | None,
+        on_attempt: Callable[[dict[str, Any]], None] | None,
+        usage_snapshot_provider: Callable[[], Mapping[str, Any] | None] | None,
+        usage_update_policy: Mapping[str, Any] | None,
+    ) -> None:
+        self._ordered_ids = tuple(ordered_ids)
+        self._models_by_id = models_by_id
+        self._adapters = adapters
+        self._secret_resolver = secret_resolver
+        self._output_schema = output_schema
+        self._environment = environment
+        self._upstreams = dict(upstreams)
+        self._endpoints = dict(endpoints)
+        self._system_instruction = system_instruction
+        self._on_response = on_response
+        self._on_attempt = on_attempt
+        self._usage_snapshot_provider = usage_snapshot_provider
+        self._usage_update_policy = usage_update_policy
+        self._bound_usage_snapshot: Mapping[str, Any] | None = None
+        self.last_invocation_metrics: dict[str, Any] | None = None
+
+    def bind_usage_snapshot(self, usage_snapshot: Mapping[str, Any] | None) -> None:
+        """Bind an optional per-attempt ``usage_snapshot`` from a stateless harness caller."""
+        self._bound_usage_snapshot = usage_snapshot
+
+    def _active_usage_snapshot(self) -> Mapping[str, Any] | None:
+        """Resolve active ``usage_snapshot`` when live usage skipping is enabled by policy."""
+        if not _usage_skip_enabled(self._usage_update_policy):
+            return None
+        if self._bound_usage_snapshot is not None:
+            return self._bound_usage_snapshot
+        if self._usage_snapshot_provider is not None:
+            return self._usage_snapshot_provider()
+        return None
+
+    def __call__(self, projected_slice: dict[str, Any]) -> dict[str, Any]:
+        self.last_invocation_metrics = None
+        try:
+            delta, metrics = _execute_fallback_chain(
+                self._ordered_ids,
+                self._models_by_id,
+                projected_slice,
+                adapters=self._adapters,
+                secret_resolver=self._secret_resolver,
+                output_schema=self._output_schema,
+                environment=self._environment,
+                upstreams=self._upstreams,
+                endpoints=self._endpoints,
+                system_instruction=self._system_instruction,
+                on_response=self._on_response,
+                on_attempt=self._on_attempt,
+                usage_snapshot=self._active_usage_snapshot(),
+            )
+        except AdapterTransportError as exc:
+            self.last_invocation_metrics = _build_fallback_metrics(
+                model_id=exc.model_id,
+                response=None,
+                attempted=exc.attempted_models,
+                attempt_records=exc.attempt_records,
+            )
+            raise
+        self.last_invocation_metrics = metrics
+        return delta
 
 
 def build_fallback_step_handler(  # noqa: PLR0913
@@ -665,30 +931,27 @@ def build_fallback_step_handler(  # noqa: PLR0913
     system_instruction: str | None = None,
     on_response: Callable[[ModelInvocationResponse], None] | None = None,
     on_attempt: Callable[[dict[str, Any]], None] | None = None,
+    usage_snapshot_provider: Callable[[], Mapping[str, Any] | None] | None = None,
+    usage_update_policy: Mapping[str, Any] | None = None,
 ) -> Callable[[dict[str, Any]], dict[str, Any]]:
     """Build a ``StepHandler`` walking catalog-declared ``fallback_chain`` slots dynamically."""
     models_by_id = _index_models_catalog(models_catalog)
     ordered_ids = expand_catalog_fallback_chain(candidate_model_ids, models_by_id)
-    upstreams = dict(upstream_model_overrides or {})
-    endpoints = dict(endpoint_url_overrides or {})
-
-    def _handler(projected_slice: dict[str, Any]) -> dict[str, Any]:
-        return _execute_fallback_chain(
-            ordered_ids,
-            models_by_id,
-            projected_slice,
-            adapters=adapters,
-            secret_resolver=secret_resolver,
-            output_schema=output_schema,
-            environment=environment,
-            upstreams=upstreams,
-            endpoints=endpoints,
-            system_instruction=system_instruction,
-            on_response=on_response,
-            on_attempt=on_attempt,
-        )
-
-    return _handler
+    return _FallbackStepHandler(
+        ordered_ids,
+        models_by_id,
+        adapters,
+        secret_resolver=secret_resolver,
+        output_schema=output_schema,
+        environment=environment,
+        upstreams=dict(upstream_model_overrides or {}),
+        endpoints=dict(endpoint_url_overrides or {}),
+        system_instruction=system_instruction,
+        on_response=on_response,
+        on_attempt=on_attempt,
+        usage_snapshot_provider=usage_snapshot_provider,
+        usage_update_policy=usage_update_policy,
+    )
 
 
 def build_telemetry_callback(

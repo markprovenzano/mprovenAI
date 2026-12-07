@@ -41,18 +41,21 @@ from mprovenAI.harness.code_checks import (
     static_security_scan,
 )
 from mprovenAI.harness.gates import negative_framing_detector, stateful_drift_detector
-from mprovenAI.harness.harness import load_state, run_step
+from mprovenAI.harness.harness import load_state, run_loop, run_step
 from mprovenAI.harness.reflect_readme import (
     STATUS_END_MARKER,
     STATUS_START_MARKER,
     apply_reflection,
 )
-from mprovenAI.harness.routing import route_from_catalogs
+from mprovenAI.harness.routing import apply_usage_snapshot_update, route_from_catalogs
 from mprovenAI.harness.run_gates import check_catalog_integrity, check_skill_contracts
 from mprovenAI.harness.runtime_policy import (
     RL_TRAJECTORY_SCHEMA_PATH,
     ROADBLOCK_SCHEMA_PATH,
+    apply_retry_pacing,
     build_plain_english_guidance,
+    resolve_pacing_mode,
+    resolve_usage_update_policy,
 )
 from mprovenAI.harness.skills import (
     SKILLS_CATALOG_PATH,
@@ -840,6 +843,412 @@ class TestCatalogFallbackOfflineResilienceAndSecretRegistry(unittest.TestCase):
                 environment="cloud_computer",
             )
         )
+
+
+class TestComparativeRetryPacingAndLiveUsageUpdates(unittest.TestCase):
+    """Compare catalog-driven retry pacing and live usage_snapshot modes with telemetry."""
+
+    @staticmethod
+    def _sample_usage_snapshot() -> dict[str, Any]:
+        """Return a fresh schema-valid usage_snapshot fixture with two healthy local slots."""
+        return {
+            "snapshot_at_utc": "2026-12-06T20:00:00Z",
+            "scope": "workspace",
+            "remaining_budget_usd": 10.0,
+            "period_budget_usd": 10.0,
+            "quota_headroom_ratio": 1.0,
+            "models": [
+                {
+                    "model_id": "local_vllm_high_throughput",
+                    "health_status": "healthy",
+                    "remaining_rpm": 5,
+                    "remaining_tpm": 50000,
+                    "remaining_daily_tokens": 200000,
+                    "cooldown_until_utc": None,
+                },
+                {
+                    "model_id": "local_gpu_default",
+                    "health_status": "healthy",
+                    "remaining_rpm": 10,
+                    "remaining_tpm": 50000,
+                    "remaining_daily_tokens": 200000,
+                    "cooldown_until_utc": None,
+                },
+            ],
+            "schema_maturity": "provisional",
+        }
+
+    @staticmethod
+    def _make_flaky_retry_scenario() -> tuple[dict[str, int], GenericCatalogModelAdapter]:
+        """Build a transport returning 429 on vLLM and 504 then 200 (with usage) on Ollama."""
+        hits: dict[str, int] = {"vllm": 0, "ollama": 0}
+
+        def transport(
+            url: str,
+            _headers: Mapping[str, str],
+            _body: bytes,
+            _timeout: int,
+        ) -> HttpTransportResponse:
+            if "localhost:8000" in url:
+                hits["vllm"] += 1
+                return HttpTransportResponse(
+                    status_code=429,
+                    body="rate limit exceeded",
+                    headers={"Retry-After": "90"},
+                    latency_ms=6,
+                )
+            hits["ollama"] += 1
+            if hits["ollama"] == 1:
+                return HttpTransportResponse(
+                    status_code=504,
+                    body="gateway timeout",
+                    headers={},
+                    latency_ms=12,
+                )
+            delta = build_step_decision(
+                phase_delta="INIT_COMPLETE",
+                handoff_summary="Outcome: completed via healthy fallback slot.",
+            )
+            return HttpTransportResponse(
+                status_code=200,
+                body=json.dumps(
+                    {
+                        "choices": [{"message": {"content": json.dumps(delta)}}],
+                        "usage": {"prompt_tokens": 120, "completion_tokens": 45},
+                    }
+                ),
+                headers={},
+                latency_ms=18,
+            )
+
+        return hits, GenericCatalogModelAdapter.for_openai_compatible_family(
+            http_transport=transport
+        )
+
+    def test_comparative_pacing_schedule_only_vs_sleep_enabled(self) -> None:
+        """Compare non-blocking schedule_only against injectable sleep_fn in sleep_enabled mode."""
+        models = json.loads(Path("catalogs/models.json").read_text(encoding="utf-8"))["models"]
+        rb_schema = load_schema(ROADBLOCK_SCHEMA_PATH)
+        traj_schema = load_schema(RL_TRAJECTORY_SCHEMA_PATH)
+
+        def always_offline(
+            _url: str,
+            _headers: Mapping[str, str],
+            _body: bytes,
+            _timeout: int,
+        ) -> HttpTransportResponse:
+            raise ConnectionRefusedError("offline endpoint")
+
+        adapter = GenericCatalogModelAdapter.for_openai_compatible_family(
+            http_transport=always_offline
+        )
+
+        schedule_sleeps: list[float] = []
+        handler_a = build_fallback_step_handler(models, ["local_gpu_default"], adapter)
+        with tempfile.TemporaryDirectory() as tmp_dir:
+            ledger_a = Path(tmp_dir) / "schedule_only.json"
+            res_a = run_step(
+                ledger_path=ledger_a,
+                skill_names=(),
+                handler=handler_a,
+                pacing_mode="schedule_only",
+                sleep_fn=schedule_sleeps.append,
+            )
+            self.assertEqual(res_a["status"], "blocked")
+            self.assertFalse(ledger_a.exists())
+
+        enabled_sleeps: list[float] = []
+        handler_b = build_fallback_step_handler(models, ["local_gpu_default"], adapter)
+        with tempfile.TemporaryDirectory() as tmp_dir:
+            ledger_b = Path(tmp_dir) / "sleep_enabled.json"
+            res_b = run_step(
+                ledger_path=ledger_b,
+                skill_names=(),
+                handler=handler_b,
+                goal={"complexity": "standard", "pacing_mode": "sleep_enabled"},
+                sleep_fn=enabled_sleeps.append,
+            )
+            self.assertEqual(res_b["status"], "blocked")
+            self.assertFalse(ledger_b.exists())
+
+        self.assertEqual(res_a["backoff_schedule_ms"], [500, 1000, 2000])
+        self.assertEqual(res_b["backoff_schedule_ms"], [500, 1000, 2000])
+        self.assertEqual(schedule_sleeps, [])
+        self.assertEqual(res_a["sleep_applied_ms"], 0)
+        self.assertEqual(enabled_sleeps, [0.5, 1.0, 2.0])
+        self.assertEqual(res_b["sleep_applied_ms"], 3500)
+
+        traj_a = res_a["telemetry_events"][-1]
+        traj_b = res_b["telemetry_events"][-1]
+        self.assertEqual(validate_payload(traj_a, traj_schema), [])
+        self.assertEqual(validate_payload(traj_b, traj_schema), [])
+        self.assertEqual((traj_a["pacing_mode"], traj_a["sleep_applied_ms"]), ("schedule_only", 0))
+        self.assertEqual(
+            (traj_b["pacing_mode"], traj_b["sleep_applied_ms"]), ("sleep_enabled", 3500)
+        )
+        self.assertEqual(traj_b["attempt_count"], 4)
+        self.assertIn("local_gpu_default", traj_b["attempted_models"])
+
+        rb_b = res_b["roadblock_record"]
+        self.assertEqual(validate_payload(rb_b, rb_schema), [])
+        self.assertEqual((rb_b["pacing_mode"], rb_b["attempt_count"]), ("sleep_enabled", 4))
+
+    def test_pacing_mode_helpers_and_fail_closed_validation(self) -> None:
+        """Verify resolve_pacing_mode, apply_retry_pacing, and fail-closed invalid pacing_mode."""
+        with tempfile.TemporaryDirectory() as tmp_dir:
+            bad = run_step(
+                ledger_path=Path(tmp_dir) / "bad_pacing.json",
+                skill_names=(),
+                pacing_mode="unsupported_mode",
+            )
+            self.assertEqual(bad["status"], "blocked")
+            self.assertIn("pacing_mode", bad["reason"])
+
+        self.assertEqual(
+            resolve_pacing_mode({"pacing_mode": "sleep_enabled"}),
+            ("sleep_enabled", None),
+        )
+        recorded_direct: list[float] = []
+        self.assertEqual(
+            apply_retry_pacing(250, pacing_mode="sleep_enabled", sleep_fn=recorded_direct.append),
+            250,
+        )
+        self.assertEqual(recorded_direct, [0.25])
+        self.assertEqual(
+            apply_retry_pacing(250, pacing_mode="schedule_only", sleep_fn=recorded_direct.append),
+            0,
+        )
+
+    def test_comparative_live_usage_snapshot_modes_and_token_telemetry(self) -> None:
+        """Compare none, in_memory_retry, and propagate_to_caller usage_snapshot policies."""
+        models = json.loads(Path("catalogs/models.json").read_text(encoding="utf-8"))["models"]
+        usage_schema = load_schema(Path("catalogs/schemas/usage_snapshot.json"))
+        traj_schema = load_schema(RL_TRAJECTORY_SCHEMA_PATH)
+        base_usage = self._sample_usage_snapshot()
+        self.assertEqual(validate_payload(base_usage, usage_schema), [])
+
+        results: dict[str, dict[str, Any]] = {}
+        hits_by_mode: dict[str, dict[str, int]] = {}
+        propagated_snapshots: list[dict[str, Any]] = []
+        for mode in ("none", "in_memory_retry", "propagate_to_caller"):
+            hits, adapter = self._make_flaky_retry_scenario()
+            handler = build_fallback_step_handler(
+                models,
+                ["local_vllm_high_throughput", "local_gpu_default"],
+                adapter,
+            )
+            callback = (
+                (lambda snap: propagated_snapshots.append(dict(snap)))
+                if mode == "propagate_to_caller"
+                else None
+            )
+            with tempfile.TemporaryDirectory() as tmp_dir:
+                results[mode] = run_step(
+                    ledger_path=Path(tmp_dir) / f"{mode}.json",
+                    skill_names=(),
+                    handler=handler,
+                    usage_snapshot=base_usage,
+                    usage_update_mode=mode,
+                    usage_snapshot_callback=callback,
+                    allow_planned_models=True,
+                )
+            hits_by_mode[mode] = hits
+
+        self.assertEqual(hits_by_mode["none"]["vllm"], 2)
+        self.assertEqual(hits_by_mode["in_memory_retry"]["vllm"], 1)
+        self.assertEqual(hits_by_mode["propagate_to_caller"]["vllm"], 1)
+        self.assertEqual(results["none"]["usage_updates_applied"], 0)
+        self.assertGreaterEqual(results["in_memory_retry"]["usage_updates_applied"], 2)
+        self.assertGreaterEqual(results["propagate_to_caller"]["usage_updates_applied"], 2)
+
+        self.assertEqual(base_usage["models"][0]["health_status"], "healthy")
+        self.assertNotIn("updated_usage_snapshot", results["none"])
+        self.assertNotIn("updated_usage_snapshot", results["in_memory_retry"])
+        self.assertEqual(len(propagated_snapshots), 1)
+
+        updated = results["propagate_to_caller"]["updated_usage_snapshot"]
+        self.assertEqual(validate_payload(updated, usage_schema), [])
+        by_slot = {entry["model_id"]: entry for entry in updated["models"]}
+        self.assertEqual(by_slot["local_vllm_high_throughput"]["health_status"], "rate_limited")
+        self.assertEqual(
+            by_slot["local_vllm_high_throughput"]["cooldown_until_utc"],
+            "2026-12-06T20:01:30Z",
+        )
+        self.assertEqual(by_slot["local_gpu_default"]["remaining_rpm"], 9)
+        self.assertEqual(by_slot["local_gpu_default"]["remaining_tpm"], 50000 - 165)
+
+        for mode, res in results.items():
+            self.assertEqual(res["status"], "committed")
+            self.assertEqual(
+                res["token_usage"],
+                {"input_tokens": 120, "output_tokens": 45, "total_tokens": 165},
+            )
+            traj = res["telemetry_events"][-1]
+            self.assertEqual(validate_payload(traj, traj_schema), [])
+            self.assertEqual((traj["input_tokens"], traj["output_tokens"]), (120, 45))
+            self.assertEqual((traj["total_tokens"], traj["usage_update_mode"]), (165, mode))
+            self.assertEqual(traj["attempt_count"], 2)
+
+    def test_propagate_to_caller_carries_cooldown_across_run_loop_iterations(self) -> None:
+        """Propagated usage_snapshot cooldowns skip rate-limited slots in subsequent iterations."""
+        models = json.loads(Path("catalogs/models.json").read_text(encoding="utf-8"))["models"]
+        usage_schema = load_schema(Path("catalogs/schemas/usage_snapshot.json"))
+        base_usage = self._sample_usage_snapshot()
+        loop_hits: dict[str, int] = {"vllm": 0, "ollama": 0}
+        step_counter = {"n": 0}
+
+        def loop_transport(
+            url: str,
+            _headers: Mapping[str, str],
+            _body: bytes,
+            _timeout: int,
+        ) -> HttpTransportResponse:
+            if "localhost:8000" in url:
+                loop_hits["vllm"] += 1
+                return HttpTransportResponse(
+                    status_code=429,
+                    body="rate limit exceeded",
+                    headers={"Retry-After": "120"},
+                    latency_ms=3,
+                )
+            loop_hits["ollama"] += 1
+            step_counter["n"] += 1
+            next_phase = "STEP_ONE" if step_counter["n"] == 1 else "COMPLETE"
+            delta = build_step_decision(
+                phase_delta=next_phase,
+                handoff_summary=f"Outcome: iteration {step_counter['n']} committed cleanly.",
+            )
+            return HttpTransportResponse(
+                status_code=200,
+                body=json.dumps(
+                    {
+                        "choices": [{"message": {"content": json.dumps(delta)}}],
+                        "usage": {"prompt_tokens": 80, "completion_tokens": 20},
+                    }
+                ),
+                headers={},
+                latency_ms=10,
+            )
+
+        loop_adapter = GenericCatalogModelAdapter.for_openai_compatible_family(
+            http_transport=loop_transport
+        )
+        loop_handler = build_fallback_step_handler(
+            models,
+            ["local_vllm_high_throughput", "local_gpu_default"],
+            loop_adapter,
+        )
+        with tempfile.TemporaryDirectory() as tmp_dir:
+            loop_res = run_loop(
+                ledger_path=Path(tmp_dir) / "loop.json",
+                skill_names=(),
+                handler=loop_handler,
+                usage_snapshot=base_usage,
+                usage_update_mode="propagate_to_caller",
+                allow_planned_models=True,
+            )
+            self.assertEqual(loop_res["status"], "completed")
+            self.assertEqual(loop_res["iterations"], 2)
+            self.assertEqual(loop_hits["vllm"], 1)
+            self.assertEqual(loop_hits["ollama"], 2)
+            self.assertIn("updated_usage_snapshot", loop_res)
+            self.assertEqual(validate_payload(loop_res["updated_usage_snapshot"], usage_schema), [])
+
+    def test_usage_update_helpers_retry_after_header_and_crash_safety(self) -> None:
+        """Verify direct usage-update policies, Retry-After header parsing, and crash safety."""
+        usage_schema = load_schema(Path("catalogs/schemas/usage_snapshot.json"))
+        # 1. Timeout marks degraded when mark_degraded_on_timeout=True, unavailable when False.
+        degraded, changed_deg = apply_usage_snapshot_update(
+            None,
+            model_id="slot_a",
+            failure_id="provider_timeout",
+            usage_update_policy={
+                "mode": "in_memory_retry",
+                "rate_limit_cooldown_seconds": 60,
+                "offline_cooldown_seconds": 30,
+                "mark_degraded_on_timeout": True,
+            },
+            now_utc="2026-12-06T12:00:00Z",
+        )
+        self.assertTrue(changed_deg)
+        assert degraded is not None
+        self.assertEqual(validate_payload(degraded, usage_schema), [])
+        self.assertEqual(degraded["models"][0]["health_status"], "degraded")
+
+        unavail, changed_unavail = apply_usage_snapshot_update(
+            degraded,
+            model_id="slot_a",
+            failure_id="provider_timeout",
+            usage_update_policy={
+                "mode": "in_memory_retry",
+                "rate_limit_cooldown_seconds": 60,
+                "offline_cooldown_seconds": 30,
+                "mark_degraded_on_timeout": False,
+            },
+            now_utc="2026-12-06T12:00:00Z",
+        )
+        self.assertTrue(changed_unavail)
+        assert unavail is not None
+        self.assertEqual(unavail["models"][0]["health_status"], "unavailable")
+        self.assertEqual(unavail["models"][0]["cooldown_until_utc"], "2026-12-06T12:00:30Z")
+
+        # 2. Invalid usage_update_mode fails closed cleanly.
+        policy_bad, err_bad = resolve_usage_update_policy({}, explicit_mode="unknown_mode")
+        self.assertIsNone(policy_bad)
+        self.assertIsNotNone(err_bad)
+        with tempfile.TemporaryDirectory() as tmp_dir:
+            blocked_bad = run_step(
+                ledger_path=Path(tmp_dir) / "bad_usage.json",
+                skill_names=(),
+                usage_update_mode="unknown_mode",
+            )
+            self.assertEqual(blocked_bad["status"], "blocked")
+            self.assertIn("usage_update_mode", blocked_bad["reason"])
+
+        # 3. urllib_http_transport preserves Retry-After header from HTTPError 429 responses.
+        http_err = urllib_error.HTTPError(
+            url="http://localhost:8000/v1/chat/completions",
+            code=429,
+            msg="Too Many Requests",
+            hdrs={"Retry-After": "45"},  # type: ignore[arg-type]
+            fp=io.BytesIO(b"rate limit exceeded"),
+        )
+        with patch("adapters.transport.urllib_request.urlopen", side_effect=http_err):
+            resp = urllib_http_transport(
+                "http://localhost:8000/v1/chat/completions",
+                {},
+                b"{}",
+                5,
+            )
+        self.assertEqual(resp.status_code, 429)
+        self.assertEqual(resp.headers.get("Retry-After"), "45")
+        classified = classify_http_status_error(
+            resp.status_code,
+            model_id="local_vllm_high_throughput",
+            safe_detail=resp.body,
+            retry_after_seconds=45,
+        )
+        self.assertEqual(classified.retry_after_seconds, 45)
+
+        # 4. Unexpected RuntimeError still propagates cleanly leaving disk Ledger intact.
+        with tempfile.TemporaryDirectory() as tmp_dir:
+            ledger_path = Path(tmp_dir) / "crash_safe.json"
+            first = run_step(ledger_path=ledger_path, skill_names=())
+            self.assertEqual(first["status"], "committed")
+            snapshot_before = ledger_path.read_text(encoding="utf-8")
+
+            def crashing_handler(_slice: dict[str, Any]) -> dict[str, Any]:
+                raise RuntimeError("simulated handler crash")
+
+            with self.assertRaisesRegex(RuntimeError, "simulated handler crash"):
+                run_step(
+                    ledger_path=ledger_path,
+                    skill_names=(),
+                    handler=crashing_handler,
+                    pacing_mode="sleep_enabled",
+                    usage_update_mode="propagate_to_caller",
+                )
+            self.assertEqual(ledger_path.read_text(encoding="utf-8"), snapshot_before)
 
 
 if __name__ == "__main__":

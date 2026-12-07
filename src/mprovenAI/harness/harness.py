@@ -19,9 +19,11 @@ from mprovenAI.harness.handlers.init import handle as init_handler
 from mprovenAI.harness.routing import (
     MODELS_CATALOG_PATH,
     ROUTERS_CATALOG_PATH,
+    apply_usage_snapshot_update,
     route_from_catalogs,
 )
 from mprovenAI.harness.runtime_policy import (
+    DEFAULT_USAGE_UPDATE_POLICY,
     FAILURES_CATALOG_PATH,
     GATES_CATALOG_PATH,
     INPUT_FORMATS_CATALOG_PATH,
@@ -30,6 +32,7 @@ from mprovenAI.harness.runtime_policy import (
     TELEMETRY_CATALOG_PATH,
     GateEvaluationResult,
     append_roadblock_to_jsonl,
+    apply_retry_pacing,
     apply_roadblock_persistence_to_ledger,
     build_plain_english_guidance,
     build_roadblock_record,
@@ -44,9 +47,11 @@ from mprovenAI.harness.runtime_policy import (
     lookup_failure_metadata,
     redact_sensitive_text,
     resolve_input_format,
+    resolve_pacing_mode,
     resolve_resilience_policy,
     resolve_roadblock_persistence_policy,
     resolve_telemetry_redact_pii,
+    resolve_usage_update_policy,
     should_retry_failure,
     verify_telemetry_redaction,
 )
@@ -110,6 +115,8 @@ ApprovalCallback = Callable[[Mapping[str, Any]], bool]
 AdversarialCallback = Callable[[Mapping[str, Any]], Mapping[str, Any] | bool]
 TelemetryCallback = Callable[[Mapping[str, Any]], None]
 RoadblockCallback = Callable[[Mapping[str, Any]], None]
+SleepFn = Callable[[float], None]
+UsageSnapshotCallback = Callable[[Mapping[str, Any]], None]
 
 
 @dataclass
@@ -142,6 +149,10 @@ class _StepContext:
     usage_snapshot: Mapping[str, Any] | None = None
     allow_planned_models: bool = False
     require_model_slot: bool = False
+    sleep_fn: SleepFn | None = None
+    pacing_mode: str | None = None
+    usage_update_mode: str | None = None
+    usage_snapshot_callback: UsageSnapshotCallback | None = None
     base_dir: Path = Path(".")
     episode_id: str | None = None
     step_index: int | None = None
@@ -157,6 +168,19 @@ class _StepContext:
     )
     resolved_roadblock_log_path: Path | None = None
     telemetry_redact_pii: bool = True
+    working_usage_snapshot: dict[str, Any] | None = None
+    active_pacing_mode: str = "schedule_only"
+    active_usage_update_policy: dict[str, Any] = field(
+        default_factory=lambda: dict(DEFAULT_USAGE_UPDATE_POLICY)
+    )
+    sleep_applied_ms: int = 0
+    usage_updates_applied: int = 0
+    usage_finalized: bool = False
+    input_tokens: int = 0
+    output_tokens: int = 0
+    observed_cost_usd: float = 0.0
+    observed_model_id: str | None = None
+    pending_failed_attempts: list[dict[str, Any]] = field(default_factory=list)
     routing_decision: dict[str, Any] | None = None
     started_monotonic: float = field(default_factory=time.monotonic)
     active_skills: tuple[str, ...] = ()
@@ -676,6 +700,11 @@ def _capture_roadblock(  # noqa: PLR0913
         summary=summary,
         gate_id=gate_id,
         failure_id=failure_id,
+        attempt_count=ctx.attempts,
+        attempted_models=ctx.attempted_models,
+        pacing_mode=ctx.active_pacing_mode,
+        usage_update_mode=str(ctx.active_usage_update_policy.get("mode", "none")),
+        total_tokens=ctx.input_tokens + ctx.output_tokens,
     )
     rb_id = str(probe["roadblock_id"])
     next_count = ctx.roadblock_counts.get(rb_id, 0) + 1
@@ -715,6 +744,12 @@ def _emit_step_trajectory(
         and isinstance(ctx.active_input_format.get("format_id"), str)
         else None
     )
+    effective_cost = (
+        ctx.observed_cost_usd
+        if ctx.observed_cost_usd > 0
+        else float(routing.get("estimated_cost_usd", 0.0))
+    )
+    selected_model = ctx.observed_model_id or routing.get("selected_model_id")
     event = build_trajectory_record(
         profile=ctx.profile,
         step_name=ctx.step_name,
@@ -729,13 +764,21 @@ def _emit_step_trajectory(
         episode_id=ctx.episode_id,
         step_index=ctx.step_index,
         router_id=routing.get("router_id"),
-        selected_model_id=routing.get("selected_model_id"),
+        selected_model_id=selected_model,
         propensity_score=routing.get("propensity_score"),
-        estimated_cost_usd=float(routing.get("estimated_cost_usd", 0.0)),
+        estimated_cost_usd=effective_cost,
         input_format_id=input_fmt_id,
         roadblock_persistence_mode=str(ctx.roadblock_policy.get("mode", "ledger_embedded")),
         shadow_evaluation=routing.get("shadow_evaluation"),
         redact_pii=ctx.telemetry_redact_pii,
+        input_tokens=ctx.input_tokens,
+        output_tokens=ctx.output_tokens,
+        attempt_count=ctx.attempts,
+        attempted_models=ctx.attempted_models,
+        pacing_mode=ctx.active_pacing_mode,
+        sleep_applied_ms=ctx.sleep_applied_ms,
+        usage_update_mode=str(ctx.active_usage_update_policy.get("mode", "none")),
+        usage_updates_applied=ctx.usage_updates_applied,
     )
     redaction_hits = verify_telemetry_redaction(event, check_pii=ctx.telemetry_redact_pii)
     if redaction_hits:
@@ -777,6 +820,51 @@ def _enforce_required_model_slot(ctx: _StepContext, decision: Mapping[str, Any])
     return f"no eligible model slot available ({availability})"
 
 
+def _clone_initial_usage_snapshot(
+    usage_snapshot: Mapping[str, Any] | None,
+) -> dict[str, Any] | None:
+    """Create an isolated copy of caller ``usage_snapshot`` so caller dicts stay immutable."""
+    if not isinstance(usage_snapshot, Mapping):
+        return None
+    raw_models = usage_snapshot.get("models")
+    models_copy = (
+        [dict(item) for item in raw_models if isinstance(item, Mapping)]
+        if isinstance(raw_models, list)
+        else []
+    )
+    return {**usage_snapshot, "models": models_copy}
+
+
+def _evaluate_step_routing(ctx: _StepContext) -> str | None:
+    """Evaluate catalog routing against ``ctx.working_usage_snapshot`` and update ctx."""
+    allowed_statuses = ("active", "planned") if ctx.allow_planned_models else ("active",)
+    shadow_statuses = (
+        ("active", "planned")
+        if (
+            ctx.allow_planned_models
+            or ctx.shadow_router_id is not None
+            or ctx.working_usage_snapshot is not None
+        )
+        else ("active",)
+    )
+    decision, route_err = route_from_catalogs(
+        models_catalog_path=ctx.models_catalog_path,
+        routers_catalog_path=ctx.routers_catalog_path,
+        router_id=ctx.router_id,
+        shadow_router_id=ctx.shadow_router_id,
+        goal=ctx.goal,
+        usage_snapshot=ctx.working_usage_snapshot,
+        harness_profile=ctx.profile,
+        estimated_input_tokens=estimate_token_count(ctx.context),
+        allowed_model_statuses=allowed_statuses,
+        shadow_allowed_statuses=shadow_statuses,
+    )
+    if route_err is not None or decision is None:
+        return f"routing failed: {route_err}"
+    ctx.routing_decision = decision
+    return None
+
+
 def _stage_project_context(ctx: _StepContext) -> str | None:
     """Resolve step skills, project pure Ledger slice from input_formats, and evaluate routing."""
     if ctx.state is None:
@@ -801,32 +889,10 @@ def _stage_project_context(ctx: _StepContext) -> str | None:
         return f"skill contract failed: {exc}"
     ctx.context = render_projected_prompt(ctx.projected)
 
-    allowed_statuses = ("active", "planned") if ctx.allow_planned_models else ("active",)
-    shadow_statuses = (
-        ("active", "planned")
-        if (
-            ctx.allow_planned_models
-            or ctx.shadow_router_id is not None
-            or ctx.usage_snapshot is not None
-        )
-        else ("active",)
-    )
-    decision, route_err = route_from_catalogs(
-        models_catalog_path=ctx.models_catalog_path,
-        routers_catalog_path=ctx.routers_catalog_path,
-        router_id=ctx.router_id,
-        shadow_router_id=ctx.shadow_router_id,
-        goal=ctx.goal,
-        usage_snapshot=ctx.usage_snapshot,
-        harness_profile=ctx.profile,
-        estimated_input_tokens=estimate_token_count(ctx.context),
-        allowed_model_statuses=allowed_statuses,
-        shadow_allowed_statuses=shadow_statuses,
-    )
-    if route_err is not None or decision is None:
-        return f"routing failed: {route_err}"
-    ctx.routing_decision = decision
-    return _enforce_required_model_slot(ctx, decision)
+    route_err = _evaluate_step_routing(ctx)
+    if route_err is not None or ctx.routing_decision is None:
+        return route_err or "routing failed"
+    return _enforce_required_model_slot(ctx, ctx.routing_decision)
 
 
 def _stage_pre_call_gates(ctx: _StepContext) -> str | None:
@@ -845,9 +911,8 @@ def _stage_pre_call_gates(ctx: _StepContext) -> str | None:
     return outcome.reason if outcome.blocked else None
 
 
-def _record_attempted_models(ctx: _StepContext, exc: Exception) -> None:
-    """Collect deduplicated attempted model slot IDs from a transport exception."""
-    raw_attempted = getattr(exc, "attempted_models", ())
+def _record_attempted_models(ctx: _StepContext, raw_attempted: Any) -> None:
+    """Collect deduplicated attempted model slot IDs from handler metrics or exceptions."""
     if not isinstance(raw_attempted, Sequence) or isinstance(raw_attempted, str | bytes):
         return
     for slot in raw_attempted:
@@ -856,7 +921,77 @@ def _record_attempted_models(ctx: _StepContext, exc: Exception) -> None:
             ctx.attempted_models.append(cleaned)
 
 
-def _handle_invoke_exception(ctx: _StepContext, exc: Exception) -> str:
+def _record_failed_attempt_records(ctx: _StepContext, records: Any) -> bool:
+    """Collect failed per-slot attempt dicts for policy-controlled usage_snapshot updates."""
+    if not isinstance(records, Sequence) or isinstance(records, str | bytes):
+        return False
+    added = False
+    for rec in records:
+        if not isinstance(rec, Mapping):
+            continue
+        if str(rec.get("status", "")).strip() != "failed":
+            continue
+        model_id = str(rec.get("model_id", "")).strip()
+        failure_id = str(rec.get("failure_id", "")).strip()
+        if model_id and failure_id:
+            ctx.pending_failed_attempts.append(
+                {
+                    "model_id": model_id,
+                    "failure_id": failure_id,
+                    "retry_after_seconds": rec.get("retry_after_seconds"),
+                }
+            )
+            added = True
+    return added
+
+
+def _record_invocation_metrics(ctx: _StepContext, active_handler: StepHandler) -> bool:
+    """Read optional duck-typed ``last_invocation_metrics`` from a completed handler call."""
+    metrics = getattr(active_handler, "last_invocation_metrics", None)
+    if not isinstance(metrics, Mapping):
+        return False
+    in_tok = metrics.get("input_tokens")
+    out_tok = metrics.get("output_tokens")
+    cost = metrics.get("estimated_cost_usd")
+    if isinstance(in_tok, int) and not isinstance(in_tok, bool) and in_tok >= 0:
+        ctx.input_tokens += in_tok
+    if isinstance(out_tok, int) and not isinstance(out_tok, bool) and out_tok >= 0:
+        ctx.output_tokens += out_tok
+    if isinstance(cost, int | float) and not isinstance(cost, bool) and float(cost) >= 0:
+        ctx.observed_cost_usd = round(ctx.observed_cost_usd + float(cost), 8)
+    raw_model = metrics.get("model_id")
+    if isinstance(raw_model, str) and raw_model.strip():
+        ctx.observed_model_id = raw_model.strip()
+    _record_attempted_models(ctx, metrics.get("attempted_models", ()))
+    return _record_failed_attempt_records(ctx, metrics.get("attempt_records", ()))
+
+
+def _record_exception_failed_attempts(
+    ctx: _StepContext,
+    exc: Exception,
+    failure_id: str,
+) -> None:
+    """Record failed-slot attempt metadata from a transport exception when handler lacked it."""
+    if _record_failed_attempt_records(ctx, getattr(exc, "attempt_records", ())):
+        return
+    exc_model = str(getattr(exc, "model_id", "") or "").strip()
+    if not exc_model and isinstance(ctx.routing_decision, Mapping):
+        exc_model = str(ctx.routing_decision.get("selected_model_id") or "").strip()
+    if exc_model:
+        ctx.pending_failed_attempts.append(
+            {
+                "model_id": exc_model,
+                "failure_id": failure_id,
+                "retry_after_seconds": getattr(exc, "retry_after_seconds", None),
+            }
+        )
+
+
+def _handle_invoke_exception(
+    ctx: _StepContext,
+    exc: Exception,
+    active_handler: StepHandler,
+) -> str:
     """Classify a handler/transport exception using catalog failure metadata without crashing."""
     raw_fid = getattr(exc, "failure_id", None)
     if isinstance(raw_fid, str) and raw_fid.strip():
@@ -882,7 +1017,10 @@ def _handle_invoke_exception(ctx: _StepContext, exc: Exception) -> str:
     ctx.last_failure_id = failure_id
     ctx.last_retryable = retryable
     ctx.last_failure_policy_id = meta["resilience_policy_id"]
-    _record_attempted_models(ctx, exc)
+    recorded_from_handler = _record_invocation_metrics(ctx, active_handler)
+    _record_attempted_models(ctx, getattr(exc, "attempted_models", ()))
+    if not recorded_from_handler:
+        _record_exception_failed_attempts(ctx, exc, failure_id)
 
     raw_guidance = getattr(exc, "plain_english_guidance", None)
     if isinstance(raw_guidance, str) and raw_guidance.strip():
@@ -896,6 +1034,11 @@ def _stage_invoke_handler(ctx: _StepContext) -> str | None:
     if ctx.projected is None:
         return "handler invocation failed: projected payload unavailable"
     active_handler = _resolve_step_handler(ctx.handler)
+    binder = getattr(active_handler, "bind_usage_snapshot", None)
+    if callable(binder):
+        usage_mode = str(ctx.active_usage_update_policy.get("mode", "none"))
+        binder(ctx.working_usage_snapshot if usage_mode != "none" else None)
+
     payload_slice = dict(ctx.projected["ledger_slice"])
     if isinstance(ctx.projected.get("retry_context"), Mapping):
         payload_slice["retry_context"] = dict(ctx.projected["retry_context"])
@@ -904,12 +1047,13 @@ def _stage_invoke_handler(ctx: _StepContext) -> str | None:
     try:
         ctx.delta = active_handler(payload_slice)
     except (TimeoutError, ConnectionError) as exc:
-        return _handle_invoke_exception(ctx, exc)
+        return _handle_invoke_exception(ctx, exc, active_handler)
     except Exception as exc:  # noqa: BLE001
         raw_fid = getattr(exc, "failure_id", None)
         if isinstance(raw_fid, str) and raw_fid.strip():
-            return _handle_invoke_exception(ctx, exc)
+            return _handle_invoke_exception(ctx, exc, active_handler)
         raise
+    _record_invocation_metrics(ctx, active_handler)
     return None
 
 
@@ -1067,6 +1211,7 @@ def _stage_commit_state(ctx: _StepContext) -> str | None:
 
 def _stage_emit_telemetry(ctx: _StepContext) -> str | None:
     """Emit a compact schema-valid RL trajectory telemetry event."""
+    _finalize_usage_snapshot(ctx, succeeded=True)
     status = "committed" if ctx.committed else "reviewed"
     reward = compute_step_reward(
         ctx.profile,
@@ -1098,15 +1243,114 @@ STAGE_HANDLERS: dict[str, Callable[[_StepContext], str | None]] = {
 }
 
 
+def _sync_policy_modes(ctx: _StepContext, policy: Mapping[str, Any]) -> None:
+    """Synchronize active pacing_mode and usage_update_policy from resolved resilience policy."""
+    resolved_pacing, pacing_err = resolve_pacing_mode(
+        policy,
+        goal=ctx.goal,
+        explicit_mode=ctx.pacing_mode,
+    )
+    if pacing_err is None and resolved_pacing is not None:
+        ctx.active_pacing_mode = resolved_pacing
+    resolved_usage, usage_err = resolve_usage_update_policy(
+        policy,
+        goal=ctx.goal,
+        explicit_mode=ctx.usage_update_mode,
+    )
+    if usage_err is None and resolved_usage is not None:
+        ctx.active_usage_update_policy = resolved_usage
+
+
+def _should_mutate_usage_snapshot(ctx: _StepContext) -> bool:
+    """Return True when live usage_snapshot updates are active for this step."""
+    mode = str(ctx.active_usage_update_policy.get("mode", "none"))
+    if mode == "none":
+        return False
+    explicit_goal_mode = (
+        isinstance(ctx.goal, Mapping)
+        and isinstance(ctx.goal.get("usage_update_mode"), str)
+        and bool(str(ctx.goal.get("usage_update_mode")).strip())
+    )
+    return (
+        ctx.working_usage_snapshot is not None
+        or ctx.usage_update_mode is not None
+        or explicit_goal_mode
+    )
+
+
+def _apply_pending_usage_updates(ctx: _StepContext) -> None:
+    """Apply buffered failed-attempt slot health/cooldown updates per active usage policy."""
+    if not _should_mutate_usage_snapshot(ctx):
+        ctx.pending_failed_attempts.clear()
+        return
+    for attempt in ctx.pending_failed_attempts:
+        updated, changed = apply_usage_snapshot_update(
+            ctx.working_usage_snapshot,
+            model_id=str(attempt["model_id"]),
+            failure_id=str(attempt["failure_id"]),
+            usage_update_policy=ctx.active_usage_update_policy,
+            retry_after_seconds=attempt.get("retry_after_seconds"),
+        )
+        if changed:
+            ctx.working_usage_snapshot = updated
+            ctx.usage_updates_applied += 1
+    ctx.pending_failed_attempts.clear()
+
+
+def _finalize_usage_snapshot(ctx: _StepContext, *, succeeded: bool) -> None:
+    """Finalize live usage_snapshot updates and optional caller propagation once per step."""
+    if ctx.usage_finalized:
+        return
+    ctx.usage_finalized = True
+    _apply_pending_usage_updates(ctx)
+    mode = str(ctx.active_usage_update_policy.get("mode", "none"))
+    if succeeded and _should_mutate_usage_snapshot(ctx):
+        routing = ctx.routing_decision if isinstance(ctx.routing_decision, Mapping) else {}
+        target_model = ctx.observed_model_id or routing.get("selected_model_id")
+        if isinstance(target_model, str) and target_model.strip():
+            updated, changed = apply_usage_snapshot_update(
+                ctx.working_usage_snapshot,
+                model_id=target_model.strip(),
+                failure_id=None,
+                usage_update_policy=ctx.active_usage_update_policy,
+                input_tokens=ctx.input_tokens,
+                output_tokens=ctx.output_tokens,
+                cost_usd=ctx.observed_cost_usd,
+            )
+            if changed:
+                ctx.working_usage_snapshot = updated
+                ctx.usage_updates_applied += 1
+    if (
+        mode == "propagate_to_caller"
+        and ctx.working_usage_snapshot is not None
+        and ctx.usage_snapshot_callback is not None
+    ):
+        ctx.usage_snapshot_callback(dict(ctx.working_usage_snapshot))
+
+
 def _prepare_retry_context(
     ctx: _StepContext,
     policy: Mapping[str, Any],
     stage_error: str,
     retry_attempt: int,
 ) -> None:
-    """Prepare bounded retry context and catalog-configured retry slice for the next attempt."""
+    """Prepare bounded retry context, pacing, usage updates, and retry slice for next attempt."""
     ctx.attempts = retry_attempt + 1
-    ctx.backoff_schedule_ms.append(compute_backoff_ms(policy, retry_attempt))
+    _sync_policy_modes(ctx, policy)
+    delay_ms = compute_backoff_ms(policy, retry_attempt)
+    ctx.backoff_schedule_ms.append(delay_ms)
+    ctx.sleep_applied_ms += apply_retry_pacing(
+        delay_ms,
+        pacing_mode=ctx.active_pacing_mode,
+        sleep_fn=ctx.sleep_fn,
+    )
+    _apply_pending_usage_updates(ctx)
+    if (
+        str(ctx.active_usage_update_policy.get("mode", "none")) != "none"
+        and ctx.working_usage_snapshot is not None
+    ):
+        _evaluate_step_routing(ctx)
+
     if policy.get("inject_error_trace", True) is True:
         ctx.retry_context = {
             "attempt": ctx.attempts,
@@ -1156,7 +1400,7 @@ def _attach_catalog_response_metadata(
     payload: dict[str, Any],
     ctx: _StepContext,
 ) -> dict[str, Any]:
-    """Attach optional warnings, routing, input-format, and roadblock-mode metadata."""
+    """Attach optional warnings, routing, pacing, usage, token, and roadblock metadata."""
     if ctx.backoff_schedule_ms:
         payload["backoff_schedule_ms"] = list(ctx.backoff_schedule_ms)
     if ctx.gate_warnings:
@@ -1165,12 +1409,27 @@ def _attach_catalog_response_metadata(
         payload["routing_decision"] = dict(ctx.routing_decision)
     if isinstance(ctx.active_input_format, Mapping):
         payload["input_format_id"] = ctx.active_input_format.get("format_id")
+    if ctx.attempted_models and "attempted_models" not in payload:
+        payload["attempted_models"] = list(ctx.attempted_models)
     payload["roadblock_persistence_mode"] = str(ctx.roadblock_policy.get("mode", "ledger_embedded"))
+    payload["pacing_mode"] = ctx.active_pacing_mode
+    payload["sleep_applied_ms"] = ctx.sleep_applied_ms
+    usage_mode = str(ctx.active_usage_update_policy.get("mode", "none"))
+    payload["usage_update_mode"] = usage_mode
+    payload["usage_updates_applied"] = ctx.usage_updates_applied
+    payload["token_usage"] = {
+        "input_tokens": ctx.input_tokens,
+        "output_tokens": ctx.output_tokens,
+        "total_tokens": ctx.input_tokens + ctx.output_tokens,
+    }
+    if usage_mode == "propagate_to_caller" and ctx.working_usage_snapshot is not None:
+        payload["updated_usage_snapshot"] = dict(ctx.working_usage_snapshot)
     return payload
 
 
 def _build_blocked_step_response(ctx: _StepContext, stage_error: str) -> dict[str, Any]:
     """Build a uniform blocked step result and emit its schema-valid RL trajectory record."""
+    _finalize_usage_snapshot(ctx, succeeded=False)
     reward = compute_step_reward(
         ctx.profile,
         "blocked",
@@ -1213,6 +1472,7 @@ def _build_blocked_step_response(ctx: _StepContext, stage_error: str) -> dict[st
 
 def _build_success_step_response(ctx: _StepContext) -> dict[str, Any]:
     """Build a uniform passing step result and ensure RL trajectory emission."""
+    _finalize_usage_snapshot(ctx, succeeded=True)
     final_status = "committed" if ctx.committed else "reviewed"
     reward = compute_step_reward(
         ctx.profile,
@@ -1259,6 +1519,14 @@ def _handle_stage_failure(
     retry_tracker: dict[str, int],
 ) -> bool:
     """Capture roadblock, apply resilience policy, and return True when retrying."""
+    policy = resolve_resilience_policy(
+        ctx.profile,
+        resilience_policies,
+        explicit_policy_id=ctx.resilience_policy_id,
+        failure_policy_id=ctx.last_failure_policy_id,
+    )
+    ctx.active_resilience_policy_id = str(policy.get("policy_id", "deterministic_gate_block"))
+    _sync_policy_modes(ctx, policy)
     source = STAGE_TO_ROADBLOCK_SOURCE.get(stage_name, "post_call_gate")
     _capture_roadblock(
         ctx,
@@ -1268,13 +1536,6 @@ def _handle_stage_failure(
         gate_id=ctx.last_gate_id,
         failure_id=ctx.last_failure_id,
     )
-    policy = resolve_resilience_policy(
-        ctx.profile,
-        resilience_policies,
-        explicit_policy_id=ctx.resilience_policy_id,
-        failure_policy_id=ctx.last_failure_policy_id,
-    )
-    ctx.active_resilience_policy_id = str(policy.get("policy_id", "deterministic_gate_block"))
     can_retry = should_retry_failure(
         policy,
         stage_name=stage_name,
@@ -1352,20 +1613,72 @@ def _resolve_companion_log_path(
     return candidate if candidate.is_absolute() else (target_path.parent / candidate)
 
 
+def _load_resilience_and_modes(  # noqa: PLR0913
+    profile: Mapping[str, Any],
+    *,
+    goal: Mapping[str, Any] | None,
+    resilience_catalog_path: Path,
+    resilience_policy_id: str | None,
+    pacing_mode: str | None,
+    usage_update_mode: str | None,
+) -> tuple[dict[str, Any] | None, str | None]:
+    """Load resilience catalog and resolve pacing and usage-update policy modes fail-closed."""
+    resilience_policies, res_errors = load_resilience_catalog(resilience_catalog_path)
+    if res_errors:
+        return None, f"resilience catalog failed: {'; '.join(res_errors)}"
+
+    base_policy = resolve_resilience_policy(
+        profile,
+        resilience_policies,
+        explicit_policy_id=resilience_policy_id,
+    )
+    active_pacing, pacing_err = resolve_pacing_mode(
+        base_policy,
+        goal=goal,
+        explicit_mode=pacing_mode,
+    )
+    if pacing_err is not None or active_pacing is None:
+        return None, f"pacing_mode selection failed: {pacing_err}"
+
+    active_usage_policy, usage_err = resolve_usage_update_policy(
+        base_policy,
+        goal=goal,
+        explicit_mode=usage_update_mode,
+    )
+    if usage_err is not None or active_usage_policy is None:
+        return None, f"usage_update_mode selection failed: {usage_err}"
+
+    return {
+        "resilience_policies": resilience_policies,
+        "active_pacing_mode": active_pacing,
+        "active_usage_update_policy": active_usage_policy,
+    }, None
+
+
 def _load_step_catalog_policies(  # noqa: PLR0913
     profile: Mapping[str, Any],
     *,
     goal: Mapping[str, Any] | None,
     resilience_catalog_path: Path,
+    resilience_policy_id: str | None,
     input_formats_catalog_path: Path,
     input_format_id: str | None,
     roadblock_persistence_mode: str | None,
     roadblock_log_path: Path | None,
+    pacing_mode: str | None,
+    usage_update_mode: str | None,
 ) -> tuple[dict[str, Any] | None, str | None]:
-    """Load resilience, input_formats, and roadblock persistence policies fail-closed."""
-    resilience_policies, res_errors = load_resilience_catalog(resilience_catalog_path)
-    if res_errors:
-        return None, f"resilience catalog failed: {'; '.join(res_errors)}"
+    """Load resilience, pacing, usage-update, input_formats, and roadblock policies fail-closed."""
+    res_bundle, res_err = _load_resilience_and_modes(
+        profile,
+        goal=goal,
+        resilience_catalog_path=resilience_catalog_path,
+        resilience_policy_id=resilience_policy_id,
+        pacing_mode=pacing_mode,
+        usage_update_mode=usage_update_mode,
+    )
+    if res_err is not None or res_bundle is None:
+        return None, res_err
 
     input_formats, fmt_errors = load_input_formats_catalog(input_formats_catalog_path)
     if fmt_errors:
@@ -1391,7 +1704,7 @@ def _load_step_catalog_policies(  # noqa: PLR0913
 
     telemetry_catalog, _tel_errors = load_telemetry_catalog(TELEMETRY_CATALOG_PATH)
     return {
-        "resilience_policies": resilience_policies,
+        **res_bundle,
         "input_formats": input_formats,
         "active_input_format": active_format,
         "roadblock_policy": rb_policy,
@@ -1432,6 +1745,10 @@ def run_step(  # noqa: PLR0913
     roadblock_log_path: Path | None = None,
     allow_planned_models: bool = False,
     require_model_slot: bool = False,
+    sleep_fn: SleepFn | None = None,
+    pacing_mode: str | None = None,
+    usage_update_mode: str | None = None,
+    usage_snapshot_callback: UsageSnapshotCallback | None = None,
 ) -> dict[str, Any]:
     """Execute one microstep through the adaptive stage sequence loaded from catalogs."""
     profile, profile_error = resolve_harness_profile(
@@ -1456,10 +1773,13 @@ def run_step(  # noqa: PLR0913
         profile,
         goal=goal,
         resilience_catalog_path=resilience_catalog_path,
+        resilience_policy_id=resilience_policy_id,
         input_formats_catalog_path=input_formats_catalog_path,
         input_format_id=input_format_id,
         roadblock_persistence_mode=roadblock_persistence_mode,
         roadblock_log_path=roadblock_log_path,
+        pacing_mode=pacing_mode,
+        usage_update_mode=usage_update_mode,
     )
     if policy_error is not None or loaded is None:
         return {
@@ -1497,6 +1817,10 @@ def run_step(  # noqa: PLR0913
         usage_snapshot=usage_snapshot,
         allow_planned_models=allow_planned_models,
         require_model_slot=require_model_slot,
+        sleep_fn=sleep_fn,
+        pacing_mode=pacing_mode,
+        usage_update_mode=usage_update_mode,
+        usage_snapshot_callback=usage_snapshot_callback,
         base_dir=base_dir,
         episode_id=episode_id,
         step_index=step_index,
@@ -1507,6 +1831,9 @@ def run_step(  # noqa: PLR0913
             target_path, rb_policy, roadblock_log_path
         ),
         telemetry_redact_pii=bool(loaded.get("telemetry_redact_pii", True)),
+        working_usage_snapshot=_clone_initial_usage_snapshot(usage_snapshot),
+        active_pacing_mode=str(loaded["active_pacing_mode"]),
+        active_usage_update_policy=dict(loaded["active_usage_update_policy"]),
         approval_decision=evaluate_approval_policy(profile, goal),
     )
     stage_error = _execute_stage_sequence(ctx, sequence, loaded["resilience_policies"])
@@ -1572,7 +1899,7 @@ def _build_loop_response(  # noqa: PLR0913
     trajectory: Sequence[dict[str, Any]],
 ) -> dict[str, Any]:
     """Assemble a uniform bounded-loop response including RL-ready trajectory metadata."""
-    return {
+    response: dict[str, Any] = {
         "status": status,
         "stop_reason": stop_reason,
         "harness_id": harness_id,
@@ -1582,6 +1909,9 @@ def _build_loop_response(  # noqa: PLR0913
         "state": last_result.get("state"),
         "trajectory": list(trajectory),
     }
+    if isinstance(last_result.get("updated_usage_snapshot"), Mapping):
+        response["updated_usage_snapshot"] = dict(last_result["updated_usage_snapshot"])
+    return response
 
 
 def run_loop(  # noqa: PLR0913
@@ -1614,6 +1944,10 @@ def run_loop(  # noqa: PLR0913
     roadblock_log_path: Path | None = None,
     allow_planned_models: bool = False,
     require_model_slot: bool = False,
+    sleep_fn: SleepFn | None = None,
+    pacing_mode: str | None = None,
+    usage_update_mode: str | None = None,
+    usage_snapshot_callback: UsageSnapshotCallback | None = None,
 ) -> dict[str, Any]:
     """Execute a bounded, goal-adaptive microstep loop governed by JSON catalogs."""
     profile, profile_error = resolve_harness_profile(
@@ -1653,6 +1987,7 @@ def run_loop(  # noqa: PLR0913
     repeated_phase_count = 0
     iterations = 0
     current_step = step_name
+    current_usage_snapshot: Mapping[str, Any] | None = usage_snapshot
 
     for _ in range(max_iterations):
         if time.monotonic() - started >= max_wall_clock:
@@ -1695,12 +2030,18 @@ def run_loop(  # noqa: PLR0913
             routers_catalog_path=routers_catalog_path,
             router_id=router_id,
             shadow_router_id=shadow_router_id,
-            usage_snapshot=usage_snapshot,
+            usage_snapshot=current_usage_snapshot,
             roadblock_persistence_mode=roadblock_persistence_mode,
             roadblock_log_path=roadblock_log_path,
             allow_planned_models=allow_planned_models,
             require_model_slot=require_model_slot,
+            sleep_fn=sleep_fn,
+            pacing_mode=pacing_mode,
+            usage_update_mode=usage_update_mode,
+            usage_snapshot_callback=usage_snapshot_callback,
         )
+        if isinstance(last_result.get("updated_usage_snapshot"), Mapping):
+            current_usage_snapshot = last_result["updated_usage_snapshot"]
         state = last_result.get("state")
         current_phase = (
             str(state["phase"]) if isinstance(state, Mapping) and "phase" in state else None

@@ -229,10 +229,10 @@
         "Complete retirement of skills/init-microstep.md and deletion of the skills/ directory with full inline contract representation (including output_contract and output_schema validation) in catalogs/skills.json, skills.py, catalogs/gates.json, AGENTS.md, and tests.",
         "Generic stdlib-only HTTP transport adapter (adapters/transport.py — GenericCatalogModelAdapter) implementing adapters.ModelAdapter strictly outside src/mprovenAI/ with catalog-driven endpoint_url, upstream_model, api_path, auth_header, auth_scheme, sampling bounds, pricing, structured offline/timeout/quota classification (AdapterTransportError), and edge-only secret:// resolution.",
         "Catalog-declared fallback-chain execution (build_fallback_step_handler, expand_catalog_fallback_chain) and multi-backend SecretResolverRegistry in adapters/contracts.py dispatching dynamically across catalogs/models.json and catalogs/secrets.json with zero hardcoded model or secret backend choices.",
-        "Active model_fallback_escalation resilience policy in catalogs/resilience.json and active model_unavailable, provider_timeout, and rate_limit_exceeded rules in catalogs/failures.json wired into harness invoke_handler recovery, roadblock/trajectory capture, require_model_slot routing checks, and plain-English user_guidance.",
+        "Active model_fallback_escalation resilience policy in catalogs/resilience.json and active model_unavailable, provider_timeout, and rate_limit_exceeded rules in catalogs/failures.json wired into harness invoke_handler recovery, selectable pacing_mode (schedule_only vs. sleep_enabled with injectable sleep_fn), policy-controlled live usage_update_policy (none, in_memory_retry, propagate_to_caller honoring Retry-After headers), comparative token/attempt/routing telemetry in rl_trajectory_record and roadblock_record, require_model_slot routing checks, and plain-English user_guidance.",
         "Catalog transport metadata (upstream_model, api_path, auth_header, auth_scheme) and multi-option local/routed slots (including local_vllm_high_throughput alongside ollama, litellm, and openai_compatible entries) in catalogs/models.json, catalogs/routers.json, and catalogs/schemas/.",
         "Comprehensive developer-focused README.md rewrite compatible with marker-preserving reflect_readme.py and active gates, plus refreshed AGENTS.md, docs/architecture.md, GLOSSARY.md, HANDOFF.md, and catalogs/roadmap.json.",
-        "Unit tests verifying generic catalog-driven transport, multi-slot fallback chains, offline/quota resilience and plain-English guidance, multi-backend secret resolution, skills/ removal, README/AGENTS/roadmap alignment, and gate/schema checks."
+        "Unit and comparative tests verifying generic catalog-driven transport, multi-slot fallback chains, schedule_only vs. sleep_enabled pacing, none vs. in_memory_retry vs. propagate_to_caller live usage updates, token/attempt/routing telemetry, offline/quota resilience and plain-English guidance, multi-backend secret resolution, skills/ removal, README/AGENTS/roadmap alignment, and gate/schema checks."
       ],
       "dependencies": [
         "5.5"
@@ -252,8 +252,11 @@
         "catalogs/schemas/models.json",
         "catalogs/routers.json",
         "catalogs/resilience.json",
+        "catalogs/schemas/resilience.json",
         "catalogs/failures.json",
         "catalogs/schemas/goal_context.json",
+        "catalogs/schemas/rl_trajectory_record.json",
+        "catalogs/schemas/roadblock_record.json",
         "catalogs/gates.json"
       ],
       "adaptation_hooks": [

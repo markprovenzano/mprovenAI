@@ -57,6 +57,43 @@
             "minimum": 0,
             "description": "Initial retry delay in milliseconds."
           },
+          "pacing_mode": {
+            "type": "string",
+            "enum": ["schedule_only", "sleep_enabled"],
+            "description": "Provisional retry pacing mode recording deterministic schedules only (schedule_only) or invoking an injectable sleep callable (sleep_enabled)."
+          },
+          "usage_update_policy": {
+            "type": "object",
+            "description": "Provisional policy controlling live usage_snapshot health and cooldown updates across retries and fallback attempts.",
+            "additionalProperties": false,
+            "required": [
+              "mode",
+              "rate_limit_cooldown_seconds",
+              "offline_cooldown_seconds",
+              "mark_degraded_on_timeout"
+            ],
+            "properties": {
+              "mode": {
+                "type": "string",
+                "enum": ["none", "in_memory_retry", "propagate_to_caller"],
+                "description": "Controls whether usage_snapshot remains static (none), updates isolated per-run retry state (in_memory_retry), or propagates updated snapshots to the caller (propagate_to_caller)."
+              },
+              "rate_limit_cooldown_seconds": {
+                "type": "integer",
+                "minimum": 0,
+                "description": "Default cooldown window in seconds applied when a slot reports rate_limit_exceeded."
+              },
+              "offline_cooldown_seconds": {
+                "type": "integer",
+                "minimum": 0,
+                "description": "Default cooldown window in seconds applied when a slot reports model_unavailable or provider_timeout."
+              },
+              "mark_degraded_on_timeout": {
+                "type": "boolean",
+                "description": "Indicates whether provider_timeout marks a slot degraded rather than unavailable."
+              }
+            }
+          },
           "circuit_breaker_threshold": {
             "type": "integer",
             "minimum": 1,

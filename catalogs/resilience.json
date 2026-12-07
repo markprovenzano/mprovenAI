@@ -16,6 +16,13 @@
       "max_retries": 0,
       "backoff_strategy": "none",
       "base_delay_ms": 0,
+      "pacing_mode": "schedule_only",
+      "usage_update_policy": {
+        "mode": "none",
+        "rate_limit_cooldown_seconds": 0,
+        "offline_cooldown_seconds": 0,
+        "mark_degraded_on_timeout": false
+      },
       "circuit_breaker_threshold": 1,
       "idempotency_required": true,
       "rl_reward_penalty": -1.0,
@@ -43,6 +50,13 @@
       "max_retries": 2,
       "backoff_strategy": "fixed",
       "base_delay_ms": 250,
+      "pacing_mode": "schedule_only",
+      "usage_update_policy": {
+        "mode": "none",
+        "rate_limit_cooldown_seconds": 0,
+        "offline_cooldown_seconds": 0,
+        "mark_degraded_on_timeout": false
+      },
       "circuit_breaker_threshold": 3,
       "idempotency_required": true,
       "rl_reward_penalty": -0.3,
@@ -70,6 +84,13 @@
       "max_retries": 3,
       "backoff_strategy": "jittered_exponential",
       "base_delay_ms": 500,
+      "pacing_mode": "schedule_only",
+      "usage_update_policy": {
+        "mode": "in_memory_retry",
+        "rate_limit_cooldown_seconds": 60,
+        "offline_cooldown_seconds": 30,
+        "mark_degraded_on_timeout": true
+      },
       "circuit_breaker_threshold": 5,
       "idempotency_required": true,
       "rl_reward_penalty": -0.2,
@@ -97,6 +118,13 @@
       "max_retries": 0,
       "backoff_strategy": "none",
       "base_delay_ms": 0,
+      "pacing_mode": "schedule_only",
+      "usage_update_policy": {
+        "mode": "none",
+        "rate_limit_cooldown_seconds": 0,
+        "offline_cooldown_seconds": 0,
+        "mark_degraded_on_timeout": false
+      },
       "circuit_breaker_threshold": 2,
       "idempotency_required": true,
       "rl_reward_penalty": -0.75,
@@ -124,6 +152,13 @@
       "max_retries": 1,
       "backoff_strategy": "fixed",
       "base_delay_ms": 500,
+      "pacing_mode": "schedule_only",
+      "usage_update_policy": {
+        "mode": "none",
+        "rate_limit_cooldown_seconds": 0,
+        "offline_cooldown_seconds": 0,
+        "mark_degraded_on_timeout": false
+      },
       "circuit_breaker_threshold": 2,
       "idempotency_required": true,
       "rl_reward_penalty": -0.5,
@@ -151,6 +186,13 @@
       "max_retries": 3,
       "backoff_strategy": "exponential",
       "base_delay_ms": 1000,
+      "pacing_mode": "schedule_only",
+      "usage_update_policy": {
+        "mode": "in_memory_retry",
+        "rate_limit_cooldown_seconds": 60,
+        "offline_cooldown_seconds": 30,
+        "mark_degraded_on_timeout": true
+      },
       "circuit_breaker_threshold": 3,
       "idempotency_required": true,
       "rl_reward_penalty": -0.1,

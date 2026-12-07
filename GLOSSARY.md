@@ -29,7 +29,13 @@ The lifecycle classification (`"stable"` or `"provisional"`) declared in `catalo
 A strict schema-validated invocation envelope (`catalogs/schemas/goal_context.json`) passing goal complexity, provisional task priority, capability requirements, privacy tier, budget/latency bounds, and mutation triggers into an adaptive **Harness** loop.
 
 **Usage snapshot**:
-A pure, caller-supplied quota and budget reading (`catalogs/schemas/usage_snapshot.json`) exposing remaining spend, per-slot rate/token headroom, cooldown timestamps, and slot health to stateless routers.
+A pure, caller-supplied quota and budget reading (`catalogs/schemas/usage_snapshot.json`) exposing remaining spend, per-slot rate/token headroom, cooldown timestamps, and slot health to stateless routers. Live retry and fallback updates are governed declaratively by the active **Usage update policy** (`apply_usage_snapshot_update`) without mutating caller input dictionaries.
+
+**Retry pacing mode**:
+The selectable `pacing_mode` setting in `catalogs/resilience.json` (and `catalogs/schemas/goal_context.json`) choosing between non-blocking deterministic backoff recording (`schedule_only`, default in tests) and invoking an injectable `sleep_fn` (`sleep_enabled`), enabling comparative evaluation across modes without hardcoding sleep behavior in harness code.
+
+**Usage update policy**:
+The selectable `usage_update_policy` configuration in `catalogs/resilience.json` (`mode`: `none`, `in_memory_retry`, or `propagate_to_caller`; `rate_limit_cooldown_seconds`; `offline_cooldown_seconds`; `mark_degraded_on_timeout`) controlling whether `usage_snapshot` remains static, updates isolated per-run retry/fallback state, or propagates schema-valid updated cooldown and quota snapshots to callers and across `run_loop` iterations.
 
 **Roadblock record**:
 A structured, redacted capture payload (`catalogs/schemas/roadblock_record.json`) emitted via `roadblock_callback` and persisted according to the active **Roadblock persistence policy** whenever deterministic gates block, adversarial review surfaces disagreement, human approval declines, or resilience circuit breakers trip, feeding the automated roadblock-to-gate ratchet loop.
@@ -47,7 +53,7 @@ Counterfactual routing evaluation (`evaluate_shadow_routing` in `src/mprovenAI/h
 An active, non-blocking deterministic advisory check (`dev_preflight_check` in `src/mprovenAI/harness/code_checks.py` and `run_gates.py`) verifying local `.venv`, `pre-commit`, and `PYTHONUTF8`/`PYTHONPATH` prerequisites and emitting actionable guidance without causing CI false failures.
 
 **RL trajectory record**:
-A compact, schema-validated step transition payload (`catalogs/schemas/rl_trajectory_record.json`) emitted across both passing (`committed`, `reviewed`) and `blocked` microstep outcomes, capturing `harness_id`, `step_name`, `phase_before`, `phase_after`, `status`, catalog-weighted `reward_signal`, `goal_complexity`, and provisional RL evaluation fields.
+A compact, schema-validated step transition payload (`catalogs/schemas/rl_trajectory_record.json`) emitted across both passing (`committed`, `reviewed`) and `blocked` microstep outcomes, capturing `harness_id`, `step_name`, `phase_before`, `phase_after`, `status`, catalog-weighted `reward_signal`, `goal_complexity`, and provisional RL and comparative evaluation fields (`input_tokens`, `output_tokens`, `total_tokens`, `attempt_count`, `attempted_models`, `pacing_mode`, `sleep_applied_ms`, `usage_update_mode`, `usage_updates_applied`).
 
 **RL tuning policy**:
 The structured `rl_tuning` or `rl_policy` configuration inside `catalogs/harnesses.json` and `catalogs/routers.json` defining reward weights, policy modes (`deterministic_only`, `shadow_eval`, `offline_bandit`, `online_constrained_rl`), exploration bounds, and locked deterministic safety invariants for future machine-learning and reinforcement-learning optimization loops.

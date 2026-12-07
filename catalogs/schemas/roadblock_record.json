@@ -79,6 +79,34 @@
       "minimum": 1,
       "description": "Observed recurrence count supporting deterministic gate-promotion prioritization."
     },
+    "attempt_count": {
+      "type": "integer",
+      "minimum": 1,
+      "description": "Provisional attempt count reached when this roadblock was captured."
+    },
+    "attempted_models": {
+      "type": "array",
+      "description": "Provisional ordered catalog model_id slots attempted ahead of capturing this roadblock.",
+      "items": {
+        "type": "string",
+        "minLength": 1
+      }
+    },
+    "pacing_mode": {
+      "type": ["string", "null"],
+      "enum": ["schedule_only", "sleep_enabled", null],
+      "description": "Provisional retry pacing mode active when this roadblock was captured."
+    },
+    "usage_update_mode": {
+      "type": ["string", "null"],
+      "enum": ["none", "in_memory_retry", "propagate_to_caller", null],
+      "description": "Provisional usage_snapshot update mode active when this roadblock was captured."
+    },
+    "total_tokens": {
+      "type": "integer",
+      "minimum": 0,
+      "description": "Provisional observed token consumption associated with this roadblock capture."
+    },
     "ratchet_status": {
       "type": "string",
       "enum": ["captured", "triaged", "promoted", "kept_model_only"],

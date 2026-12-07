@@ -162,11 +162,24 @@ def _estimate_response_cost(
     return round(cost, 8)
 
 
+def _parse_retry_after_seconds(headers: Mapping[str, str] | None) -> int | None:
+    """Extract an optional non-negative integer ``Retry-After`` header duration in seconds."""
+    if not isinstance(headers, Mapping):
+        return None
+    for key, value in headers.items():
+        if str(key).strip().lower() == "retry-after":
+            cleaned = str(value).strip()
+            if cleaned.isdigit():
+                return int(cleaned)
+    return None
+
+
 def classify_http_status_error(
     status_code: int,
     *,
     model_id: str,
     safe_detail: str,
+    retry_after_seconds: int | None = None,
 ) -> AdapterTransportError:
     """Map a non-2xx HTTP status into a structured, redacted ``AdapterTransportError``."""
     if status_code == HTTP_TOO_MANY_REQUESTS:
@@ -182,6 +195,7 @@ def classify_http_status_error(
                 "Allow catalog fallback to an alternate slot, wait for quota cooldown, "
                 "or switch to a local model slot in catalogs/models.json."
             ),
+            retry_after_seconds=retry_after_seconds,
         )
     if status_code in {HTTP_TIMEOUT, HTTP_GATEWAY_TIMEOUT}:
         return AdapterTransportError(
@@ -196,6 +210,7 @@ def classify_http_status_error(
                 "Verify the inference endpoint is responsive, try a fallback slot, or "
                 "increase timeout_seconds in catalogs/models.json."
             ),
+            retry_after_seconds=retry_after_seconds,
         )
     if status_code in {HTTP_UNAUTHORIZED, HTTP_FORBIDDEN}:
         return AdapterTransportError(
@@ -224,6 +239,7 @@ def classify_http_status_error(
             "the request. Confirm endpoint_url and upstream_model in catalogs/models.json "
             "or route through an available fallback slot."
         ),
+        retry_after_seconds=retry_after_seconds if is_server_err else None,
     )
 
 
@@ -250,11 +266,14 @@ def urllib_http_transport(
             resp_headers = {str(k): str(v) for k, v in resp.headers.items()}
     except urllib_error.HTTPError as exc:
         err_body = exc.read().decode("utf-8", errors="replace") if exc.fp is not None else ""
+        err_headers = (
+            {str(k): str(v) for k, v in exc.headers.items()} if exc.headers is not None else {}
+        )
         elapsed = max(0, int((time.monotonic() - started) * 1000))
         return HttpTransportResponse(
             status_code=int(exc.code),
             body=err_body,
-            headers={},
+            headers=err_headers,
             latency_ms=elapsed,
         )
     except TimeoutError as exc:
@@ -566,10 +585,12 @@ class GenericCatalogModelAdapter:
             ) from exc
         if not (HTTP_OK_MIN <= http_resp.status_code <= HTTP_OK_MAX):
             safe_detail = _redact_raw_excerpt(http_resp.body)
+            retry_after = _parse_retry_after_seconds(http_resp.headers)
             raise classify_http_status_error(
                 http_resp.status_code,
                 model_id=request.model_id,
                 safe_detail=safe_detail,
+                retry_after_seconds=retry_after,
             )
 
         delta, in_tokens, out_tokens, excerpt = self.parse_response_body(http_resp.body)
