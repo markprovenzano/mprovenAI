@@ -49,9 +49,10 @@ class TestMilestone5RoadmapCatalog(unittest.TestCase):
         self.assertEqual(by_id["5.2"]["pr_ref"], "#58")
         self.assertEqual(by_id["5.3"]["status"], "completed")
         self.assertEqual(by_id["5.3"]["pr_ref"], "#59")
-        self.assertEqual(by_id["5.4"]["status"], "in_progress")
-        for planned_id in ("5.5", "5.6"):
-            self.assertEqual(by_id[planned_id]["status"], "planned")
+        self.assertEqual(by_id["5.4"]["status"], "completed")
+        self.assertEqual(by_id["5.4"]["pr_ref"], "#60")
+        self.assertEqual(by_id["5.5"]["status"], "in_progress")
+        self.assertEqual(by_id["5.6"]["status"], "planned")
 
         for entry in slices:
             self.assertTrue(entry["deliverables"], entry["slice_id"])
@@ -70,12 +71,13 @@ class TestMilestone5RoadmapCatalog(unittest.TestCase):
             self.assertIn(slot, model_ids)
 
         gates_data = json.loads(GATES_CATALOG_PATH.read_text(encoding="utf-8"))
-        preflight = [
-            entry for entry in gates_data["gates"] if entry.get("check_id") == "dev_preflight_check"
-        ]
-        self.assertEqual(len(preflight), 1)
-        self.assertEqual(preflight[0]["status"], "active")
-        self.assertIs(preflight[0]["blocking"], False)
+        gates_by_id = {entry["check_id"]: entry for entry in gates_data["gates"]}
+        self.assertEqual(gates_by_id["dev_preflight_check"]["status"], "active")
+        self.assertIs(gates_by_id["dev_preflight_check"]["blocking"], False)
+        self.assertEqual(gates_by_id["runtime_secret_redaction_gate"]["status"], "active")
+        self.assertIs(gates_by_id["runtime_secret_redaction_gate"]["blocking"], True)
+        self.assertEqual(gates_by_id["model_activation_gate"]["status"], "active")
+        self.assertIs(gates_by_id["model_activation_gate"]["blocking"], True)
 
 
 if __name__ == "__main__":

@@ -4,7 +4,7 @@ Stateless multi-agent system designed for both non-technical users and AI develo
 
 ## Current Status
 
-Derived from `catalogs/gates.json`: catalogs/gates.json (gates): 33 active, 11 planned (44 total).
+Derived from `catalogs/gates.json`: catalogs/gates.json (gates): 36 active, 11 planned (47 total).
 
 ## Quick Start
 

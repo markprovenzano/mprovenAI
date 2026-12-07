@@ -1,0 +1,109 @@
+{
+  "adrs": [
+    {
+      "adr_id": "0001",
+      "title": "Pure Deterministic 6-Step Harness Loop with Disk Ledger",
+      "file_path": "docs/adr/0001-deterministic-six-step-harness.md",
+      "document_status": "proposed",
+      "review_disposition": "deferred",
+      "deferral_rationale": "Retained as Proposed while deterministic dry-run slices validate loop ergonomics; revisit once live local model runs confirm atomic disk Ledger replay latency and multi-step recovery behavior.",
+      "target_revisit_slice": "5.6",
+      "revisit_owner_role": "developer",
+      "blocking_slices": [],
+      "revisit_triggers": [
+        {
+          "trigger_id": "adr0001_slice_5_6_completed",
+          "trigger_type": "slice_status",
+          "target": "5.6",
+          "expected_value": "completed",
+          "threshold": null,
+          "condition": "Milestone 5 Slice 5.6 completes live local Ollama/Qwen microstep replay validation.",
+          "satisfied": false
+        },
+        {
+          "trigger_id": "adr0001_live_microstep_volume",
+          "trigger_type": "metric_threshold",
+          "target": "live_microstep_runs",
+          "expected_value": null,
+          "threshold": 25,
+          "condition": "Observed live microstep runs reach at least 25 verified disk-Ledger transitions.",
+          "satisfied": false
+        }
+      ],
+      "schema_maturity": "provisional"
+    },
+    {
+      "adr_id": "0002",
+      "title": "Standard src/mprovenAI/ Layout, Adaptive Goal-Driven Harness Loops, and Catalog-Backed Roadmap",
+      "file_path": "docs/adr/0002-src-layout-and-adaptive-catalog-harness.md",
+      "document_status": "proposed",
+      "review_disposition": "deferred",
+      "deferral_rationale": "Retained as Proposed so empirical trajectory volume and live adaptive stage expansion or contraction findings from Slice 5.6 can refine loop and schema bounds ahead of final acceptance.",
+      "target_revisit_slice": "5.6",
+      "revisit_owner_role": "developer",
+      "blocking_slices": [],
+      "revisit_triggers": [
+        {
+          "trigger_id": "adr0002_slice_5_6_completed",
+          "trigger_type": "slice_status",
+          "target": "5.6",
+          "expected_value": "completed",
+          "threshold": null,
+          "condition": "Milestone 5 Slice 5.6 completes with empirical RL trajectory and schema-retry data.",
+          "satisfied": false
+        },
+        {
+          "trigger_id": "adr0002_trajectory_sample_threshold",
+          "trigger_type": "metric_threshold",
+          "target": "rl_trajectory_samples",
+          "expected_value": null,
+          "threshold": 50,
+          "condition": "Verified live RL trajectory records reach min_samples_before_update (50) for offline review.",
+          "satisfied": false
+        }
+      ],
+      "schema_maturity": "provisional"
+    },
+    {
+      "adr_id": "0003",
+      "title": "Isolated adapters/ Protocol Boundary, secret:// Resolution, and Runtime Redaction Gates",
+      "file_path": "docs/adr/0003-adapters-boundary-and-secret-resolution.md",
+      "document_status": "proposed",
+      "review_disposition": "deferred",
+      "deferral_rationale": "Retained as Proposed ahead of live local Ollama and optional LiteLLM adapter implementations in Slice 5.6 so real transport, streaming, and secret-store ergonomics inform final acceptance.",
+      "target_revisit_slice": "5.6",
+      "revisit_owner_role": "developer",
+      "blocking_slices": [],
+      "revisit_triggers": [
+        {
+          "trigger_id": "adr0003_slice_5_6_completed",
+          "trigger_type": "slice_status",
+          "target": "5.6",
+          "expected_value": "completed",
+          "threshold": null,
+          "condition": "Milestone 5 Slice 5.6 validates the first live local Ollama adapter against adapters/contracts.py.",
+          "satisfied": false
+        },
+        {
+          "trigger_id": "adr0003_live_secret_adapter_activation",
+          "trigger_type": "event",
+          "target": "external_secret_adapter_activated",
+          "expected_value": null,
+          "threshold": null,
+          "condition": "First external secret-store adapter (such as os_keyring or openbao) activates for routed cloud models.",
+          "satisfied": false
+        },
+        {
+          "trigger_id": "adr0003_prod_harness_activation",
+          "trigger_type": "event",
+          "target": "prod_harness_activation",
+          "expected_value": null,
+          "threshold": null,
+          "condition": "Prod harness activates for multi-tenant end-user execution requiring locked adapter boundaries.",
+          "satisfied": false
+        }
+      ],
+      "schema_maturity": "provisional"
+    }
+  ]
+}

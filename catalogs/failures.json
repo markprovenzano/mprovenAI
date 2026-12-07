@@ -165,7 +165,8 @@
       "resilience_policy_id": "deterministic_gate_block",
       "rl_penalty": -2.0,
       "enforcing_gate_ids": [
-        "secret_scan"
+        "secret_scan",
+        "runtime_secret_redaction_gate"
       ],
       "ratchet_eligible": true,
       "retryable": false,
@@ -291,13 +292,15 @@
       "trigger_condition": "Projected prompt or trace payload exposes unredacted personally identifiable information.",
       "recovery_action": "block_step",
       "severity": "critical",
-      "status": "planned",
+      "status": "active",
       "resilience_policy_id": "deterministic_gate_block",
       "rl_penalty": -2.0,
-      "enforcing_gate_ids": [],
+      "enforcing_gate_ids": [
+        "runtime_secret_redaction_gate"
+      ],
       "ratchet_eligible": true,
       "retryable": false,
-      "schema_maturity": "provisional"
+      "schema_maturity": "stable"
     }
   ]
 }

@@ -1,7 +1,9 @@
 """Deterministic skill contract loader and validator for the harness.
 
-Resolves core and step skills dynamically from ``catalogs/skills.json`` without
-hardcoded directory traversal, keeping file reads and validation inside the
+Resolves narrow core skills and scoped step/governance skills dynamically from
+``catalogs/skills.json`` as the single source of truth. Supports both inline
+catalog contracts (``file_path: null``) and optional file-backed markdown
+contracts under ``skills/``, keeping file reads and validation inside the
 harness layer and supplying explicit ``skill_loader`` callables to pure
 context projection.
 """
@@ -36,25 +38,53 @@ REQUIRED_STEP_METADATA: tuple[str, ...] = (
 )
 
 
+def _is_string_list(value: Any) -> bool:
+    """Return True when ``value`` is a list of non-blank strings."""
+    return isinstance(value, list) and all(
+        isinstance(item, str) and bool(item.strip()) for item in value
+    )
+
+
+def _validate_inline_fields(item: Mapping[str, Any], index: int, skill_id: str) -> str | None:
+    """Validate optional inline contract fields when ``file_path`` is null."""
+    if item.get("file_path") is not None:
+        return None
+    purpose = item.get("purpose")
+    exit_condition = item.get("exit_condition")
+    reqs = item.get("context_requirements")
+    if not isinstance(purpose, str) or not purpose.strip():
+        return f"skills[{index}] ({skill_id}): inline skill requires non-blank purpose"
+    if not isinstance(exit_condition, str) or not exit_condition.strip():
+        return f"skills[{index}] ({skill_id}): inline skill requires non-blank exit_condition"
+    if reqs is not None and (not _is_string_list(reqs) or not reqs):
+        return f"skills[{index}] ({skill_id}): context_requirements must be non-empty string list"
+    return None
+
+
+def _validate_skill_scopes(item: Mapping[str, Any], index: int, skill_id: str) -> str | None:
+    """Validate steps, applies_to_harnesses, status, and inline fields on a skill entry."""
+    if not _is_string_list(item.get("steps", [])):
+        return f"skills[{index}] ({skill_id}): steps must be a list of non-blank strings"
+    harnesses = item.get("applies_to_harnesses", ["all"])
+    if not _is_string_list(harnesses) or not harnesses:
+        return f"skills[{index}] ({skill_id}): applies_to_harnesses must be non-empty string list"
+    status = item.get("status", "active")
+    if not isinstance(status, str) or status not in {"active", "planned"}:
+        return f"skills[{index}] ({skill_id}): status must be active or planned"
+    return _validate_inline_fields(item, index, skill_id)
+
+
 def _validate_skill_fields(item: Mapping[str, Any], index: int) -> str | None:
     """Validate required fields and types on a skill catalog mapping."""
     skill_id = item.get("skill_id")
     if not isinstance(skill_id, str) or not SKILL_ID_PATTERN.fullmatch(skill_id.strip()):
         return f"skills[{index}]: invalid or missing skill_id"
     file_path = item.get("file_path")
-    if not isinstance(file_path, str) or not file_path.strip():
-        return f"skills[{index}] ({skill_id}): missing file_path"
+    if file_path is not None and (not isinstance(file_path, str) or not file_path.strip()):
+        return f"skills[{index}] ({skill_id}): file_path must be non-blank string or null"
     if not isinstance(item.get("is_core"), bool):
         return f"skills[{index}] ({skill_id}): is_core must be boolean"
-    raw_steps = item.get("steps", [])
-    if not isinstance(raw_steps, list) or any(
-        not isinstance(step, str) or not step.strip() for step in raw_steps
-    ):
-        return f"skills[{index}] ({skill_id}): steps must be a list of non-blank strings"
-    status = item.get("status", "active")
-    if not isinstance(status, str) or status not in {"active", "planned"}:
-        return f"skills[{index}] ({skill_id}): status must be active or planned"
-    return None
+    return _validate_skill_scopes(item, index, skill_id.strip())
 
 
 def _normalize_skill_entry(item: Any, index: int) -> tuple[dict[str, Any] | None, str | None]:
@@ -64,11 +94,19 @@ def _normalize_skill_entry(item: Any, index: int) -> tuple[dict[str, Any] | None
     error = _validate_skill_fields(item, index)
     if error is not None:
         return None, error
+    raw_file_path = item.get("file_path")
+    normalized_path = raw_file_path.strip() if isinstance(raw_file_path, str) else None
+    raw_reqs = item.get("context_requirements", [])
     return {
         "skill_id": str(item["skill_id"]).strip(),
         "description": str(item.get("description", "")).strip(),
-        "file_path": str(item["file_path"]).strip(),
+        "file_path": normalized_path,
         "is_core": bool(item["is_core"]),
+        "purpose": str(item.get("purpose", "")).strip(),
+        "context_requirements": [str(req).strip() for req in raw_reqs],
+        "exit_condition": str(item.get("exit_condition", "")).strip(),
+        "applies_to_harnesses": [str(h).strip() for h in item.get("applies_to_harnesses", ["all"])],
+        "version": str(item.get("version", "")).strip(),
         "steps": [str(step).strip() for step in item.get("steps", [])],
         "status": str(item.get("status", "active")),
     }, None
@@ -111,8 +149,19 @@ def load_skills_catalog(catalog_path: Path = SKILLS_CATALOG_PATH) -> list[dict[s
     return entries
 
 
+def _applies_to_harness(entry: Mapping[str, Any], harness_id: str | None) -> bool:
+    """Return True when ``entry`` applies to ``harness_id`` or when ``harness_id`` is omitted."""
+    if harness_id is None:
+        return True
+    cleaned = harness_id.strip()
+    if not cleaned:
+        return True
+    scopes = entry.get("applies_to_harnesses", ["all"])
+    return "all" in scopes or cleaned in scopes
+
+
 def core_skill_names(catalog_path: Path = SKILLS_CATALOG_PATH) -> tuple[str, ...]:
-    """Return sorted active core skill identifiers declared in ``catalogs/skills.json``."""
+    """Return sorted active narrow core skill identifiers declared in ``catalogs/skills.json``."""
     entries = load_skills_catalog(catalog_path)
     return tuple(
         sorted(
@@ -126,8 +175,10 @@ def core_skill_names(catalog_path: Path = SKILLS_CATALOG_PATH) -> tuple[str, ...
 def resolve_step_skills(
     step_name: str,
     catalog_path: Path = SKILLS_CATALOG_PATH,
+    *,
+    harness_id: str | None = None,
 ) -> tuple[str, ...]:
-    """Return cataloged active step skill identifiers bound to a microstep name."""
+    """Return active non-core skill identifiers bound to ``step_name`` and ``harness_id``."""
     normalized = step_name.strip()
     if not normalized:
         return ()
@@ -135,7 +186,10 @@ def resolve_step_skills(
     return tuple(
         entry["skill_id"]
         for entry in entries
-        if not entry["is_core"] and entry["status"] == "active" and normalized in entry["steps"]
+        if not entry["is_core"]
+        and entry["status"] == "active"
+        and normalized in entry["steps"]
+        and _applies_to_harness(entry, harness_id)
     )
 
 
@@ -159,12 +213,40 @@ def resolve_skill_path(
     skill_name: str,
     catalog_path: Path = SKILLS_CATALOG_PATH,
 ) -> Path:
-    """Resolve a validated skill identifier to its markdown contract path via the Skills catalog."""
+    """Resolve a file-backed skill identifier to its markdown path via the Skills catalog."""
     entry = resolve_skill_entry(skill_name, catalog_path=catalog_path)
-    skill_path = Path(entry["file_path"])
+    raw_path = entry.get("file_path")
+    if not isinstance(raw_path, str) or not raw_path.strip():
+        raise FileNotFoundError(f"skill contract is inline in catalog without file: {skill_name}")
+    skill_path = Path(raw_path)
     if skill_path.is_file():
         return skill_path
     raise FileNotFoundError(f"skill contract missing on disk: {skill_path}")
+
+
+def find_uncataloged_skill_files(
+    catalog_path: Path = SKILLS_CATALOG_PATH,
+    base_dir: Path = Path("."),
+) -> list[str]:
+    """Return markdown files under ``skills/`` absent from ``catalogs/skills.json``."""
+    skills_dir = base_dir / "skills"
+    if not skills_dir.is_dir():
+        return []
+    try:
+        catalog_path.resolve().relative_to(base_dir.resolve())
+    except ValueError:
+        return []
+    entries = load_skills_catalog(catalog_path)
+    cataloged = {
+        (base_dir / str(entry["file_path"])).resolve()
+        for entry in entries
+        if isinstance(entry.get("file_path"), str) and str(entry["file_path"]).strip()
+    }
+    orphans: list[str] = []
+    for md_file in sorted(skills_dir.rglob("*.md")):
+        if md_file.resolve() not in cataloged:
+            orphans.append(md_file.relative_to(base_dir).as_posix())
+    return orphans
 
 
 def parse_skill_metadata(text: str) -> dict[str, str]:
@@ -234,6 +316,21 @@ def _validate_step_metadata(
     return errors
 
 
+def _check_skill_policy_text(text: str) -> list[str]:
+    """Run positive-framing, stateful-drift, and history checks on skill contract text."""
+    errors: list[str] = []
+    framing_hits = negative_framing_detector(text)
+    if framing_hits:
+        errors.append(f"negative framing in skill: {framing_hits}")
+    drift_hits = stateful_drift_detector(text)
+    if drift_hits:
+        errors.append(f"stateful drift in skill: {drift_hits}")
+    history_hits = conversation_history_hits(text)
+    if history_hits:
+        errors.append(f"conversation history in skill: {history_hits}")
+    return errors
+
+
 def validate_skill_contract(
     text: str,
     *,
@@ -244,19 +341,26 @@ def validate_skill_contract(
     errors = _validate_sections(text)
     if require_step_metadata:
         errors.extend(_validate_step_metadata(text, expected_core_skills))
+    errors.extend(_check_skill_policy_text(text))
+    return errors
 
-    framing_hits = negative_framing_detector(text)
-    if framing_hits:
-        errors.append(f"negative framing in skill: {framing_hits}")
 
-    drift_hits = stateful_drift_detector(text)
-    if drift_hits:
-        errors.append(f"stateful drift in skill: {drift_hits}")
-
-    history_hits = conversation_history_hits(text)
-    if history_hits:
-        errors.append(f"conversation history in skill: {history_hits}")
-
+def validate_inline_skill_entry(entry: Mapping[str, Any]) -> list[str]:
+    """Validate a catalog-inline skill entry (``file_path: null``) for structure and policy."""
+    errors: list[str] = []
+    purpose = str(entry.get("purpose", "")).strip()
+    exit_condition = str(entry.get("exit_condition", "")).strip()
+    reqs = entry.get("context_requirements", [])
+    if not purpose:
+        errors.append("missing or empty inline purpose")
+    if not exit_condition:
+        errors.append("missing or empty inline exit_condition")
+    if not _is_string_list(reqs) or not reqs:
+        errors.append("missing or empty inline context_requirements")
+    combined = " ".join(
+        [str(entry.get("description", "")), purpose, exit_condition, *(str(r) for r in reqs)]
+    )
+    errors.extend(_check_skill_policy_text(combined))
     return errors
 
 
@@ -289,8 +393,17 @@ def load_skill_summary(
     skill_name: str,
     catalog_path: Path = SKILLS_CATALOG_PATH,
 ) -> str:
-    """Validate a cataloged skill contract and return a compact projection summary."""
+    """Validate a cataloged skill contract (inline or file-backed) and return a compact summary."""
     entry = resolve_skill_entry(skill_name, catalog_path=catalog_path)
+    raw_path = entry.get("file_path")
+    if not isinstance(raw_path, str) or not raw_path.strip():
+        errors = validate_inline_skill_entry(entry)
+        if errors:
+            raise ValueError(f"{skill_name}: {'; '.join(errors)}")
+        purpose = str(entry["purpose"]).strip()
+        exit_condition = str(entry["exit_condition"]).strip()
+        return f"{skill_name}: {purpose} Exit: {exit_condition}"
+
     skill_path = resolve_skill_path(skill_name, catalog_path=catalog_path)
     is_step_skill = not bool(entry["is_core"])
     errors = validate_skill_contract_file(

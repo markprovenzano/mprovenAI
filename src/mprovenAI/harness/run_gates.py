@@ -20,10 +20,12 @@ from mprovenAI.harness.code_checks import (
     complexity_cap_check,
     dev_preflight_check,
     lockfile_and_dependency_check,
+    model_activation_check,
     module_boundary_check,
     secret_scan_repository,
     static_security_scan,
     validate_adr_file,
+    validate_adrs_catalog_sync,
 )
 from mprovenAI.harness.gates import (
     build_gate_ratchet_record,
@@ -34,9 +36,12 @@ from mprovenAI.harness.gates import (
     stateful_drift_detector,
 )
 from mprovenAI.harness.harness import run_step
+from mprovenAI.harness.runtime_policy import scan_payload_sensitive_data
 from mprovenAI.harness.skills import (
     SKILLS_CATALOG_PATH,
+    find_uncataloged_skill_files,
     load_skills_catalog_with_errors,
+    validate_inline_skill_entry,
     validate_skill_contract_file,
 )
 from mprovenAI.harness.validate import (
@@ -532,6 +537,11 @@ def gate_ratchet_review_check(record: dict[str, Any]) -> bool:
     return bool(gate_ratchet_check(record))
 
 
+def runtime_secret_redaction_check(payload: dict[str, Any]) -> bool:
+    """Return True (hit) when a runtime payload contains unredacted secrets or PII."""
+    return bool(scan_payload_sensitive_data(payload, check_pii=True))
+
+
 PAYLOAD_CHECK_REGISTRY: dict[str, Callable[[dict[str, Any]], bool]] = {
     "handoff_presence_gate": lambda payload: not handoff_presence_gate(payload),
     "projected_prompt_history_check": projected_prompt_history_check,
@@ -545,6 +555,7 @@ PAYLOAD_CHECK_REGISTRY: dict[str, Callable[[dict[str, Any]], bool]] = {
     "multi_source_pipeline_check": multi_source_pipeline_check,
     "gate_ratchet_check": gate_ratchet_review_check,
     "adr_presence_check": adr_presence_check,
+    "runtime_secret_redaction_gate": runtime_secret_redaction_check,
 }
 
 
@@ -634,7 +645,7 @@ def check_skill_contracts(
     catalog_path: Path = SKILLS_CATALOG_PATH,
     base_dir: Path = Path("."),
 ) -> bool:
-    """Validate every active core and step skill contract in ``catalogs/skills.json``."""
+    """Validate every active inline and file-backed skill contract in ``catalogs/skills.json``."""
     entries, catalog_errors = load_skills_catalog_with_errors(catalog_path)
     if catalog_errors:
         print(f"HIT skill_contracts_check: {catalog_errors}")
@@ -647,17 +658,28 @@ def check_skill_contracts(
 
     hits_found = False
     for entry in active_entries:
-        skill_path = base_dir / entry["file_path"]
-        errors = validate_skill_contract_file(
-            skill_path,
-            require_step_metadata=not entry["is_core"],
-            catalog_path=catalog_path,
-        )
+        raw_path = entry.get("file_path")
+        if not isinstance(raw_path, str) or not raw_path.strip():
+            errors = validate_inline_skill_entry(entry)
+            label = f"catalog:{entry['skill_id']}"
+        else:
+            skill_path = base_dir / raw_path
+            errors = validate_skill_contract_file(
+                skill_path,
+                require_step_metadata=not entry["is_core"],
+                catalog_path=catalog_path,
+            )
+            label = str(skill_path)
         if errors:
-            print(f"HIT skill_contracts_check ({skill_path}): {errors}")
+            print(f"HIT skill_contracts_check ({label}): {errors}")
             hits_found = True
         else:
-            print(f"PASS skill_contracts_check ({skill_path})")
+            print(f"PASS skill_contracts_check ({label})")
+
+    orphans = find_uncataloged_skill_files(catalog_path=catalog_path, base_dir=base_dir)
+    if orphans:
+        print(f"HIT skill_contracts_check (uncataloged files): {orphans}")
+        hits_found = True
     return hits_found
 
 
@@ -825,7 +847,7 @@ def _run_same_commit_sot_gate(
         "same_commit_source_of_truth_check",
         same_commit_source_of_truth_check,
         [
-            ("clean glossary", ["new:skills/core/new.md", "GLOSSARY.md"]),
+            ("clean glossary", ["new:skills/new-step.md", "GLOSSARY.md"]),
             (
                 "clean architecture",
                 ["new:src/mprovenAI/harness/new_gate.py", "docs/architecture.md"],
@@ -1258,6 +1280,13 @@ def _run_adr_presence_gate(
         else:
             print(f"PASS adr_presence_check ({adr_path})")
 
+    sync_errors = validate_adrs_catalog_sync(base_dir)
+    if sync_errors:
+        print(f"HIT adr_presence_check (catalogs/adrs.json): {sync_errors}")
+        hits_found = True
+    else:
+        print("PASS adr_presence_check (catalogs/adrs.json)")
+
     sample_hit = _run_sample_cases(
         "adr_presence_check",
         adr_presence_check,
@@ -1300,6 +1329,39 @@ def _run_dev_preflight_gate(
     return False
 
 
+def _run_runtime_secret_redaction_gate(
+    _gate: Mapping[str, Any],
+    _base_dir: Path,
+    _failures_path: Path,
+) -> bool:
+    """Verify runtime secret and PII redaction detection across clean and dirty samples."""
+    synthetic_key = "".join(["sk-proj-", "A" * 24])
+    synthetic_email = "user.sample" + "@" + "example.org"
+    return _run_sample_cases(
+        "runtime_secret_redaction_gate",
+        runtime_secret_redaction_check,
+        [("clean", {"context": "Step: init. Phase: INIT. secret://openbao/workspace/key"})],
+        [
+            ("unredacted secret", {"context": f"token={synthetic_key}"}),
+            ("unredacted pii", {"handoff_summary": f"Contact {synthetic_email}"}),
+        ],
+    )
+
+
+def _run_model_activation_gate(
+    _gate: Mapping[str, Any],
+    base_dir: Path,
+    _failures_path: Path,
+) -> bool:
+    """Verify model adapter readiness, acyclic fallbacks, secrets, and redaction compliance."""
+    errors = model_activation_check(base_dir)
+    if errors:
+        print(f"HIT model_activation_gate: {errors}")
+        return True
+    print("PASS model_activation_gate")
+    return False
+
+
 GateRunner = Callable[[Mapping[str, Any], Path, Path], bool]
 
 PYTHON_GATE_RUNNERS: dict[str, GateRunner] = {
@@ -1326,6 +1388,8 @@ PYTHON_GATE_RUNNERS: dict[str, GateRunner] = {
     "static_security_scan": _run_static_security_gate,
     "adr_presence_check": _run_adr_presence_gate,
     "dev_preflight_check": _run_dev_preflight_gate,
+    "runtime_secret_redaction_gate": _run_runtime_secret_redaction_gate,
+    "model_activation_gate": _run_model_activation_gate,
 }
 
 

@@ -15,8 +15,35 @@
         "properties": {
           "skill_id": { "type": "string", "minLength": 1 },
           "description": { "type": "string", "minLength": 1 },
-          "file_path": { "type": "string", "minLength": 1 },
-          "is_core": { "type": "boolean" },
+          "file_path": {
+            "type": ["string", "null"],
+            "minLength": 1,
+            "description": "Optional markdown contract path under skills/, or null when the full contract lives inline in catalogs/skills.json."
+          },
+          "is_core": {
+            "type": "boolean",
+            "description": "Indicates whether this narrow universal skill applies to every microstep run by default."
+          },
+          "purpose": {
+            "type": "string",
+            "minLength": 1,
+            "description": "Affirmative statement of the skill goal for inline catalog contracts."
+          },
+          "context_requirements": {
+            "type": "array",
+            "description": "Ordered context projection requirements enforced when this skill activates.",
+            "items": { "type": "string", "minLength": 1 }
+          },
+          "exit_condition": {
+            "type": "string",
+            "minLength": 1,
+            "description": "Verifiable exit condition completing this skill contract."
+          },
+          "applies_to_harnesses": {
+            "type": "array",
+            "description": "Harness profile identifiers where this skill activates, such as all, dev, prod, ci_review, crawling_review, or council_review.",
+            "items": { "type": "string", "minLength": 1 }
+          },
           "status": { "type": "string", "enum": ["active", "planned"] },
           "version": { "type": "string", "minLength": 1 },
           "output_schema": { "type": "string", "minLength": 1 },

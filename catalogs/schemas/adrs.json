@@ -1,0 +1,134 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "ADRs Catalog Schema",
+  "description": "Strict catalog schema tracking Architecture Decision Records, document status alignment, deferred review dispositions, and machine-evaluable revisit triggers.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["adrs"],
+  "properties": {
+    "adrs": {
+      "type": "array",
+      "description": "Ordered list of tracked Architecture Decision Records and their review dispositions.",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "adr_id",
+          "title",
+          "file_path",
+          "document_status",
+          "review_disposition",
+          "revisit_triggers",
+          "revisit_owner_role",
+          "schema_maturity"
+        ],
+        "properties": {
+          "adr_id": {
+            "type": "string",
+            "minLength": 4,
+            "description": "Four-digit ADR identifier matching the NNNN prefix of file_path."
+          },
+          "title": {
+            "type": "string",
+            "minLength": 1,
+            "description": "Concise affirmative title of the architectural decision."
+          },
+          "file_path": {
+            "type": "string",
+            "minLength": 1,
+            "description": "Repository path to the ADR markdown file under docs/adr/."
+          },
+          "document_status": {
+            "type": "string",
+            "enum": ["proposed", "deferred", "accepted", "superseded", "deprecated"],
+            "description": "Status recorded on the '- Status:' line inside the ADR markdown file."
+          },
+          "review_disposition": {
+            "type": "string",
+            "enum": ["pending_review", "deferred", "accepted", "superseded", "deprecated"],
+            "description": "Catalog governance disposition tracking active review, intentional deferral, or acceptance under the ADR human gate."
+          },
+          "deferral_rationale": {
+            "type": ["string", "null"],
+            "minLength": 1,
+            "description": "Affirmative explanation of why final acceptance is deferred pending empirical validation or future milestones."
+          },
+          "target_revisit_slice": {
+            "type": ["string", "null"],
+            "minLength": 1,
+            "description": "Optional target roadmap slice_id where this ADR is scheduled for human revisit."
+          },
+          "revisit_owner_role": {
+            "type": "string",
+            "enum": ["developer", "code_owner", "end_user"],
+            "description": "Stakeholder role responsible for evaluating revisit triggers under the ADR human gate."
+          },
+          "blocking_slices": {
+            "type": "array",
+            "description": "Optional future roadmap slice_id values requiring acceptance ahead of promotion.",
+            "items": {
+              "type": "string",
+              "minLength": 1
+            }
+          },
+          "revisit_triggers": {
+            "type": "array",
+            "description": "Machine-evaluable conditions surfacing when a deferred or proposed ADR is ready for human review.",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "trigger_id",
+                "trigger_type",
+                "target",
+                "condition",
+                "satisfied"
+              ],
+              "properties": {
+                "trigger_id": {
+                  "type": "string",
+                  "minLength": 1,
+                  "description": "Unique stable identifier for this revisit trigger."
+                },
+                "trigger_type": {
+                  "type": "string",
+                  "enum": ["slice_status", "metric_threshold", "event", "manual_review"],
+                  "description": "Deterministic evaluator mode matching roadmap slice completion, numeric metrics, lifecycle events, or explicit review."
+                },
+                "target": {
+                  "type": "string",
+                  "minLength": 1,
+                  "description": "Target slice_id, metric key, or lifecycle event token evaluated by the revisit checker."
+                },
+                "expected_value": {
+                  "type": ["string", "null"],
+                  "minLength": 1,
+                  "description": "Expected status string when trigger_type equals slice_status (for example completed)."
+                },
+                "threshold": {
+                  "type": ["number", "null"],
+                  "minimum": 0,
+                  "description": "Minimum numeric threshold when trigger_type equals metric_threshold."
+                },
+                "condition": {
+                  "type": "string",
+                  "minLength": 1,
+                  "description": "Affirmative human-readable description of the condition that triggers ADR review."
+                },
+                "satisfied": {
+                  "type": "boolean",
+                  "description": "Explicit completion flag indicating whether this trigger has already been satisfied."
+                }
+              }
+            }
+          },
+          "schema_maturity": {
+            "type": "string",
+            "enum": ["stable", "provisional"],
+            "description": "Maturity lifecycle tag for this ADR catalog entry."
+          }
+        }
+      }
+    }
+  }
+}

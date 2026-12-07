@@ -4,7 +4,7 @@
 - Version: `1.0.0`
 - Step: `init`
 - Output Schema: `catalogs/schemas/step_decision.json`
-- Inherited Core Skills: `compact-handoff`, `glossary-compliance`, `one-primary-output`, `positive-framing`, `scope-to-projected-slice`, `source-of-truth-alignment`, `surface-disagreement`
+- Inherited Core Skills: `compact-handoff`, `one-primary-output`, `positive-framing`, `scope-to-projected-slice`
 
 ## Purpose
 Advance the **Ledger** phase deterministically for the `init` microstep from a minimal projected slice and emit one schema-valid step decision with a compact **Handoff**.

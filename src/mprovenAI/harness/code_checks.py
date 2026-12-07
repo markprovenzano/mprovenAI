@@ -6,13 +6,14 @@ static security analysis, and ADR presence enforcement.
 """
 
 import ast
+import json
 import os
 import re
 import shutil
 import subprocess
 import sys
 import tomllib
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Callable, Collection, Mapping, Sequence
 from pathlib import Path
 from typing import Any
 
@@ -28,8 +29,40 @@ SECRET_PATTERNS: tuple[tuple[str, str], ...] = (
     ("xai_api_key", r"\bxai-[A-Za-z0-9_-]{24,}\b"),
     ("groq_api_key", r"\bgsk_[A-Za-z0-9]{24,}\b"),
     ("huggingface_token", r"\bhf_[A-Za-z0-9]{24,}\b"),
+    ("bearer_token", r"\bBearer\s+[A-Za-z0-9._-]{20,}\b"),
     ("private_key_block", r"-----BEGIN (?:RSA |EC |OPENSSH |DSA )?PRIVATE KEY-----"),
 )
+
+PII_PATTERNS: tuple[tuple[str, str], ...] = (
+    ("email_address", r"\b[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}\b"),
+    ("us_ssn", r"\b(?!000|666|9\d\d)\d{3}-(?!00)\d{2}-(?!0000)\d{4}\b"),
+    (
+        "us_phone_number",
+        r"(?<!\d)(?:\+1[-.\s])?(?:\(\d{3}\)[-.\s]?|\d{3}[-.])\d{3}[-.]\d{4}(?!\d)",
+    ),
+)
+
+SECRET_REF_PATTERN = re.compile(
+    r"^secret://([a-z0-9][a-z0-9_-]*)/([a-z0-9][a-z0-9_.-]*)/([A-Za-z0-9][A-Za-z0-9_.-]*)$"
+)
+
+VALID_MODEL_ADAPTER_TYPES: frozenset[str] = frozenset(
+    {
+        "openai_compatible",
+        "ollama",
+        "litellm",
+        "anthropic_native",
+        "google_genai",
+        "vllm",
+        "local_subprocess",
+    }
+)
+
+VALID_PRIVACY_TIERS: frozenset[str] = frozenset(
+    {"local_only", "vpc_isolated", "cloud_zero_retention", "cloud_standard"}
+)
+
+LOCAL_ENDPOINT_REQUIRED_ADAPTERS: frozenset[str] = frozenset({"ollama", "vllm"})
 
 PROJECTION_RESTRICTED_STDLIB: frozenset[str] = frozenset(
     {
@@ -83,8 +116,12 @@ REQUIRED_ADR_SECTIONS: tuple[str, ...] = (
     "## Consequences",
 )
 
-VALID_ADR_STATUSES: frozenset[str] = frozenset({"proposed", "accepted", "superseded", "deprecated"})
+VALID_ADR_STATUSES: frozenset[str] = frozenset(
+    {"proposed", "deferred", "accepted", "superseded", "deprecated"}
+)
 ADR_FILENAME_PATTERN = re.compile(r"^\d{4}-[a-z0-9-]+\.md$")
+ADRS_CATALOG_PATH = Path("catalogs/adrs.json")
+ROADMAP_CATALOG_PATH = Path("catalogs/roadmap.json")
 FIRST_PARTY_ROOTS: frozenset[str] = frozenset({"mprovenAI"})
 
 
@@ -95,6 +132,28 @@ def scan_text_for_secrets(text: str) -> list[str]:
         if re.search(pattern, text):
             hits.append(label)
     return hits
+
+
+def scan_text_for_pii(text: str) -> list[str]:
+    """Return matched PII pattern labels found in ``text``. Empty list means clean."""
+    hits: list[str] = []
+    for label, pattern in PII_PATTERNS:
+        if re.search(pattern, text):
+            hits.append(label)
+    return hits
+
+
+def validate_secret_ref(secret_ref: Any) -> tuple[str | None, str | None]:
+    """Validate an opaque ``secret://<adapter_id>/<scope>/<key_name>`` URI reference."""
+    if not isinstance(secret_ref, str):
+        return None, "secret_ref must be a string"
+    cleaned = secret_ref.strip()
+    if ".." in cleaned or cleaned != secret_ref:
+        return None, f"secret_ref has invalid whitespace or traversal: {secret_ref!r}"
+    match = SECRET_REF_PATTERN.fullmatch(cleaned)
+    if match is None:
+        return None, f"secret_ref must use secret://<adapter_id>/<scope>/<key>: {secret_ref!r}"
+    return match.group(1), None
 
 
 def _iter_scannable_files(base_dir: Path) -> list[Path]:
@@ -292,8 +351,17 @@ def _scan_layer_imports(
     return violations
 
 
+def _adapter_import_violation(module: str) -> str | None:
+    """Return a boundary violation label when an external adapter imports core projection."""
+    if module.startswith("<relative-escape:"):
+        return f"restricted relative-escape import in adapters {module!r}"
+    if module.startswith("mprovenAI.projection"):
+        return f"forbidden core projection import in adapters {module!r}"
+    return None
+
+
 def module_boundary_check(base_dir: Path = Path(".")) -> list[str]:
-    """Enforce layered package import boundaries across projection and harness modules."""
+    """Enforce layered package import boundaries across projection, harness, and adapters."""
     src_root = base_dir / "src"
     violations = _scan_layer_imports(
         src_root / "mprovenAI" / "projection",
@@ -307,6 +375,14 @@ def module_boundary_check(base_dir: Path = Path(".")) -> list[str]:
             src_root,
             base_dir,
             _harness_import_violation,
+        )
+    )
+    violations.extend(
+        _scan_layer_imports(
+            base_dir / "adapters",
+            base_dir,
+            base_dir,
+            _adapter_import_violation,
         )
     )
     return violations
@@ -390,19 +466,225 @@ def static_security_scan(paths: Sequence[Path]) -> list[str]:
     return findings
 
 
+def extract_adr_status(adr_path: Path) -> str | None:
+    """Return the normalized status token from an ADR file's ``- Status:`` metadata line."""
+    if not adr_path.is_file():
+        return None
+    text = adr_path.read_text(encoding="utf-8")
+    status_match = re.search(r"^- Status:\s*([A-Za-z]+)", text, re.MULTILINE)
+    if not status_match:
+        return None
+    status = status_match.group(1).lower()
+    return status if status in VALID_ADR_STATUSES else None
+
+
 def validate_adr_file(adr_path: Path) -> list[str]:
     """Validate one ADR markdown file for naming, status metadata, and required sections."""
     errors: list[str] = []
     if not ADR_FILENAME_PATTERN.fullmatch(adr_path.name):
         errors.append(f"{adr_path.name}: filename must match NNNN-slug.md")
     text = adr_path.read_text(encoding="utf-8")
-    status_match = re.search(r"^- Status:\s*([A-Za-z]+)", text, re.MULTILINE)
-    if not status_match or status_match.group(1).lower() not in VALID_ADR_STATUSES:
+    if extract_adr_status(adr_path) is None:
         errors.append(f"{adr_path.name}: missing valid '- Status:' metadata")
     for section in REQUIRED_ADR_SECTIONS:
         if section not in text:
             errors.append(f"{adr_path.name}: missing required section '{section}'")
     return errors
+
+
+def load_adrs_catalog(
+    path: Path = ADRS_CATALOG_PATH,
+) -> tuple[list[dict[str, Any]], list[str]]:
+    """Defensively load ADR catalog entries from ``catalogs/adrs.json``."""
+    data, err = _read_catalog_json(path)
+    if err is not None or data is None:
+        return [], [err or f"unable to read {path}"]
+    raw_adrs = data.get("adrs")
+    if not isinstance(raw_adrs, list):
+        return [], [f"{path}: missing or invalid 'adrs' array"]
+    entries: list[dict[str, Any]] = []
+    errors: list[str] = []
+    for index, item in enumerate(raw_adrs):
+        if not isinstance(item, dict) or not isinstance(item.get("adr_id"), str):
+            errors.append(f"{path}: adrs[{index}] missing valid adr_id")
+            continue
+        entries.append(item)
+    return entries, errors
+
+
+def _validate_single_adr_catalog_entry(
+    entry: Mapping[str, Any],
+    base_dir: Path,
+) -> list[str]:
+    """Validate file existence, status alignment, and deferred revisit metadata for one ADR."""
+    adr_id = str(entry.get("adr_id", "unknown"))
+    file_ref = str(entry.get("file_path", "")).strip()
+    if not file_ref:
+        return [f"adr {adr_id}: missing file_path"]
+    adr_path = base_dir / file_ref
+    if not adr_path.is_file():
+        return [f"adr {adr_id}: file missing on disk ({file_ref})"]
+
+    errors: list[str] = []
+    disk_status = extract_adr_status(adr_path)
+    doc_status = str(entry.get("document_status", "")).strip().lower()
+    if disk_status != doc_status:
+        errors.append(
+            f"adr {adr_id}: document_status {doc_status!r} differs from disk status {disk_status!r}"
+        )
+    disposition = str(entry.get("review_disposition", "")).strip().lower()
+    if disposition == "accepted" and disk_status != "accepted":
+        errors.append(
+            f"adr {adr_id}: accepted review_disposition requires accepted status in {file_ref}"
+        )
+    if disposition == "deferred":
+        rationale = entry.get("deferral_rationale")
+        if not isinstance(rationale, str) or not rationale.strip():
+            errors.append(f"adr {adr_id}: deferred ADR requires non-blank deferral_rationale")
+        triggers = entry.get("revisit_triggers")
+        if not isinstance(triggers, list) or not triggers:
+            errors.append(f"adr {adr_id}: deferred ADR requires at least one revisit trigger")
+    return errors
+
+
+def validate_adrs_catalog_sync(
+    base_dir: Path = Path("."),
+    *,
+    adrs_catalog_path: Path | None = None,
+) -> list[str]:
+    """Verify ``docs/adr/*.md`` files and ``catalogs/adrs.json`` stay synchronized."""
+    catalog_path = adrs_catalog_path or (base_dir / ADRS_CATALOG_PATH)
+    entries, load_errors = load_adrs_catalog(catalog_path)
+    if load_errors:
+        return load_errors
+
+    errors: list[str] = []
+    cataloged_files: set[Path] = set()
+    for entry in entries:
+        file_ref = str(entry.get("file_path", "")).strip()
+        if file_ref:
+            cataloged_files.add((base_dir / file_ref).resolve())
+        errors.extend(_validate_single_adr_catalog_entry(entry, base_dir))
+
+    adr_dir = base_dir / "docs" / "adr"
+    if adr_dir.is_dir():
+        for adr_file in sorted(adr_dir.glob("*.md")):
+            if adr_file.resolve() not in cataloged_files:
+                rel = adr_file.relative_to(base_dir).as_posix()
+                errors.append(f"untracked ADR file absent from catalogs/adrs.json: {rel}")
+    return errors
+
+
+def _load_slice_statuses(roadmap_path: Path) -> dict[str, str]:
+    """Map roadmap ``slice_id`` values to their current status string."""
+    data, err = _read_catalog_json(roadmap_path)
+    if err is not None or data is None:
+        return {}
+    raw_slices = data.get("slices", [])
+    if not isinstance(raw_slices, list):
+        return {}
+    return {
+        str(item["slice_id"]).strip(): str(item.get("status", "")).strip()
+        for item in raw_slices
+        if isinstance(item, Mapping) and isinstance(item.get("slice_id"), str)
+    }
+
+
+def _revisit_trigger_matched(
+    trigger: Mapping[str, Any],
+    *,
+    slice_statuses: Mapping[str, str],
+    metrics: Mapping[str, float],
+    event_set: set[str],
+) -> bool:
+    """Return True when a single ADR revisit trigger condition is currently satisfied."""
+    matched = bool(trigger.get("satisfied") is True)
+    if not matched:
+        trigger_type = str(trigger.get("trigger_type", "")).strip()
+        target = str(trigger.get("target", "")).strip()
+        if trigger_type == "slice_status":
+            expected = str(trigger.get("expected_value") or "completed").strip()
+            matched = slice_statuses.get(target) == expected
+        elif trigger_type == "metric_threshold":
+            threshold = trigger.get("threshold")
+            observed = metrics.get(target)
+            matched = (
+                isinstance(threshold, int | float)
+                and not isinstance(threshold, bool)
+                and isinstance(observed, int | float)
+                and not isinstance(observed, bool)
+                and float(observed) >= float(threshold)
+            )
+        elif trigger_type == "event":
+            matched = target in event_set
+    return matched
+
+
+def _matched_triggers_for_adr(
+    entry: Mapping[str, Any],
+    *,
+    slice_statuses: Mapping[str, str],
+    metrics: Mapping[str, float],
+    event_set: set[str],
+) -> list[str]:
+    """Return matched revisit trigger IDs for a single ADR catalog entry."""
+    triggers = entry.get("revisit_triggers", [])
+    if not isinstance(triggers, list):
+        return []
+    return [
+        str(trigger["trigger_id"])
+        for trigger in triggers
+        if isinstance(trigger, Mapping)
+        and _revisit_trigger_matched(
+            trigger,
+            slice_statuses=slice_statuses,
+            metrics=metrics,
+            event_set=event_set,
+        )
+    ]
+
+
+def evaluate_adr_revisit_triggers(
+    base_dir: Path = Path("."),
+    *,
+    adrs_catalog_path: Path | None = None,
+    roadmap_catalog_path: Path | None = None,
+    metrics: Mapping[str, float] | None = None,
+    events: Collection[str] = (),
+) -> list[dict[str, Any]]:
+    """Evaluate deferred/proposed ADR revisit triggers against roadmap, metrics, and events."""
+    catalog_path = adrs_catalog_path or (base_dir / ADRS_CATALOG_PATH)
+    roadmap_path = roadmap_catalog_path or (base_dir / ROADMAP_CATALOG_PATH)
+    entries, load_errors = load_adrs_catalog(catalog_path)
+    if load_errors:
+        return []
+
+    slice_statuses = _load_slice_statuses(roadmap_path)
+    metric_map: Mapping[str, float] = metrics if isinstance(metrics, Mapping) else {}
+    event_set = {str(item).strip() for item in events if isinstance(item, str) and item.strip()}
+
+    due: list[dict[str, Any]] = []
+    for entry in entries:
+        disposition = str(entry.get("review_disposition", "")).strip().lower()
+        if disposition not in {"deferred", "pending_review"}:
+            continue
+        matched = _matched_triggers_for_adr(
+            entry,
+            slice_statuses=slice_statuses,
+            metrics=metric_map,
+            event_set=event_set,
+        )
+        if matched:
+            due.append(
+                {
+                    "adr_id": str(entry["adr_id"]),
+                    "file_path": str(entry.get("file_path", "")),
+                    "review_disposition": disposition,
+                    "revisit_owner_role": str(entry.get("revisit_owner_role", "developer")),
+                    "matched_triggers": matched,
+                }
+            )
+    return due
 
 
 def adr_presence_check(payload: Mapping[str, Any]) -> bool:
@@ -495,3 +777,308 @@ def dev_preflight_check(
         )
 
     return findings
+
+
+def _read_catalog_json(path: Path) -> tuple[dict[str, Any] | None, str | None]:
+    """Defensively read a JSON object catalog from disk."""
+    if not path.is_file():
+        return None, f"catalog file missing: {path}"
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError) as exc:
+        return None, f"malformed JSON ({path}): {exc}"
+    if not isinstance(data, dict):
+        return None, f"expected JSON object at root ({path})"
+    return data, None
+
+
+def _dfs_cycle_error(
+    node: str,
+    graph: Mapping[str, Sequence[str]],
+    visiting: set[str],
+    visited: set[str],
+) -> str | None:
+    """Return a cycle diagnostic when DFS from ``node`` encounters a back-edge."""
+    visiting.add(node)
+    for target in graph.get(node, ()):
+        if target in visiting:
+            return f"fallback_chain cycle detected involving {node!r} -> {target!r}"
+        if target not in visited:
+            nested = _dfs_cycle_error(target, graph, visiting, visited)
+            if nested is not None:
+                return nested
+    visiting.remove(node)
+    visited.add(node)
+    return None
+
+
+def _build_fallback_graph(
+    models: Sequence[Mapping[str, Any]],
+) -> tuple[dict[str, list[str]], list[str]]:
+    """Build a validated adjacency graph for model ``fallback_chain`` references."""
+    known_ids = {
+        str(entry["model_id"]).strip()
+        for entry in models
+        if isinstance(entry.get("model_id"), str) and str(entry["model_id"]).strip()
+    }
+    graph: dict[str, list[str]] = {}
+    errors: list[str] = []
+    for entry in models:
+        model_id = str(entry.get("model_id", "")).strip()
+        if not model_id:
+            continue
+        raw_chain = entry.get("fallback_chain", [])
+        if not isinstance(raw_chain, list):
+            errors.append(f"{model_id}: fallback_chain must be a list")
+            continue
+        cleaned_targets: list[str] = []
+        for target in raw_chain:
+            target_id = str(target).strip()
+            if target_id not in known_ids:
+                errors.append(f"{model_id}: unknown fallback_chain target {target_id!r}")
+            else:
+                cleaned_targets.append(target_id)
+        graph[model_id] = cleaned_targets
+    return graph, errors
+
+
+def find_fallback_chain_issues(models: Sequence[Mapping[str, Any]]) -> list[str]:
+    """Verify every model ``fallback_chain`` references known slots and stays acyclic."""
+    graph, errors = _build_fallback_graph(models)
+    visited: set[str] = set()
+    for node in sorted(graph):
+        if node in visited:
+            continue
+        cycle_err = _dfs_cycle_error(node, graph, set(), visited)
+        if cycle_err is not None and cycle_err not in errors:
+            errors.append(cycle_err)
+    return errors
+
+
+def _check_model_secret_ref(
+    model_id: str,
+    model: Mapping[str, Any],
+    *,
+    is_active: bool,
+    privacy_tier: str,
+    secret_adapters_by_id: Mapping[str, Mapping[str, Any]],
+) -> list[str]:
+    """Verify ``secret_ref`` format, catalog membership, and active-slot readiness."""
+    secret_ref = model.get("secret_ref")
+    if secret_ref is None:
+        if is_active and privacy_tier != "local_only":
+            return [f"{model_id}: active non-local slot requires a secret:// reference"]
+        return []
+
+    adapter_id, ref_error = validate_secret_ref(secret_ref)
+    if ref_error is not None or adapter_id is None:
+        return [f"{model_id}: {ref_error}"]
+
+    adapter_entry = secret_adapters_by_id.get(adapter_id)
+    if adapter_entry is None:
+        return [f"{model_id}: secret_ref adapter {adapter_id!r} absent from catalogs/secrets.json"]
+    if is_active and adapter_entry.get("status") != "active":
+        return [f"{model_id}: active slot references non-active secret adapter {adapter_id!r}"]
+    return []
+
+
+def _check_model_window_and_endpoint(
+    model_id: str,
+    model: Mapping[str, Any],
+    *,
+    is_active: bool,
+    adapter_type: str,
+) -> list[str]:
+    """Verify token-window bounds and local endpoint readiness for one model entry."""
+    errors: list[str] = []
+    ctx_window = model.get("context_window")
+    max_in = model.get("max_input_tokens")
+    max_out = model.get("max_output_tokens")
+    if (
+        isinstance(ctx_window, int)
+        and isinstance(max_in, int)
+        and isinstance(max_out, int)
+        and max_in + max_out > ctx_window
+    ):
+        errors.append(
+            f"{model_id}: max_input_tokens ({max_in}) + max_output_tokens ({max_out}) "
+            f"exceeds context_window ({ctx_window})"
+        )
+    endpoint = model.get("endpoint_url")
+    if (
+        is_active
+        and adapter_type in LOCAL_ENDPOINT_REQUIRED_ADAPTERS
+        and (not isinstance(endpoint, str) or not endpoint.strip())
+    ):
+        errors.append(f"{model_id}: active {adapter_type} slot requires endpoint_url")
+    return errors
+
+
+def _check_model_harness_privacy(
+    model_id: str,
+    model: Mapping[str, Any],
+    *,
+    privacy_tier: str,
+    harness_privacy_by_type: Mapping[str, set[str]] | None,
+) -> list[str]:
+    """Verify active slots align with at least one harness profile privacy tier."""
+    if not harness_privacy_by_type:
+        return []
+    allowed_types = model.get("allowed_harness_types")
+    if not isinstance(allowed_types, list) or not allowed_types:
+        return []
+    permitted = any(
+        privacy_tier in harness_privacy_by_type.get(str(ht).strip(), set()) for ht in allowed_types
+    )
+    if not permitted:
+        return [
+            f"{model_id}: privacy_tier {privacy_tier!r} incompatible with "
+            f"allowed_harness_types {allowed_types}"
+        ]
+    return []
+
+
+def check_model_slot_readiness(
+    model: Mapping[str, Any],
+    *,
+    secret_adapters_by_id: Mapping[str, Mapping[str, Any]],
+    harness_privacy_by_type: Mapping[str, set[str]] | None = None,
+    require_active_readiness: bool = False,
+) -> list[str]:
+    """Validate adapter type, privacy tier, token bounds, and ``secret://`` readiness."""
+    model_id = str(model.get("model_id", "")).strip() or "<missing_model_id>"
+    is_active = require_active_readiness or model.get("status") == "active"
+    adapter_type = str(model.get("adapter_type", "")).strip()
+    privacy_tier = str(model.get("privacy_tier", "")).strip()
+
+    errors: list[str] = []
+    if adapter_type not in VALID_MODEL_ADAPTER_TYPES:
+        errors.append(f"{model_id}: unsupported adapter_type {adapter_type!r}")
+    if privacy_tier not in VALID_PRIVACY_TIERS:
+        errors.append(f"{model_id}: unsupported privacy_tier {privacy_tier!r}")
+    errors.extend(
+        _check_model_window_and_endpoint(
+            model_id,
+            model,
+            is_active=is_active,
+            adapter_type=adapter_type,
+        )
+    )
+    errors.extend(
+        _check_model_secret_ref(
+            model_id,
+            model,
+            is_active=is_active,
+            privacy_tier=privacy_tier,
+            secret_adapters_by_id=secret_adapters_by_id,
+        )
+    )
+    if is_active and privacy_tier in VALID_PRIVACY_TIERS:
+        errors.extend(
+            _check_model_harness_privacy(
+                model_id,
+                model,
+                privacy_tier=privacy_tier,
+                harness_privacy_by_type=harness_privacy_by_type,
+            )
+        )
+    return errors
+
+
+def _check_redaction_catalog_readiness(
+    telemetry_data: Mapping[str, Any],
+    input_formats_data: Mapping[str, Any],
+) -> list[str]:
+    """Confirm active telemetry and input-format catalogs enable secret and PII redaction."""
+    errors: list[str] = []
+    for entry in telemetry_data.get("telemetry", []):
+        if (
+            isinstance(entry, Mapping)
+            and entry.get("status") == "active"
+            and entry.get("redact_pii") is not True
+        ):
+            tid = entry.get("telemetry_id", "unknown")
+            errors.append(f"telemetry {tid!r}: active telemetry entry requires redact_pii=true")
+    for entry in input_formats_data.get("input_formats", []):
+        if (
+            isinstance(entry, Mapping)
+            and entry.get("status") == "active"
+            and entry.get("redact_secrets") is not True
+        ):
+            fid = entry.get("format_id", "unknown")
+            errors.append(
+                f"input_format {fid!r}: active projection profile requires redact_secrets"
+            )
+    return errors
+
+
+def _index_harness_privacy_tiers(harnesses_data: Mapping[str, Any]) -> dict[str, set[str]]:
+    """Map each harness_type to the union of its allowed_privacy_tiers."""
+    by_type: dict[str, set[str]] = {}
+    for entry in harnesses_data.get("harnesses", []):
+        if not isinstance(entry, Mapping):
+            continue
+        htype = str(entry.get("harness_type", "")).strip()
+        tiers = entry.get("allowed_privacy_tiers", [])
+        if htype and isinstance(tiers, list):
+            by_type.setdefault(htype, set()).update(
+                str(tier).strip() for tier in tiers if isinstance(tier, str)
+            )
+    return by_type
+
+
+def model_activation_check(  # noqa: PLR0913
+    base_dir: Path = Path("."),
+    *,
+    models_path: Path | None = None,
+    secrets_path: Path | None = None,
+    telemetry_path: Path | None = None,
+    input_formats_path: Path | None = None,
+    harnesses_path: Path | None = None,
+) -> list[str]:
+    """Verify model adapter readiness, acyclic fallbacks, secrets, and redaction compliance.
+
+    Allows empty or all-planned model catalogs while enforcing readiness invariants
+    for both planned and active model entries.
+    """
+    catalogs = {
+        "models": models_path or (base_dir / "catalogs" / "models.json"),
+        "secrets": secrets_path or (base_dir / "catalogs" / "secrets.json"),
+        "telemetry": telemetry_path or (base_dir / "catalogs" / "telemetry.json"),
+        "input_formats": input_formats_path or (base_dir / "catalogs" / "input_formats.json"),
+        "harnesses": harnesses_path or (base_dir / "catalogs" / "harnesses.json"),
+    }
+    loaded: dict[str, dict[str, Any]] = {}
+    errors: list[str] = []
+    for name, path in catalogs.items():
+        data, err = _read_catalog_json(path)
+        if err is not None or data is None:
+            errors.append(err or f"unable to read {name} catalog")
+        else:
+            loaded[name] = data
+    if errors:
+        return errors
+
+    models = loaded["models"].get("models")
+    if not isinstance(models, list):
+        return [f"{catalogs['models']}: missing or invalid 'models' array"]
+    raw_adapters = loaded["secrets"].get("adapters", [])
+    secret_adapters = {
+        str(item["id"]).strip(): item
+        for item in raw_adapters
+        if isinstance(item, Mapping) and isinstance(item.get("id"), str) and item["id"].strip()
+    }
+    harness_privacy = _index_harness_privacy_tiers(loaded["harnesses"])
+
+    errors.extend(find_fallback_chain_issues(models))
+    for entry in models:
+        if isinstance(entry, Mapping):
+            errors.extend(
+                check_model_slot_readiness(
+                    entry,
+                    secret_adapters_by_id=secret_adapters,
+                    harness_privacy_by_type=harness_privacy,
+                )
+            )
+    errors.extend(_check_redaction_catalog_readiness(loaded["telemetry"], loaded["input_formats"]))
+    return errors

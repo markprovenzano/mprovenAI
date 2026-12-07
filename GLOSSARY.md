@@ -62,10 +62,22 @@ A harness variant that end users interact with. It operates strictly *in* the sy
 Per-user settings (preferred models, tools, password stores, coordination layers, weights, budgets, output format preferences, etc.) that are completely isolated. The system ships with core defaults only; each end user supplies or selects their own.
 
 **Core skill**:
-A skill that every harness and agent inherits by default. Current list: Positive framing, Scope to projected slice, One primary output, Glossary compliance, Source-of-truth alignment, Surface disagreement, Compact handoff. Core skills live under `skills/core/` so they are always available.
+A narrow, universal execution skill defined inline in `catalogs/skills.json` (`is_core: true`) that every microstep inherits by default: `compact-handoff`, `one-primary-output`, `positive-framing`, and `scope-to-projected-slice`. Broader governance and review skills (`glossary-compliance`, `source-of-truth-alignment`, `surface-disagreement`) activate selectively via `steps` and `applies_to_harnesses` so lean microstep runs stay focused.
 
 **Skill**:
-A versioned, isolated contract (usually markdown) that tells an **Agent** how to perform one kind of step, plus its exit conditions. Core skills are inherited by all. Subagent-specific skills live in `skills/` and are registered in `catalogs/skills.json`; a harness loads only the additional skills relevant to its current role.
+A versioned, isolated contract stored directly in `catalogs/skills.json` (or optionally backed by a markdown file under `skills/` referenced via `file_path`) that tells an **Agent** how to perform one kind of step, plus its exit conditions. Narrow **Core skills** apply universally while step and governance skills load selectively by `steps` and `applies_to_harnesses`.
+
+**Adapter boundary**:
+The strict architectural boundary isolating external model, secret-store, and telemetry protocols under `adapters/` (`adapters/contracts.py`) outside `src/mprovenAI/`. Core runtime modules keep zero imports from `adapters/` (enforced by the **Module boundary check**), while callers compose concrete adapters at the edge into dependency-inverted `StepHandler` and `TelemetryCallback` callables.
+
+**Secret reference**:
+An opaque logical URI (`secret://<adapter_id>/<scope>/<key_name>`) recorded in catalogs and passed across the **Adapter boundary** so `src/mprovenAI/`, the **Ledger**, projected prompts, roadblocks, and telemetry stay free of raw credentials while `SecretResolver` resolves credentials strictly at the outbound adapter edge behind a redacting `SecretValue` wrapper.
+
+**Runtime secret redaction gate**:
+An active blocking **Deterministic gate** (`runtime_secret_redaction_gate` in `catalogs/gates.json`, `src/mprovenAI/harness/runtime_policy.py`, and `run_gates.py`) verifying that projected prompts (`pre_call_gates`), candidate step decisions and **Ledger** snapshots (`post_call_gates`), roadblocks, and exported **RL trajectory record** payloads (`emit_telemetry`) stay free of unredacted secret patterns and PII patterns.
+
+**Model activation gate**:
+An active blocking **Deterministic gate** (`model_activation_gate` in `catalogs/gates.json`, `src/mprovenAI/harness/code_checks.py`, and `run_gates.py`) validating `catalogs/models.json` cross-referenced with `catalogs/secrets.json`, `catalogs/telemetry.json`, `catalogs/input_formats.json`, and `catalogs/harnesses.json` for adapter readiness, token-window bounds, acyclic `fallback_chain` graphs, valid `secret://` **Secret reference** entries, `privacy_tier` alignment, and active redaction compliance while permitting planned or empty model catalogs.
 
 **Handoff**:
 A compact, self-contained document or structured card that an agent produces so a fresh agent can continue the work without conversation history. Every agent produces a handoff as part of its exit conditions. Specific handoff procedures (format, required fields, next skills) live in catalogs and are selected according to the current inputs, outputs, and harness.
@@ -119,7 +131,16 @@ The three-part condition that identifies a decision requiring an **ADR**: hard-t
 The requirement that a human approve a proposed **ADR** ahead of acceptance. A harness or agent may draft the candidate text; acceptance requires explicit human approval.
 
 **ADR presence check**:
-An active deterministic check (`adr_presence_check` in `src/mprovenAI/harness/code_checks.py` and `run_gates.py`) verifying ADR markdown files under `docs/adr/` carry valid naming, status metadata, and required sections, and flagging ADR-triggering changes that omit an `adr_ref`.
+An active deterministic check (`adr_presence_check` in `src/mprovenAI/harness/code_checks.py` and `run_gates.py`) verifying ADR markdown files under `docs/adr/` carry valid naming, status metadata, and required sections, confirming synchronization and deferred revisit metadata against `catalogs/adrs.json`, and flagging ADR-triggering changes that omit an `adr_ref`.
+
+**ADRs catalog**:
+The strict Draft 2020-12 schema-validated catalog (`catalogs/adrs.json`, validated by `catalogs/schemas/adrs.json`) indexing every **ADR** under `docs/adr/` alongside its `document_status`, `review_disposition`, `deferral_rationale`, `revisit_owner_role`, and machine-evaluable **Revisit trigger** conditions.
+
+**Deferred ADR**:
+A candidate **ADR** recorded with `document_status: "proposed"` on disk and `review_disposition: "deferred"` in `catalogs/adrs.json`, paired with an affirmative `deferral_rationale` and explicit **Revisit trigger** rules so empirical runs (such as live local model testing) can inform final human acceptance under the **ADR human gate**.
+
+**Revisit trigger**:
+A structured, machine-evaluable condition (`slice_status`, `metric_threshold`, `event`, or `manual_review`) declared on an entry in `catalogs/adrs.json` and evaluated dynamically by `evaluate_adr_revisit_triggers` to surface when a **Deferred ADR** is ready for human review.
 
 **Lockfile check**:
 An active deterministic verification step (`lockfile_check`) confirming `pyproject.toml` packaging metadata is valid and all core Python imports match stdlib or declared dependencies.
@@ -200,7 +221,7 @@ The structured catalog of observability and RL trajectory export pipelines (`loc
 The structured catalog of stateless execution and review roles (`microstep_executor`, `adversarial_reviewer`, `gate_ratchet_auditor`, `crawling_auditor`) stored in `catalogs/roles.json` and validated by `catalogs/schemas/roles.json`.
 
 **Skills catalog**:
-The structured catalog of living **Core skills** and step **Skills** stored in `catalogs/skills.json` and validated by `catalogs/schemas/skills.json`, consulted dynamically by `src/mprovenAI/harness/skills.py`.
+The single-source-of-truth catalog (`catalogs/skills.json`, validated by `catalogs/schemas/skills.json`) defining inline narrow **Core skills**, harness/step-scoped governance **Skills**, and optional file-backed step contracts under `skills/`, consulted dynamically by `src/mprovenAI/harness/skills.py`.
 
 **Failure catalog**:
 A growing list of known failure conditions stored as structured data in `catalogs/failures.json` and validated by `catalogs/schemas/failures.json` so **Deterministic gates** evaluate active rules, recovery actions, and RL penalties dynamically.
