@@ -12,8 +12,8 @@
       "verification_profile_id": "catalog_targeted",
       "summary": "Register a private local Ollama model slot running on your own machine with zero external API keys and safe routine-task defaults.",
       "plain_english_steps": [
-        "Start Ollama on your computer and confirm the model name you installed locally.",
-        "Pick a short unique slot name (model_id) and supply your local Ollama URL and model name.",
+        "Check whether Ollama is installed and currently running on your machine (for example via ollama list or an opt-in reachability probe); if Ollama is absent or offline, pick an alternate local server or the cloud_routed_model preset instead.",
+        "Pick a short unique slot name (model_id) and supply your local Ollama URL and installed model tag.",
         "Run the guided onboarding validation check to verify schema and safety rules ahead of saving."
       ],
       "required_user_inputs": [
@@ -108,7 +108,7 @@
           "deployment_mode": "local_endpoint",
           "requires_api_key": false,
           "endpoint_template": "http://localhost:11434/v1",
-          "local_runtime_hint": "Start Ollama locally and confirm the selected model tag is pulled."
+          "local_runtime_hint": "Check whether Ollama is installed and running locally (ollama serve) and confirm the selected model tag is pulled, or switch to an alternate local or cloud fallback slot."
         },
         "schema_maturity": "provisional",
         "status": "planned",
@@ -248,7 +248,7 @@
       "verification_profile_id": "catalog_targeted",
       "summary": "Configure a cloud or coordination-layer model slot linked strictly via an opaque secret:// reference while keeping raw API keys outside Git.",
       "plain_english_steps": [
-        "Store your provider API key inside your chosen external secret store (OS keychain, Bitwarden, OpenBao, Infisical, or ephemeral shell environment).",
+        "Store your provider API key inside your chosen external secret store (Bitwarden preferred for durable vault security, OS keychain or ephemeral local_env for fast Point A to Point B testing, or OpenBao/Infisical for teams).",
         "Provide only the logical secret store name, scope, and key label (rather than the raw API key itself).",
         "Run guided onboarding validation to verify schema, secret reference hygiene, and fallback chain safety."
       ],
@@ -274,12 +274,12 @@
         {
           "field_name": "secret_adapter_id",
           "label": "External Secret Store Backend",
-          "prompt_hint": "Cataloged backend from catalogs/secrets.json (os_keyring, local_env, bitwarden, openbao, or infisical).",
+          "prompt_hint": "Cataloged backend from catalogs/secrets.json (bitwarden preferred; os_keyring or local_env fast paths; openbao or infisical for enterprise).",
           "value_type": "string",
-          "example": "local_env",
+          "example": "bitwarden",
           "required": true,
           "sensitive": false,
-          "default_value": "local_env"
+          "default_value": "bitwarden"
         },
         {
           "field_name": "secret_scope",
@@ -370,7 +370,7 @@
         "description": ""
       },
       "secret_setup_defaults": {
-        "default_adapter_id": "local_env",
+        "default_adapter_id": "bitwarden",
         "default_scope": "workspace",
         "target_environments": ["local"]
       },
@@ -594,7 +594,7 @@
       "verification_profile_id": "catalog_targeted",
       "summary": "Build and verify a canonical secret://<adapter_id>/<scope>/<key_name> reference backed by catalogs/secrets.json while keeping raw credentials strictly outside Git.",
       "plain_english_steps": [
-        "Choose a secret store backend listed in catalogs/secrets.json (such as os_keyring, bitwarden, openbao, infisical, or local_env).",
+        "Choose a secret store backend listed in catalogs/secrets.json (bitwarden preferred for durable vault storage; os_keyring or local_env for fast Point A to Point B testing; openbao or infisical for organizations).",
         "Enter only a logical scope and key name to generate your opaque secret:// URI.",
         "Save the actual API key in your chosen external secret store and run redacted verification."
       ],
@@ -602,12 +602,12 @@
         {
           "field_name": "secret_adapter_id",
           "label": "External Secret Store Backend",
-          "prompt_hint": "Backend ID from catalogs/secrets.json (os_keyring, local_env, bitwarden, openbao, or infisical).",
+          "prompt_hint": "Backend ID from catalogs/secrets.json (bitwarden preferred; os_keyring or local_env fast paths; openbao or infisical).",
           "value_type": "string",
-          "example": "local_env",
+          "example": "bitwarden",
           "required": true,
           "sensitive": false,
-          "default_value": "local_env"
+          "default_value": "bitwarden"
         },
         {
           "field_name": "secret_scope",
@@ -631,13 +631,13 @@
       ],
       "payload_template": {
         "secret_ref": null,
-        "adapter_id": "local_env",
+        "adapter_id": "bitwarden",
         "target_environments": ["local"],
         "external_store_confirmed": true,
         "redaction_verified": true
       },
       "secret_setup_defaults": {
-        "default_adapter_id": "local_env",
+        "default_adapter_id": "bitwarden",
         "default_scope": "workspace",
         "target_environments": ["local"]
       },

@@ -198,6 +198,10 @@ class SecretResolverRegistry:
         """Return sorted cataloged secret-store adapter identifiers currently registered."""
         return tuple(sorted(self._resolvers))
 
+    def get_resolver(self, adapter_id: str) -> SecretResolver | None:
+        """Return the registered ``SecretResolver`` for ``adapter_id`` or None when absent."""
+        return self._resolvers.get(adapter_id.strip())
+
     def supports_environment(self, environment: str) -> bool:
         """Return True when at least one registered resolver supports ``environment``."""
         return any(
@@ -1242,6 +1246,28 @@ def _check_resolver_for_secret_ref(
     return None
 
 
+def _lookup_hint_for_resolver(
+    parsed: ParsedSecretRef,
+    secret_resolver: SecretResolver,
+) -> str | None:
+    """Return a redacted non-secret lookup hint for ``parsed`` from a resolver or registry."""
+    get_fn = getattr(secret_resolver, "get_resolver", None)
+    target = get_fn(parsed.adapter_id) if callable(get_fn) else secret_resolver
+    if target is None:
+        return None
+    env_fn = getattr(target, "expected_env_var", None)
+    if callable(env_fn):
+        return f"export {env_fn(parsed.raw_ref)} outside Git"
+    item_fn = getattr(target, "expected_item_name", None)
+    if callable(item_fn):
+        return f"store Bitwarden item {item_fn(parsed.raw_ref)!r} and unlock bw"
+    kr_fn = getattr(target, "expected_service_and_account", None)
+    if callable(kr_fn):
+        service, account = kr_fn(parsed.raw_ref)
+        return f"save OS keyring entry ({service!r}, {account!r}) outside Git"
+    return None
+
+
 def _probe_secret_resolution(
     parsed: ParsedSecretRef,
     secret_resolver: SecretResolver,
@@ -1251,9 +1277,9 @@ def _probe_secret_resolution(
     try:
         resolved_val = secret_resolver.resolve(parsed.raw_ref, environment=environment)
     except (KeyError, PermissionError, ValueError, OSError) as exc:
-        env_hint_fn = getattr(secret_resolver, "expected_env_var", None)
-        if callable(env_hint_fn):
-            return False, f"credential absent: export {env_hint_fn(parsed.raw_ref)} outside Git"
+        hint = _lookup_hint_for_resolver(parsed, secret_resolver)
+        if hint is not None:
+            return False, f"credential absent or locked ({type(exc).__name__}): {hint}"
         return False, f"secret resolution incomplete ({type(exc).__name__}): {parsed.raw_ref}"
     return isinstance(resolved_val, SecretValue), None
 

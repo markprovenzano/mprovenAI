@@ -175,7 +175,7 @@
           "schema_path": "catalogs/schemas/secrets.json",
           "collection_key": "adapters",
           "option_id_field": "id",
-          "default_option_id": "os_keyring",
+          "default_option_id": "bitwarden",
           "option_resolution_mode": "catalog_eligible",
           "allowed_statuses": [
             "active",
