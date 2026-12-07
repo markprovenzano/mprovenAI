@@ -429,7 +429,7 @@ def _apply_optional_overrides(
     payload: dict[str, Any],
     user_inputs: Mapping[str, Any],
 ) -> None:
-    """Merge safe optional non-secret overrides (such as mcp_server or required_tools)."""
+    """Merge safe optional non-secret overrides (such as capability labels or headers)."""
     for optional_key in (
         "mcp_server",
         "applies_to_harnesses",
@@ -437,8 +437,15 @@ def _apply_optional_overrides(
         "delegation_tier",
         "fallback_chain",
         "upstream_model",
+        "capabilities",
+        "capability_labels",
+        "user_agent",
+        "default_headers",
     ):
-        if optional_key in user_inputs and optional_key in payload:
+        if optional_key in user_inputs and (
+            optional_key in payload
+            or optional_key in {"capability_labels", "user_agent", "default_headers"}
+        ):
             payload[optional_key] = copy.deepcopy(user_inputs[optional_key])
 
 

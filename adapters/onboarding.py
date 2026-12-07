@@ -45,6 +45,142 @@ def _normalize_model_entries(
     return [entry for entry in raw if isinstance(entry, Mapping) and entry.get("model_id")]
 
 
+def _slot_default_upstream_model(entry: Mapping[str, Any]) -> str | None:
+    """Resolve the default upstream model identifier declared on a slot or onboarding profile."""
+    direct = entry.get("upstream_model")
+    if isinstance(direct, str) and direct.strip():
+        return direct.strip()
+    profile = entry.get("onboarding_profile")
+    if isinstance(profile, Mapping):
+        hint = profile.get("default_upstream_model")
+        if isinstance(hint, str) and hint.strip():
+            return hint.strip()
+    return None
+
+
+def _matches_slot_capability_filters(  # noqa: PLR0913
+    entry: Mapping[str, Any],
+    *,
+    workflow_role: str | None,
+    runtime_class: str | None,
+    provider_family: str | None,
+    capability: str | None,
+    delegation_tier: str | None,
+) -> bool:
+    """Return True when ``entry`` satisfies all non-None declarative capability filters."""
+    labels = entry.get("capability_labels")
+    label_map = labels if isinstance(labels, Mapping) else {}
+    if workflow_role is not None:
+        roles = label_map.get("workflow_roles", [])
+        if not isinstance(roles, list) or workflow_role not in roles:
+            return False
+    if runtime_class is not None and label_map.get("runtime_class") != runtime_class:
+        return False
+    if provider_family is not None and label_map.get("provider_family") != provider_family:
+        return False
+    if capability is not None:
+        caps = entry.get("capabilities", [])
+        if not isinstance(caps, list) or capability not in caps:
+            return False
+    return delegation_tier is None or entry.get("delegation_tier") == delegation_tier
+
+
+def list_model_slots_by_capability(  # noqa: PLR0913
+    models_catalog: Sequence[Mapping[str, Any]] | Mapping[str, Any],
+    *,
+    workflow_role: str | None = None,
+    runtime_class: str | None = None,
+    provider_family: str | None = None,
+    capability: str | None = None,
+    delegation_tier: str | None = None,
+) -> list[dict[str, Any]]:
+    """Filter and summarize catalog model slots by declarative ``capability_labels`` and tags."""
+    matches: list[dict[str, Any]] = []
+    for entry in _normalize_model_entries(models_catalog):
+        if not _matches_slot_capability_filters(
+            entry,
+            workflow_role=workflow_role,
+            runtime_class=runtime_class,
+            provider_family=provider_family,
+            capability=capability,
+            delegation_tier=delegation_tier,
+        ):
+            continue
+        labels = entry.get("capability_labels")
+        matches.append(
+            {
+                "model_id": str(entry["model_id"]),
+                "provider": str(entry.get("provider", "")),
+                "adapter_type": str(entry.get("adapter_type", "")),
+                "endpoint_url": entry.get("endpoint_url"),
+                "default_upstream_model": _slot_default_upstream_model(entry),
+                "secret_ref": entry.get("secret_ref"),
+                "delegation_tier": entry.get("delegation_tier"),
+                "capabilities": list(entry.get("capabilities", [])),
+                "capability_labels": dict(labels) if isinstance(labels, Mapping) else {},
+                "status": str(entry.get("status", "planned")),
+                "description": str(entry.get("description", "")),
+            }
+        )
+    return matches
+
+
+def _merge_slot_headers(
+    target: Mapping[str, Any],
+    extra_headers: Mapping[str, str] | None,
+) -> dict[str, str] | None:
+    """Merge optional caller headers onto a slot's declared ``default_headers``."""
+    if not isinstance(extra_headers, Mapping) or not extra_headers:
+        return None
+    raw_defaults = target.get("default_headers")
+    merged = dict(raw_defaults) if isinstance(raw_defaults, Mapping) else {}
+    for key, value in extra_headers.items():
+        merged[str(key).strip()] = str(value).strip()
+    return merged
+
+
+def resolve_model_slot_profile(  # noqa: PLR0913
+    models_catalog: Sequence[Mapping[str, Any]] | Mapping[str, Any],
+    model_id: str,
+    *,
+    endpoint_url_override: str | None = None,
+    upstream_model_override: str | None = None,
+    secret_ref_override: str | None = None,
+    extra_headers: Mapping[str, str] | None = None,
+    user_agent: str | None = None,
+) -> dict[str, Any]:
+    """Return an effective copy of one catalog slot applying clean defaults and overrides."""
+    cleaned_id = model_id.strip()
+    target = next(
+        (
+            entry
+            for entry in _normalize_model_entries(models_catalog)
+            if str(entry.get("model_id", "")).strip() == cleaned_id
+        ),
+        None,
+    )
+    if target is None:
+        raise KeyError(f"model slot {cleaned_id!r} absent from models catalog")
+    effective = dict(target)
+    if isinstance(endpoint_url_override, str) and endpoint_url_override.strip():
+        effective["endpoint_url"] = endpoint_url_override.strip()
+    effective_upstream = (
+        upstream_model_override.strip()
+        if isinstance(upstream_model_override, str) and upstream_model_override.strip()
+        else _slot_default_upstream_model(target)
+    )
+    if effective_upstream is not None:
+        effective["upstream_model"] = effective_upstream
+    if isinstance(secret_ref_override, str) and secret_ref_override.strip():
+        effective["secret_ref"] = secret_ref_override.strip()
+    merged_headers = _merge_slot_headers(target, extra_headers)
+    if merged_headers is not None:
+        effective["default_headers"] = merged_headers
+    if isinstance(user_agent, str) and user_agent.strip():
+        effective["user_agent"] = user_agent.strip()
+    return effective
+
+
 def _partition_slots_by_runtime(
     models_catalog: Sequence[Mapping[str, Any]] | Mapping[str, Any],
 ) -> tuple[list[Mapping[str, Any]], list[Mapping[str, Any]], list[Mapping[str, Any]]]:
@@ -525,6 +661,8 @@ def verify_guided_model_onboarding(  # noqa: PLR0913
     probe_endpoint: bool = False,
     health_path: str | None = None,
     health_paths: Sequence[str] | None = None,
+    extra_headers: Mapping[str, str] | None = None,
+    user_agent: str | None = None,
     probe_transport: HttpProbeCallable | None = None,
 ) -> dict[str, Any]:
     """Verify edge transport, external secret, and optional endpoint reachability readiness."""
@@ -544,6 +682,8 @@ def verify_guided_model_onboarding(  # noqa: PLR0913
         probe_endpoint=probe_endpoint,
         health_path=health_path,
         health_paths=health_paths,
+        extra_headers=extra_headers,
+        user_agent=user_agent,
         probe_transport=probe_transport,
     )
 

@@ -48,10 +48,10 @@ class TestMilestone5RoadmapCatalog(unittest.TestCase):
         self.assertIn("prioritization_policy", roadmap)
         slices = roadmap["slices"]
         slice_ids = [entry["slice_id"] for entry in slices]
-        self.assertEqual(slice_ids, ["5.8.7", "5.9", "5.10"])
+        self.assertEqual(slice_ids, ["5.8.8", "5.9", "5.10"])
 
         by_id = {entry["slice_id"]: entry for entry in slices}
-        self.assertEqual(by_id["5.8.7"]["status"], "in_progress")
+        self.assertEqual(by_id["5.8.8"]["status"], "in_progress")
         self.assertEqual(by_id["5.9"]["status"], "planned")
         self.assertEqual(by_id["5.10"]["status"], "deferred")
 
@@ -70,8 +70,8 @@ class TestMilestone5RoadmapCatalog(unittest.TestCase):
         self.assertIs(by_id["5.10"]["adr_required"], True)
         self.assertEqual(by_id["5.10"]["priority_signals"]["priority_tier"], "deferred")
 
-    def test_completed_roadmap_archive_records_slices_5_1_through_5_8_6_and_gates(self) -> None:
-        """Completed archive records Slices 5.1-5.8.6 with PR provenance and valid model slots."""
+    def test_completed_roadmap_archive_records_slices_5_1_through_5_8_7_and_gates(self) -> None:
+        """Completed archive records Slices 5.1-5.8.7 with PR provenance and valid model slots."""
         completed = json.loads(ROADMAP_COMPLETED_CATALOG_PATH.read_text(encoding="utf-8"))
         entries = completed["completed_slices"]
         slice_ids = [entry["slice_id"] for entry in entries]
@@ -92,6 +92,7 @@ class TestMilestone5RoadmapCatalog(unittest.TestCase):
                 "5.8.4",
                 "5.8.5",
                 "5.8.6",
+                "5.8.7",
             ],
         )
 
@@ -111,6 +112,7 @@ class TestMilestone5RoadmapCatalog(unittest.TestCase):
             "5.8.4": "#68",
             "5.8.5": "#69",
             "5.8.6": "#70",
+            "5.8.7": "#71",
         }
         for sid, pr_ref in expected_prs.items():
             self.assertEqual(by_id[sid]["status"], "completed")
@@ -147,6 +149,10 @@ class TestMilestone5RoadmapCatalog(unittest.TestCase):
         self.assertEqual(
             by_id["5.8.6"]["merged_commit"],
             "87a304bf102214224fde21c5536c2fd4188bd8a5",
+        )
+        self.assertEqual(
+            by_id["5.8.7"]["merged_commit"],
+            "c352b323522ed42f85a9558a0a4bdc871d5f6ed1",
         )
         for pre_live_id in ("5.1", "5.2", "5.3", "5.4", "5.5"):
             self.assertIs(by_id[pre_live_id]["live_models_active"], False)

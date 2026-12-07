@@ -17,35 +17,36 @@
   },
   "slices": [
     {
-      "slice_id": "5.8.7",
+      "slice_id": "5.8.8",
       "milestone": 5,
-      "title": "Local and Cloud Live Execution Readiness, Secret Redaction, and Candidate Drafting",
+      "title": "Groq/Cloudflare Transport Headers, Capability Labeling, Provider Defaults, and Model-Check Utility",
       "status": "in_progress",
-      "branch_name": "feat/milestone5-local-and-cloud-live-execution",
+      "branch_name": "feat/milestone5-8-8-groq-transport-and-onboarding",
       "pr_ref": null,
-      "objective": "Verify end-to-end cloud OpenAI-compatible and local Ollama model slot readiness, multi-backend secret:// resolution with NVIDIA NIM and Groq key redaction, local-vs-cloud routing fallback with actionable guidance, and safe planned candidate entry drafting without mutating active catalogs.",
+      "objective": "Support configurable HTTP headers and explicit non-urllib User-Agent defaults across transport and reachability probes (preventing Cloudflare Error 1010 blocks on endpoints such as Groq), introduce declarative capability_labels and cleaner provider-default slots across Ollama, NVIDIA NIM, and Groq, and provide a read-only inspectable model-check CLI/helper for monitoring drafter vs. mismatch-checker runs.",
       "deliverables": [
-        "Archived Slice 5.8.6 (#70, 87a304bf102214224fde21c5536c2fd4188bd8a5) in catalogs/roadmap_completed.json with updated roadmap_archiving_gate provenance.",
-        "Catalog model slots and router rules in catalogs/models.json and catalogs/routers.json adding local_gpu_reasoning and cloud_openai_compatible_direct for bidirectional local-vs-cloud routing and fallback.",
-        "Edge secret_ref_override support across adapters/contracts.py, adapters/transport.py, and adapters/onboarding.py plus NVIDIA NIM and Groq secret pattern ratchets in code_checks.py and transport redaction.",
-        "Non-mutating planned candidate batch drafting helper (draft_planned_candidate_batch) in src/mprovenAI/harness/onboarding.py plus unit and opt-in/mocked live-adapter tests."
+        "Archived Slice 5.8.7 (#71, c352b323522ed42f85a9558a0a4bdc871d5f6ed1) in catalogs/roadmap_completed.json with updated roadmap_archiving_gate provenance.",
+        "Configurable user_agent and default_headers fields in catalogs/schemas/models.json, catalogs/models.json, catalogs/onboarding_presets.json, adapters/contracts.py, and adapters/transport.py (including DEFAULT_USER_AGENT, merge_http_headers, and clear HTTP 403 WAF/User-Agent guidance with zero secret leakage).",
+        "Declarative capability_labels and cleaner slot/provider defaults (including cloud_nvidia_nim_default, cloud_groq_fast, and local Ollama default_upstream_model hints) plus list_model_slots_by_capability and resolve_model_slot_profile in adapters/onboarding.py.",
+        "Read-only inspectable model-check CLI and helper (adapters/model_check.py: run_model_check and run_drafter_and_checker) printing or saving redacted structured reports outside catalogs/ with zero catalog mutation, backed by dedicated unit tests."
       ],
-      "dependencies": ["5.8.6"],
+      "dependencies": ["5.8.7"],
       "exit_criteria": [
-        "Cloud OpenAI-compatible slots and local Ollama slots validate, probe, route, and fail over bidirectionally across Bitwarden, OS keyring, and local_env with zero raw secrets in Git, catalogs, logs, or telemetry.",
-        "Planned candidate entry drafting validates local model, cloud model, scoped skill, and tool batches cleanly without mutating active catalogs.",
-        "All local .venv pre-commit hooks, deterministic gates, module_boundary_check, projection purity, and >= 80% coverage checks pass."
+        "HTTP GET probes and OpenAI-compatible POST calls send configurable headers and an explicit non-urllib User-Agent by default, surface clear redacted guidance on HTTP 403 Cloudflare Error 1010 blocks, and keep all raw secrets redacted.",
+        "Catalog capability_labels and provider-default slots enable switching across local Ollama, NVIDIA NIM, and Groq with minimal override ceremony while keeping zero hardcoded choices in core Python.",
+        "The model-check utility runs drafter and mismatch-checker checks cleanly, blocks writes into catalogs/, preserves catalog immutability, and passes all local .venv pre-commit hooks, deterministic gates, and >= 80% coverage checks."
       ],
       "catalog_impacts": [
         "catalogs/models.json",
-        "catalogs/routers.json",
+        "catalogs/schemas/models.json",
+        "catalogs/onboarding_presets.json",
         "catalogs/gates.json",
         "catalogs/roadmap.json",
         "catalogs/roadmap_completed.json"
       ],
       "adaptation_hooks": [
-        "Swap local Ollama tags, cloud OpenAI-compatible endpoints, and external secret:// references purely via user configuration overrides and catalogs/models.json with zero core Python changes.",
-        "Stage future Notebook-derived planned catalog candidates through draft_planned_candidate_batch ahead of curated PR admission."
+        "Add or adjust provider headers, User-Agent strings, default_upstream_model hints, and capability_labels purely in catalogs/models.json with zero core Python changes.",
+        "Use adapters/model_check.py output reports across local Ollama, NVIDIA NIM, and Groq to calibrate eval_priors and drafter vs. mismatch-checker pairings."
       ],
       "adr_required": false,
       "live_models_active": true,
@@ -53,20 +54,20 @@
         "local_cpu_fast",
         "local_gpu_default",
         "local_gpu_reasoning",
-        "cloud_fast_routine_routed",
-        "cloud_openai_compatible_direct",
-        "cloud_reasoning_high_stakes"
+        "cloud_nvidia_nim_default",
+        "cloud_groq_fast",
+        "cloud_openai_compatible_direct"
       ],
       "priority_signals": {
-        "compounding_leverage": 0.9,
-        "unblocks_count": 0.85,
-        "risk_reduction": 0.92,
+        "compounding_leverage": 0.91,
+        "unblocks_count": 0.86,
+        "risk_reduction": 0.93,
         "readiness": 1.0,
         "effort_inverse": 0.9,
         "priority_tier": "immediate",
-        "rationale": "In-progress readiness slice uniting local Ollama tiers, direct OpenAI-compatible cloud slots, multi-backend secret:// overrides, and safe planned candidate drafting."
+        "rationale": "In-progress onboarding and transport slice resolving Cloudflare Error 1010 User-Agent blocks, labeling model capabilities cleanly across Ollama, NVIDIA NIM, and Groq, and providing a read-only drafter vs. mismatch-checker monitoring helper."
       },
-      "notes": "In progress on feat/milestone5-local-and-cloud-live-execution."
+      "notes": "In progress on feat/milestone5-8-8-groq-transport-and-onboarding."
     },
     {
       "slice_id": "5.9",
