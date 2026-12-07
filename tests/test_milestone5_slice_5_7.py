@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import tempfile
 import unittest
+from collections.abc import Mapping
 from pathlib import Path
 from typing import Any
 
@@ -90,7 +91,9 @@ class TestLoopTopologiesCatalogAndDynamicSelection(unittest.TestCase):
                 ],
             )
             self.assertEqual(load_state(ledger_six)["phase"], "INIT_COMPLETE")
-            self.assertEqual(res_six["telemetry_events"][-1]["loop_topology_id"], "deterministic_six_step")
+            self.assertEqual(
+                res_six["telemetry_events"][-1]["loop_topology_id"], "deterministic_six_step"
+            )
             self.assertEqual(validate_payload(res_six["telemetry_events"][-1], traj_schema), [])
 
         # 2. Explicit read_only_five_step_review runs review without writing the disk Ledger.
@@ -108,15 +111,18 @@ class TestLoopTopologiesCatalogAndDynamicSelection(unittest.TestCase):
 
         # 3. Goal-context override selects adversarial_eight_step and runs adversarial_review.
         challenges: list[dict[str, Any]] = []
+
+        def record_challenge(info: Mapping[str, Any]) -> dict[str, Any]:
+            challenges.append(dict(info))
+            return {"status": "passed", "challenge": "verified"}
+
         with tempfile.TemporaryDirectory() as tmp_dir:
             ledger_adv = Path(tmp_dir) / "adv.json"
             res_adv = run_step(
                 ledger_path=ledger_adv,
                 skill_names=(),
                 goal={"complexity": "standard", "loop_topology_id": "adversarial_eight_step"},
-                adversarial_reviewer=lambda info: (
-                    challenges.append(dict(info)) or {"status": "passed", "challenge": "verified"}
-                ),
+                adversarial_reviewer=record_challenge,
             )
             self.assertEqual(res_adv["status"], "committed")
             self.assertEqual(res_adv["loop_topology_id"], "adversarial_eight_step")
