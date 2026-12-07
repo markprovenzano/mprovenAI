@@ -232,9 +232,18 @@ class TestDynamicExecutionSequence(unittest.TestCase):
         ]
         for label, raw_stages in invalid_cases:
             with self.subTest(case=label):
-                seq, err = build_execution_sequence(_sample_profile(execution_stages=raw_stages))
+                seq, err = build_execution_sequence(
+                    _sample_profile(),
+                    loop_topology={"topology_id": "invalid_case", "execution_stages": raw_stages},
+                )
                 self.assertEqual(seq, ())
                 self.assertIsNotNone(err)
+
+        inline_seq, inline_err = build_execution_sequence(
+            _sample_profile(execution_stages=["load_state", "project_context"])
+        )
+        self.assertEqual(inline_seq, ())
+        self.assertIn("default_loop_topology_id", str(inline_err))
 
 
 class TestDivergentHarnessLoops(unittest.TestCase):
@@ -436,7 +445,7 @@ class TestThinCIWorkflowAndCatalogGuardrails(unittest.TestCase):
         self.assertEqual(guardrail.get("status"), "active")
 
     def test_ci_tools_and_harnesses_validate_strictly_against_schemas(self) -> None:
-        """Gitleaks, Codecov, and execution_stages pass strict Draft 2020-12 catalog schemas."""
+        """Gitleaks, Codecov, and default_loop_topology_id pass strict Draft 2020-12 schemas."""
         tools_data = json.loads(Path("catalogs/tools.json").read_text(encoding="utf-8"))
         gates_data = json.loads(Path("catalogs/gates.json").read_text(encoding="utf-8"))
         harnesses_data = json.loads(Path("catalogs/harnesses.json").read_text(encoding="utf-8"))

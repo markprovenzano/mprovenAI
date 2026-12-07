@@ -368,6 +368,12 @@ def resolve_loop_topology(
         )
 
     if isinstance(profile, Mapping):
+        if "execution_stages" in profile:
+            return (
+                None,
+                "harness profile defines retired inline execution_stages; "
+                "specify default_loop_topology_id referencing catalogs/loop_topologies.json",
+            )
         default_id = _non_blank_str(profile.get("default_loop_topology_id"))
         if default_id is not None:
             return (
@@ -375,8 +381,6 @@ def resolve_loop_topology(
                 if default_id in topologies
                 else (None, f"profile default_loop_topology_id missing from catalog: {default_id}")
             )
-        if "execution_stages" in profile:
-            return None, None
 
     first_active = next(
         (dict(entry) for entry in topologies.values() if entry.get("status") == "active"),

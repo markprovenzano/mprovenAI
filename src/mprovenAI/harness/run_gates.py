@@ -15,10 +15,18 @@ from collections.abc import Callable, Mapping, Sequence
 from pathlib import Path
 from typing import Any
 
+from mprovenAI.harness.catalog_hygiene import (
+    audit_catalog_hygiene,
+    validate_catalog_curation_action,
+    validate_catalog_entry_onboarding,
+    validate_catalog_onboarding_record,
+    validate_harness_topology_parity,
+)
 from mprovenAI.harness.code_checks import (
     adr_presence_check,
     complexity_cap_check,
     dev_preflight_check,
+    list_adr_selectable_options,
     load_adrs_catalog,
     lockfile_and_dependency_check,
     model_activation_check,
@@ -1260,7 +1268,7 @@ def _run_static_security_gate(
 
 
 def _verify_catalog_backed_adr_options(base_dir: Path) -> bool:
-    """Verify every catalog-backed ADR option set resolves its default option cleanly."""
+    """Verify every catalog-backed ADR option set resolves selectable and default options."""
     entries, load_errors = load_adrs_catalog(base_dir / "catalogs" / "adrs.json")
     if load_errors:
         return True
@@ -1273,9 +1281,13 @@ def _verify_catalog_backed_adr_options(base_dir: Path) -> bool:
             if not isinstance(binding, Mapping):
                 continue
             topic_id = str(binding.get("topic_id", ""))
+            selectable, sel_err = list_adr_selectable_options(adr_id, topic_id, base_dir=base_dir)
             resolved, err = resolve_adr_option(adr_id, topic_id, base_dir=base_dir)
-            if err is not None or resolved is None:
-                print(f"HIT adr_presence_check (option {adr_id}:{topic_id}): {err}")
+            if sel_err is not None or not selectable or err is not None or resolved is None:
+                print(
+                    f"HIT adr_presence_check (option {adr_id}:{topic_id}): "
+                    f"{sel_err or err or 'empty selectable set'}"
+                )
                 hits = True
     if not hits:
         print("PASS adr_presence_check (catalog-backed ADR options)")
@@ -1388,6 +1400,101 @@ def _run_model_activation_gate(
     return False
 
 
+def _run_harness_topology_parity_gate(
+    _gate: Mapping[str, Any],
+    base_dir: Path,
+    _failures_path: Path,
+) -> bool:
+    """Verify harnesses.json omits inline execution_stages and aligns with loop_topologies.json."""
+    errors = validate_harness_topology_parity(base_dir)
+    if errors:
+        print(f"HIT harness_topology_parity_check: {errors}")
+        return True
+    print("PASS harness_topology_parity_check")
+    return False
+
+
+def _sample_onboarding_checks(base_dir: Path) -> bool:
+    """Verify retention protection and deterministic onboarding checks reject invalid proposals."""
+    retire_core = validate_catalog_curation_action(
+        {"catalog_file": "models.json", "action": "retire"},
+        base_dir=base_dir,
+    )
+    bad_catalog = validate_catalog_onboarding_record(
+        {
+            "catalog_file": "foundational_extra.json",
+            "schema_path": "catalogs/schemas/foundational_extra.json",
+            "collection_key": "foundational_extra",
+            "entry_id_field": "item_id",
+            "retention_class": "long_term_foundation",
+            "allow_retirement": True,
+            "curation_policy": {
+                "max_recommended_lines": 300,
+                "max_recommended_entries": 20,
+                "split_strategy": "keep_unified",
+                "overlap_watch_targets": [],
+            },
+            "entry_onboarding_requirements": {
+                "require_schema_validation": True,
+                "require_unique_id": True,
+                "require_positive_framing": True,
+                "require_secret_scan": True,
+                "required_fields": ["item_id"],
+                "cross_catalog_checks": [],
+            },
+            "owner_role": "developer",
+            "single_responsibility_rationale": "Candidate foundational catalog.",
+            "schema_maturity": "provisional",
+            "status": "draft",
+        },
+        base_dir=base_dir,
+    )
+    bad_entry = validate_catalog_entry_onboarding(
+        {
+            "target_catalog": "models.json",
+            "entry_id": "local_gpu_default",
+            "target_status": "planned",
+            "entry_payload": {"model_id": "local_gpu_default"},
+            "provenance": {"submitted_by": "developer", "source": "manual_pr"},
+            "onboarding_stage": "candidate",
+            "schema_maturity": "provisional",
+        },
+        base_dir=base_dir,
+    )
+    if (
+        retire_core["status"] != "blocked"
+        or bad_catalog["status"] != "blocked"
+        or bad_entry["status"] != "blocked"
+    ):
+        print(
+            "HIT catalog_onboarding_and_retention_gate (self-checks): "
+            f"retire={retire_core['status']} catalog={bad_catalog['status']} "
+            f"entry={bad_entry['status']}"
+        )
+        return True
+    print("PASS catalog_onboarding_and_retention_gate (retention + onboarding guards)")
+    return False
+
+
+def _run_catalog_onboarding_and_retention_gate(
+    _gate: Mapping[str, Any],
+    base_dir: Path,
+    _failures_path: Path,
+) -> bool:
+    """Verify catalog registry hygiene, long-term retention protection, and onboarding guards."""
+    report = audit_catalog_hygiene(base_dir)
+    if report["errors"]:
+        print(f"HIT catalog_onboarding_and_retention_gate: {report['errors']}")
+        return True
+    protected_count = len(report["protected_catalogs"])
+    oversized_names = [item["catalog_file"] for item in report["oversized_catalogs"]]
+    print(
+        f"PASS catalog_onboarding_and_retention_gate "
+        f"(protected={protected_count}, split_candidates={oversized_names})"
+    )
+    return _sample_onboarding_checks(base_dir)
+
+
 GateRunner = Callable[[Mapping[str, Any], Path, Path], bool]
 
 PYTHON_GATE_RUNNERS: dict[str, GateRunner] = {
@@ -1416,6 +1523,8 @@ PYTHON_GATE_RUNNERS: dict[str, GateRunner] = {
     "dev_preflight_check": _run_dev_preflight_gate,
     "runtime_secret_redaction_gate": _run_runtime_secret_redaction_gate,
     "model_activation_gate": _run_model_activation_gate,
+    "harness_topology_parity_check": _run_harness_topology_parity_gate,
+    "catalog_onboarding_and_retention_gate": _run_catalog_onboarding_and_retention_gate,
 }
 
 

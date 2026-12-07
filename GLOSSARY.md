@@ -146,7 +146,25 @@ An active deterministic check (`adr_presence_check` in `src/mprovenAI/harness/co
 The strict Draft 2020-12 schema-validated catalog (`catalogs/adrs.json`, validated by `catalogs/schemas/adrs.json`) indexing every **ADR** under `docs/adr/` alongside its `document_status`, `review_disposition` (`catalog_backed`, `pending_review`, `deferred`, `accepted`, `superseded`, `deprecated`), `option_catalogs` bindings, `deferral_rationale`, `revisit_owner_role`, and machine-evaluable **Revisit trigger** conditions.
 
 **Catalog-backed ADR**:
-An **ADR** recorded with `review_disposition: "catalog_backed"` in `catalogs/adrs.json` whose architectural topic maps via `option_catalogs` to one or more strict Draft 2020-12 catalogs of selectable options (such as `catalogs/loop_topologies.json`, `catalogs/memory.json`, `catalogs/input_formats.json`, `catalogs/harnesses.json`, `catalogs/routers.json`, `catalogs/resilience.json`, `catalogs/secrets.json`, `catalogs/models.json`, and `catalogs/telemetry.json`), enabling dynamic selection via profiles, goals, or future RL inputs while validated continuously by `adr_presence_check` and resolved via `resolve_adr_option`.
+An **ADR** recorded with `review_disposition: "catalog_backed"` in `catalogs/adrs.json` whose architectural topic maps via dynamic `option_catalogs` (`option_resolution_mode`: `catalog_eligible`, `catalog_active`, `catalog_all`, or `explicit_list`) to one or more strict Draft 2020-12 catalogs of selectable options (such as `catalogs/loop_topologies.json`, `catalogs/memory.json`, `catalogs/input_formats.json`, `catalogs/harnesses.json`, `catalogs/routers.json`, `catalogs/resilience.json`, `catalogs/secrets.json`, `catalogs/models.json`, and `catalogs/telemetry.json`), enabling newly onboarded catalog entries to become dynamically selectable via profiles, goals, or future RL inputs while validated continuously by `adr_presence_check` and resolved via `list_adr_selectable_options` and `resolve_adr_option`.
+
+**Harness topology parity check**:
+An active blocking **Deterministic gate** (`harness_topology_parity_check` in `catalogs/gates.json`, `src/mprovenAI/harness/catalog_hygiene.py`, and `run_gates.py`) enforcing that `catalogs/harnesses.json` omits retired inline `execution_stages` and resolves base stage sequences solely through `default_loop_topology_id` into `catalogs/loop_topologies.json`, while verifying active status alignment, `commits_state` parity, approval-policy alignment, and locked core safety stages.
+
+**Catalog registry**:
+The authoritative manifest (`catalog_registry` inside `catalogs/meta.json`, validated by `catalogs/schemas/meta.json`) indexing every JSON catalog under `catalogs/*.json` alongside its strict Draft 2020-12 schema path, collection key, unique identifier field, **Catalog retention class**, curation/split policy, and individual entry onboarding requirements.
+
+**Catalog retention class**:
+The durability classification (`protected_core`, `long_term_foundation`, `curated_operational`, or `ephemeral_staging`) declared per catalog in `catalogs/meta.json` and `catalogs/schemas/catalog_onboarding.json` so core and long-term foundational catalogs stay permanently retained across curation passes even when their entries remain `"planned"` or sparse.
+
+**Catalog onboarding record**:
+A strict Draft 2020-12 schema-validated record (`catalogs/schemas/catalog_onboarding.json`) evaluated deterministically by `validate_catalog_onboarding_record` ahead of admitting a new JSON catalog into `catalogs/`, verifying schema strictness, single-responsibility ownership, **Catalog retention class** rules, positive framing, and secret hygiene.
+
+**Catalog entry onboarding record**:
+A strict Draft 2020-12 schema-validated record (`catalogs/schemas/catalog_entry_onboarding.json`) evaluated deterministically by `validate_catalog_entry_onboarding` ahead of activating or selecting an individual candidate catalog entry, verifying target schema compliance, unique entry IDs, positive framing, secret hygiene, and cross-catalog checks.
+
+**Catalog onboarding and retention gate**:
+An active blocking **Deterministic gate** (`catalog_onboarding_and_retention_gate` in `catalogs/gates.json`, `src/mprovenAI/harness/catalog_hygiene.py`, and `run_gates.py`) auditing **Catalog registry** completeness, schema-map parity, unique entry IDs, long-term **Catalog retention class** protection against retirement, deterministic onboarding guards, and explicit split/curation metadata for oversized catalogs such as `tools.json`, `gates.json`, and `roadmap.json`.
 
 **Loop topology catalog**:
 The strict Draft 2020-12 catalog (`catalogs/loop_topologies.json`, validated by `catalogs/schemas/loop_topologies.json`) defining selectable microstep loop topologies — positioning the classic 6-step loop (`deterministic_six_step`) alongside `read_only_five_step_review`, `telemetry_seven_step`, `human_gated_seven_step`, `adversarial_eight_step`, `crawling_audit_seven_step`, and `council_nine_step_arbitration` — loaded dynamically by `src/mprovenAI/harness/runtime_policy.py` and `harness.py` while keeping locked core deterministic safety invariants intact.
@@ -254,7 +272,7 @@ The structured catalog of active and planned **Deterministic gates** stored in `
 The structured catalog of selectable provider-agnostic model capability profiles (`"planned"` or `"active"`), adapter types, context tiers, fallback chains, rate ceilings, RL priors, and sampling bounds stored in `catalogs/models.json` and validated strictly by `catalogs/schemas/models.json`.
 
 **Harnesses catalog**:
-The structured catalog of harness execution variants (`dev`, `prod`, `ci_review`, `crawling_review`, `council_review`), dynamic `execution_stages`, **Adaptive loop policy**, **RL tuning policy**, isolation bounds, and human approval gates stored in `catalogs/harnesses.json` and validated by `catalogs/schemas/harnesses.json`.
+The structured catalog of harness execution variants (`dev`, `prod`, `ci_review`, `crawling_review`, `council_review`) pairing required `default_loop_topology_id` references into the **Loop topology catalog** with **Adaptive loop policy**, **Approval policy**, **RL tuning policy**, isolation bounds, and roadblock persistence modes stored in `catalogs/harnesses.json` and validated by `catalogs/schemas/harnesses.json`.
 
 **Routers catalog**:
 The structured catalog of deterministic-rules-first routers, optional **Coordination layer** proxies, `council_reducer`, and `contextual_bandit_router` stored in `catalogs/routers.json` and validated by `catalogs/schemas/routers.json`.
@@ -263,7 +281,7 @@ The structured catalog of deterministic-rules-first routers, optional **Coordina
 The structured catalog of retry triggers, backoff curves, circuit breakers, escalation sequences (including active `deterministic_gate_block` and `model_fallback_escalation`), idempotency rules, and RL penalties stored in `catalogs/resilience.json` and validated by `catalogs/schemas/resilience.json`.
 
 **Catalog meta-description**:
-The description in `catalogs/meta.json` (validated by `catalogs/schemas/meta.json`) of how catalogs themselves are structured and governed.
+The authoritative governance specification in `catalogs/meta.json` (validated by `catalogs/schemas/meta.json`) defining shared catalog conventions, **Schema maturity** levels, the **Catalog registry**, **Catalog retention class** durability tiers, entry onboarding requirements, and curation/split thresholds across `catalogs/*.json`.
 
 **Principles catalog**:
 A growing list of durable design principles stored as structured data in `catalogs/principles.json` and validated by `catalogs/schemas/principles.json`.

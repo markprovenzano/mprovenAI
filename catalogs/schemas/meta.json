@@ -1,10 +1,17 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "title": "Catalog Meta-Description Schema",
-  "description": "Strict schema governing catalogs/meta.json shared catalog conventions.",
+  "description": "Strict Draft 2020-12 schema governing catalogs/meta.json shared catalog conventions, catalog registry, retention protection classes, curation thresholds, and entry onboarding contracts.",
   "type": "object",
   "additionalProperties": false,
-  "required": ["required_now", "later", "preferred_format"],
+  "required": [
+    "required_now",
+    "later",
+    "preferred_format",
+    "retention_classes",
+    "protected_retention_classes",
+    "catalog_registry"
+  ],
   "properties": {
     "required_now": {
       "type": "array",
@@ -27,6 +34,150 @@
       "items": {
         "type": "string",
         "enum": ["stable", "provisional"]
+      }
+    },
+    "retention_classes": {
+      "type": "array",
+      "description": "Ordered lifecycle retention classes governing catalog durability and curation eligibility.",
+      "items": {
+        "type": "string",
+        "enum": [
+          "protected_core",
+          "long_term_foundation",
+          "curated_operational",
+          "ephemeral_staging"
+        ]
+      }
+    },
+    "protected_retention_classes": {
+      "type": "array",
+      "description": "Retention classes permanently retained across curation passes even when entries remain planned or sparse.",
+      "items": {
+        "type": "string",
+        "enum": ["protected_core", "long_term_foundation"]
+      }
+    },
+    "catalog_registry": {
+      "type": "array",
+      "description": "Authoritative registry of every JSON catalog under catalogs/ recording its schema, retention class, curation bounds, and entry onboarding requirements.",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "catalog_file",
+          "schema_path",
+          "collection_key",
+          "entry_id_field",
+          "retention_class",
+          "allow_retirement",
+          "onboarding_status",
+          "curation_policy",
+          "entry_onboarding_requirements",
+          "description"
+        ],
+        "properties": {
+          "catalog_file": {
+            "type": "string",
+            "minLength": 6,
+            "description": "Catalog JSON filename located directly under catalogs/."
+          },
+          "schema_path": {
+            "type": "string",
+            "minLength": 1,
+            "description": "Repository path to the strict Draft 2020-12 JSON schema for this catalog."
+          },
+          "collection_key": {
+            "type": ["string", "null"],
+            "minLength": 1,
+            "description": "Primary array property holding entries in this catalog, or null for object-root metadata."
+          },
+          "entry_id_field": {
+            "type": ["string", "null"],
+            "minLength": 1,
+            "description": "Unique identifier property name inside each entry of collection_key."
+          },
+          "retention_class": {
+            "type": "string",
+            "enum": [
+              "protected_core",
+              "long_term_foundation",
+              "curated_operational",
+              "ephemeral_staging"
+            ],
+            "description": "Long-term retention tier governing protection against automated catalog retirement."
+          },
+          "allow_retirement": {
+            "type": "boolean",
+            "description": "Indicates whether curation passes may propose retiring this catalog; protected classes strictly keep false."
+          },
+          "onboarding_status": {
+            "type": "string",
+            "enum": ["draft", "validated", "active", "split_candidate"],
+            "description": "Current onboarding and curation lifecycle status for this catalog."
+          },
+          "curation_policy": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "max_recommended_lines",
+              "max_recommended_entries",
+              "split_strategy",
+              "overlap_watch_targets"
+            ],
+            "properties": {
+              "max_recommended_lines": { "type": "integer", "minimum": 1 },
+              "max_recommended_entries": { "type": "integer", "minimum": 1 },
+              "split_strategy": {
+                "type": "string",
+                "enum": [
+                  "keep_unified",
+                  "split_by_domain_category",
+                  "split_by_lifecycle_status",
+                  "archive_completed_slices"
+                ]
+              },
+              "overlap_watch_targets": {
+                "type": "array",
+                "items": { "type": "string", "minLength": 1 }
+              },
+              "split_plan_note": {
+                "type": ["string", "null"],
+                "minLength": 1
+              }
+            }
+          },
+          "entry_onboarding_requirements": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "require_schema_validation",
+              "require_unique_id",
+              "require_positive_framing",
+              "require_secret_scan",
+              "required_fields",
+              "cross_catalog_checks"
+            ],
+            "properties": {
+              "require_schema_validation": { "type": "boolean" },
+              "require_unique_id": { "type": "boolean" },
+              "require_positive_framing": { "type": "boolean" },
+              "require_secret_scan": { "type": "boolean" },
+              "required_fields": {
+                "type": "array",
+                "items": { "type": "string", "minLength": 1 }
+              },
+              "cross_catalog_checks": {
+                "type": "array",
+                "items": { "type": "string", "minLength": 1 }
+              }
+            }
+          },
+          "description": {
+            "type": "string",
+            "minLength": 1,
+            "description": "Concise affirmative summary of this catalog's enduring single-responsibility scope."
+          }
+        }
       }
     }
   }

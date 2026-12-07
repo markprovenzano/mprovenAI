@@ -276,9 +276,9 @@
       "slice_id": "5.7",
       "milestone": 5,
       "title": "Catalog-Driven ADR Options and Selectable Loop Topologies",
-      "status": "in_progress",
+      "status": "completed",
       "branch_name": "feat/milestone5-slice-5-7-adr-catalogs",
-      "pr_ref": null,
+      "pr_ref": "#63",
       "objective": "Replace static ADR deferral with a catalog-driven ADR-options mechanism mapping each ADR topic to strict Draft 2020-12 catalogs of selectable options, introducing catalogs/loop_topologies.json so the 6-step harness loop operates as one selectable catalog entry alongside alternative topologies adjustable dynamically via profiles, goals, or RL inputs.",
       "deliverables": [
         "Loop Topology Catalog (catalogs/loop_topologies.json + catalogs/schemas/loop_topologies.json) defining deterministic_six_step alongside read_only_five_step_review, telemetry_seven_step, human_gated_seven_step, adversarial_eight_step, crawling_audit_seven_step, and council_nine_step_arbitration.",
@@ -315,48 +315,52 @@
       ],
       "adr_required": false,
       "live_models_active": true,
-      "notes": "In progress on feat/milestone5-slice-5-7-adr-catalogs; transitions ADRs 0001-0003 from static deferral to catalog-backed selectable option sets and wires catalogs/loop_topologies.json dynamically into harness execution."
+      "notes": "Merged to main via PR #63 (commit 62bba63); transitioned ADRs 0001-0003 from static deferral to catalog-backed selectable option sets and wired catalogs/loop_topologies.json dynamically into harness execution."
     },
     {
       "slice_id": "5.8",
       "milestone": 5,
-      "title": "Large-Scale Model, Skill, and Tool Catalog Onboarding and Capability Labeling",
-      "status": "planned",
-      "branch_name": "feat/milestone5-slice-5-8-catalog-onboarding-and-labeling",
+      "title": "Catalog Hygiene, Dynamic ADR Options, Onboarding, and Capability Labeling",
+      "status": "in_progress",
+      "branch_name": "feat/milestone5-slice-5-8-catalog-hygiene-and-onboarding",
       "pr_ref": null,
-      "objective": "Provide scalable, schema-validated onboarding and capability-labeling workflows so large libraries of models, skills, and tools register cleanly into catalogs with consistent capability taxonomies, privacy classifications, and calibrated cold-start evaluation priors.",
+      "objective": "Establish single-source-of-truth loop topology parity, scalable dynamic ADR option resolution, deterministic catalog and entry onboarding gates with long-term retention protection, curation split metadata for oversized catalogs, and extensible capability-labeling foundations.",
       "deliverables": [
-        "Declarative catalog onboarding and batch-registration pipeline validating newly added entries across catalogs/models.json, catalogs/skills.json, and catalogs/tools.json against strict Draft 2020-12 schemas.",
-        "Standardized capability taxonomy and automated cross-catalog compatibility check aligning skill required_capabilities, role requirements, tool contracts, and model capabilities.",
-        "Automated cold-start benchmark runner seeding calibrated eval_priors (schema_adherence_rate, gate_pass_rate, sample_count) and latency/cost metadata across selectable model slots.",
-        "Empirical labeling feedback pipeline updating provisional capability tags and RL routing priors from verified rl_trajectory_record and roadblock_record datasets."
+        "Retirement of redundant inline execution_stages on catalogs/harnesses.json and catalogs/schemas/harnesses.json in favor of required default_loop_topology_id referencing catalogs/loop_topologies.json, enforced by active harness_topology_parity_check.",
+        "Dynamic, scalable catalogs/adrs.json option_catalogs resolution via option_resolution_mode (catalog_eligible, catalog_active, catalog_all, explicit_list), resolve_adr_selectable_options, and list_adr_selectable_options eliminating manual selectable_option_ids maintenance.",
+        "Catalog registry, retention protection classes (protected_core, long_term_foundation, curated_operational, ephemeral_staging), and oversized catalog split/curation metadata in catalogs/meta.json plus strict Draft 2020-12 onboarding schemas (catalogs/schemas/catalog_onboarding.json and catalogs/schemas/catalog_entry_onboarding.json).",
+        "Deterministic catalog and individual entry onboarding validators, long-term retention protection guards, and curation hygiene audits in src/mprovenAI/harness/catalog_hygiene.py wired into active catalog_onboarding_and_retention_gate.",
+        "Unit tests in tests/test_milestone5_slice_5_8.py and synchronized docs/architecture.md, GLOSSARY.md, catalogs/roadmap.json, README.md, and HANDOFF.md, setting the foundation for follow-up bulk model/skill/tool capability labeling and cold-start benchmark calibration."
       ],
       "dependencies": [
         "5.7"
       ],
       "exit_criteria": [
-        "Bulk onboarding and capability-labeling checks validate deterministically with zero hardcoded model, skill, or tool identifiers in core Python.",
-        "Cross-catalog compatibility gate flags orphaned capability tags or schema mismatches ahead of commit.",
-        "Calibrated eval_priors populate catalog entries reproducibly and pass catalog_integrity_check and model_activation_gate.",
+        "catalogs/harnesses.json defines zero inline execution_stages and passes harness_topology_parity_check alongside catalogs/loop_topologies.json.",
+        "Adding a new entry to any ADR-backed catalog exposes it dynamically through resolve_adr_option and list_adr_selectable_options with zero manual edits to catalogs/adrs.json.",
+        "Catalog and entry onboarding gates validate schema compliance, uniqueness, positive framing, secret hygiene, and cross-catalog checks ahead of activation while long-term retention protection blocks retiring protected_core and long_term_foundation catalogs.",
+        "Oversized catalogs (tools.json, gates.json, roadmap.json) declare explicit split_strategy and split_plan_note metadata verified by catalog_onboarding_and_retention_gate.",
         "All local .venv pre-commit hooks, deterministic gates, and >= 80% coverage checks pass."
       ],
       "catalog_impacts": [
-        "catalogs/models.json",
-        "catalogs/skills.json",
-        "catalogs/tools.json",
-        "catalogs/routers.json",
+        "catalogs/harnesses.json",
+        "catalogs/schemas/harnesses.json",
+        "catalogs/adrs.json",
+        "catalogs/schemas/adrs.json",
+        "catalogs/meta.json",
+        "catalogs/schemas/meta.json",
+        "catalogs/schemas/catalog_onboarding.json",
+        "catalogs/schemas/catalog_entry_onboarding.json",
         "catalogs/gates.json",
-        "catalogs/schemas/models.json",
-        "catalogs/schemas/skills.json",
-        "catalogs/schemas/tools.json"
+        "catalogs/roadmap.json"
       ],
       "adaptation_hooks": [
-        "Extend capability taxonomy enums and onboarding templates declaratively as new local runtimes, MCP tools, or multimodal model families join the catalog.",
-        "Recalibrate RL prior weights and contextual-bandit router features automatically as trajectory sample volume crosses min_samples_before_update."
+        "Onboard new catalogs and large model, skill, and tool batches through validate_catalog_onboarding_record and validate_catalog_entry_onboarding while keeping protected foundational catalogs permanently retained.",
+        "Apply declared split_strategy plans on oversized catalogs (tools.json, gates.json, roadmap.json) and extend capability-labeling/cold-start benchmark calibration cleanly as catalog volume scales."
       ],
       "adr_required": false,
       "live_models_active": true,
-      "notes": "Planned follow-up slice scaling catalog onboarding, capability labeling, and cold-start calibration across large model, skill, and tool catalogs."
+      "notes": "In progress on feat/milestone5-slice-5-8-catalog-hygiene-and-onboarding; delivers single-source-of-truth topology parity, dynamic ADR option resolution, deterministic catalog/entry onboarding, long-term retention protection, and oversized catalog curation metadata."
     },
     {
       "slice_id": "5.9",

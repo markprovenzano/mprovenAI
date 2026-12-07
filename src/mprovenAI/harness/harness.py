@@ -223,6 +223,26 @@ def _is_positive_int(value: Any) -> bool:
     return isinstance(value, int) and not isinstance(value, bool) and value >= 1
 
 
+def _validate_harness_topology_fields(
+    entry: Mapping[str, Any],
+    harness_id: str,
+    index: int,
+    path: Path,
+) -> str | None:
+    """Confirm a harness entry omits retired inline stages and holds valid topology ID."""
+    if "execution_stages" in entry:
+        return (
+            f"{path}: harnesses[{index}] ({harness_id}) defines retired inline "
+            "execution_stages; specify default_loop_topology_id"
+        )
+    raw_topology_id = entry.get("default_loop_topology_id")
+    if raw_topology_id is not None and (
+        not isinstance(raw_topology_id, str) or not raw_topology_id.strip()
+    ):
+        return f"{path}: harnesses[{index}] ({harness_id}) invalid default_loop_topology_id"
+    return None
+
+
 def _validate_harness_bounds(
     entry: Mapping[str, Any],
     harness_id: str,
@@ -247,7 +267,7 @@ def _validate_harness_bounds(
     if not isinstance(mount, str) or not mount.strip():
         return f"{path}: harnesses[{index}] ({harness_id}) missing valid filesystem_mount"
 
-    return None
+    return _validate_harness_topology_fields(entry, harness_id, index, path)
 
 
 def _validate_harness_entry(entry: Any, index: int, path: Path) -> str | None:
@@ -457,8 +477,6 @@ def _apply_goal_adaptation(
     base_stages: list[str],
     profile: Mapping[str, Any],
     goal: Mapping[str, Any] | None,
-    *,
-    loop_topology: Mapping[str, Any] | None = None,
 ) -> list[str]:
     """Expand or contract stages fail-closed from adaptive_loop_policy and approval_policy."""
     adapted = list(base_stages)
@@ -470,12 +488,6 @@ def _apply_goal_adaptation(
         return adapted
 
     policy = profile.get("adaptive_loop_policy")
-    if (
-        not isinstance(policy, Mapping)
-        and isinstance(loop_topology, Mapping)
-        and isinstance(loop_topology.get("adaptive_defaults"), Mapping)
-    ):
-        policy = loop_topology["adaptive_defaults"]
     if not isinstance(policy, Mapping):
         return adapted
 
@@ -530,19 +542,52 @@ def resolve_effective_max_iterations(
     return base_max
 
 
+def _resolve_profile_default_topology(
+    profile: Mapping[str, Any],
+    loop_topologies_catalog_path: Path,
+) -> tuple[dict[str, Any] | None, str | None]:
+    """Resolve a profile's default_loop_topology_id from ``catalogs/loop_topologies.json``."""
+    raw_id = profile.get("default_loop_topology_id")
+    if raw_id is None:
+        return None, None
+    if not isinstance(raw_id, str) or not raw_id.strip():
+        return None, "invalid default_loop_topology_id on harness profile"
+    topologies, load_errors = load_loop_topologies_catalog(loop_topologies_catalog_path)
+    if load_errors:
+        return None, f"loop_topologies catalog failed: {'; '.join(load_errors)}"
+    return resolve_loop_topology(topologies, profile=profile)
+
+
 def build_execution_sequence(
     profile: Mapping[str, Any],
     *,
     goal: Mapping[str, Any] | None = None,
     loop_topology: Mapping[str, Any] | None = None,
+    loop_topologies_catalog_path: Path = LOOP_TOPOLOGIES_CATALOG_PATH,
 ) -> tuple[tuple[str, ...], str | None]:
     """Dynamically build, adapt for goal, and validate the ordered stage sequence."""
-    if isinstance(loop_topology, Mapping) and "execution_stages" in loop_topology:
-        raw_stages = loop_topology["execution_stages"]
-    elif "execution_stages" in profile:
-        raw_stages = profile["execution_stages"]
+    if "execution_stages" in profile:
+        return (
+            (),
+            "harness profile defines retired inline execution_stages; "
+            "specify default_loop_topology_id referencing catalogs/loop_topologies.json",
+        )
+
+    effective_topology: Mapping[str, Any] | None = loop_topology
+    if effective_topology is None:
+        resolved, topo_err = _resolve_profile_default_topology(
+            profile,
+            loop_topologies_catalog_path,
+        )
+        if topo_err is not None:
+            return (), topo_err
+        effective_topology = resolved
+
+    if isinstance(effective_topology, Mapping):
+        raw_stages = effective_topology.get("execution_stages")
     else:
         raw_stages = _derive_default_stages(profile)
+
     validated_base, base_error = _validate_stage_sequence(raw_stages)
     if base_error is not None:
         return (), base_error
@@ -550,7 +595,6 @@ def build_execution_sequence(
         list(validated_base),
         profile,
         goal,
-        loop_topology=loop_topology,
     )
     return _validate_stage_sequence(adapted)
 
@@ -562,32 +606,32 @@ def _resolve_step_topology_and_sequence(
     loop_topologies_catalog_path: Path,
     loop_topology_id: str | None,
 ) -> tuple[dict[str, Any] | None, tuple[str, ...], str | None]:
-    """Resolve optional catalog loop topology and build the validated execution sequence."""
-    goal_topo = goal.get("loop_topology_id") if isinstance(goal, Mapping) else None
-    has_explicit_or_profile_topo = (
-        loop_topology_id is not None
-        or (isinstance(goal_topo, str) and bool(goal_topo.strip()))
-        or bool(profile.get("default_loop_topology_id"))
-        or "execution_stages" not in profile
-    )
-    active_topology: dict[str, Any] | None = None
-    if has_explicit_or_profile_topo:
-        topologies, topo_errors = load_loop_topologies_catalog(loop_topologies_catalog_path)
-        if topo_errors:
-            return None, (), f"loop_topologies catalog failed: {'; '.join(topo_errors)}"
-        active_topology, topo_sel_error = resolve_loop_topology(
-            topologies,
-            explicit_topology_id=loop_topology_id,
-            profile=profile,
-            goal=goal,
+    """Resolve catalog loop topology and build the validated execution sequence."""
+    if "execution_stages" in profile:
+        return (
+            None,
+            (),
+            "harness profile defines retired inline execution_stages; "
+            "specify default_loop_topology_id referencing catalogs/loop_topologies.json",
         )
-        if topo_sel_error is not None:
-            return None, (), f"loop_topology selection failed: {topo_sel_error}"
+
+    topologies, topo_errors = load_loop_topologies_catalog(loop_topologies_catalog_path)
+    if topo_errors:
+        return None, (), f"loop_topologies catalog failed: {'; '.join(topo_errors)}"
+    active_topology, topo_sel_error = resolve_loop_topology(
+        topologies,
+        explicit_topology_id=loop_topology_id,
+        profile=profile,
+        goal=goal,
+    )
+    if topo_sel_error is not None:
+        return None, (), f"loop_topology selection failed: {topo_sel_error}"
 
     sequence, seq_error = build_execution_sequence(
         profile,
         goal=goal,
         loop_topology=active_topology,
+        loop_topologies_catalog_path=loop_topologies_catalog_path,
     )
     if seq_error is not None:
         return active_topology, (), f"execution sequence failed: {seq_error}"

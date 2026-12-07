@@ -455,10 +455,15 @@ class TestSkillsRemovalAndDocumentationAlignment(unittest.TestCase):
             self.assertIn(required_marker, readme_text)
 
         # Running reflect_readme against a copy of README.md updates status in-place cleanly.
+        gates_data = json.loads(Path("catalogs/gates.json").read_text(encoding="utf-8"))
+        active_gate_count = sum(
+            1 for item in gates_data["gates"] if item.get("status", "active") == "active"
+        )
+        expected_active_label = f"{active_gate_count} active"
         with tempfile.TemporaryDirectory() as tmp_dir:
             copy_readme = Path(tmp_dir) / "README.md"
             copy_readme.write_text(
-                readme_text.replace("36 active", "0 active"),
+                readme_text.replace(expected_active_label, "0 active"),
                 encoding="utf-8",
             )
             self.assertTrue(
@@ -466,7 +471,7 @@ class TestSkillsRemovalAndDocumentationAlignment(unittest.TestCase):
             )
             refreshed = copy_readme.read_text(encoding="utf-8")
             self.assertIn("## Architectural Direction", refreshed)
-            self.assertIn("36 active", refreshed)
+            self.assertIn(expected_active_label, refreshed)
             self.assertNotIn("0 active", refreshed)
 
         agents_text = Path("AGENTS.md").read_text(encoding="utf-8")
@@ -489,9 +494,10 @@ class TestSkillsRemovalAndDocumentationAlignment(unittest.TestCase):
         self.assertEqual(by_id["5.5"]["pr_ref"], "#61")
         self.assertEqual(by_id["5.6"]["status"], "completed")
         self.assertEqual(by_id["5.6"]["pr_ref"], "#62")
-        self.assertEqual(by_id["5.7"]["status"], "in_progress")
+        self.assertEqual(by_id["5.7"]["status"], "completed")
+        self.assertEqual(by_id["5.7"]["pr_ref"], "#63")
         self.assertIn("ADR", by_id["5.7"]["title"])
-        self.assertEqual(by_id["5.8"]["status"], "planned")
+        self.assertEqual(by_id["5.8"]["status"], "in_progress")
         self.assertIn("Onboarding", by_id["5.8"]["title"])
         self.assertIn("Labeling", by_id["5.8"]["title"])
         self.assertEqual(by_id["5.9"]["status"], "planned")

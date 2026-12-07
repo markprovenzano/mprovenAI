@@ -18,14 +18,10 @@
           "collection_key": "loop_topologies",
           "option_id_field": "topology_id",
           "default_option_id": "deterministic_six_step",
-          "selectable_option_ids": [
-            "deterministic_six_step",
-            "read_only_five_step_review",
-            "telemetry_seven_step",
-            "human_gated_seven_step",
-            "adversarial_eight_step",
-            "crawling_audit_seven_step",
-            "council_nine_step_arbitration"
+          "option_resolution_mode": "catalog_eligible",
+          "allowed_statuses": [
+            "active",
+            "planned"
           ],
           "selection_mode": "rl_tunable",
           "description": "Catalog of selectable microstep loop topologies positioning the 6-step deterministic loop alongside read-only, telemetry, human-gated, adversarial, crawling, and council alternatives."
@@ -37,12 +33,10 @@
           "collection_key": "memory",
           "option_id_field": "memory_id",
           "default_option_id": "disk_ledger_default",
-          "selectable_option_ids": [
-            "disk_ledger_default",
-            "roadblock_jsonl_queue",
-            "postgres_checkpoint_store",
-            "redis_ephemeral_cache",
-            "user_isolated_vector_store"
+          "option_resolution_mode": "catalog_eligible",
+          "allowed_statuses": [
+            "active",
+            "planned"
           ],
           "selection_mode": "profile_override",
           "description": "Catalog of durable state, companion roadblock queue, checkpoint, and retrieval backends keeping disk Ledger atomic replay selectable alongside multi-user backends."
@@ -54,11 +48,10 @@
           "collection_key": "input_formats",
           "option_id_field": "format_id",
           "default_option_id": "compact_phase_slice",
-          "selectable_option_ids": [
-            "compact_phase_slice",
-            "minimal_ledger_slice",
-            "expanded_retry_slice",
-            "audit_review_slice"
+          "option_resolution_mode": "catalog_eligible",
+          "allowed_statuses": [
+            "active",
+            "planned"
           ],
           "selection_mode": "rl_tunable",
           "description": "Catalog of pure context-projection slice profiles governing whitelisted Ledger fields, retry-trace hydration, token budgets, and truncation policy."
@@ -104,12 +97,10 @@
           "collection_key": "harnesses",
           "option_id_field": "harness_id",
           "default_option_id": "dev",
-          "selectable_option_ids": [
-            "dev",
-            "prod",
-            "ci_review",
-            "crawling_review",
-            "council_review"
+          "option_resolution_mode": "catalog_eligible",
+          "allowed_statuses": [
+            "active",
+            "planned"
           ],
           "selection_mode": "profile_override",
           "description": "Catalog of harness execution variants pairing loop topologies, approval policies, isolation bounds, roadblock persistence modes, and RL reward weights."
@@ -121,13 +112,10 @@
           "collection_key": "routers",
           "option_id_field": "router_id",
           "default_option_id": "deterministic_rule_router",
-          "selectable_option_ids": [
-            "deterministic_rule_router",
-            "litellm",
-            "langgraph",
-            "crewai",
-            "council_reducer",
-            "contextual_bandit_router"
+          "option_resolution_mode": "catalog_eligible",
+          "allowed_statuses": [
+            "active",
+            "planned"
           ],
           "selection_mode": "rl_tunable",
           "description": "Catalog of deterministic, coordination-layer, council, and contextual-bandit routers selectable without hardcoding router identifiers in Python."
@@ -139,13 +127,10 @@
           "collection_key": "resilience",
           "option_id_field": "policy_id",
           "default_option_id": "deterministic_gate_block",
-          "selectable_option_ids": [
-            "deterministic_gate_block",
-            "schema_validation_retry",
-            "model_fallback_escalation",
-            "loop_halt_human_escalation",
-            "adversarial_disagreement_escalation",
-            "idempotent_checkpoint_resume"
+          "option_resolution_mode": "catalog_eligible",
+          "allowed_statuses": [
+            "active",
+            "planned"
           ],
           "selection_mode": "rl_tunable",
           "description": "Catalog of resilience, retry pacing, live usage-update, and circuit-breaker escalation policies selectable dynamically per failure and goal."
@@ -191,11 +176,10 @@
           "collection_key": "adapters",
           "option_id_field": "id",
           "default_option_id": "os_keyring",
-          "selectable_option_ids": [
-            "bitwarden",
-            "os_keyring",
-            "openbao",
-            "infisical"
+          "option_resolution_mode": "catalog_eligible",
+          "allowed_statuses": [
+            "active",
+            "planned"
           ],
           "selection_mode": "profile_override",
           "description": "Catalog of abstract secret-store backends dispatched dynamically by SecretResolverRegistry using opaque secret:// references at the adapter edge."
@@ -207,13 +191,10 @@
           "collection_key": "models",
           "option_id_field": "model_id",
           "default_option_id": "local_gpu_default",
-          "selectable_option_ids": [
-            "local_gpu_default",
-            "local_cpu_fast",
-            "local_vllm_high_throughput",
-            "coordination_routed_default",
-            "cloud_reasoning_high_stakes",
-            "cloud_long_context_synthesis"
+          "option_resolution_mode": "catalog_eligible",
+          "allowed_statuses": [
+            "active",
+            "planned"
           ],
           "selection_mode": "rl_tunable",
           "description": "Catalog of provider-agnostic local, routed, and cloud model slots consumed by GenericCatalogModelAdapter and catalog-declared fallback chains."
@@ -225,10 +206,10 @@
           "collection_key": "telemetry",
           "option_id_field": "telemetry_id",
           "default_option_id": "local_stdout_minimal",
-          "selectable_option_ids": [
-            "local_stdout_minimal",
-            "otel_langfuse_prod",
-            "otel_phoenix_eval"
+          "option_resolution_mode": "catalog_eligible",
+          "allowed_statuses": [
+            "active",
+            "planned"
           ],
           "selection_mode": "profile_override",
           "description": "Catalog of redacted RL trajectory and observability export pipelines operating strictly behind adapters/."

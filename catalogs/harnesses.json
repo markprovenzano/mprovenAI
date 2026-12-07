@@ -36,14 +36,6 @@
         "cloud_zero_retention"
       ],
       "max_cost_usd_per_run": 5.0,
-      "execution_stages": [
-        "load_state",
-        "project_context",
-        "pre_call_gates",
-        "invoke_handler",
-        "post_call_gates",
-        "commit_state"
-      ],
       "adaptive_loop_policy": {
         "allow_stage_expansion": true,
         "allow_stage_contraction": true,
@@ -139,15 +131,6 @@
         "cloud_zero_retention"
       ],
       "max_cost_usd_per_run": 2.0,
-      "execution_stages": [
-        "load_state",
-        "project_context",
-        "pre_call_gates",
-        "invoke_handler",
-        "post_call_gates",
-        "human_approval_gate",
-        "commit_state"
-      ],
       "adaptive_loop_policy": {
         "allow_stage_expansion": true,
         "allow_stage_contraction": false,
@@ -233,13 +216,6 @@
         "cloud_zero_retention"
       ],
       "max_cost_usd_per_run": 1.0,
-      "execution_stages": [
-        "load_state",
-        "project_context",
-        "pre_call_gates",
-        "invoke_handler",
-        "post_call_gates"
-      ],
       "adaptive_loop_policy": {
         "allow_stage_expansion": true,
         "allow_stage_contraction": true,
@@ -329,15 +305,6 @@
         "cloud_zero_retention"
       ],
       "max_cost_usd_per_run": 3.0,
-      "execution_stages": [
-        "load_state",
-        "project_context",
-        "pre_call_gates",
-        "invoke_handler",
-        "adversarial_review",
-        "post_call_gates",
-        "emit_telemetry"
-      ],
       "adaptive_loop_policy": {
         "allow_stage_expansion": true,
         "allow_stage_contraction": true,
@@ -426,17 +393,6 @@
         "cloud_zero_retention"
       ],
       "max_cost_usd_per_run": 10.0,
-      "execution_stages": [
-        "load_state",
-        "project_context",
-        "pre_call_gates",
-        "invoke_handler",
-        "adversarial_review",
-        "post_call_gates",
-        "gate_ratchet_review",
-        "human_approval_gate",
-        "emit_telemetry"
-      ],
       "adaptive_loop_policy": {
         "allow_stage_expansion": false,
         "allow_stage_contraction": false,
