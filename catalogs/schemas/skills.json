@@ -18,7 +18,7 @@
           "file_path": {
             "type": ["string", "null"],
             "minLength": 1,
-            "description": "Optional markdown contract path under skills/, or null when the full contract lives inline in catalogs/skills.json."
+            "description": "Optional external markdown contract path, or null when the complete contract lives inline in catalogs/skills.json."
           },
           "is_core": {
             "type": "boolean",
@@ -32,6 +32,11 @@
           "context_requirements": {
             "type": "array",
             "description": "Ordered context projection requirements enforced when this skill activates.",
+            "items": { "type": "string", "minLength": 1 }
+          },
+          "output_contract": {
+            "type": "array",
+            "description": "Optional ordered output-contract rules specifying expected schema fields, phase transitions, and handoff requirements.",
             "items": { "type": "string", "minLength": 1 }
           },
           "exit_condition": {

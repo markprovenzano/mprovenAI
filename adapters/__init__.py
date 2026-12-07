@@ -19,11 +19,31 @@ from adapters.contracts import (
     is_valid_secret_ref,
     parse_secret_ref,
 )
+from adapters.transport import (
+    ALLOWED_HTTP_SCHEMES,
+    DEFAULT_API_PATH,
+    DEFAULT_AUTH_HEADER,
+    DEFAULT_AUTH_SCHEME,
+    OPENAI_COMPATIBLE_ADAPTER_TYPES,
+    GenericCatalogModelAdapter,
+    HttpTransportCallable,
+    HttpTransportResponse,
+    is_valid_http_endpoint,
+    urllib_http_transport,
+)
 
 __all__ = [
+    "ALLOWED_HTTP_SCHEMES",
+    "DEFAULT_API_PATH",
+    "DEFAULT_AUTH_HEADER",
+    "DEFAULT_AUTH_SCHEME",
+    "OPENAI_COMPATIBLE_ADAPTER_TYPES",
     "REDACTED_SECRET_PLACEHOLDER",
     "SECRET_REF_PATTERN",
     "SECRET_REF_SCHEME",
+    "GenericCatalogModelAdapter",
+    "HttpTransportCallable",
+    "HttpTransportResponse",
     "ModelAdapter",
     "ModelInvocationRequest",
     "ModelInvocationResponse",
@@ -36,6 +56,8 @@ __all__ = [
     "build_roadblock_callback",
     "build_step_handler_from_adapter",
     "build_telemetry_callback",
+    "is_valid_http_endpoint",
     "is_valid_secret_ref",
     "parse_secret_ref",
+    "urllib_http_transport",
 ]

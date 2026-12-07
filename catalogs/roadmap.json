@@ -174,9 +174,9 @@
       "slice_id": "5.5",
       "milestone": 5,
       "title": "Isolated adapters/ Package Boundary, Secret-Store Contract, and Skills Cleanup (ADR-Gated)",
-      "status": "in_progress",
+      "status": "completed",
       "branch_name": "feat/milestone5-slice-5-5-adapters-and-skills-cleanup",
-      "pr_ref": null,
+      "pr_ref": "#61",
       "objective": "Consolidate skills into catalogs/skills.json as the single source of truth (retiring superseded skills/core/ files and narrowing mandatory core skills), define the ADR-gated adapters/ protocol boundary for model, secret-store, and telemetry integrations strictly outside src/mprovenAI/, and activate runtime secret/PII redaction and model activation readiness gates.",
       "deliverables": [
         "Skills audit and cleanup retiring superseded skills/core/ markdown files, consolidating narrow universal core skills and harness/step-scoped governance skills in catalogs/skills.json, and updating skills.py, gates, AGENTS.md, and tests.",
@@ -215,49 +215,132 @@
       ],
       "adr_required": true,
       "live_models_active": false,
-      "notes": "Implemented on feat/milestone5-slice-5-5-adapters-and-skills-cleanup; candidate ADRs 0001, 0002, and 0003 remain Proposed on disk and tracked as deferred with explicit revisit triggers in catalogs/adrs.json so Slice 5.6 live local testing can inform final acceptance."
+      "notes": "Merged to main via PR #61 (commit b81cbd3); candidate ADRs 0001, 0002, and 0003 remain Proposed on disk and tracked as deferred with explicit revisit triggers in catalogs/adrs.json."
     },
     {
       "slice_id": "5.6",
       "milestone": 5,
-      "title": "First Live Model Adapter Activation (Local Ollama/Qwen First, Then Routed/LiteLLM)",
-      "status": "planned",
-      "branch_name": "feat/milestone5-slice-5-6-live-model-activation",
+      "title": "Generic Catalog-Driven Transport Adapter, Complete Skills Consolidation, and Developer Documentation",
+      "status": "in_progress",
+      "branch_name": "feat/milestone5-slice-5-6-catalog-driven-adapter-and-docs",
       "pr_ref": null,
-      "objective": "Activate the first live provider-agnostic model adapter starting with local GPU inference (Ollama hosting a selectable Qwen-class model via local_gpu_default on RTX 5090) ahead of routed LiteLLM options, backed by RL telemetry, cost/latency bounds, and automated gate ratcheting.",
+      "objective": "Retire the remaining skills/init-microstep.md file and skills/ directory into catalogs/skills.json, implement a generic catalog-driven HTTP transport adapter under adapters/ implementing ModelAdapter with zero hardcoded model names, expand multi-option transport metadata in catalogs/models.json, and modernize README.md, AGENTS.md, and source-of-truth docs ahead of live local/routed execution.",
       "deliverables": [
-        "Live Ollama adapter under adapters/ activating selectable local_gpu_default slot (Ollama + selectable Qwen-class model on local RTX 5090) under dev harness with shadow_eval telemetry.",
-        "End-to-end live microstep verification confirming schema adherence, bounded schema_validation_retry recovery, latency/cost telemetry capture, and atomic disk Ledger replay.",
-        "Optional LiteLLM coordination-layer adapter activation (coordination_routed_default) behind user-supplied secret:// credentials and hard budget caps.",
-        "Empirical roadblock capture and initial gate-ratchet promotion review turning observed model drift into zero-token deterministic gates."
+        "Complete retirement of skills/init-microstep.md and deletion of the skills/ directory with full inline contract representation (including output_contract and output_schema validation) in catalogs/skills.json, skills.py, catalogs/gates.json, AGENTS.md, and tests.",
+        "Generic stdlib-only HTTP transport adapter (adapters/transport.py — GenericCatalogModelAdapter) implementing adapters.ModelAdapter strictly outside src/mprovenAI/ with catalog-driven endpoint_url, upstream_model, api_path, auth_header, auth_scheme, sampling bounds, pricing, and edge-only secret:// resolution.",
+        "Catalog transport metadata (upstream_model, api_path, auth_header, auth_scheme) and multi-option local/routed slots (including local_vllm_high_throughput alongside ollama, litellm, and openai_compatible entries) in catalogs/models.json and catalogs/schemas/models.json.",
+        "Comprehensive developer-focused README.md rewrite compatible with marker-preserving reflect_readme.py and active gates, plus refreshed AGENTS.md, docs/architecture.md, GLOSSARY.md, HANDOFF.md, and catalogs/roadmap.json.",
+        "Unit tests verifying generic catalog-driven transport behavior, skills/ removal, README/AGENTS/roadmap alignment, and gate/schema checks."
       ],
       "dependencies": [
         "5.5"
       ],
       "exit_criteria": [
-        "model_activation_gate passes for every active entry in catalogs/models.json.",
-        "Live local Ollama/Qwen dev harness runs complete schema-valid microsteps with telemetry emission and zero secret leakage.",
-        "Optional LiteLLM routed slot passes budget, timeout, fallback_chain, and redaction verification tests.",
-        "Observed live edge cases produce valid roadblock_record and gate_ratchet_record artifacts."
+        "skills/ directory is absent and catalogs/skills.json passes skill_contracts_check and catalog_integrity_check as the sole single source of truth.",
+        "GenericCatalogModelAdapter executes catalog-driven requests with zero hardcoded model names while preserving module_boundary_check and pure projection/.",
+        "model_activation_gate, reflect_readme marker preservation, README/AGENTS positive framing, and all local .venv pre-commit, gate, and >= 80% coverage checks pass.",
+        "Subsequent live local/routed smoke runs can activate selectable slots purely via catalogs/models.json and user configuration."
       ],
       "catalog_impacts": [
+        "catalogs/roadmap.json",
+        "catalogs/skills.json",
+        "catalogs/schemas/skills.json",
         "catalogs/models.json",
-        "catalogs/routers.json",
-        "catalogs/telemetry.json",
-        "catalogs/resilience.json",
+        "catalogs/schemas/models.json",
         "catalogs/gates.json"
       ],
       "adaptation_hooks": [
-        "Swap concrete local Ollama model weights or quantization via user configuration and catalog metadata with zero core Python changes.",
-        "Feed live local latency, schema-adherence, and gate-hit trajectories back into Slice 5.2-5.4 provisional schemas, scoring weights, deterministic gates, and catalogs/adrs.json revisit triggers for ADRs 0001-0003."
+        "Swap concrete local or cloud upstream_model identifiers, endpoints, and transport options purely in catalogs/models.json or user configuration with zero core Python changes.",
+        "Feed subsequent live endpoint latency, schema-adherence, and gate-hit trajectories back into Slice 5.2-5.4 provisional schemas, scoring weights, deterministic gates, and catalogs/adrs.json revisit triggers for ADRs 0001-0003."
       ],
       "adr_required": false,
       "live_models_active": true,
       "target_model_slots": [
         "local_gpu_default",
+        "local_vllm_high_throughput",
         "coordination_routed_default"
       ],
-      "notes": "Activates local zero-cost GPU inference (Ollama/Qwen on RTX 5090) first to validate telemetry, schema retries, and gate ratcheting ahead of cloud/LiteLLM routing; proceeds cleanly while ADRs 0001-0003 stay deferred in catalogs/adrs.json and feeds their revisit triggers with empirical data."
+      "notes": "In progress on feat/milestone5-slice-5-6-catalog-driven-adapter-and-docs; delivers the generic catalog-driven transport adapter, complete skills/ retirement, and modernized README/AGENTS/roadmap docs while keeping live model slots selectable via catalogs."
+    },
+    {
+      "slice_id": "5.7",
+      "milestone": 5,
+      "title": "Large-Scale Model, Skill, and Tool Catalog Onboarding and Capability Labeling",
+      "status": "planned",
+      "branch_name": "feat/milestone5-slice-5-7-catalog-onboarding-and-labeling",
+      "pr_ref": null,
+      "objective": "Provide scalable, schema-validated onboarding and capability-labeling workflows so large libraries of models, skills, and tools register cleanly into catalogs with consistent capability taxonomies, privacy classifications, and calibrated cold-start evaluation priors.",
+      "deliverables": [
+        "Declarative catalog onboarding and batch-registration pipeline validating newly added entries across catalogs/models.json, catalogs/skills.json, and catalogs/tools.json against strict Draft 2020-12 schemas.",
+        "Standardized capability taxonomy and automated cross-catalog compatibility check aligning skill required_capabilities, role requirements, tool contracts, and model capabilities.",
+        "Automated cold-start benchmark runner seeding calibrated eval_priors (schema_adherence_rate, gate_pass_rate, sample_count) and latency/cost metadata across selectable model slots.",
+        "Empirical labeling feedback pipeline updating provisional capability tags and RL routing priors from verified rl_trajectory_record and roadblock_record datasets."
+      ],
+      "dependencies": [
+        "5.6"
+      ],
+      "exit_criteria": [
+        "Bulk onboarding and capability-labeling checks validate deterministically with zero hardcoded model, skill, or tool identifiers in core Python.",
+        "Cross-catalog compatibility gate flags orphaned capability tags or schema mismatches ahead of commit.",
+        "Calibrated eval_priors populate catalog entries reproducibly and pass catalog_integrity_check and model_activation_gate.",
+        "All local .venv pre-commit hooks, deterministic gates, and >= 80% coverage checks pass."
+      ],
+      "catalog_impacts": [
+        "catalogs/models.json",
+        "catalogs/skills.json",
+        "catalogs/tools.json",
+        "catalogs/routers.json",
+        "catalogs/gates.json",
+        "catalogs/schemas/models.json",
+        "catalogs/schemas/skills.json",
+        "catalogs/schemas/tools.json"
+      ],
+      "adaptation_hooks": [
+        "Extend capability taxonomy enums and onboarding templates declaratively as new local runtimes, MCP tools, or multimodal model families join the catalog.",
+        "Recalibrate RL prior weights and contextual-bandit router features automatically as trajectory sample volume crosses min_samples_before_update."
+      ],
+      "adr_required": false,
+      "live_models_active": true,
+      "notes": "Planned follow-up slice scaling catalog onboarding, capability labeling, and cold-start calibration across large model, skill, and tool catalogs."
+    },
+    {
+      "slice_id": "5.8",
+      "milestone": 5,
+      "title": "Deeper Claim-vs.-Execution and Hallucination Verification Gates",
+      "status": "planned",
+      "branch_name": "feat/milestone5-slice-5-8-claim-execution-verification",
+      "pr_ref": null,
+      "objective": "Verify candidate model claims against concrete workspace execution evidence, file-system artifacts, symbol existence, and command exit receipts to catch fabricated paths, unverified test claims, and hallucinations ahead of Ledger commit.",
+      "deliverables": [
+        "Deterministic claim-vs.-execution verification gate cross-checking claimed file paths, code symbols, artifact additions, and test/gate outcomes in step decisions and handoffs against real workspace and execution receipts.",
+        "Activation of the hallucination failure rule in catalogs/failures.json wired into post_call_gates, automated roadblock capture, RL penalty weighting, and adversarial_disagreement_escalation routing.",
+        "Provisional execution-evidence receipt fields in step_decision, roadblock_record, and rl_trajectory_record schemas linking verified checks to deterministic hashes and exit codes.",
+        "Adversarial review and crawling-audit escalation workflows surfacing unresolved claim-vs.-execution discrepancies for Council arbitration or gate-ratchet promotion."
+      ],
+      "dependencies": [
+        "5.6"
+      ],
+      "exit_criteria": [
+        "Deterministic claim-vs.-execution checks block fabricated file paths, nonexistent symbols, and unverified test claims at zero token cost ahead of commit.",
+        "Active hallucination failure rule emits redacted, schema-valid roadblock_record and rl_trajectory_record events while preserving the disk Ledger intact.",
+        "Gate-ratchet review tests verify observed hallucination patterns promote cleanly into zero-token catalog gates.",
+        "All local .venv pre-commit hooks, deterministic gates, and >= 80% coverage checks pass."
+      ],
+      "catalog_impacts": [
+        "catalogs/gates.json",
+        "catalogs/failures.json",
+        "catalogs/resilience.json",
+        "catalogs/schemas/step_decision.json",
+        "catalogs/schemas/roadblock_record.json",
+        "catalogs/schemas/rl_trajectory_record.json"
+      ],
+      "adaptation_hooks": [
+        "Promote recurring claim-vs.-execution failure signatures captured in roadblocks into zero-token deterministic gates via gate_ratchet_review.",
+        "Connect open-source semantic faithfulness evaluators (deepeval, ragas) strictly behind adapters/ for open-ended claims beyond deterministic file and command receipts."
+      ],
+      "adr_required": false,
+      "live_models_active": true,
+      "notes": "Planned follow-up slice hardening factual grounding by comparing agent claims directly against deterministic execution evidence and workspace state."
     }
   ]
 }

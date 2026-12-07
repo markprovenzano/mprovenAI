@@ -5,6 +5,10 @@
       "provider": "local_gpu",
       "adapter_type": "ollama",
       "endpoint_url": "http://localhost:11434/v1",
+      "upstream_model": null,
+      "api_path": "/chat/completions",
+      "auth_header": null,
+      "auth_scheme": null,
       "fallback_chain": [
         "coordination_routed_default"
       ],
@@ -65,6 +69,10 @@
       "provider": "local_cpu",
       "adapter_type": "ollama",
       "endpoint_url": "http://localhost:11434/v1",
+      "upstream_model": null,
+      "api_path": "/chat/completions",
+      "auth_header": null,
+      "auth_scheme": null,
       "fallback_chain": [
         "local_gpu_default"
       ],
@@ -123,6 +131,10 @@
       "provider": "litellm",
       "adapter_type": "litellm",
       "endpoint_url": null,
+      "upstream_model": null,
+      "api_path": "/chat/completions",
+      "auth_header": "Authorization",
+      "auth_scheme": "Bearer",
       "fallback_chain": [],
       "context_window": 128000,
       "max_input_tokens": 119808,
@@ -182,6 +194,10 @@
       "provider": "litellm",
       "adapter_type": "litellm",
       "endpoint_url": null,
+      "upstream_model": null,
+      "api_path": "/chat/completions",
+      "auth_header": "Authorization",
+      "auth_scheme": "Bearer",
       "fallback_chain": [
         "coordination_routed_default"
       ],
@@ -242,6 +258,10 @@
       "provider": "litellm",
       "adapter_type": "openai_compatible",
       "endpoint_url": null,
+      "upstream_model": null,
+      "api_path": "/chat/completions",
+      "auth_header": "Authorization",
+      "auth_scheme": "Bearer",
       "fallback_chain": [
         "coordination_routed_default"
       ],
@@ -295,6 +315,70 @@
       "schema_maturity": "provisional",
       "status": "planned",
       "description": "Provider-agnostic extended-context slot reserved for repository-wide crawling reviews and multi-source synthesis."
+    },
+    {
+      "model_id": "local_vllm_high_throughput",
+      "provider": "local_gpu",
+      "adapter_type": "vllm",
+      "endpoint_url": "http://localhost:8000/v1",
+      "upstream_model": null,
+      "api_path": "/chat/completions",
+      "auth_header": null,
+      "auth_scheme": null,
+      "fallback_chain": [
+        "local_gpu_default"
+      ],
+      "context_window": 65536,
+      "max_input_tokens": 57344,
+      "max_output_tokens": 8192,
+      "context_tier": "large",
+      "supports_structured_outputs": true,
+      "supports_tool_calling": true,
+      "supports_vision": false,
+      "supports_streaming": true,
+      "supports_prompt_caching": true,
+      "reasoning_effort": "none",
+      "cost_per_1m_input": 0.0,
+      "cost_per_1m_output": 0.0,
+      "cost_per_1m_cached_input": 0.0,
+      "latency_p95_ms": 1200,
+      "tier": "local",
+      "privacy_tier": "local_only",
+      "rl_prior_weight": 0.55,
+      "rpm_limit": 0,
+      "tpm_limit": 0,
+      "temperature": 0.0,
+      "top_p": 1.0,
+      "stop_sequences": [],
+      "timeout_seconds": 120,
+      "capabilities": [
+        "code_generation",
+        "json_schema_strict",
+        "tool_calling",
+        "compact_handoff"
+      ],
+      "quota_policy": {
+        "daily_token_limit": 0,
+        "monthly_budget_usd": 0.0,
+        "daily_request_limit": 0,
+        "quota_source": "local_tracker"
+      },
+      "eval_priors": {
+        "schema_adherence_rate": 0.92,
+        "gate_pass_rate": 0.88,
+        "sample_count": 0,
+        "last_evaluated_at": null
+      },
+      "allowed_harness_types": [
+        "dev",
+        "prod",
+        "review",
+        "crawler"
+      ],
+      "secret_ref": null,
+      "schema_maturity": "provisional",
+      "status": "planned",
+      "description": "Provider-agnostic self-hosted vLLM high-throughput OpenAI-compatible local GPU slot selectable alongside Ollama."
     }
   ]
 }

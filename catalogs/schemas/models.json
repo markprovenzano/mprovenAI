@@ -62,6 +62,26 @@
             "minLength": 1,
             "description": "Explicit inference endpoint URL, or null when resolved by the provider or coordination layer."
           },
+          "upstream_model": {
+            "type": ["string", "null"],
+            "minLength": 1,
+            "description": "Optional provider or local runtime model identifier selectable via catalogs or user configuration, defaulting to model_id when null."
+          },
+          "api_path": {
+            "type": ["string", "null"],
+            "minLength": 1,
+            "description": "Optional relative HTTP transport path appended to endpoint_url (for example /chat/completions), or null when omitted."
+          },
+          "auth_header": {
+            "type": ["string", "null"],
+            "minLength": 1,
+            "description": "Optional HTTP authentication header name populated at the adapter edge when secret_ref is present, or null for unauthenticated local inference."
+          },
+          "auth_scheme": {
+            "type": ["string", "null"],
+            "minLength": 1,
+            "description": "Optional HTTP authentication scheme prefix (for example Bearer) applied to the resolved secret value, or null when omitted."
+          },
           "fallback_chain": {
             "type": "array",
             "description": "Ordered list of fallback model_id identifiers attempted sequentially on upstream error or rate ceiling.",

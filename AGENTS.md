@@ -1,25 +1,24 @@
 ---
-description: Workspace rules for mprovenAI — loads authoritative source-of-truth guidance and references catalogs/skills.json as the single source of truth for Core skills and scoped step skills.
+description: Workspace rules for mprovenAI — loads authoritative source-of-truth guidance for catalog-driven selection, RL readiness, roadmap governance, adapter isolation, and balanced skill scoping.
 ---
 
 # mprovenAI Workspace Rules
 
-Read `docs/architecture.md`, `GLOSSARY.md`, `HANDOFF.md`, and `PLAN.md` (pointer to `catalogs/` and GitHub Issues) first on every new conversation as the authoritative source of truth on disk.
+Read `docs/architecture.md`, `GLOSSARY.md`, `HANDOFF.md`, `catalogs/roadmap.json`, `catalogs/adrs.json`, and `PLAN.md` (concise pointer to `catalogs/` and GitHub Issues) first on every new conversation as the authoritative source of truth on disk.
 
 ## Core Invariants
 
-- Drive the **Harness** execution sequence dynamically from `catalogs/harnesses.json` (with goal-adaptive expansion/contraction and locked deterministic gate invariants) while keeping zero new architecture layers.
-- Keep **Agents** stateless; the **Ledger** on disk (`ledger/current.json`, shaped by `catalogs/schemas/ledger.json`) is the sole durable state.
-- Keep core Python modules organized under `src/mprovenAI/` (`harness/` and `projection/`) and isolated adapter contracts under `adapters/` respecting layered import boundaries enforced by `module_boundary_check`.
-- Place model names and router names strictly as selectable, schema-validated entries in `catalogs/models.json` and `catalogs/routers.json` rather than hardcoding model or routing choices in Python.
-- Keep catalogs as the single source of truth and remove superseded legacy files or mechanisms in the same change when a catalog replaces them.
-- Update `docs/architecture.md`, `catalogs/`, and `GLOSSARY.md` in the same change whenever introducing a new domain term or workspace file.
-- Use positive framing in instructions, prompts, catalogs, and outputs; negative constraints live in **Deterministic gates**.
-- Run `PYTHONPATH=src PYTHONUTF8=1 python -m mprovenAI.harness.run_gates`, `PYTHONPATH=src PYTHONUTF8=1 python -m unittest discover -s tests -v`, and `pre-commit run --all-files` ahead of finishing local work, and report verified local checks separately from pending remote CI checks.
+- **Catalog-driven selection & adaptive loops**: Drive **Harness** execution stages, **Approval policy**, **Projection profile** (`catalogs/input_formats.json`), resilience retries (`catalogs/resilience.json`), **Roadblock persistence policy**, model capability slots (`catalogs/models.json`), and routing rules (`catalogs/routers.json`) dynamically from strict Draft 2020-12 JSON catalogs. Keep zero hardcoded model names, router identifiers, or rigid loop assumptions in Python while preserving locked core deterministic safety invariants and zero new architecture layers.
+- **Stateless-leaning execution & disk Ledger**: Keep **Agents** stateless across invocations; the **Ledger** on disk (`ledger/current.json`, shaped by `catalogs/schemas/ledger.json`) is the sole durable state committed atomically after post-call deterministic gates pass.
+- **RL readiness & counterfactual telemetry**: Emit compact, redacted, schema-valid **RL trajectory record** (`catalogs/schemas/rl_trajectory_record.json`) and **Roadblock record** payloads (including **Shadow evaluation** propensity scores) so future offline bandits and constrained RL loops optimize strictly within catalog-declared safety bounds.
+- **Layered purity & adapter isolation**: Keep core Python modules organized under `src/mprovenAI/` (`harness/` and pure `projection/` with zero harness, adapter, I/O, or network imports) and isolate all external transport, secret-store, and telemetry integrations under `adapters/` with edge-only `secret://` resolution behind redacting `SecretValue` wrappers, enforced by `module_boundary_check`.
+- **Single source of truth & roadmap governance**: Track modular implementation slices and planned work in `catalogs/roadmap.json` alongside GitHub Issues, track candidate and **Deferred ADR** entries with machine-evaluable **Revisit trigger** rules in `catalogs/adrs.json`, remove superseded legacy files in the same commit when a catalog replaces them, and update `docs/architecture.md`, `catalogs/`, and `GLOSSARY.md` in the same change whenever introducing a new domain term or workspace file.
+- **Positive framing & deterministic gates**: Use affirmative, positive framing across instructions, prompts, catalogs, skills, and documentation; express negative constraints exclusively as zero-token **Deterministic gates**.
+- **Local `.venv` verification**: Run `.venv` pre-commit (`pre-commit run --all-files`), deterministic gates (`PYTHONPATH=src PYTHONUTF8=1 python -m mprovenAI.harness.run_gates`), and full unit tests with coverage (`coverage run -m unittest discover -s tests -v && coverage report -m --fail-under=80`) ahead of finishing local work, reporting verified local checks separately from pending remote CI checks.
 
-## Skills Contract (`catalogs/skills.json`)
+## Balanced Skills Contract (`catalogs/skills.json`)
 
-`catalogs/skills.json` is the single source of truth for all active and planned **Skills** (superseded `skills/core/*.md` files have been retired):
+`catalogs/skills.json` is the sole single source of truth for all active and planned **Skills** (both `skills/core/` and the legacy `skills/` directory have been retired):
 
-- Narrow **Core skills** (`is_core: true`, universal across every microstep): `compact-handoff`, `one-primary-output`, `positive-framing`, and `scope-to-projected-slice`.
-- Scoped governance and review **Skills** (`is_core: false`, activated selectively by `steps` and `applies_to_harnesses` so lean microsteps stay focused): `glossary-compliance`, `source-of-truth-alignment`, `surface-disagreement`, and `init-microstep` (file-backed under `skills/init-microstep.md`).
+- **Lean universal Core skills** (`is_core: true`, applied across every microstep so small runs stay fast and unencumbered): `compact-handoff`, `one-primary-output`, `positive-framing`, and `scope-to-projected-slice`.
+- **Selectively scoped step, governance, and review Skills** (`is_core: false`, activated dynamically by `steps` and `applies_to_harnesses` so tiny microsteps inherit only relevant contracts): active `init-microstep`, `glossary-compliance`, `source-of-truth-alignment`, and `surface-disagreement`, plus planned `gate-ratchet-review`, `adversarial-challenge`, and `crawling-consistency-audit`.

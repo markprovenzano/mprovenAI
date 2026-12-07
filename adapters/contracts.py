@@ -96,7 +96,7 @@ def is_valid_secret_ref(secret_ref: Any) -> bool:
 
 @runtime_checkable
 class SecretResolver(Protocol):
-    """Protocol implemented by external secret-store adapters listed in ``catalogs/secrets.json``."""
+    """Protocol implemented by external secret-store adapters in ``catalogs/secrets.json``."""
 
     @property
     def adapter_id(self) -> str:
@@ -122,13 +122,28 @@ class ModelInvocationRequest:
     projected_prompt: str
     output_schema: Mapping[str, Any] | None = None
     endpoint_url: str | None = None
+    upstream_model: str | None = None
+    api_path: str | None = None
+    auth_header: str | None = None
+    auth_scheme: str | None = None
+    extra_headers: Mapping[str, str] | None = None
+    system_instruction: str | None = None
     secret_ref: str | None = None
     temperature: float = 0.0
     top_p: float = 1.0
     max_output_tokens: int = 1024
     timeout_seconds: int = 60
     stop_sequences: tuple[str, ...] = ()
+    cost_per_1m_input: float = 0.0
+    cost_per_1m_output: float = 0.0
     environment: str = "local"
+
+    @property
+    def effective_model_name(self) -> str:
+        """Return ``upstream_model`` when provided, otherwise ``model_id``."""
+        if isinstance(self.upstream_model, str) and self.upstream_model.strip():
+            return self.upstream_model.strip()
+        return self.model_id
 
 
 @dataclass(frozen=True)
@@ -212,22 +227,36 @@ class TelemetryExporter(Protocol):
         ...
 
 
-def build_model_request_from_catalog(
+def _optional_clean_str(value: Any) -> str | None:
+    """Return a stripped non-empty string or None."""
+    if isinstance(value, str) and value.strip():
+        return value.strip()
+    return None
+
+
+def build_model_request_from_catalog(  # noqa: PLR0913
     model_entry: Mapping[str, Any],
     projected_slice: Mapping[str, Any],
     *,
     output_schema: Mapping[str, Any] | None = None,
     environment: str = "local",
+    upstream_model_override: str | None = None,
+    endpoint_url_override: str | None = None,
+    system_instruction: str | None = None,
+    extra_headers: Mapping[str, str] | None = None,
 ) -> ModelInvocationRequest:
     """Construct a ``ModelInvocationRequest`` purely from a catalog slot and projected slice."""
-    raw_secret_ref = model_entry.get("secret_ref")
-    secret_ref = str(raw_secret_ref) if isinstance(raw_secret_ref, str) and raw_secret_ref else None
+    secret_ref = _optional_clean_str(model_entry.get("secret_ref"))
     if secret_ref is not None:
         parse_secret_ref(secret_ref)
     raw_stops = model_entry.get("stop_sequences", [])
     stops = tuple(str(item) for item in raw_stops) if isinstance(raw_stops, list) else ()
-    raw_endpoint = model_entry.get("endpoint_url")
-    endpoint = str(raw_endpoint) if isinstance(raw_endpoint, str) and raw_endpoint.strip() else None
+    endpoint = _optional_clean_str(endpoint_url_override) or _optional_clean_str(
+        model_entry.get("endpoint_url")
+    )
+    upstream = _optional_clean_str(upstream_model_override) or _optional_clean_str(
+        model_entry.get("upstream_model")
+    )
     prompt = json.dumps(dict(projected_slice), sort_keys=True)
     return ModelInvocationRequest(
         model_id=str(model_entry["model_id"]),
@@ -236,23 +265,34 @@ def build_model_request_from_catalog(
         projected_prompt=prompt,
         output_schema=output_schema,
         endpoint_url=endpoint,
+        upstream_model=upstream,
+        api_path=_optional_clean_str(model_entry.get("api_path")),
+        auth_header=_optional_clean_str(model_entry.get("auth_header")),
+        auth_scheme=_optional_clean_str(model_entry.get("auth_scheme")),
+        extra_headers=dict(extra_headers) if isinstance(extra_headers, Mapping) else None,
+        system_instruction=_optional_clean_str(system_instruction),
         secret_ref=secret_ref,
         temperature=float(model_entry.get("temperature", 0.0)),
         top_p=float(model_entry.get("top_p", 1.0)),
         max_output_tokens=int(model_entry.get("max_output_tokens", 1024)),
         timeout_seconds=int(model_entry.get("timeout_seconds", 60)),
         stop_sequences=stops,
+        cost_per_1m_input=float(model_entry.get("cost_per_1m_input", 0.0)),
+        cost_per_1m_output=float(model_entry.get("cost_per_1m_output", 0.0)),
         environment=environment,
     )
 
 
-def build_step_handler_from_adapter(
+def build_step_handler_from_adapter(  # noqa: PLR0913
     adapter: ModelAdapter,
     model_entry: Mapping[str, Any],
     *,
     secret_resolver: SecretResolver | None = None,
     output_schema: Mapping[str, Any] | None = None,
     environment: str = "local",
+    upstream_model_override: str | None = None,
+    endpoint_url_override: str | None = None,
+    system_instruction: str | None = None,
     on_response: Callable[[ModelInvocationResponse], None] | None = None,
 ) -> Callable[[dict[str, Any]], dict[str, Any]]:
     """Wrap a ``ModelAdapter`` into a ``StepHandler`` callable without coupling core to adapters."""
@@ -263,6 +303,9 @@ def build_step_handler_from_adapter(
             projected_slice,
             output_schema=output_schema,
             environment=environment,
+            upstream_model_override=upstream_model_override,
+            endpoint_url_override=endpoint_url_override,
+            system_instruction=system_instruction,
         )
         response = adapter.invoke(request, secret_resolver=secret_resolver)
         if on_response is not None:

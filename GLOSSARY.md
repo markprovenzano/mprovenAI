@@ -65,10 +65,13 @@ Per-user settings (preferred models, tools, password stores, coordination layers
 A narrow, universal execution skill defined inline in `catalogs/skills.json` (`is_core: true`) that every microstep inherits by default: `compact-handoff`, `one-primary-output`, `positive-framing`, and `scope-to-projected-slice`. Broader governance and review skills (`glossary-compliance`, `source-of-truth-alignment`, `surface-disagreement`) activate selectively via `steps` and `applies_to_harnesses` so lean microstep runs stay focused.
 
 **Skill**:
-A versioned, isolated contract stored directly in `catalogs/skills.json` (or optionally backed by a markdown file under `skills/` referenced via `file_path`) that tells an **Agent** how to perform one kind of step, plus its exit conditions. Narrow **Core skills** apply universally while step and governance skills load selectively by `steps` and `applies_to_harnesses`.
+A versioned, isolated contract stored inline in `catalogs/skills.json` (the sole single source of truth; the legacy `skills/` directory is retired) that tells an **Agent** how to perform one kind of step, plus its context requirements, output contract, and exit conditions. Narrow **Core skills** apply universally while step, governance, and review skills load selectively by `steps` and `applies_to_harnesses`.
 
 **Adapter boundary**:
-The strict architectural boundary isolating external model, secret-store, and telemetry protocols under `adapters/` (`adapters/contracts.py`) outside `src/mprovenAI/`. Core runtime modules keep zero imports from `adapters/` (enforced by the **Module boundary check**), while callers compose concrete adapters at the edge into dependency-inverted `StepHandler` and `TelemetryCallback` callables.
+The strict architectural boundary isolating external model transports, secret-store resolvers, and telemetry exporters under `adapters/` (`adapters/contracts.py` and `adapters/transport.py`) outside `src/mprovenAI/`. Core runtime modules keep zero imports from `adapters/` (enforced by the **Module boundary check**), while callers compose concrete adapters at the edge into dependency-inverted `StepHandler` and `TelemetryCallback` callables.
+
+**Generic transport adapter**:
+The stdlib-only HTTP `ModelAdapter` implementation (`GenericCatalogModelAdapter` in `adapters/transport.py`) that constructs outbound URLs, headers, JSON payloads, and cost estimates strictly from `catalogs/models.json` parameters (`endpoint_url`, `upstream_model`, `api_path`, `auth_header`, `auth_scheme`, sampling bounds, and pricing) and edge-resolved `secret://` credentials with zero hardcoded model or router identifiers.
 
 **Secret reference**:
 An opaque logical URI (`secret://<adapter_id>/<scope>/<key_name>`) recorded in catalogs and passed across the **Adapter boundary** so `src/mprovenAI/`, the **Ledger**, projected prompts, roadblocks, and telemetry stay free of raw credentials while `SecretResolver` resolves credentials strictly at the outbound adapter edge behind a redacting `SecretValue` wrapper.
@@ -107,7 +110,7 @@ A deterministic check in `src/mprovenAI/harness/run_gates.py` that flags common 
 A deterministic check in `src/mprovenAI/harness/run_gates.py` verifying that every primary-output delta carries a non-empty `handoff_summary`.
 
 **README reflection loop**:
-A dedicated entry point (`src/mprovenAI/harness/reflect_readme.py`) outside the main **Harness** loop that consults `catalogs/file_relationships.json` to read live catalog/architecture status and write a concise derived summary into `README.md`.
+A dedicated entry point (`src/mprovenAI/harness/reflect_readme.py`) outside the main **Harness** loop that consults `catalogs/file_relationships.json` to read live catalog/architecture status and refresh the marker-delimited derived status block inside `README.md`.
 
 **Domain-term check**:
 A deterministic check in `src/mprovenAI/harness/run_gates.py` verifying that newly introduced domain terms (bolded headers) in target files have a matching definition in `GLOSSARY.md`. Ordinary English words, file names, and catalog section names are left undefined. Terms defined in the same change count as defined.
@@ -221,7 +224,7 @@ The structured catalog of observability and RL trajectory export pipelines (`loc
 The structured catalog of stateless execution and review roles (`microstep_executor`, `adversarial_reviewer`, `gate_ratchet_auditor`, `crawling_auditor`) stored in `catalogs/roles.json` and validated by `catalogs/schemas/roles.json`.
 
 **Skills catalog**:
-The single-source-of-truth catalog (`catalogs/skills.json`, validated by `catalogs/schemas/skills.json`) defining inline narrow **Core skills**, harness/step-scoped governance **Skills**, and optional file-backed step contracts under `skills/`, consulted dynamically by `src/mprovenAI/harness/skills.py`.
+The sole single-source-of-truth catalog (`catalogs/skills.json`, validated by `catalogs/schemas/skills.json`) defining inline narrow **Core skills** and harness/step-scoped step, governance, and review **Skills** (with the legacy `skills/` directory retired), consulted dynamically by `src/mprovenAI/harness/skills.py`.
 
 **Failure catalog**:
 A growing list of known failure conditions stored as structured data in `catalogs/failures.json` and validated by `catalogs/schemas/failures.json` so **Deterministic gates** evaluate active rules, recovery actions, and RL penalties dynamically.
@@ -311,7 +314,7 @@ A deterministic check that flags a projected agent prompt payload containing raw
 The Milestone 4 operating model where enduring capabilities and planned enterprise guardrails live in strict JSON catalogs (`"status": "planned"`) while active backlog slicing lives in GitHub Issues.
 
 **Roadmap catalog**:
-The strict Draft 2020-12 schema-validated slice plan stored in `catalogs/roadmap.json` and validated by `catalogs/schemas/roadmap.json`, recording modular milestone slices, deliverables, dependencies, exit criteria, live-model activation gates, and empirical adaptation hooks.
+The strict Draft 2020-12 schema-validated slice plan stored in `catalogs/roadmap.json` and validated by `catalogs/schemas/roadmap.json`, recording modular milestone slices (currently Milestone 5 Slices 5.1–5.8), deliverables, dependencies, exit criteria, live-model activation gates, large-scale onboarding/labeling plans, claim-vs.-execution verification plans, and empirical adaptation hooks.
 
 **Prioritization**:
 Ordering open items by compounding value so high-compound work (gates, catalogs, source of truth) precedes lower-compound work. Simple design-to-data items may be combined in one change.

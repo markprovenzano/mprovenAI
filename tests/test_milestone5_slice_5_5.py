@@ -26,6 +26,7 @@ from adapters import (
     is_valid_secret_ref,
     parse_secret_ref,
 )
+
 from mprovenAI.harness.code_checks import (
     ADRS_CATALOG_PATH,
     check_model_slot_readiness,
@@ -139,7 +140,9 @@ class _MockModelAdapter:
         self.seen_requests.append(request)
         revealed = ""
         if request.secret_ref is not None and secret_resolver is not None:
-            secret_val = secret_resolver.resolve(request.secret_ref, environment=request.environment)
+            secret_val = secret_resolver.resolve(
+                request.secret_ref, environment=request.environment
+            )
             self.revealed_credential_length = len(secret_val.reveal())
             revealed = secret_val.reveal()
         summary = (
@@ -247,7 +250,7 @@ class TestSkillsSingleSourceOfTruthCleanup(unittest.TestCase):
 
     def test_uncataloged_skill_file_and_invalid_inline_skill_are_flagged(self) -> None:
         """Orphaned markdown files under skills/ and unsafe inline skills fail deterministically."""
-        bad_inline = {
+        bad_inline: dict[str, Any] = {
             "skill_id": "bad-inline",
             "description": "Unsafe inline skill.",
             "file_path": None,
@@ -480,7 +483,9 @@ class TestCandidateADR0003AndAdapterBoundary(unittest.TestCase):
             secret_resolver=resolver,
             on_export=exports.append,
         )
-        rb_cb = build_roadblock_callback(exporter, secret_resolver=resolver, on_export=exports.append)
+        rb_cb = build_roadblock_callback(
+            exporter, secret_resolver=resolver, on_export=exports.append
+        )
 
         traj_schema = load_schema(RL_TRAJECTORY_SCHEMA_PATH)
         with tempfile.TemporaryDirectory() as tmp_dir:
@@ -566,14 +571,18 @@ class TestRuntimeRedactionAndModelActivationGates(unittest.TestCase):
 
         nested = redact_payload_values({"a": [f"key={synthetic_key}", f"mail={synthetic_email}"]})
         self.assertEqual(scan_payload_sensitive_data(nested), [])
-        self.assertEqual(redact_sensitive_text(f"k={synthetic_key}", redact_pii=False), "k=[REDACTED]")
+        self.assertEqual(
+            redact_sensitive_text(f"k={synthetic_key}", redact_pii=False), "k=[REDACTED]"
+        )
         self.assertTrue(runtime_secret_redaction_check({"msg": synthetic_email}))
         self.assertFalse(runtime_secret_redaction_check({"msg": "clean status"}))
 
         telemetry_catalog, tel_errors = load_telemetry_catalog()
         self.assertEqual(tel_errors, [])
         self.assertTrue(
-            resolve_telemetry_redact_pii({"default_telemetry_id": "local_stdout_minimal"}, telemetry_catalog)
+            resolve_telemetry_redact_pii(
+                {"default_telemetry_id": "local_stdout_minimal"}, telemetry_catalog
+            )
         )
 
         with tempfile.TemporaryDirectory() as tmp_dir:
@@ -589,7 +598,7 @@ class TestRuntimeRedactionAndModelActivationGates(unittest.TestCase):
             self.assertFalse((root / "l1.json").exists())
             self.assertNotIn(synthetic_key, json.dumps(pre_secret["telemetry_events"]))
 
-            # 2. Pre-call blocks unredacted PII in step_name via active runtime_secret_redaction_gate.
+            # 2. Pre-call blocks unredacted PII in step_name via runtime_secret_redaction_gate.
             pre_pii = run_step(
                 step_name=f"notify {synthetic_email}",
                 ledger_path=root / "l2.json",
@@ -694,9 +703,7 @@ class TestRuntimeRedactionAndModelActivationGates(unittest.TestCase):
             tel_data = json.loads((cat_dir / "telemetry.json").read_text(encoding="utf-8"))
             tel_data["telemetry"][0]["redact_pii"] = False
             (cat_dir / "telemetry.json").write_text(json.dumps(tel_data), encoding="utf-8")
-            self.assertTrue(
-                any("redact_pii=true" in err for err in model_activation_check(root))
-            )
+            self.assertTrue(any("redact_pii=true" in err for err in model_activation_check(root)))
 
 
 if __name__ == "__main__":

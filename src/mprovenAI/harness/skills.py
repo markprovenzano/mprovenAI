@@ -1,11 +1,10 @@
 """Deterministic skill contract loader and validator for the harness.
 
 Resolves narrow core skills and scoped step/governance skills dynamically from
-``catalogs/skills.json`` as the single source of truth. Supports both inline
-catalog contracts (``file_path: null``) and optional file-backed markdown
-contracts under ``skills/``, keeping file reads and validation inside the
-harness layer and supplying explicit ``skill_loader`` callables to pure
-context projection.
+``catalogs/skills.json`` as the single source of truth. Inline catalog contracts
+(``file_path: null``) are the primary contract representation (with the legacy
+``skills/`` directory retired), while optional file-backed verification helpers
+stay available for defensive validation and orphan-file detection.
 """
 
 import json
@@ -46,18 +45,23 @@ def _is_string_list(value: Any) -> bool:
 
 
 def _validate_inline_fields(item: Mapping[str, Any], index: int, skill_id: str) -> str | None:
-    """Validate optional inline contract fields when ``file_path`` is null."""
+    """Validate inline contract fields when ``file_path`` is null."""
     if item.get("file_path") is not None:
         return None
     purpose = item.get("purpose")
     exit_condition = item.get("exit_condition")
     reqs = item.get("context_requirements")
+    output_contract = item.get("output_contract")
     if not isinstance(purpose, str) or not purpose.strip():
         return f"skills[{index}] ({skill_id}): inline skill requires non-blank purpose"
     if not isinstance(exit_condition, str) or not exit_condition.strip():
         return f"skills[{index}] ({skill_id}): inline skill requires non-blank exit_condition"
     if reqs is not None and (not _is_string_list(reqs) or not reqs):
         return f"skills[{index}] ({skill_id}): context_requirements must be non-empty string list"
+    if output_contract is not None and (
+        not _is_string_list(output_contract) or not output_contract
+    ):
+        return f"skills[{index}] ({skill_id}): output_contract must be non-empty string list"
     return None
 
 
@@ -97,6 +101,13 @@ def _normalize_skill_entry(item: Any, index: int) -> tuple[dict[str, Any] | None
     raw_file_path = item.get("file_path")
     normalized_path = raw_file_path.strip() if isinstance(raw_file_path, str) else None
     raw_reqs = item.get("context_requirements", [])
+    raw_output_contract = item.get("output_contract", [])
+    raw_output_schema = item.get("output_schema")
+    output_schema = (
+        raw_output_schema.strip()
+        if isinstance(raw_output_schema, str) and raw_output_schema.strip()
+        else None
+    )
     return {
         "skill_id": str(item["skill_id"]).strip(),
         "description": str(item.get("description", "")).strip(),
@@ -104,7 +115,9 @@ def _normalize_skill_entry(item: Any, index: int) -> tuple[dict[str, Any] | None
         "is_core": bool(item["is_core"]),
         "purpose": str(item.get("purpose", "")).strip(),
         "context_requirements": [str(req).strip() for req in raw_reqs],
+        "output_contract": [str(rule).strip() for rule in raw_output_contract],
         "exit_condition": str(item.get("exit_condition", "")).strip(),
+        "output_schema": output_schema,
         "applies_to_harnesses": [str(h).strip() for h in item.get("applies_to_harnesses", ["all"])],
         "version": str(item.get("version", "")).strip(),
         "steps": [str(step).strip() for step in item.get("steps", [])],
@@ -345,22 +358,44 @@ def validate_skill_contract(
     return errors
 
 
-def validate_inline_skill_entry(entry: Mapping[str, Any]) -> list[str]:
+def _validate_inline_output_schema(entry: Mapping[str, Any], base_dir: Path) -> str | None:
+    """Verify an inline skill's optional ``output_schema`` file exists on disk."""
+    output_schema = entry.get("output_schema")
+    if not isinstance(output_schema, str) or not output_schema.strip():
+        return None
+    schema_path = Path(output_schema.strip())
+    resolved = schema_path if schema_path.is_absolute() else (base_dir / schema_path)
+    return None if resolved.is_file() else f"output schema missing: {output_schema}"
+
+
+def validate_inline_skill_entry(
+    entry: Mapping[str, Any],
+    *,
+    base_dir: Path = Path("."),
+) -> list[str]:
     """Validate a catalog-inline skill entry (``file_path: null``) for structure and policy."""
     errors: list[str] = []
     purpose = str(entry.get("purpose", "")).strip()
     exit_condition = str(entry.get("exit_condition", "")).strip()
     reqs = entry.get("context_requirements", [])
+    output_contract = entry.get("output_contract", [])
     if not purpose:
         errors.append("missing or empty inline purpose")
     if not exit_condition:
         errors.append("missing or empty inline exit_condition")
     if not _is_string_list(reqs) or not reqs:
         errors.append("missing or empty inline context_requirements")
-    combined = " ".join(
-        [str(entry.get("description", "")), purpose, exit_condition, *(str(r) for r in reqs)]
-    )
-    errors.extend(_check_skill_policy_text(combined))
+    if output_contract and not _is_string_list(output_contract):
+        errors.append("invalid inline output_contract")
+    schema_error = _validate_inline_output_schema(entry, base_dir)
+    if schema_error is not None:
+        errors.append(schema_error)
+    text_parts = [str(entry.get("description", "")), purpose, exit_condition]
+    if isinstance(reqs, list):
+        text_parts.extend(str(r) for r in reqs)
+    if isinstance(output_contract, list):
+        text_parts.extend(str(rule) for rule in output_contract)
+    errors.extend(_check_skill_policy_text(" ".join(text_parts)))
     return errors
 
 
@@ -402,7 +437,13 @@ def load_skill_summary(
             raise ValueError(f"{skill_name}: {'; '.join(errors)}")
         purpose = str(entry["purpose"]).strip()
         exit_condition = str(entry["exit_condition"]).strip()
-        return f"{skill_name}: {purpose} Exit: {exit_condition}"
+        inline_version = str(entry.get("version", "")).strip()
+        label = (
+            f"{skill_name} (v{inline_version})"
+            if not bool(entry.get("is_core")) and inline_version
+            else skill_name
+        )
+        return f"{label}: {purpose} Exit: {exit_condition}"
 
     skill_path = resolve_skill_path(skill_name, catalog_path=catalog_path)
     is_step_skill = not bool(entry["is_core"])
