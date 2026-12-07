@@ -614,6 +614,51 @@
         "cloud_reasoning_high_stakes"
       ],
       "notes": "Merged to main via PR #69 (commit 86d40cef970048b52038b383e3a9b17991b21c7f); delivered Point A to Point B end-user setup walkthrough, explicit Ollama readiness prompting, and Bitwarden, OS keyring, and local_env secret resolvers."
+    },
+    {
+      "slice_id": "5.8.6",
+      "milestone": 5,
+      "title": "Resilient Catalog-Driven Endpoint Probing and Live Ollama Smoke Hardening",
+      "status": "completed",
+      "branch_name": "feat/milestone5-slice-5-8-6-resilient-endpoint-probing",
+      "pr_ref": "#70",
+      "merged_commit": "87a304bf102214224fde21c5536c2fd4188bd8a5",
+      "objective": "Make HTTP endpoint reachability probing and request path joining resilient and declaratively configurable across catalogs/models.json and adapters/ so local Ollama endpoints (such as http://localhost:11434 and http://localhost:11434/v1) and OpenAI-compatible or cloud endpoints succeed cleanly across 404/405 subpath fallbacks while preserving real error reporting for offline, unauthorized, or persistently missing endpoints.",
+      "deliverables": [
+        "Archived Slice 5.8.5 (#69, 86d40cef970048b52038b383e3a9b17991b21c7f) in catalogs/roadmap_completed.json with updated roadmap_archiving_gate provenance.",
+        "Declarative health_paths field in catalogs/schemas/models.json, catalogs/models.json, and catalogs/onboarding_presets.json plus normalized /v1/chat/completions local slot paths.",
+        "Catalog- and adapter-configurable multi-path reachability probing (resolve_probe_paths, DEFAULT_HEALTH_PATHS, PROBE_FALLBACK_STATUS_CODES, and overlapping-segment URL joining) in adapters/transport.py and adapters/onboarding.py falling back across 404/405 subpaths while halting immediately on 401/403, 5xx, and connection failures.",
+        "Hardened opt-in live smoke test and unit test suite in tests/test_live_execution_and_delegation.py and tests/test_walkthrough_ollama_and_secrets.py covering bare/v1 Ollama URLs, 404/405 subpath fallbacks, custom adapter defaults, and persistent failure guidance."
+      ],
+      "dependencies": [
+        "5.8.5"
+      ],
+      "exit_criteria": [
+        "Probing local Ollama slots configured with either http://localhost:11434 or http://localhost:11434/v1 succeeds via catalog health_paths (/v1/models, /api/tags, /models, /) and resolves /v1/chat/completions cleanly.",
+        "Offline, timeout, 401/403 authentication, 5xx server, and all-404 probe failures surface redacted actionable guidance with attempted URLs.",
+        "All local .venv pre-commit hooks, deterministic gates, module_boundary_check, projection purity, and >= 80% coverage checks pass."
+      ],
+      "catalog_impacts": [
+        "catalogs/models.json",
+        "catalogs/schemas/models.json",
+        "catalogs/onboarding_presets.json",
+        "catalogs/gates.json",
+        "catalogs/roadmap.json",
+        "catalogs/roadmap_completed.json"
+      ],
+      "adaptation_hooks": [
+        "Customize ordered health_paths per inference server purely in catalogs/models.json or via adapter default_health_paths with zero core Python changes.",
+        "Extend live smoke coverage to additional local or cloud model slots purely via catalog entries and environment overrides."
+      ],
+      "adr_required": false,
+      "live_models_active": true,
+      "target_model_slots": [
+        "local_gpu_default",
+        "local_cpu_fast",
+        "local_vllm_high_throughput",
+        "local_openai_compatible_workstation"
+      ],
+      "notes": "Merged to main via PR #70 (commit 87a304bf102214224fde21c5536c2fd4188bd8a5); delivered catalog-driven health_paths probing, overlapping-segment URL joining, and live Ollama smoke hardening."
     }
   ]
 }

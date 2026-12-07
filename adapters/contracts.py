@@ -110,11 +110,12 @@ def parse_secret_ref(secret_ref: str) -> ParsedSecretRef:
         raise ValueError("secret_ref must be a string")
     cleaned = secret_ref.strip()
     if ".." in cleaned or cleaned != secret_ref:
-        raise ValueError(f"invalid secret_ref format: {secret_ref!r}")
+        raise ValueError(f"invalid secret_ref format ({REDACTED_SECRET_PLACEHOLDER})")
     match = SECRET_REF_PATTERN.fullmatch(cleaned)
     if match is None:
         raise ValueError(
-            f"secret_ref must match 'secret://<adapter_id>/<scope>/<key_name>': {secret_ref!r}"
+            "secret_ref must match 'secret://<adapter_id>/<scope>/<key_name>' "
+            f"(got {REDACTED_SECRET_PLACEHOLDER})"
         )
     adapter_id, scope, key_name = match.groups()
     return ParsedSecretRef(
@@ -386,11 +387,14 @@ def build_model_request_from_catalog(  # noqa: PLR0913
     environment: str = "local",
     upstream_model_override: str | None = None,
     endpoint_url_override: str | None = None,
+    secret_ref_override: str | None = None,
     system_instruction: str | None = None,
     extra_headers: Mapping[str, str] | None = None,
 ) -> ModelInvocationRequest:
     """Construct a ``ModelInvocationRequest`` purely from a catalog slot and projected slice."""
-    secret_ref = _optional_clean_str(model_entry.get("secret_ref"))
+    secret_ref = _optional_clean_str(secret_ref_override) or _optional_clean_str(
+        model_entry.get("secret_ref")
+    )
     if secret_ref is not None:
         parse_secret_ref(secret_ref)
     raw_stops = model_entry.get("stop_sequences", [])
@@ -440,6 +444,7 @@ class _AdapterStepHandler:
         environment: str,
         upstream_model_override: str | None,
         endpoint_url_override: str | None,
+        secret_ref_override: str | None,
         system_instruction: str | None,
         on_response: Callable[[ModelInvocationResponse], None] | None,
     ) -> None:
@@ -450,6 +455,7 @@ class _AdapterStepHandler:
         self._environment = environment
         self._upstream_override = upstream_model_override
         self._endpoint_override = endpoint_url_override
+        self._secret_ref_override = secret_ref_override
         self._system_instruction = system_instruction
         self._on_response = on_response
         self.last_invocation_metrics: dict[str, Any] | None = None
@@ -463,6 +469,7 @@ class _AdapterStepHandler:
             environment=self._environment,
             upstream_model_override=self._upstream_override,
             endpoint_url_override=self._endpoint_override,
+            secret_ref_override=self._secret_ref_override,
             system_instruction=self._system_instruction,
         )
         try:
@@ -526,6 +533,7 @@ def build_step_handler_from_adapter(  # noqa: PLR0913
     environment: str = "local",
     upstream_model_override: str | None = None,
     endpoint_url_override: str | None = None,
+    secret_ref_override: str | None = None,
     system_instruction: str | None = None,
     on_response: Callable[[ModelInvocationResponse], None] | None = None,
 ) -> Callable[[dict[str, Any]], dict[str, Any]]:
@@ -538,6 +546,7 @@ def build_step_handler_from_adapter(  # noqa: PLR0913
         environment=environment,
         upstream_model_override=upstream_model_override,
         endpoint_url_override=endpoint_url_override,
+        secret_ref_override=secret_ref_override,
         system_instruction=system_instruction,
         on_response=on_response,
     )
@@ -571,8 +580,9 @@ def _apply_slot_overrides(
     *,
     endpoint_override: str | None = None,
     upstream_override: str | None = None,
+    secret_ref_override: str | None = None,
 ) -> dict[str, Any]:
-    """Return a copy of ``model_entry`` applying optional user endpoint/model overrides."""
+    """Return a copy of ``model_entry`` applying optional user endpoint/model/secret overrides."""
     effective = dict(model_entry)
     clean_ep = _optional_clean_str(endpoint_override)
     if clean_ep is not None:
@@ -580,6 +590,9 @@ def _apply_slot_overrides(
     clean_up = _optional_clean_str(upstream_override)
     if clean_up is not None:
         effective["upstream_model"] = clean_up
+    clean_sec = _optional_clean_str(secret_ref_override)
+    if clean_sec is not None:
+        effective["secret_ref"] = clean_sec
     return effective
 
 
@@ -679,9 +692,9 @@ def _build_exhausted_guidance(
         )
     return (
         f"No candidate model slot ({slots_text}) could be reached automatically. "
-        "Start a local inference runtime (such as Ollama or vLLM), verify endpoint_url "
-        "and secret:// backend configuration in catalogs/models.json and catalogs/secrets.json, "
-        "or switch to another selectable slot."
+        "Start a local inference runtime (such as Ollama 'ollama serve' or vLLM), or "
+        "configure cloud endpoint_url_overrides and secret_ref_overrides pointing to "
+        "bitwarden, os_keyring, or local_env from catalogs/secrets.json."
     )
 
 
@@ -696,6 +709,7 @@ def _try_fallback_slot(  # noqa: PLR0913
     environment: str,
     upstream_override: str | None,
     endpoint_override: str | None,
+    secret_ref_override: str | None,
     system_instruction: str | None,
 ) -> tuple[ModelInvocationResponse | None, tuple[str, bool, str, int | None] | None]:
     """Attempt one catalog slot returning ``(response, None)`` or ``(None, failure_tuple)``."""
@@ -706,6 +720,7 @@ def _try_fallback_slot(  # noqa: PLR0913
         model_entry,
         endpoint_override=endpoint_override,
         upstream_override=upstream_override,
+        secret_ref_override=secret_ref_override,
     )
     readiness = adapter.check_readiness(
         effective_entry,
@@ -726,6 +741,7 @@ def _try_fallback_slot(  # noqa: PLR0913
         environment=environment,
         upstream_model_override=upstream_override,
         endpoint_url_override=endpoint_override,
+        secret_ref_override=secret_ref_override,
         system_instruction=system_instruction,
     )
     try:
@@ -790,6 +806,7 @@ def _execute_fallback_chain(  # noqa: PLR0913
     environment: str,
     upstreams: Mapping[str, str],
     endpoints: Mapping[str, str],
+    secret_refs: Mapping[str, str],
     system_instruction: str | None,
     on_response: Callable[[ModelInvocationResponse], None] | None,
     on_attempt: Callable[[dict[str, Any]], None] | None,
@@ -823,6 +840,7 @@ def _execute_fallback_chain(  # noqa: PLR0913
             environment=environment,
             upstream_override=upstreams.get(slot_id),
             endpoint_override=endpoints.get(slot_id),
+            secret_ref_override=secret_refs.get(slot_id),
             system_instruction=system_instruction,
         )
         if response is not None:
@@ -894,6 +912,7 @@ class _FallbackStepHandler:
         environment: str,
         upstreams: Mapping[str, str],
         endpoints: Mapping[str, str],
+        secret_refs: Mapping[str, str],
         system_instruction: str | None,
         on_response: Callable[[ModelInvocationResponse], None] | None,
         on_attempt: Callable[[dict[str, Any]], None] | None,
@@ -909,6 +928,7 @@ class _FallbackStepHandler:
         self._environment = environment
         self._upstreams = dict(upstreams)
         self._endpoints = dict(endpoints)
+        self._secret_refs = dict(secret_refs)
         self._system_instruction = system_instruction
         self._on_response = on_response
         self._on_attempt = on_attempt
@@ -974,6 +994,7 @@ class _FallbackStepHandler:
                 environment=self._environment,
                 upstreams=self._upstreams,
                 endpoints=self._endpoints,
+                secret_refs=self._secret_refs,
                 system_instruction=self._system_instruction,
                 on_response=self._on_response,
                 on_attempt=self._on_attempt,
@@ -1001,6 +1022,7 @@ def build_fallback_step_handler(  # noqa: PLR0913
     environment: str = "local",
     upstream_model_overrides: Mapping[str, str] | None = None,
     endpoint_url_overrides: Mapping[str, str] | None = None,
+    secret_ref_overrides: Mapping[str, str] | None = None,
     system_instruction: str | None = None,
     on_response: Callable[[ModelInvocationResponse], None] | None = None,
     on_attempt: Callable[[dict[str, Any]], None] | None = None,
@@ -1020,6 +1042,7 @@ def build_fallback_step_handler(  # noqa: PLR0913
         environment=environment,
         upstreams=dict(upstream_model_overrides or {}),
         endpoints=dict(endpoint_url_overrides or {}),
+        secret_refs=dict(secret_ref_overrides or {}),
         system_instruction=system_instruction,
         on_response=on_response,
         on_attempt=on_attempt,
@@ -1039,6 +1062,7 @@ def build_routed_step_handler(  # noqa: PLR0913
     environment: str = "local",
     upstream_model_overrides: Mapping[str, str] | None = None,
     endpoint_url_overrides: Mapping[str, str] | None = None,
+    secret_ref_overrides: Mapping[str, str] | None = None,
     system_instruction: str | None = None,
     on_response: Callable[[ModelInvocationResponse], None] | None = None,
     on_attempt: Callable[[dict[str, Any]], None] | None = None,
@@ -1057,6 +1081,7 @@ def build_routed_step_handler(  # noqa: PLR0913
         environment=environment,
         upstream_model_overrides=upstream_model_overrides,
         endpoint_url_overrides=endpoint_url_overrides,
+        secret_ref_overrides=secret_ref_overrides,
         system_instruction=system_instruction,
         on_response=on_response,
         on_attempt=on_attempt,
@@ -1425,15 +1450,18 @@ def validate_model_onboarding_bundle(  # noqa: PLR0913
     probe_secrets: bool = False,
     endpoint_url_overrides: Mapping[str, str] | None = None,
     upstream_model_overrides: Mapping[str, str] | None = None,
+    secret_ref_overrides: Mapping[str, str] | None = None,
 ) -> dict[str, Any]:
     """Validate onboarding readiness across multiple local and cloud model slots in one pass."""
     ep_map = dict(endpoint_url_overrides or {})
     up_map = dict(upstream_model_overrides or {})
+    sec_map = dict(secret_ref_overrides or {})
     effective_entries = [
         _apply_slot_overrides(
             entry,
             endpoint_override=ep_map.get(str(entry.get("model_id", "")).strip()),
             upstream_override=up_map.get(str(entry.get("model_id", "")).strip()),
+            secret_ref_override=sec_map.get(str(entry.get("model_id", "")).strip()),
         )
         for entry in model_entries
     ]

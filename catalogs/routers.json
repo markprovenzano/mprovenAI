@@ -50,7 +50,8 @@
           ],
           "target_slots": [
             "cloud_reasoning_high_stakes",
-            "coordination_routed_default"
+            "coordination_routed_default",
+            "local_gpu_reasoning"
           ]
         },
         {
@@ -79,6 +80,7 @@
           "target_slots": [
             "local_gpu_default",
             "local_vllm_high_throughput",
+            "cloud_openai_compatible_direct",
             "coordination_routed_default"
           ]
         },
@@ -126,6 +128,7 @@
           "target_slots": [
             "local_gpu_default",
             "local_vllm_high_throughput",
+            "cloud_openai_compatible_direct",
             "coordination_routed_default"
           ]
         },
@@ -149,7 +152,8 @@
           ],
           "target_slots": [
             "cloud_reasoning_high_stakes",
-            "coordination_routed_default"
+            "coordination_routed_default",
+            "local_gpu_reasoning"
           ]
         },
         {

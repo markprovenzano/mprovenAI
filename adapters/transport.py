@@ -58,6 +58,8 @@ _SECRET_LIKE_RE = re.compile(
     r"|sk-ant-(?:api\d{2}|admin\d{2})-[A-Za-z0-9_-]{12,}"
     r"|sk-[A-Za-z0-9]{20,}"
     r"|xai-[A-Za-z0-9_-]{16,}"
+    r"|gsk_[A-Za-z0-9]{16,}"
+    r"|nvapi-[A-Za-z0-9_-]{16,}"
     r"|AIza[0-9A-Za-z_-]{35}"
     r"|hf_[A-Za-z0-9]{20,}"
     r"|gh[pousr]_[A-Za-z0-9]{20,}"
@@ -551,6 +553,24 @@ def _run_probe_candidates(  # noqa: PLR0913
     return _failed_status_probe_result(model_id, last_url, attempted_urls, last_resp)
 
 
+def _apply_transport_overrides(
+    model_entry: Mapping[str, Any],
+    *,
+    endpoint_url_override: str | None = None,
+    upstream_model_override: str | None = None,
+    secret_ref_override: str | None = None,
+) -> dict[str, Any]:
+    """Return a copy of ``model_entry`` with optional endpoint, upstream, and secret overrides."""
+    effective = dict(model_entry)
+    if isinstance(endpoint_url_override, str) and endpoint_url_override.strip():
+        effective["endpoint_url"] = endpoint_url_override.strip()
+    if isinstance(upstream_model_override, str) and upstream_model_override.strip():
+        effective["upstream_model"] = upstream_model_override.strip()
+    if isinstance(secret_ref_override, str) and secret_ref_override.strip():
+        effective["secret_ref"] = secret_ref_override.strip()
+    return effective
+
+
 def _compose_onboarding_guidance(
     model_id: str,
     combined_issues: Sequence[str],
@@ -769,18 +789,20 @@ class GenericCatalogModelAdapter:
         secret_resolver: SecretResolver | None = None,
         environment: str = "local",
         endpoint_url_override: str | None = None,
+        secret_ref_override: str | None = None,
         health_path: str | None = None,
         health_paths: Sequence[str] | None = None,
         timeout_seconds: int = DEFAULT_PROBE_TIMEOUT_SECONDS,
         probe_transport: HttpProbeCallable | None = None,
     ) -> dict[str, Any]:
         """Execute an opt-in redacted HTTP GET reachability probe for a local or cloud slot."""
-        model_id = str(model_entry.get("model_id", "")).strip() or "<missing_model_id>"
-        endpoint = (
-            endpoint_url_override.strip()
-            if isinstance(endpoint_url_override, str) and endpoint_url_override.strip()
-            else str(model_entry.get("endpoint_url") or "").strip()
+        effective_entry = _apply_transport_overrides(
+            model_entry,
+            endpoint_url_override=endpoint_url_override,
+            secret_ref_override=secret_ref_override,
         )
+        model_id = str(effective_entry.get("model_id", "")).strip() or "<missing_model_id>"
+        endpoint = str(effective_entry.get("endpoint_url") or "").strip()
         if not is_valid_http_endpoint(endpoint):
             return {
                 "model_id": model_id,
@@ -800,7 +822,7 @@ class GenericCatalogModelAdapter:
                 ),
             }
         candidate_paths = resolve_probe_paths(
-            model_entry,
+            effective_entry,
             health_path=health_path,
             health_paths=health_paths,
             default_health_paths=self._default_health_paths,
@@ -808,7 +830,7 @@ class GenericCatalogModelAdapter:
         candidate_urls = _build_candidate_probe_urls(endpoint, candidate_paths)
         try:
             headers = self._build_probe_headers(
-                model_entry,
+                effective_entry,
                 secret_resolver=secret_resolver,
                 environment=environment,
             )
@@ -833,17 +855,19 @@ class GenericCatalogModelAdapter:
         probe_secret: bool = False,
         endpoint_url_override: str | None = None,
         upstream_model_override: str | None = None,
+        secret_ref_override: str | None = None,
         probe_endpoint: bool = False,
         health_path: str | None = None,
         health_paths: Sequence[str] | None = None,
         probe_transport: HttpProbeCallable | None = None,
     ) -> dict[str, Any]:
         """Return structured redacted onboarding diagnostics and setup guidance for one slot."""
-        effective_entry = dict(model_entry)
-        if isinstance(endpoint_url_override, str) and endpoint_url_override.strip():
-            effective_entry["endpoint_url"] = endpoint_url_override.strip()
-        if isinstance(upstream_model_override, str) and upstream_model_override.strip():
-            effective_entry["upstream_model"] = upstream_model_override.strip()
+        effective_entry = _apply_transport_overrides(
+            model_entry,
+            endpoint_url_override=endpoint_url_override,
+            upstream_model_override=upstream_model_override,
+            secret_ref_override=secret_ref_override,
+        )
 
         model_id = str(effective_entry.get("model_id", "")).strip() or "<missing_model_id>"
         transport_issues = self.check_readiness(
