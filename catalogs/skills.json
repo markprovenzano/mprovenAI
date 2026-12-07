@@ -313,10 +313,69 @@
       ],
       "preferred_context_tier": "large",
       "min_privacy_tier": "local_only",
+      "delegation_tier": "extended_synthesis",
       "schema_maturity": "provisional",
       "steps": [
         "crawling_review"
       ]
+    },
+    {
+      "skill_id": "catalog-entry-onboarding",
+      "description": "Prepare and validate a candidate model, tool, skill, or secret adapter onboarding record against Draft 2020-12 schemas and cross-catalog checks.",
+      "file_path": null,
+      "is_core": false,
+      "purpose": "Assemble one schema-valid catalog_entry_onboarding record for a candidate model, tool, skill, or secret adapter with normalized capability tags, delegation tier, and zero raw credentials.",
+      "context_requirements": [
+        "Read only the projected catalog metadata, target schema path, and candidate entry fields.",
+        "Express all descriptions, setup hints, and provenance notes in positive framing."
+      ],
+      "output_contract": [
+        "Emit one JSON object conforming to catalogs/schemas/catalog_entry_onboarding.json.",
+        "Reference external credentials exclusively via opaque secret://<adapter_id>/<scope>/<key_name> URIs."
+      ],
+      "exit_condition": "The candidate entry passes validate_catalog_entry_onboarding with zero schema, uniqueness, secret-scan, or cross-catalog errors.",
+      "applies_to_harnesses": ["dev", "ci_review"],
+      "status": "planned",
+      "version": "0.1.0",
+      "output_schema": "catalogs/schemas/catalog_entry_onboarding.json",
+      "min_context_tokens": 2048,
+      "rl_priority_weight": 0.88,
+      "required_capabilities": ["json_schema_strict", "compact_handoff"],
+      "preferred_context_tier": "medium",
+      "min_privacy_tier": "local_only",
+      "delegation_tier": "standard_balanced",
+      "required_tools": ["gitleaks"],
+      "schema_maturity": "provisional",
+      "steps": ["onboarding", "catalog"]
+    },
+    {
+      "skill_id": "guided-secret-setup",
+      "description": "Guide users through configuring external secret-store references and validating adapter readiness while keeping raw secrets outside Git.",
+      "file_path": null,
+      "is_core": false,
+      "purpose": "Produce a safe guided secret-reference validation plan mapping a model or tool slot to an external secret store in catalogs/secrets.json while keeping raw credentials outside Git, catalogs, and telemetry.",
+      "context_requirements": [
+        "Operate solely on logical adapter identifiers, target environments, and opaque secret:// templates.",
+        "Keep every instruction and diagnostic redacted and positively framed."
+      ],
+      "output_contract": [
+        "Emit a schema-valid step decision containing opaque secret:// reference metadata and plain-English external store setup steps.",
+        "Verify runtime redaction and external-store readiness ahead of marking a slot ready."
+      ],
+      "exit_condition": "The target secret:// reference validates cleanly against catalogs/secrets.json and the configured SecretResolver with zero raw secrets emitted.",
+      "applies_to_harnesses": ["dev", "prod"],
+      "status": "planned",
+      "version": "0.1.0",
+      "output_schema": "catalogs/schemas/step_decision.json",
+      "min_context_tokens": 1024,
+      "rl_priority_weight": 0.9,
+      "required_capabilities": ["json_schema_strict", "compact_handoff"],
+      "preferred_context_tier": "small",
+      "min_privacy_tier": "local_only",
+      "delegation_tier": "routine_local",
+      "required_tools": ["gitleaks"],
+      "schema_maturity": "provisional",
+      "steps": ["secret_setup", "onboarding"]
     }
   ]
 }

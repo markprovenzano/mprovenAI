@@ -45,7 +45,14 @@
         },
         "source": {
           "type": "string",
-          "enum": ["manual_pr", "batch_onboarding", "gate_ratchet", "benchmark_calibration"],
+          "enum": [
+            "manual_pr",
+            "batch_onboarding",
+            "gate_ratchet",
+            "benchmark_calibration",
+            "guided_setup",
+            "user_onboarding"
+          ],
           "description": "Onboarding channel through which this candidate entry arrived."
         },
         "source_ref": {
@@ -59,6 +66,78 @@
       "type": "array",
       "description": "Optional normalized capability labels assisting cross-catalog routing and compatibility checks.",
       "items": { "type": "string", "minLength": 1 }
+    },
+    "entry_kind": {
+      "type": "string",
+      "enum": [
+        "model",
+        "tool",
+        "skill",
+        "secret_adapter",
+        "harness",
+        "loop_topology",
+        "gate",
+        "roadmap_slice",
+        "other"
+      ],
+      "description": "Optional semantic category of the candidate entry being onboarded."
+    },
+    "delegation_tier": {
+      "type": "string",
+      "enum": [
+        "routine_local",
+        "standard_balanced",
+        "complex_reasoning",
+        "extended_synthesis",
+        "specialized_tool"
+      ],
+      "description": "Optional multi-tier delegation classification matching complex high-stakes versus smaller routine execution slots."
+    },
+    "secret_setup": {
+      "type": "object",
+      "description": "Optional guided secret-reference validation metadata keeping raw credentials strictly outside Git and catalogs.",
+      "additionalProperties": false,
+      "required": [
+        "secret_ref",
+        "external_store_confirmed",
+        "redaction_verified"
+      ],
+      "properties": {
+        "secret_ref": {
+          "type": ["string", "null"],
+          "minLength": 1,
+          "description": "Opaque secret://<adapter_id>/<scope>/<key_name> URI or null for local unauthenticated slots."
+        },
+        "adapter_id": {
+          "type": ["string", "null"],
+          "minLength": 1,
+          "description": "Optional cataloged secret adapter identifier in catalogs/secrets.json."
+        },
+        "target_environments": {
+          "type": "array",
+          "description": "Execution environments authorized to resolve this secret reference.",
+          "items": { "type": "string", "minLength": 1 }
+        },
+        "external_store_confirmed": {
+          "type": "boolean",
+          "description": "Confirms the raw credential resides exclusively in an external store outside Git."
+        },
+        "redaction_verified": {
+          "type": "boolean",
+          "description": "Confirms runtime redaction checks passed for onboarding metadata."
+        }
+      }
+    },
+    "validation_expectations": {
+      "type": "object",
+      "description": "Optional deterministic onboarding verification flags declared for the candidate entry.",
+      "additionalProperties": false,
+      "properties": {
+        "requires_endpoint_probe": { "type": "boolean" },
+        "requires_secret_resolution": { "type": "boolean" },
+        "requires_schema_roundtrip": { "type": "boolean" },
+        "supports_offline": { "type": "boolean" }
+      }
     },
     "onboarding_stage": {
       "type": "string",

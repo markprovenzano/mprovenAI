@@ -120,6 +120,21 @@
             "minLength": 1,
             "description": "Concise command or package reference to install the tool."
           },
+          "capability_tags": {
+            "type": "array",
+            "description": "Optional normalized capability tags supporting skill binding and dynamic tool selection.",
+            "items": { "type": "string", "minLength": 1 }
+          },
+          "secret_ref": {
+            "type": ["string", "null"],
+            "minLength": 1,
+            "description": "Optional opaque secret:// URI resolved via catalogs/secrets.json for authenticated external tools, or null for local unauthenticated tools."
+          },
+          "delegation_tier": {
+            "type": "string",
+            "enum": ["routine_local", "standard_balanced", "complex_reasoning", "specialized_tool"],
+            "description": "Optional multi-tier delegation scope for invoking this tool."
+          },
           "rate_limit": {
             "type": "object",
             "description": "Throughput cap governing invocation frequency for the tool.",

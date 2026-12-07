@@ -69,6 +69,21 @@
             "enum": ["local_only", "vpc_isolated", "cloud_zero_retention", "cloud_standard"],
             "description": "Provisional minimum data privacy tier required by this skill."
           },
+          "delegation_tier": {
+            "type": "string",
+            "enum": [
+              "routine_local",
+              "standard_balanced",
+              "complex_reasoning",
+              "extended_synthesis"
+            ],
+            "description": "Optional multi-tier delegation hint pairing routine microsteps with fast local slots and complex reviews with reasoning slots."
+          },
+          "required_tools": {
+            "type": "array",
+            "description": "Optional cataloged tool_id references from catalogs/tools.json supporting reusable skill execution.",
+            "items": { "type": "string", "minLength": 1 }
+          },
           "schema_maturity": {
             "type": "string",
             "enum": ["stable", "provisional"]

@@ -161,7 +161,16 @@ The durability classification (`protected_core`, `long_term_foundation`, `curate
 A strict Draft 2020-12 schema-validated record (`catalogs/schemas/catalog_onboarding.json`) evaluated deterministically by `validate_catalog_onboarding_record` ahead of admitting a new JSON catalog into `catalogs/`, verifying schema strictness, single-responsibility ownership, **Catalog retention class** rules, positive framing, and secret hygiene.
 
 **Catalog entry onboarding record**:
-A strict Draft 2020-12 schema-validated record (`catalogs/schemas/catalog_entry_onboarding.json`) evaluated deterministically by `validate_catalog_entry_onboarding` ahead of activating or selecting an individual candidate catalog entry, verifying target schema compliance, unique entry IDs, positive framing, secret hygiene, and cross-catalog checks.
+A strict Draft 2020-12 schema-validated record (`catalogs/schemas/catalog_entry_onboarding.json`) evaluated deterministically by `validate_catalog_entry_onboarding` and `validate_catalog_entry_onboarding_batch` ahead of activating or selecting candidate model, tool, skill, or secret-adapter entries, verifying target schema compliance, unique entry IDs, positive framing, secret hygiene, `secret_setup` external-store confirmation, `delegation_tier` metadata, and cross-catalog checks (`model_activation_gate`, `tool_onboarding_check`, `skill_contracts_check`, `secret_adapter_onboarding_check`, `harness_topology_parity`, `roadmap_archiving_hygiene`).
+
+**Guided secret setup**:
+The declarative onboarding and validation workflow combining `catalogs/secrets.json` `onboarding_guidance`, `adapters/contracts.py` (`EnvSecretResolver`, `build_guided_secret_ref`, `validate_secret_ref_setup`, `validate_model_onboarding_bundle`), and `adapters/transport.py` (`GenericCatalogModelAdapter.check_slot_onboarding_readiness`) to verify opaque `secret://` references, external store isolation, and optional dry-run resolution while keeping raw credentials outside Git, catalogs, logs, and telemetry.
+
+**Multi-tier delegation**:
+Catalog-driven task routing (`delegation_tier` across `catalogs/models.json`, `catalogs/skills.json`, `catalogs/tools.json`, and `catalogs/routers.json`) separating complex high-stakes reasoning workloads onto high-capability cloud or reasoning slots while delegating smaller routine microsteps onto fast local GPU/CPU or economical fallback slots with zero hardcoded model choices in Python.
+
+**Roadmap prioritization policy**:
+The declarative `prioritization_policy` and per-slice `priority_signals` contract in `catalogs/roadmap.json` and `catalogs/schemas/roadmap.json` evaluated dynamically by `score_roadmap_slice`, `rank_roadmap_slices`, and `select_next_roadmap_slice` in `src/mprovenAI/harness/runtime_policy.py` and `catalog_hygiene.py` (and guarded by `roadmap_archiving_gate`) to rank open slices by weighted compounding leverage, unblock count, risk reduction, readiness, effort inverse, and dependency readiness while keeping deferred items separated until scale triggers fire.
 
 **Catalog onboarding and retention gate**:
 An active blocking **Deterministic gate** (`catalog_onboarding_and_retention_gate` in `catalogs/gates.json`, `src/mprovenAI/harness/catalog_hygiene.py`, and `run_gates.py`) auditing **Catalog registry** completeness, schema-map parity, unique entry IDs, long-term **Catalog retention class** protection against retirement, deterministic onboarding guards, and explicit split/curation metadata for oversized catalogs such as `tools.json` and `gates.json`.
@@ -263,7 +272,7 @@ The sole single-source-of-truth catalog (`catalogs/skills.json`, validated by `c
 A growing list of known failure conditions (including active availability, timeout, and quota rules `model_unavailable`, `provider_timeout`, and `rate_limit_exceeded`) stored as structured data in `catalogs/failures.json` and validated by `catalogs/schemas/failures.json` so **Deterministic gates** and runtime handlers evaluate active rules, recovery actions, and RL penalties dynamically.
 
 **Secrets catalog**:
-A catalog of abstract credential-store adapters (`bitwarden`, `os_keyring`, `openbao`, `infisical`) stored in `catalogs/secrets.json` and validated by `catalogs/schemas/secrets.json`; actual secrets stay strictly outside public repositories.
+A catalog of abstract credential-store adapters (`bitwarden`, `os_keyring`, `openbao`, `infisical`, `local_env`) with declarative `onboarding_guidance` stored in `catalogs/secrets.json` and validated by `catalogs/schemas/secrets.json`; actual secrets stay strictly outside public repositories.
 
 **Tools catalog**:
 The set of active and planned deterministic anti-drift, security, coverage, quality, contract, observability, identity, sandbox, and orchestration tools stored in `catalogs/tools.json` and validated by `catalogs/schemas/tools.json`.
@@ -347,10 +356,10 @@ A deterministic check that flags a projected agent prompt payload containing raw
 The Milestone 4 operating model where enduring capabilities and planned enterprise guardrails live in strict JSON catalogs (`"status": "planned"`) while active backlog slicing lives in GitHub Issues.
 
 **Roadmap catalog**:
-The strict Draft 2020-12 schema-validated forward-looking slice plan stored in `catalogs/roadmap.json` and validated by `catalogs/schemas/roadmap.json`, recording active (`in_progress`), `planned`, and `deferred` modular milestone slices (currently Milestone 5 Slices 5.8.1, 5.9, and 5.10 covering roadmap archiving, claim-vs.-execution verification, and normalized catalog storage evaluation across SQLite, PostgreSQL, and DuckDB), deliverables, dependencies, exit criteria, catalog impacts, and empirical adaptation hooks while completed slices reside in the **Completed roadmap catalog**.
+The strict Draft 2020-12 schema-validated forward-looking slice plan stored in `catalogs/roadmap.json` and validated by `catalogs/schemas/roadmap.json`, pairing a declarative **Roadmap prioritization policy** with active (`in_progress`), `planned`, and `deferred` modular milestone slices (currently active Slice 5.8.2 plus near-term planned Slice 5.8.3 guided secret setup and model/tool/skill onboarding, Slice 5.8.4 live local/cloud execution and **Multi-tier delegation**, and Slice 5.9 claim-vs.-execution verification ahead of deferred Slice 5.10 normalized catalog storage evaluation across SQLite, PostgreSQL, and DuckDB), deliverables, dependencies, exit criteria, catalog impacts, and empirical adaptation hooks while completed slices reside in the **Completed roadmap catalog**.
 
 **Completed roadmap catalog**:
-The strict Draft 2020-12 schema-validated historical archive stored in `catalogs/roadmap_completed.json` and validated by `catalogs/schemas/roadmap_completed.json` (protected under `long_term_foundation` in `catalogs/meta.json`), preserving completed milestone slices (Milestone 5 Slices 5.1–5.8, including Slice 5.8 `#64`) with merged pull request references and provenance metadata outside the forward **Roadmap catalog**.
+The strict Draft 2020-12 schema-validated historical archive stored in `catalogs/roadmap_completed.json` and validated by `catalogs/schemas/roadmap_completed.json` (protected under `long_term_foundation` in `catalogs/meta.json`), preserving completed milestone slices (Milestone 5 Slices 5.1–5.8.1, including Slice 5.8 `#64` and Slice 5.8.1 `#65`) with merged pull request references and provenance metadata outside the forward **Roadmap catalog**.
 
 **Prioritization**:
 Ordering open items by compounding value so high-compound work (gates, catalogs, source of truth) precedes lower-compound work. Simple design-to-data items may be combined in one change.

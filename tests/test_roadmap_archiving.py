@@ -73,17 +73,23 @@ class TestRoadmapArchivingGate(unittest.TestCase):
         policy = archive_gate["archive_policy"]
         self.assertEqual(
             policy["required_completed_entries"],
-            [{"entry_id": "5.8", "pr_ref": "#64"}],
+            [
+                {"entry_id": "5.8", "pr_ref": "#64"},
+                {"entry_id": "5.8.1", "pr_ref": "#65"},
+            ],
         )
 
         self.assertEqual(validate_roadmap_archiving(Path("."), archive_policy=policy), [])
 
         active, completed, load_errors = load_roadmap_slices(Path("."))
         self.assertEqual(load_errors, [])
-        self.assertEqual([item["slice_id"] for item in active], ["5.8.1", "5.9", "5.10"])
+        self.assertEqual(
+            [item["slice_id"] for item in active],
+            ["5.8.2", "5.8.3", "5.8.4", "5.9", "5.10"],
+        )
         self.assertEqual(
             [item["slice_id"] for item in completed],
-            ["5.1", "5.2", "5.3", "5.4", "5.5", "5.6", "5.7", "5.8"],
+            ["5.1", "5.2", "5.3", "5.4", "5.5", "5.6", "5.7", "5.8", "5.8.1"],
         )
 
     def test_validate_roadmap_archiving_blocks_completed_in_forward_and_duplicates(self) -> None:
@@ -191,7 +197,9 @@ class TestRoadmapOnboardingRetentionAndAdrSync(unittest.TestCase):
         self.assertEqual(reg_errors, [])
         self.assertEqual(protected_classes, {"protected_core", "long_term_foundation"})
         self.assertIn("roadmap_completed.json", registry)
-        self.assertEqual(registry["roadmap_completed.json"]["retention_class"], "long_term_foundation")
+        self.assertEqual(
+            registry["roadmap_completed.json"]["retention_class"], "long_term_foundation"
+        )
         self.assertIs(registry["roadmap_completed.json"]["allow_retirement"], False)
         self.assertEqual(registry["roadmap.json"]["onboarding_status"], "active")
 
@@ -299,7 +307,7 @@ class TestRoadmapOnboardingRetentionAndAdrSync(unittest.TestCase):
         self.assertIn("duplicate slice_id", joined)
 
     def test_adr_revisit_triggers_read_completed_roadmap_archive(self) -> None:
-        """evaluate_adr_revisit_triggers resolves Slice 5.8 completion from roadmap_completed.json."""
+        """evaluate_adr_revisit_triggers resolves Slice 5.8 status from roadmap_completed.json."""
         due_live = evaluate_adr_revisit_triggers(Path("."))
         self.assertEqual([item["adr_id"] for item in due_live], ["0001", "0002", "0003"])
         for item in due_live:

@@ -473,7 +473,7 @@
         "require_positive_framing": true,
         "require_secret_scan": true,
         "required_fields": ["id", "adapter_type", "supports_rotation", "tenant_scope"],
-        "cross_catalog_checks": []
+        "cross_catalog_checks": ["secret_adapter_onboarding_check"]
       },
       "description": "Defines abstract secret-store backends dispatched dynamically behind adapters/ via opaque secret:// references."
     },
@@ -573,7 +573,7 @@
         "require_positive_framing": true,
         "require_secret_scan": true,
         "required_fields": ["tool_id", "category", "adapter_type", "status"],
-        "cross_catalog_checks": []
+        "cross_catalog_checks": ["tool_onboarding_check"]
       },
       "description": "Catalogs active and planned open-source quality, security, coverage, evaluation, tracing, sandbox, and orchestration tools."
     }
