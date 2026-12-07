@@ -15,17 +15,24 @@ from urllib import error as urllib_error
 from adapters import (
     OPENAI_COMPATIBLE_ADAPTER_TYPES,
     REDACTED_SECRET_PLACEHOLDER,
+    AdapterTransportError,
     GenericCatalogModelAdapter,
     HttpTransportResponse,
     ModelAdapter,
     ModelInvocationResponse,
+    SecretResolver,
+    SecretResolverRegistry,
     SecretValue,
+    build_fallback_step_handler,
     build_model_request_from_catalog,
     build_step_handler_from_adapter,
+    classify_http_status_error,
+    expand_catalog_fallback_chain,
     is_valid_http_endpoint,
     parse_secret_ref,
     urllib_http_transport,
 )
+
 from mprovenAI.harness.code_checks import (
     complexity_cap_check,
     model_activation_check,
@@ -40,7 +47,13 @@ from mprovenAI.harness.reflect_readme import (
     STATUS_START_MARKER,
     apply_reflection,
 )
+from mprovenAI.harness.routing import route_from_catalogs
 from mprovenAI.harness.run_gates import check_catalog_integrity, check_skill_contracts
+from mprovenAI.harness.runtime_policy import (
+    RL_TRAJECTORY_SCHEMA_PATH,
+    ROADBLOCK_SCHEMA_PATH,
+    build_plain_english_guidance,
+)
 from mprovenAI.harness.skills import (
     SKILLS_CATALOG_PATH,
     find_uncataloged_skill_files,
@@ -411,7 +424,10 @@ class TestSkillsRemovalAndDocumentationAlignment(unittest.TestCase):
         # Inline output_schema validation catches nonexistent schema paths deterministically.
         missing_schema_entry = {**init_entry, "output_schema": "catalogs/schemas/nonexistent.json"}
         self.assertTrue(
-            any("output schema missing" in err for err in validate_inline_skill_entry(missing_schema_entry))
+            any(
+                "output schema missing" in err
+                for err in validate_inline_skill_entry(missing_schema_entry)
+            )
         )
 
         # catalogs/gates.json omits retired skills/*.md scopes.
@@ -482,6 +498,348 @@ class TestSkillsRemovalAndDocumentationAlignment(unittest.TestCase):
         adapter_files = sorted(Path("adapters").rglob("*.py"))
         self.assertEqual(complexity_cap_check(adapter_files, max_complexity=10), [])
         self.assertEqual(static_security_scan(adapter_files), [])
+
+
+class TestCatalogFallbackOfflineResilienceAndSecretRegistry(unittest.TestCase):
+    """Verify catalog fallback chains, offline/quota resilience, guidance, and secret registry."""
+
+    def test_fallback_step_handler_walks_catalog_chain_on_offline_and_quota_errors(self) -> None:
+        """Offline or 429 primary slot falls back dynamically to cataloged healthy slot."""
+        models_data = json.loads(Path("catalogs/models.json").read_text(encoding="utf-8"))
+        secrets_data = json.loads(Path("catalogs/secrets.json").read_text(encoding="utf-8"))
+        models = models_data["models"]
+        by_id = {entry["model_id"]: entry for entry in models}
+
+        expanded = expand_catalog_fallback_chain(["local_vllm_high_throughput"], by_id)
+        self.assertEqual(
+            expanded,
+            [
+                "local_vllm_high_throughput",
+                "local_gpu_default",
+                "coordination_routed_default",
+            ],
+        )
+
+        synthetic_key = "".join(["sk-proj-", "K" * 24])
+        secret_ref = "secret://openbao/workspace/litellm_api_key"
+        openbao_resolver = _TestSecretResolver(
+            "openbao",
+            {secret_ref: synthetic_key},
+            allowed_environments={"local", "cloud_computer"},
+        )
+        registry = SecretResolverRegistry([openbao_resolver], secrets_catalog=secrets_data)
+        self.assertIsInstance(registry, SecretResolver)
+
+        # Configure routed fallback slot with a gateway URL via override (zero hardcoded models).
+        routed_models = [
+            {**entry, "endpoint_url": "https://gateway.example.internal/v1"}
+            if entry["model_id"] == "coordination_routed_default"
+            else dict(entry)
+            for entry in models
+        ]
+
+        def flaky_transport(
+            url: str,
+            _headers: Mapping[str, str],
+            _body: bytes,
+            _timeout: int,
+        ) -> HttpTransportResponse:
+            if "localhost:8000" in url:
+                raise ConnectionRefusedError("vllm offline")
+            if "localhost:11434" in url:
+                return HttpTransportResponse(
+                    status_code=429,
+                    body="rate limit exceeded",
+                    headers={},
+                    latency_ms=5,
+                )
+            delta = build_step_decision(
+                phase_delta="INIT_COMPLETE",
+                handoff_summary="Outcome: completed via catalog fallback slot.",
+            )
+            return HttpTransportResponse(
+                status_code=200,
+                body=json.dumps({"choices": [{"message": {"content": json.dumps(delta)}}]}),
+                headers={},
+                latency_ms=25,
+            )
+
+        adapter = GenericCatalogModelAdapter.for_openai_compatible_family(
+            http_transport=flaky_transport
+        )
+        attempts: list[dict[str, Any]] = []
+        responses: list[ModelInvocationResponse] = []
+        handler = build_fallback_step_handler(
+            routed_models,
+            ["local_vllm_high_throughput"],
+            adapter,
+            secret_resolver=registry,
+            on_attempt=attempts.append,
+            on_response=responses.append,
+        )
+
+        with tempfile.TemporaryDirectory() as tmp_dir:
+            ledger_path = Path(tmp_dir) / "current.json"
+            result = run_step(ledger_path=ledger_path, handler=handler)
+            self.assertEqual(result["status"], "committed")
+            self.assertEqual(load_state(ledger_path)["phase"], "INIT_COMPLETE")
+            self.assertNotIn(synthetic_key, ledger_path.read_text(encoding="utf-8"))
+
+        self.assertEqual(
+            [item["model_id"] for item in attempts],
+            ["local_vllm_high_throughput", "local_gpu_default", "coordination_routed_default"],
+        )
+        self.assertEqual(attempts[0]["failure_id"], "model_unavailable")
+        self.assertEqual(attempts[1]["failure_id"], "rate_limit_exceeded")
+        self.assertEqual(attempts[2]["status"], "succeeded")
+        self.assertEqual(responses[0].model_id, "coordination_routed_default")
+
+    def test_all_offline_and_quota_exhausted_paths_emit_roadblocks_trajectories_and_guidance(
+        self,
+    ) -> None:
+        """Exhausted fallback chains retry via resilience.json and emit plain-English guidance."""
+        models = json.loads(Path("catalogs/models.json").read_text(encoding="utf-8"))["models"]
+        rb_schema = load_schema(ROADBLOCK_SCHEMA_PATH)
+        traj_schema = load_schema(RL_TRAJECTORY_SCHEMA_PATH)
+
+        # 1. Every local slot offline -> model_fallback_escalation retries, then blocks cleanly.
+        offline_adapter = GenericCatalogModelAdapter.for_openai_compatible_family(
+            http_transport=lambda _u, _h, _b, _t: (_ for _ in ()).throw(
+                ConnectionRefusedError("connection refused")
+            )
+        )
+        offline_handler = build_fallback_step_handler(
+            models,
+            ["local_gpu_default"],
+            offline_adapter,
+        )
+        captured_rb: list[dict[str, Any]] = []
+        captured_traj: list[dict[str, Any]] = []
+        with tempfile.TemporaryDirectory() as tmp_dir:
+            ledger_path = Path(tmp_dir) / "offline_ledger.json"
+            res = run_step(
+                ledger_path=ledger_path,
+                skill_names=(),
+                handler=offline_handler,
+                roadblock_callback=lambda rec: captured_rb.append(dict(rec)),
+                telemetry_callback=lambda ev: captured_traj.append(dict(ev)),
+            )
+            self.assertEqual(res["status"], "blocked")
+            self.assertFalse(ledger_path.exists())
+            self.assertEqual(res["resilience_policy_id"], "model_fallback_escalation")
+            self.assertEqual(res["attempts"], 4)
+            self.assertEqual(res["backoff_schedule_ms"], [500, 1000, 2000])
+            self.assertIn("model_unavailable", res["failure_ids"])
+            self.assertIn("local_gpu_default", res["attempted_models"])
+            self.assertIn("user_guidance", res)
+            self.assertEqual(negative_framing_detector(res["user_guidance"]), [])
+            self.assertTrue(captured_rb)
+            self.assertEqual(validate_payload(captured_rb[-1], rb_schema), [])
+            self.assertTrue(captured_traj)
+            self.assertEqual(validate_payload(captured_traj[-1], traj_schema), [])
+            self.assertEqual(captured_traj[-1]["status"], "blocked")
+
+        # 2. HTTP 429 quota exhausted -> classifies rate_limit_exceeded with quota guidance.
+        quota_adapter = GenericCatalogModelAdapter.for_openai_compatible_family(
+            http_transport=lambda _u, _h, _b, _t: HttpTransportResponse(
+                status_code=429,
+                body="quota exceeded",
+                headers={},
+                latency_ms=4,
+            )
+        )
+        quota_handler = build_fallback_step_handler(
+            models,
+            ["local_gpu_default"],
+            quota_adapter,
+        )
+        with tempfile.TemporaryDirectory() as tmp_dir:
+            quota_res = run_step(
+                ledger_path=Path(tmp_dir) / "quota.json",
+                skill_names=(),
+                handler=quota_handler,
+            )
+            self.assertEqual(quota_res["status"], "blocked")
+            self.assertIn("rate_limit_exceeded", quota_res["failure_ids"])
+            self.assertIn("quota", quota_res["user_guidance"].lower())
+            self.assertEqual(negative_framing_detector(quota_res["user_guidance"]), [])
+
+        # 3. Classify HTTP 408/504 timeout, 401 auth, and urllib URLError/TimeoutError cleanly.
+        self.assertEqual(
+            classify_http_status_error(504, model_id="m1", safe_detail="timeout").failure_id,
+            "provider_timeout",
+        )
+        auth_err = classify_http_status_error(401, model_id="m1", safe_detail="unauthorized")
+        self.assertFalse(auth_err.retryable)
+        self.assertIn("secret://", auth_err.plain_english_guidance)
+
+        with (
+            patch(
+                "adapters.transport.urllib_request.urlopen",
+                side_effect=urllib_error.URLError("connection refused"),
+            ),
+            self.assertRaises(AdapterTransportError) as url_err,
+        ):
+            urllib_http_transport("http://localhost:11434/v1/chat/completions", {}, b"{}", 5)
+        self.assertEqual(url_err.exception.failure_id, "model_unavailable")
+        self.assertTrue(url_err.exception.retryable)
+
+        with (
+            patch(
+                "adapters.transport.urllib_request.urlopen", side_effect=TimeoutError("timed out")
+            ),
+            self.assertRaises(AdapterTransportError) as timeout_err,
+        ):
+            urllib_http_transport("http://localhost:11434/v1/chat/completions", {}, b"{}", 5)
+        self.assertEqual(timeout_err.exception.failure_id, "provider_timeout")
+        self.assertTrue(timeout_err.exception.retryable)
+
+    def test_routing_fallback_candidates_and_require_model_slot_offline_or_quota_block(
+        self,
+    ) -> None:
+        """Routing exposes fallback_chain_candidates and require_model_slot surfaces guidance."""
+        # Healthy planning simulation surfaces multi-option fallback_chain_candidates.
+        healthy, err = route_from_catalogs(
+            goal={"complexity": "standard", "context_tier_hint": "medium"},
+            allowed_model_statuses=("active", "planned"),
+        )
+        self.assertIsNone(err)
+        assert healthy is not None
+        self.assertEqual(healthy["availability_status"], "available")
+        self.assertIsNone(healthy["user_guidance"])
+        self.assertIn("local_gpu_default", healthy["fallback_chain_candidates"])
+        self.assertIn("local_vllm_high_throughput", healthy["fallback_chain_candidates"])
+
+        # Quota-exhausted usage snapshot blocks cleanly when require_model_slot=True.
+        exhausted_usage = {
+            "snapshot_at_utc": "2026-12-06T12:00:00Z",
+            "scope": "workspace",
+            "remaining_budget_usd": 0.0,
+            "period_budget_usd": 50.0,
+            "quota_headroom_ratio": 0.0,
+            "models": [
+                {"model_id": slot, "health_status": "rate_limited", "remaining_rpm": 0}
+                for slot in (
+                    "local_gpu_default",
+                    "local_cpu_fast",
+                    "local_vllm_high_throughput",
+                    "coordination_routed_default",
+                    "cloud_reasoning_high_stakes",
+                    "cloud_long_context_synthesis",
+                )
+            ],
+        }
+        with tempfile.TemporaryDirectory() as tmp_dir:
+            blocked_quota = run_step(
+                ledger_path=Path(tmp_dir) / "req_quota.json",
+                skill_names=(),
+                goal={"complexity": "standard", "require_model_slot": True},
+                usage_snapshot=exhausted_usage,
+                allow_planned_models=True,
+            )
+            self.assertEqual(blocked_quota["status"], "blocked")
+            self.assertIn("rate_limit_exceeded", blocked_quota["failure_ids"])
+            self.assertIn("user_guidance", blocked_quota)
+            self.assertIn("quota", blocked_quota["user_guidance"].lower())
+            self.assertEqual(negative_framing_detector(blocked_quota["user_guidance"]), [])
+
+        # Offline usage snapshot classifies offline_or_unhealthy -> model_unavailable.
+        offline_usage = {
+            "snapshot_at_utc": "2026-12-06T12:00:00Z",
+            "scope": "workspace",
+            "remaining_budget_usd": 50.0,
+            "period_budget_usd": 50.0,
+            "quota_headroom_ratio": 1.0,
+            "models": [
+                {"model_id": slot, "health_status": "unavailable"}
+                for slot in (
+                    "local_gpu_default",
+                    "local_cpu_fast",
+                    "local_vllm_high_throughput",
+                    "coordination_routed_default",
+                    "cloud_reasoning_high_stakes",
+                    "cloud_long_context_synthesis",
+                )
+            ],
+        }
+        with tempfile.TemporaryDirectory() as tmp_dir:
+            blocked_offline = run_step(
+                ledger_path=Path(tmp_dir) / "req_offline.json",
+                skill_names=(),
+                usage_snapshot=offline_usage,
+                allow_planned_models=True,
+                require_model_slot=True,
+            )
+            self.assertEqual(blocked_offline["status"], "blocked")
+            self.assertIn("model_unavailable", blocked_offline["failure_ids"])
+            self.assertIn("offline", blocked_offline["user_guidance"].lower())
+            self.assertEqual(negative_framing_detector(blocked_offline["user_guidance"]), [])
+
+        # Plain-English guidance helper covers circuit-breaker and approval outcomes cleanly.
+        cb_guidance = build_plain_english_guidance(
+            stage_error="handler failed",
+            circuit_breaker_tripped=True,
+        )
+        self.assertIn("Ledger", cb_guidance)
+        self.assertEqual(negative_framing_detector(cb_guidance), [])
+
+    def test_secret_resolver_registry_dispatches_multiple_catalog_backends_by_environment(
+        self,
+    ) -> None:
+        """SecretResolverRegistry selects backends dynamically from catalogs/secrets.json."""
+        secrets_data = json.loads(Path("catalogs/secrets.json").read_text(encoding="utf-8"))
+        key_local = "".join(["sk-proj-", "L" * 24])
+        key_vault = "".join(["sk-proj-", "V" * 24])
+        ref_keyring = "secret://os_keyring/user/local_key"
+        ref_openbao = "secret://openbao/workspace/vault_key"
+
+        keyring = _TestSecretResolver(
+            "os_keyring",
+            {ref_keyring: key_local},
+            allowed_environments={"local", "cloud_computer"},
+        )
+        openbao = _TestSecretResolver(
+            "openbao",
+            {ref_openbao: key_vault},
+            allowed_environments={"local", "cloud_computer"},
+        )
+        registry = SecretResolverRegistry([keyring, openbao], secrets_catalog=secrets_data)
+        self.assertEqual(registry.registered_adapter_ids, ("openbao", "os_keyring"))
+        self.assertTrue(registry.supports_environment("local"))
+        self.assertTrue(registry.supports_environment("cloud_computer"))
+
+        # Both backends resolve cleanly in local environment; catalog blocks os_keyring in cloud.
+        self.assertEqual(registry.resolve(ref_keyring, environment="local").reveal(), key_local)
+        self.assertEqual(
+            registry.resolve(ref_openbao, environment="cloud_computer").reveal(),
+            key_vault,
+        )
+        self.assertIsNotNone(registry.check_secret_ref(ref_keyring, environment="cloud_computer"))
+        with self.assertRaises(PermissionError):
+            registry.resolve(ref_keyring, environment="cloud_computer")
+        with self.assertRaises(PermissionError):
+            registry.resolve("secret://bitwarden/user/unregistered_key", environment="local")
+
+        # GenericCatalogModelAdapter check_readiness honors SecretResolverRegistry seamlessly.
+        adapter = GenericCatalogModelAdapter.for_openai_compatible_family()
+        slot = {
+            "model_id": "routed_slot",
+            "adapter_type": "litellm",
+            "endpoint_url": "https://gateway.example.internal/v1",
+            "secret_ref": ref_openbao,
+        }
+        self.assertEqual(
+            adapter.check_readiness(slot, secret_resolver=registry, environment="cloud_computer"),
+            [],
+        )
+        keyring_slot = {**slot, "secret_ref": ref_keyring}
+        self.assertTrue(
+            adapter.check_readiness(
+                keyring_slot,
+                secret_resolver=registry,
+                environment="cloud_computer",
+            )
+        )
 
 
 if __name__ == "__main__":

@@ -68,10 +68,10 @@ A narrow, universal execution skill defined inline in `catalogs/skills.json` (`i
 A versioned, isolated contract stored inline in `catalogs/skills.json` (the sole single source of truth; the legacy `skills/` directory is retired) that tells an **Agent** how to perform one kind of step, plus its context requirements, output contract, and exit conditions. Narrow **Core skills** apply universally while step, governance, and review skills load selectively by `steps` and `applies_to_harnesses`.
 
 **Adapter boundary**:
-The strict architectural boundary isolating external model transports, secret-store resolvers, and telemetry exporters under `adapters/` (`adapters/contracts.py` and `adapters/transport.py`) outside `src/mprovenAI/`. Core runtime modules keep zero imports from `adapters/` (enforced by the **Module boundary check**), while callers compose concrete adapters at the edge into dependency-inverted `StepHandler` and `TelemetryCallback` callables.
+The strict architectural boundary isolating external model transports, multi-backend secret-store resolvers (`SecretResolverRegistry`), fallback-chain execution (`build_fallback_step_handler`), and telemetry exporters under `adapters/` (`adapters/contracts.py` and `adapters/transport.py`) outside `src/mprovenAI/`. Core runtime modules keep zero imports from `adapters/` (enforced by the **Module boundary check**), while callers compose concrete adapters at the edge into dependency-inverted `StepHandler` and `TelemetryCallback` callables.
 
 **Generic transport adapter**:
-The stdlib-only HTTP `ModelAdapter` implementation (`GenericCatalogModelAdapter` in `adapters/transport.py`) that constructs outbound URLs, headers, JSON payloads, and cost estimates strictly from `catalogs/models.json` parameters (`endpoint_url`, `upstream_model`, `api_path`, `auth_header`, `auth_scheme`, sampling bounds, and pricing) and edge-resolved `secret://` credentials with zero hardcoded model or router identifiers.
+The stdlib-only HTTP `ModelAdapter` implementation (`GenericCatalogModelAdapter` in `adapters/transport.py`) that constructs outbound URLs, headers, JSON payloads, and cost estimates strictly from `catalogs/models.json` parameters (`endpoint_url`, `upstream_model`, `api_path`, `auth_header`, `auth_scheme`, sampling bounds, and pricing), classifies offline, timeout, and quota-exhausted responses into structured `AdapterTransportError` exceptions with plain-English guidance, and resolves `secret://` credentials strictly at the outbound edge with zero hardcoded model, router, or secret-backend identifiers.
 
 **Secret reference**:
 An opaque logical URI (`secret://<adapter_id>/<scope>/<key_name>`) recorded in catalogs and passed across the **Adapter boundary** so `src/mprovenAI/`, the **Ledger**, projected prompts, roadblocks, and telemetry stay free of raw credentials while `SecretResolver` resolves credentials strictly at the outbound adapter edge behind a redacting `SecretValue` wrapper.
@@ -227,7 +227,7 @@ The structured catalog of stateless execution and review roles (`microstep_execu
 The sole single-source-of-truth catalog (`catalogs/skills.json`, validated by `catalogs/schemas/skills.json`) defining inline narrow **Core skills** and harness/step-scoped step, governance, and review **Skills** (with the legacy `skills/` directory retired), consulted dynamically by `src/mprovenAI/harness/skills.py`.
 
 **Failure catalog**:
-A growing list of known failure conditions stored as structured data in `catalogs/failures.json` and validated by `catalogs/schemas/failures.json` so **Deterministic gates** evaluate active rules, recovery actions, and RL penalties dynamically.
+A growing list of known failure conditions (including active availability, timeout, and quota rules `model_unavailable`, `provider_timeout`, and `rate_limit_exceeded`) stored as structured data in `catalogs/failures.json` and validated by `catalogs/schemas/failures.json` so **Deterministic gates** and runtime handlers evaluate active rules, recovery actions, and RL penalties dynamically.
 
 **Secrets catalog**:
 A catalog of abstract credential-store adapters (`bitwarden`, `os_keyring`, `openbao`, `infisical`) stored in `catalogs/secrets.json` and validated by `catalogs/schemas/secrets.json`; actual secrets stay strictly outside public repositories.
@@ -248,7 +248,7 @@ The structured catalog of harness execution variants (`dev`, `prod`, `ci_review`
 The structured catalog of deterministic-rules-first routers, optional **Coordination layer** proxies, `council_reducer`, and `contextual_bandit_router` stored in `catalogs/routers.json` and validated by `catalogs/schemas/routers.json`.
 
 **Resilience catalog**:
-The structured catalog of retry triggers, backoff curves, circuit breakers, escalation sequences, idempotency rules, and RL penalties stored in `catalogs/resilience.json` and validated by `catalogs/schemas/resilience.json`.
+The structured catalog of retry triggers, backoff curves, circuit breakers, escalation sequences (including active `deterministic_gate_block` and `model_fallback_escalation`), idempotency rules, and RL penalties stored in `catalogs/resilience.json` and validated by `catalogs/schemas/resilience.json`.
 
 **Catalog meta-description**:
 The description in `catalogs/meta.json` (validated by `catalogs/schemas/meta.json`) of how catalogs themselves are structured and governed.

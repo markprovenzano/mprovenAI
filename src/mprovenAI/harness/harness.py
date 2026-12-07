@@ -31,6 +31,7 @@ from mprovenAI.harness.runtime_policy import (
     GateEvaluationResult,
     append_roadblock_to_jsonl,
     apply_roadblock_persistence_to_ledger,
+    build_plain_english_guidance,
     build_roadblock_record,
     build_trajectory_record,
     compute_backoff_ms,
@@ -40,6 +41,7 @@ from mprovenAI.harness.runtime_policy import (
     load_input_formats_catalog,
     load_resilience_catalog,
     load_telemetry_catalog,
+    lookup_failure_metadata,
     redact_sensitive_text,
     resolve_input_format,
     resolve_resilience_policy,
@@ -139,6 +141,7 @@ class _StepContext:
     shadow_router_id: str | None = None
     usage_snapshot: Mapping[str, Any] | None = None
     allow_planned_models: bool = False
+    require_model_slot: bool = False
     base_dir: Path = Path(".")
     episode_id: str | None = None
     step_index: int | None = None
@@ -183,6 +186,8 @@ class _StepContext:
     circuit_breaker_tripped: bool = False
     active_resilience_policy_id: str | None = None
     backoff_schedule_ms: list[int] = field(default_factory=list)
+    user_guidance: str | None = None
+    attempted_models: list[str] = field(default_factory=list)
 
 
 def _is_positive_int(value: Any) -> bool:
@@ -749,6 +754,29 @@ def _stage_load_state(ctx: _StepContext) -> str | None:
     return None
 
 
+def _enforce_required_model_slot(ctx: _StepContext, decision: Mapping[str, Any]) -> str | None:
+    """Fail closed with catalog failure metadata and guidance when a model slot is required."""
+    require_model = ctx.require_model_slot or (
+        isinstance(ctx.goal, Mapping) and ctx.goal.get("require_model_slot") is True
+    )
+    if not require_model or decision.get("selected_model_id") is not None:
+        return None
+    availability = str(decision.get("availability_status", "no_eligible_slots"))
+    fid = "rate_limit_exceeded" if availability == "quota_exhausted" else "model_unavailable"
+    meta = lookup_failure_metadata(fid, ctx.failures_catalog_path)
+    if fid not in ctx.failure_ids:
+        ctx.failure_ids.append(fid)
+    if meta["rl_penalty"] is not None:
+        ctx.failure_penalties.append(float(meta["rl_penalty"]))
+    ctx.last_failure_id = fid
+    ctx.last_retryable = False
+    ctx.last_failure_policy_id = meta["resilience_policy_id"]
+    raw_guidance = decision.get("user_guidance")
+    if isinstance(raw_guidance, str) and raw_guidance.strip():
+        ctx.user_guidance = raw_guidance.strip()
+    return f"no eligible model slot available ({availability})"
+
+
 def _stage_project_context(ctx: _StepContext) -> str | None:
     """Resolve step skills, project pure Ledger slice from input_formats, and evaluate routing."""
     if ctx.state is None:
@@ -798,7 +826,7 @@ def _stage_project_context(ctx: _StepContext) -> str | None:
     if route_err is not None or decision is None:
         return f"routing failed: {route_err}"
     ctx.routing_decision = decision
-    return None
+    return _enforce_required_model_slot(ctx, decision)
 
 
 def _stage_pre_call_gates(ctx: _StepContext) -> str | None:
@@ -817,6 +845,52 @@ def _stage_pre_call_gates(ctx: _StepContext) -> str | None:
     return outcome.reason if outcome.blocked else None
 
 
+def _record_attempted_models(ctx: _StepContext, exc: Exception) -> None:
+    """Collect deduplicated attempted model slot IDs from a transport exception."""
+    raw_attempted = getattr(exc, "attempted_models", ())
+    if not isinstance(raw_attempted, Sequence) or isinstance(raw_attempted, str | bytes):
+        return
+    for slot in raw_attempted:
+        cleaned = str(slot).strip()
+        if cleaned and cleaned not in ctx.attempted_models:
+            ctx.attempted_models.append(cleaned)
+
+
+def _handle_invoke_exception(ctx: _StepContext, exc: Exception) -> str:
+    """Classify a handler/transport exception using catalog failure metadata without crashing."""
+    raw_fid = getattr(exc, "failure_id", None)
+    if isinstance(raw_fid, str) and raw_fid.strip():
+        failure_id = raw_fid.strip()
+    elif isinstance(exc, TimeoutError):
+        failure_id = "provider_timeout"
+    else:
+        failure_id = "model_unavailable"
+
+    meta = lookup_failure_metadata(failure_id, ctx.failures_catalog_path)
+    raw_retryable = getattr(exc, "retryable", None)
+    retryable = (
+        raw_retryable
+        if isinstance(raw_retryable, bool)
+        else (isinstance(exc, TimeoutError | ConnectionError | OSError) and bool(meta["retryable"]))
+    )
+
+    if failure_id not in ctx.failure_ids:
+        ctx.failure_ids.append(failure_id)
+    if meta["rl_penalty"] is not None:
+        ctx.failure_penalties.append(float(meta["rl_penalty"]))
+    ctx.last_gate_id = None
+    ctx.last_failure_id = failure_id
+    ctx.last_retryable = retryable
+    ctx.last_failure_policy_id = meta["resilience_policy_id"]
+    _record_attempted_models(ctx, exc)
+
+    raw_guidance = getattr(exc, "plain_english_guidance", None)
+    if isinstance(raw_guidance, str) and raw_guidance.strip():
+        ctx.user_guidance = redact_sensitive_text(raw_guidance.strip(), redact_pii=True)
+    safe_msg = redact_sensitive_text(str(exc), redact_pii=True) or type(exc).__name__
+    return f"handler invocation failed ({failure_id}): {safe_msg}"
+
+
 def _stage_invoke_handler(ctx: _StepContext) -> str | None:
     """Invoke the pluggable step handler with only the projected Ledger slice."""
     if ctx.projected is None:
@@ -827,7 +901,15 @@ def _stage_invoke_handler(ctx: _StepContext) -> str | None:
         payload_slice["retry_context"] = dict(ctx.projected["retry_context"])
     elif ctx.retry_context is not None:
         payload_slice["retry_context"] = dict(ctx.retry_context)
-    ctx.delta = active_handler(payload_slice)
+    try:
+        ctx.delta = active_handler(payload_slice)
+    except (TimeoutError, ConnectionError) as exc:
+        return _handle_invoke_exception(ctx, exc)
+    except Exception as exc:  # noqa: BLE001
+        raw_fid = getattr(exc, "failure_id", None)
+        if isinstance(raw_fid, str) and raw_fid.strip():
+            return _handle_invoke_exception(ctx, exc)
+        raise
     return None
 
 
@@ -1117,6 +1199,15 @@ def _build_blocked_step_response(ctx: _StepContext, stage_error: str) -> dict[st
         blocked["circuit_breaker_tripped"] = True
     if ctx.active_resilience_policy_id is not None:
         blocked["resilience_policy_id"] = ctx.active_resilience_policy_id
+    if ctx.attempted_models:
+        blocked["attempted_models"] = list(ctx.attempted_models)
+    blocked["user_guidance"] = build_plain_english_guidance(
+        stage_error=stage_error,
+        failure_ids=ctx.failure_ids,
+        circuit_breaker_tripped=ctx.circuit_breaker_tripped,
+        explicit_guidance=ctx.user_guidance,
+        routing_decision=ctx.routing_decision,
+    )
     return _attach_catalog_response_metadata(blocked, ctx)
 
 
@@ -1340,6 +1431,7 @@ def run_step(  # noqa: PLR0913
     roadblock_persistence_mode: str | None = None,
     roadblock_log_path: Path | None = None,
     allow_planned_models: bool = False,
+    require_model_slot: bool = False,
 ) -> dict[str, Any]:
     """Execute one microstep through the adaptive stage sequence loaded from catalogs."""
     profile, profile_error = resolve_harness_profile(
@@ -1404,6 +1496,7 @@ def run_step(  # noqa: PLR0913
         shadow_router_id=shadow_router_id,
         usage_snapshot=usage_snapshot,
         allow_planned_models=allow_planned_models,
+        require_model_slot=require_model_slot,
         base_dir=base_dir,
         episode_id=episode_id,
         step_index=step_index,
@@ -1520,6 +1613,7 @@ def run_loop(  # noqa: PLR0913
     roadblock_persistence_mode: str | None = None,
     roadblock_log_path: Path | None = None,
     allow_planned_models: bool = False,
+    require_model_slot: bool = False,
 ) -> dict[str, Any]:
     """Execute a bounded, goal-adaptive microstep loop governed by JSON catalogs."""
     profile, profile_error = resolve_harness_profile(
@@ -1605,6 +1699,7 @@ def run_loop(  # noqa: PLR0913
             roadblock_persistence_mode=roadblock_persistence_mode,
             roadblock_log_path=roadblock_log_path,
             allow_planned_models=allow_planned_models,
+            require_model_slot=require_model_slot,
         )
         state = last_result.get("state")
         current_phase = (

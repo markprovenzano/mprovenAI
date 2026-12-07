@@ -869,6 +869,38 @@ def _resolve_input_tokens(
     return DEFAULT_ESTIMATED_INPUT_TOKENS
 
 
+def _summarize_unavailability(
+    selected_model_id: str | None,
+    rejected: Mapping[str, str],
+) -> tuple[str, str | None]:
+    """Classify slot availability and provide plain-English guidance when none are eligible."""
+    if selected_model_id is not None:
+        return "available", None
+    reasons = [str(reason).lower() for reason in rejected.values()]
+    quota_markers = ("rate_limited", "remaining_rpm", "remaining_tpm", "remaining_daily", "budget")
+    if reasons and any(any(marker in text for marker in quota_markers) for text in reasons):
+        return (
+            "quota_exhausted",
+            "All eligible model slots have exhausted their rate limit, quota, or budget "
+            "headroom. Wait for cooldown reset, switch to a zero-cost local slot in "
+            "catalogs/models.json, or update budget limits in user configuration.",
+        )
+    offline_markers = ("unavailable", "cooldown")
+    if reasons and any(any(marker in text for marker in offline_markers) for text in reasons):
+        return (
+            "offline_or_unhealthy",
+            "Every matching model slot is currently offline, unhealthy, or in cooldown. "
+            "Start an available local inference runtime or enable an alternate fallback slot "
+            "in catalogs/models.json.",
+        )
+    return (
+        "no_eligible_slots",
+        "Zero active model slots matched the current goal constraints. "
+        "Continue with deterministic handlers, or activate a matching slot in "
+        "catalogs/models.json.",
+    )
+
+
 def select_route(  # noqa: PLR0913
     *,
     models: Sequence[Mapping[str, Any]],
@@ -926,6 +958,11 @@ def select_route(  # noqa: PLR0913
         confidence,
         escalate_tie,
     ) = _resolve_selection_outcome(ranked, router)
+    fallback_candidates = _expand_fallback_targets(
+        [str(item["model_id"]) for item in ranked],
+        models_by_id,
+    )
+    availability_status, user_guidance = _summarize_unavailability(selected_model_id, rejected)
 
     rl_policy = router.get("rl_policy")
     policy_map: Mapping[str, Any] = rl_policy if isinstance(rl_policy, Mapping) else {}
@@ -970,6 +1007,9 @@ def select_route(  # noqa: PLR0913
         "matched_rule_id": matched_rule_id,
         "degraded_for_quota": degraded,
         "escalate_tie": escalate_tie,
+        "availability_status": availability_status,
+        "user_guidance": user_guidance,
+        "fallback_chain_candidates": fallback_candidates,
         "ranked_candidates": [
             {
                 "model_id": item["model_id"],

@@ -20,6 +20,7 @@ from urllib import request as urllib_request
 
 from adapters.contracts import (
     REDACTED_SECRET_PLACEHOLDER,
+    AdapterTransportError,
     ModelInvocationRequest,
     ModelInvocationResponse,
     SecretResolver,
@@ -38,6 +39,12 @@ DEFAULT_SYSTEM_INSTRUCTION = (
 )
 HTTP_OK_MIN = 200
 HTTP_OK_MAX = 299
+HTTP_UNAUTHORIZED = 401
+HTTP_FORBIDDEN = 403
+HTTP_TIMEOUT = 408
+HTTP_TOO_MANY_REQUESTS = 429
+HTTP_SERVER_ERROR_MIN = 500
+HTTP_GATEWAY_TIMEOUT = 504
 TOKENS_PER_MILLION = 1_000_000.0
 MAX_RAW_TEXT_CHARS = 500
 
@@ -155,6 +162,71 @@ def _estimate_response_cost(
     return round(cost, 8)
 
 
+def classify_http_status_error(
+    status_code: int,
+    *,
+    model_id: str,
+    safe_detail: str,
+) -> AdapterTransportError:
+    """Map a non-2xx HTTP status into a structured, redacted ``AdapterTransportError``."""
+    if status_code == HTTP_TOO_MANY_REQUESTS:
+        return AdapterTransportError(
+            f"model transport returned HTTP {status_code}: {safe_detail}",
+            failure_id="rate_limit_exceeded",
+            model_id=model_id,
+            retryable=True,
+            status_code=status_code,
+            attempted_models=(model_id,) if model_id else (),
+            plain_english_guidance=(
+                f"Model slot '{model_id}' hit a rate or quota limit (HTTP 429). "
+                "Allow catalog fallback to an alternate slot, wait for quota cooldown, "
+                "or switch to a local model slot in catalogs/models.json."
+            ),
+        )
+    if status_code in {HTTP_TIMEOUT, HTTP_GATEWAY_TIMEOUT}:
+        return AdapterTransportError(
+            f"model transport returned HTTP {status_code}: {safe_detail}",
+            failure_id="provider_timeout",
+            model_id=model_id,
+            retryable=True,
+            status_code=status_code,
+            attempted_models=(model_id,) if model_id else (),
+            plain_english_guidance=(
+                f"Model slot '{model_id}' timed out (HTTP {status_code}). "
+                "Verify the inference endpoint is responsive, try a fallback slot, or "
+                "increase timeout_seconds in catalogs/models.json."
+            ),
+        )
+    if status_code in {HTTP_UNAUTHORIZED, HTTP_FORBIDDEN}:
+        return AdapterTransportError(
+            f"model transport returned HTTP {status_code}: {safe_detail}",
+            failure_id="model_unavailable",
+            model_id=model_id,
+            retryable=False,
+            status_code=status_code,
+            attempted_models=(model_id,) if model_id else (),
+            plain_english_guidance=(
+                f"Authentication failed for model slot '{model_id}' (HTTP {status_code}). "
+                "Verify the selected secret:// reference and backend in catalogs/secrets.json, "
+                "or switch to a local slot requiring zero external credentials."
+            ),
+        )
+    is_server_err = status_code >= HTTP_SERVER_ERROR_MIN
+    return AdapterTransportError(
+        f"model transport returned HTTP {status_code}: {safe_detail}",
+        failure_id="model_unavailable",
+        model_id=model_id,
+        retryable=is_server_err,
+        status_code=status_code,
+        attempted_models=(model_id,) if model_id else (),
+        plain_english_guidance=(
+            f"Model slot '{model_id}' returned HTTP {status_code} and could not complete "
+            "the request. Confirm endpoint_url and upstream_model in catalogs/models.json "
+            "or route through an available fallback slot."
+        ),
+    )
+
+
 def urllib_http_transport(
     url: str,
     headers: Mapping[str, str],
@@ -185,6 +257,29 @@ def urllib_http_transport(
             headers={},
             latency_ms=elapsed,
         )
+    except TimeoutError as exc:
+        raise AdapterTransportError(
+            f"model endpoint timed out after {timeout_seconds}s: {url}",
+            failure_id="provider_timeout",
+            retryable=True,
+            plain_english_guidance=(
+                "The selected inference endpoint timed out. Confirm the service is running "
+                "or select an alternate slot in catalogs/models.json."
+            ),
+        ) from exc
+    except urllib_error.URLError as exc:
+        is_timeout = isinstance(getattr(exc, "reason", None), TimeoutError)
+        safe_reason = _redact_raw_excerpt(str(getattr(exc, "reason", exc)))
+        raise AdapterTransportError(
+            f"model endpoint unreachable ({safe_reason}): {url}",
+            failure_id="provider_timeout" if is_timeout else "model_unavailable",
+            retryable=True,
+            plain_english_guidance=(
+                "The configured inference endpoint appears offline or unreachable. "
+                "Start the local model runtime or select another reachable slot in "
+                "catalogs/models.json."
+            ),
+        ) from exc
     elapsed = max(0, int((time.monotonic() - started) * 1000))
     return HttpTransportResponse(
         status_code=status,
@@ -221,7 +316,9 @@ class GenericCatalogModelAdapter:
         if supported_adapter_types is None:
             self._supported_adapter_types = frozenset({cleaned_type})
         else:
-            normalized = {str(item).strip() for item in supported_adapter_types if str(item).strip()}
+            normalized = {
+                str(item).strip() for item in supported_adapter_types if str(item).strip()
+            }
             normalized.add(cleaned_type)
             self._supported_adapter_types = frozenset(normalized)
         self._default_api_path = default_api_path.strip()
@@ -272,16 +369,22 @@ class GenericCatalogModelAdapter:
             parsed = parse_secret_ref(str(secret_ref))
         except ValueError as exc:
             return [str(exc)]
+        issue: str | None = None
         if secret_resolver is None:
-            return [f"secret_resolver required for secret_ref {parsed.raw_ref}"]
-        if secret_resolver.adapter_id != parsed.adapter_id:
-            return [
-                f"secret_resolver adapter_id {secret_resolver.adapter_id!r} "
-                f"differs from secret_ref adapter {parsed.adapter_id!r}"
-            ]
-        if not secret_resolver.supports_environment(environment):
-            return [f"secret_resolver excludes environment {environment!r}"]
-        return []
+            issue = f"secret_resolver required for secret_ref {parsed.raw_ref}"
+        else:
+            check_fn = getattr(secret_resolver, "check_secret_ref", None)
+            if callable(check_fn):
+                raw_issue = check_fn(parsed.raw_ref, environment=environment)
+                issue = str(raw_issue) if raw_issue else None
+            elif secret_resolver.adapter_id != parsed.adapter_id:
+                issue = (
+                    f"secret_resolver adapter_id {secret_resolver.adapter_id!r} "
+                    f"differs from secret_ref adapter {parsed.adapter_id!r}"
+                )
+            elif not secret_resolver.supports_environment(environment):
+                issue = f"secret_resolver excludes environment {environment!r}"
+        return [issue] if issue else []
 
     def check_readiness(
         self,
@@ -421,11 +524,52 @@ class GenericCatalogModelAdapter:
         payload = self.build_request_payload(request)
         encoded = json.dumps(payload, sort_keys=True).encode("utf-8")
 
-        http_resp = self._http_transport(url, headers, encoded, request.timeout_seconds)
+        try:
+            http_resp = self._http_transport(url, headers, encoded, request.timeout_seconds)
+        except AdapterTransportError as exc:
+            if exc.model_id:
+                raise
+            raise AdapterTransportError(
+                str(exc),
+                failure_id=exc.failure_id,
+                model_id=request.model_id,
+                retryable=exc.retryable,
+                status_code=exc.status_code,
+                attempted_models=(request.model_id,),
+                plain_english_guidance=exc.plain_english_guidance,
+            ) from exc
+        except TimeoutError as exc:
+            raise AdapterTransportError(
+                f"model slot {request.model_id!r} timed out after {request.timeout_seconds}s",
+                failure_id="provider_timeout",
+                model_id=request.model_id,
+                retryable=True,
+                attempted_models=(request.model_id,),
+                plain_english_guidance=(
+                    f"Model slot '{request.model_id}' timed out. Verify endpoint availability "
+                    "or switch to another selectable slot in catalogs/models.json."
+                ),
+            ) from exc
+        except (ConnectionError, OSError) as exc:
+            safe_detail = _redact_raw_excerpt(str(exc))
+            raise AdapterTransportError(
+                f"model slot {request.model_id!r} unreachable: {safe_detail}",
+                failure_id="model_unavailable",
+                model_id=request.model_id,
+                retryable=True,
+                attempted_models=(request.model_id,),
+                plain_english_guidance=(
+                    f"Model slot '{request.model_id}' is offline or unreachable. "
+                    "Start the configured local runtime or use a fallback slot in "
+                    "catalogs/models.json."
+                ),
+            ) from exc
         if not (HTTP_OK_MIN <= http_resp.status_code <= HTTP_OK_MAX):
             safe_detail = _redact_raw_excerpt(http_resp.body)
-            raise RuntimeError(
-                f"model transport returned HTTP {http_resp.status_code}: {safe_detail}"
+            raise classify_http_status_error(
+                http_resp.status_code,
+                model_id=request.model_id,
+                safe_detail=safe_detail,
             )
 
         delta, in_tokens, out_tokens, excerpt = self.parse_response_body(http_resp.body)

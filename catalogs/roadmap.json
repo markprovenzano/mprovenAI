@@ -227,17 +227,20 @@
       "objective": "Retire the remaining skills/init-microstep.md file and skills/ directory into catalogs/skills.json, implement a generic catalog-driven HTTP transport adapter under adapters/ implementing ModelAdapter with zero hardcoded model names, expand multi-option transport metadata in catalogs/models.json, and modernize README.md, AGENTS.md, and source-of-truth docs ahead of live local/routed execution.",
       "deliverables": [
         "Complete retirement of skills/init-microstep.md and deletion of the skills/ directory with full inline contract representation (including output_contract and output_schema validation) in catalogs/skills.json, skills.py, catalogs/gates.json, AGENTS.md, and tests.",
-        "Generic stdlib-only HTTP transport adapter (adapters/transport.py — GenericCatalogModelAdapter) implementing adapters.ModelAdapter strictly outside src/mprovenAI/ with catalog-driven endpoint_url, upstream_model, api_path, auth_header, auth_scheme, sampling bounds, pricing, and edge-only secret:// resolution.",
-        "Catalog transport metadata (upstream_model, api_path, auth_header, auth_scheme) and multi-option local/routed slots (including local_vllm_high_throughput alongside ollama, litellm, and openai_compatible entries) in catalogs/models.json and catalogs/schemas/models.json.",
+        "Generic stdlib-only HTTP transport adapter (adapters/transport.py — GenericCatalogModelAdapter) implementing adapters.ModelAdapter strictly outside src/mprovenAI/ with catalog-driven endpoint_url, upstream_model, api_path, auth_header, auth_scheme, sampling bounds, pricing, structured offline/timeout/quota classification (AdapterTransportError), and edge-only secret:// resolution.",
+        "Catalog-declared fallback-chain execution (build_fallback_step_handler, expand_catalog_fallback_chain) and multi-backend SecretResolverRegistry in adapters/contracts.py dispatching dynamically across catalogs/models.json and catalogs/secrets.json with zero hardcoded model or secret backend choices.",
+        "Active model_fallback_escalation resilience policy in catalogs/resilience.json and active model_unavailable, provider_timeout, and rate_limit_exceeded rules in catalogs/failures.json wired into harness invoke_handler recovery, roadblock/trajectory capture, require_model_slot routing checks, and plain-English user_guidance.",
+        "Catalog transport metadata (upstream_model, api_path, auth_header, auth_scheme) and multi-option local/routed slots (including local_vllm_high_throughput alongside ollama, litellm, and openai_compatible entries) in catalogs/models.json, catalogs/routers.json, and catalogs/schemas/.",
         "Comprehensive developer-focused README.md rewrite compatible with marker-preserving reflect_readme.py and active gates, plus refreshed AGENTS.md, docs/architecture.md, GLOSSARY.md, HANDOFF.md, and catalogs/roadmap.json.",
-        "Unit tests verifying generic catalog-driven transport behavior, skills/ removal, README/AGENTS/roadmap alignment, and gate/schema checks."
+        "Unit tests verifying generic catalog-driven transport, multi-slot fallback chains, offline/quota resilience and plain-English guidance, multi-backend secret resolution, skills/ removal, README/AGENTS/roadmap alignment, and gate/schema checks."
       ],
       "dependencies": [
         "5.5"
       ],
       "exit_criteria": [
         "skills/ directory is absent and catalogs/skills.json passes skill_contracts_check and catalog_integrity_check as the sole single source of truth.",
-        "GenericCatalogModelAdapter executes catalog-driven requests with zero hardcoded model names while preserving module_boundary_check and pure projection/.",
+        "GenericCatalogModelAdapter and build_fallback_step_handler execute catalog-driven requests and fallback chains with zero hardcoded model names or secret backends while preserving module_boundary_check and pure projection/.",
+        "Offline, unreachable, timeout, and quota-exhausted model paths flow cleanly through catalog resilience/roadblock/trajectory handling and surface plain-English user_guidance while preserving the disk Ledger intact.",
         "model_activation_gate, reflect_readme marker preservation, README/AGENTS positive framing, and all local .venv pre-commit, gate, and >= 80% coverage checks pass.",
         "Subsequent live local/routed smoke runs can activate selectable slots purely via catalogs/models.json and user configuration."
       ],
@@ -247,6 +250,10 @@
         "catalogs/schemas/skills.json",
         "catalogs/models.json",
         "catalogs/schemas/models.json",
+        "catalogs/routers.json",
+        "catalogs/resilience.json",
+        "catalogs/failures.json",
+        "catalogs/schemas/goal_context.json",
         "catalogs/gates.json"
       ],
       "adaptation_hooks": [

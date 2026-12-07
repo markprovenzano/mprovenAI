@@ -1060,6 +1060,35 @@ def _extract_retry_triggers(policy: Mapping[str, Any]) -> set[str]:
     return {str(item).strip() for item in raw_triggers if isinstance(item, str) and item.strip()}
 
 
+def lookup_failure_metadata(
+    failure_id: str,
+    failures_path: Path = FAILURES_CATALOG_PATH,
+) -> dict[str, Any]:
+    """Look up catalog rl_penalty, retryable flag, and resilience_policy_id for ``failure_id``."""
+    failures, _errors = load_runtime_failures(failures_path)
+    for entry in failures:
+        if str(entry.get("failure_id", "")).strip() == failure_id:
+            penalty = _extract_penalty(entry, "rl_penalty")
+            raw_policy = entry.get("resilience_policy_id")
+            policy_id = (
+                raw_policy.strip() if isinstance(raw_policy, str) and raw_policy.strip() else None
+            )
+            return {
+                "found": True,
+                "rl_penalty": penalty,
+                "retryable": entry.get("retryable") is True,
+                "resilience_policy_id": policy_id,
+                "recovery_action": str(entry.get("recovery_action", "block_step")),
+            }
+    return {
+        "found": False,
+        "rl_penalty": None,
+        "retryable": False,
+        "resilience_policy_id": None,
+        "recovery_action": "block_step",
+    }
+
+
 def should_retry_failure(
     policy: Mapping[str, Any],
     *,
@@ -1070,9 +1099,13 @@ def should_retry_failure(
 ) -> bool:
     """Return True when a failed stage qualifies for bounded retry under ``policy``."""
     max_retries = int(policy.get("max_retries", 0))
-    if max_retries <= 0 or stage_name not in {"post_call_gates", "adversarial_review"}:
+    if max_retries <= 0 or stage_name not in {
+        "invoke_handler",
+        "post_call_gates",
+        "adversarial_review",
+    }:
         return False
-    if stage_name == "post_call_gates" and not retryable:
+    if stage_name in {"invoke_handler", "post_call_gates"} and not retryable:
         return False
     triggers = _extract_retry_triggers(policy)
     if "*" in triggers or (gate_id and gate_id in triggers):
@@ -1082,9 +1115,72 @@ def should_retry_failure(
     stage_trigger = (
         "adversarial_challenge_failed"
         if stage_name == "adversarial_review"
-        else "schema_validation_failed"
+        else ("model_unavailable" if stage_name == "invoke_handler" else "schema_validation_failed")
     )
     return stage_trigger in triggers
+
+
+def _route_unavailability_guidance(
+    routing_decision: Mapping[str, Any] | None,
+    failure_ids: Sequence[str],
+) -> str | None:
+    """Extract redacted routing guidance when zero model slots were eligible."""
+    if not isinstance(routing_decision, Mapping):
+        return None
+    route_guidance = routing_decision.get("user_guidance")
+    if (
+        isinstance(route_guidance, str)
+        and route_guidance.strip()
+        and routing_decision.get("selected_model_id") is None
+        and any(fid in {"rate_limit_exceeded", "model_unavailable"} for fid in failure_ids)
+    ):
+        return redact_sensitive_text(route_guidance.strip(), redact_pii=True)
+    return None
+
+
+def build_plain_english_guidance(  # noqa: PLR0913
+    *,
+    stage_error: str,
+    failure_ids: Sequence[str] = (),
+    circuit_breaker_tripped: bool = False,
+    explicit_guidance: str | None = None,
+    routing_decision: Mapping[str, Any] | None = None,
+) -> str:
+    """Build concise, affirmative, redacted plain-English guidance for a blocked step."""
+    route_msg = _route_unavailability_guidance(routing_decision, failure_ids)
+    if isinstance(explicit_guidance, str) and explicit_guidance.strip():
+        message = redact_sensitive_text(explicit_guidance.strip(), redact_pii=True)
+    elif route_msg is not None:
+        message = route_msg
+    elif circuit_breaker_tripped:
+        message = (
+            "Automatic retries halted cleanly after repeated failures while preserving the disk "
+            "Ledger intact. Inspect the captured roadblock record, verify local or routed model "
+            "availability, and retry once the underlying issue is resolved."
+        )
+    elif "human_approval_required" in stage_error:
+        message = (
+            "Explicit human approval is required ahead of committing this change. Review the "
+            "proposed step delta and approve or adjust the request to continue."
+        )
+    elif "rate_limit_exceeded" in failure_ids:
+        message = (
+            "The selected model slot reached its rate or quota ceiling. Wait for quota cooldown, "
+            "switch to a local slot in catalogs/models.json, or adjust budget limits."
+        )
+    elif "provider_timeout" in failure_ids or "model_unavailable" in failure_ids:
+        message = (
+            "The selected model endpoint is offline, unreachable, or timed out while keeping "
+            "the disk Ledger intact. Start a local inference runtime or choose another reachable "
+            "slot in catalogs/models.json."
+        )
+    else:
+        message = (
+            "A deterministic safety or schema gate blocked this microstep while preserving the "
+            "disk Ledger intact. Review the blocked reason and roadblock record, adjust the "
+            "input or catalog configuration, and rerun."
+        )
+    return message
 
 
 def compute_backoff_ms(policy: Mapping[str, Any], retry_attempt: int) -> int:

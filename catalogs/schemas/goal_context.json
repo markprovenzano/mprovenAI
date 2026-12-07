@@ -112,6 +112,10 @@
       "minimum": 0,
       "description": "Provisional estimated projected input token count guiding context-tier routing and quota checks."
     },
+    "require_model_slot": {
+      "type": "boolean",
+      "description": "Provisional flag requiring an eligible model slot from catalogs/models.json; blocks with plain-English guidance when every candidate slot is offline, rate-limited, or filtered."
+    },
     "schema_maturity": {
       "type": "string",
       "enum": ["stable", "provisional"],

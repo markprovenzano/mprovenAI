@@ -79,8 +79,8 @@
       "retry_input_format_id": null,
       "emit_roadblock_on_trip": true,
       "schema_maturity": "provisional",
-      "status": "planned",
-      "description": "Planned provider resilience policy walking the cataloged fallback chain on transient availability errors ahead of human escalation."
+      "status": "active",
+      "description": "Active provider resilience policy walking cataloged fallback chains with bounded backoff on offline, timeout, or quota-exhausted errors ahead of plain-English human escalation."
     },
     {
       "policy_id": "loop_halt_human_escalation",
