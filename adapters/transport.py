@@ -35,6 +35,7 @@ OPENAI_COMPATIBLE_ADAPTER_TYPES: frozenset[str] = frozenset(
 DEFAULT_API_PATH = "/chat/completions"
 DEFAULT_AUTH_HEADER = "Authorization"
 DEFAULT_AUTH_SCHEME = "Bearer"
+DEFAULT_USER_AGENT = "mprovenAI/0.1.0 (catalog-transport)"
 DEFAULT_SYSTEM_INSTRUCTION = (
     "Return one JSON object conforming to the step_decision schema with affirmative wording."
 )
@@ -89,6 +90,75 @@ DEFAULT_HEALTH_PATH = "/models"
 DEFAULT_HEALTH_PATHS: tuple[str, ...] = ("/models", "/v1/models", "/api/tags", "/")
 PROBE_FALLBACK_STATUS_CODES: frozenset[int] = frozenset({HTTP_NOT_FOUND, HTTP_METHOD_NOT_ALLOWED})
 DEFAULT_PROBE_TIMEOUT_SECONDS = 5
+_WAF_BLOCK_MARKERS: tuple[str, ...] = ("1010", "cloudflare", "user-agent")
+
+
+def _normalize_default_headers(default_headers: Mapping[str, str] | None) -> dict[str, str]:
+    """Normalize an optional mapping of default HTTP headers into clean non-blank pairs."""
+    if not isinstance(default_headers, Mapping):
+        return {}
+    return {
+        str(k).strip(): str(v).strip()
+        for k, v in default_headers.items()
+        if str(k).strip() and str(v).strip()
+    }
+
+
+def _clean_header_token(value: Any) -> str | None:
+    """Return a trimmed non-empty header name or value string, else None."""
+    if isinstance(value, str) and value.strip():
+        return value.strip()
+    return None
+
+
+def _upsert_header_ci(
+    target: dict[str, str],
+    keys_by_lower: dict[str, str],
+    raw_key: Any,
+    raw_val: Any,
+) -> None:
+    """Insert or overwrite one HTTP header using case-insensitive key deduplication."""
+    key = _clean_header_token(raw_key)
+    val = _clean_header_token(raw_val)
+    if key is None or val is None:
+        return
+    lower = key.lower()
+    prior = keys_by_lower.get(lower)
+    if prior is not None and prior != key:
+        target.pop(prior, None)
+    target[key] = val
+    keys_by_lower[lower] = key
+
+
+def merge_http_headers(
+    *header_maps: Mapping[str, str] | None,
+    user_agent: str | None = None,
+    default_user_agent: str = DEFAULT_USER_AGENT,
+) -> dict[str, str]:
+    """Merge ordered HTTP header layers and ensure an explicit non-urllib ``User-Agent``."""
+    merged: dict[str, str] = {}
+    keys_by_lower: dict[str, str] = {}
+    for layer in header_maps:
+        if not isinstance(layer, Mapping):
+            continue
+        for key, value in layer.items():
+            _upsert_header_ci(merged, keys_by_lower, key, value)
+    explicit_ua = _clean_header_token(user_agent)
+    if explicit_ua is not None:
+        _upsert_header_ci(merged, keys_by_lower, "User-Agent", explicit_ua)
+    elif "user-agent" not in keys_by_lower:
+        fallback_ua = _clean_header_token(default_user_agent)
+        if fallback_ua is not None:
+            _upsert_header_ci(merged, keys_by_lower, "User-Agent", fallback_ua)
+    return merged
+
+
+def _is_waf_or_user_agent_block(status_code: int, detail: str) -> bool:
+    """Return True when an HTTP 403 body indicates a WAF or User-Agent signature block."""
+    if status_code != HTTP_FORBIDDEN:
+        return False
+    lowered = detail.lower()
+    return any(marker in lowered for marker in _WAF_BLOCK_MARKERS)
 
 
 def is_valid_http_endpoint(url: Any) -> bool:
@@ -228,6 +298,18 @@ def classify_http_status_error(
             retry_after_seconds=retry_after_seconds,
         )
     if status_code in {HTTP_UNAUTHORIZED, HTTP_FORBIDDEN}:
+        guidance = (
+            f"Upstream gateway blocked model slot '{model_id}' (HTTP 403, possible WAF or "
+            "User-Agent check such as Cloudflare Error 1010). Configure user_agent or "
+            "default_headers in catalogs/models.json or adapter headers, and verify the "
+            "selected secret:// credentials in catalogs/secrets.json."
+            if _is_waf_or_user_agent_block(status_code, safe_detail)
+            else (
+                f"Authentication failed for model slot '{model_id}' (HTTP {status_code}). "
+                "Verify the selected secret:// reference and backend in catalogs/secrets.json, "
+                "or switch to a local slot requiring zero external credentials."
+            )
+        )
         return AdapterTransportError(
             f"model transport returned HTTP {status_code}: {safe_detail}",
             failure_id="model_unavailable",
@@ -235,11 +317,7 @@ def classify_http_status_error(
             retryable=False,
             status_code=status_code,
             attempted_models=(model_id,) if model_id else (),
-            plain_english_guidance=(
-                f"Authentication failed for model slot '{model_id}' (HTTP {status_code}). "
-                "Verify the selected secret:// reference and backend in catalogs/secrets.json, "
-                "or switch to a local slot requiring zero external credentials."
-            ),
+            plain_english_guidance=guidance,
         )
     is_server_err = status_code >= HTTP_SERVER_ERROR_MIN
     return AdapterTransportError(
@@ -266,7 +344,8 @@ def urllib_http_get_probe(
     """Execute a lightweight synchronous HTTP GET reachability probe using stdlib urllib."""
     if not is_valid_http_endpoint(url):
         raise ValueError(f"unsupported or invalid HTTP probe URL: {url!r}")
-    req = urllib_request.Request(url, headers=dict(headers), method="GET")
+    prepared_headers = merge_http_headers(headers)
+    req = urllib_request.Request(url, headers=prepared_headers, method="GET")
     started = time.monotonic()
     try:
         with urllib_request.urlopen(req, timeout=timeout_seconds) as resp:
@@ -423,8 +502,15 @@ def _build_probe_failure_guidance(
     last_url: str,
     status_code: int,
     attempted_urls: Sequence[str],
+    safe_body: str = "",
 ) -> str:
     """Return clear, affirmative remediation guidance for a non-2xx reachability probe."""
+    if _is_waf_or_user_agent_block(status_code, safe_body):
+        return (
+            f"Model slot {model_id!r} returned HTTP 403 at {last_url} matching a gateway or "
+            "User-Agent block (such as Cloudflare Error 1010); verify user_agent and "
+            "default_headers in catalogs/models.json alongside your external secret:// reference."
+        )
     if status_code in {HTTP_UNAUTHORIZED, HTTP_FORBIDDEN}:
         return (
             f"Model slot {model_id!r} returned HTTP {status_code} at {last_url}; "
@@ -521,6 +607,7 @@ def _failed_status_probe_result(
             last_url=probe_url,
             status_code=resp.status_code,
             attempted_urls=attempted_urls,
+            safe_body=safe_body,
         ),
     }
 
@@ -602,10 +689,11 @@ def urllib_http_transport(
     """Execute a synchronous JSON HTTP POST request using the Python standard library."""
     if not is_valid_http_endpoint(url):
         raise ValueError(f"unsupported or invalid HTTP endpoint URL: {url!r}")
+    prepared_headers = merge_http_headers(headers)
     req = urllib_request.Request(
         url,
         data=body,
-        headers=dict(headers),
+        headers=prepared_headers,
         method="POST",
     )
     started = time.monotonic()
@@ -677,6 +765,8 @@ class GenericCatalogModelAdapter:
         default_auth_scheme: str = DEFAULT_AUTH_SCHEME,
         default_system_instruction: str = DEFAULT_SYSTEM_INSTRUCTION,
         default_health_paths: Sequence[str] = DEFAULT_HEALTH_PATHS,
+        default_user_agent: str = DEFAULT_USER_AGENT,
+        default_headers: Mapping[str, str] | None = None,
         http_transport: HttpTransportCallable | None = None,
         http_probe: HttpProbeCallable | None = None,
     ) -> None:
@@ -701,6 +791,8 @@ class GenericCatalogModelAdapter:
         self._default_health_paths = _normalize_health_paths(default_health_paths) or (
             DEFAULT_HEALTH_PATH,
         )
+        self._default_user_agent = _clean_header_token(default_user_agent) or DEFAULT_USER_AGENT
+        self._default_headers: dict[str, str] = _normalize_default_headers(default_headers)
         self._http_transport: HttpTransportCallable = (
             urllib_http_transport if http_transport is None else http_transport
         )
@@ -708,13 +800,15 @@ class GenericCatalogModelAdapter:
         self._http_probe: HttpProbeCallable = default_probe if http_probe is None else http_probe
 
     @classmethod
-    def for_openai_compatible_family(
+    def for_openai_compatible_family(  # noqa: PLR0913
         cls,
         *,
         http_transport: HttpTransportCallable | None = None,
         http_probe: HttpProbeCallable | None = None,
         default_system_instruction: str = DEFAULT_SYSTEM_INSTRUCTION,
         default_health_paths: Sequence[str] = DEFAULT_HEALTH_PATHS,
+        default_user_agent: str = DEFAULT_USER_AGENT,
+        default_headers: Mapping[str, str] | None = None,
     ) -> GenericCatalogModelAdapter:
         """Create a generic adapter accepting OpenAI-compatible, Ollama, LiteLLM, and vLLM slots."""
         return cls(
@@ -722,12 +816,14 @@ class GenericCatalogModelAdapter:
             supported_adapter_types=OPENAI_COMPATIBLE_ADAPTER_TYPES,
             default_system_instruction=default_system_instruction,
             default_health_paths=default_health_paths,
+            default_user_agent=default_user_agent,
+            default_headers=default_headers,
             http_transport=http_transport,
             http_probe=http_probe,
         )
 
     @classmethod
-    def for_catalog_models(
+    def for_catalog_models(  # noqa: PLR0913
         cls,
         models_catalog: Sequence[Mapping[str, Any]] | Mapping[str, Any],
         *,
@@ -735,6 +831,8 @@ class GenericCatalogModelAdapter:
         http_probe: HttpProbeCallable | None = None,
         default_system_instruction: str = DEFAULT_SYSTEM_INSTRUCTION,
         default_health_paths: Sequence[str] = DEFAULT_HEALTH_PATHS,
+        default_user_agent: str = DEFAULT_USER_AGENT,
+        default_headers: Mapping[str, str] | None = None,
     ) -> GenericCatalogModelAdapter:
         """Build a catalog-driven adapter supporting all HTTP adapter types declared in models."""
         raw_models = (
@@ -754,19 +852,38 @@ class GenericCatalogModelAdapter:
             supported_adapter_types=supported,
             default_system_instruction=default_system_instruction,
             default_health_paths=default_health_paths,
+            default_user_agent=default_user_agent,
+            default_headers=default_headers,
             http_transport=http_transport,
             http_probe=http_probe,
         )
 
-    def _build_probe_headers(
+    def _build_probe_headers(  # noqa: PLR0913
         self,
         model_entry: Mapping[str, Any],
         *,
         secret_resolver: SecretResolver | None,
         environment: str,
+        extra_headers: Mapping[str, str] | None = None,
+        user_agent: str | None = None,
     ) -> dict[str, str]:
         """Build redacted-edge GET probe headers resolving ``secret://`` only when configured."""
-        headers: dict[str, str] = {"Accept": "application/json"}
+        slot_headers = (
+            model_entry.get("default_headers")
+            if isinstance(model_entry.get("default_headers"), Mapping)
+            else None
+        )
+        slot_ua = _clean_header_token(model_entry.get("user_agent"))
+        slot_ua_layer = {"User-Agent": slot_ua} if slot_ua is not None else None
+        headers = merge_http_headers(
+            {"Accept": "application/json"},
+            self._default_headers,
+            slot_headers,
+            slot_ua_layer,
+            extra_headers,
+            user_agent=user_agent,
+            default_user_agent=self._default_user_agent,
+        )
         raw_ref = model_entry.get("secret_ref")
         if not isinstance(raw_ref, str) or not raw_ref.strip():
             return headers
@@ -792,6 +909,8 @@ class GenericCatalogModelAdapter:
         secret_ref_override: str | None = None,
         health_path: str | None = None,
         health_paths: Sequence[str] | None = None,
+        extra_headers: Mapping[str, str] | None = None,
+        user_agent: str | None = None,
         timeout_seconds: int = DEFAULT_PROBE_TIMEOUT_SECONDS,
         probe_transport: HttpProbeCallable | None = None,
     ) -> dict[str, Any]:
@@ -833,6 +952,8 @@ class GenericCatalogModelAdapter:
                 effective_entry,
                 secret_resolver=secret_resolver,
                 environment=environment,
+                extra_headers=extra_headers,
+                user_agent=user_agent,
             )
         except (AdapterTransportError, KeyError, PermissionError, ValueError, OSError) as exc:
             return _unreachable_probe_result(model_id, candidate_urls[0], [], exc)
@@ -859,6 +980,8 @@ class GenericCatalogModelAdapter:
         probe_endpoint: bool = False,
         health_path: str | None = None,
         health_paths: Sequence[str] | None = None,
+        extra_headers: Mapping[str, str] | None = None,
+        user_agent: str | None = None,
         probe_transport: HttpProbeCallable | None = None,
     ) -> dict[str, Any]:
         """Return structured redacted onboarding diagnostics and setup guidance for one slot."""
@@ -895,6 +1018,8 @@ class GenericCatalogModelAdapter:
                 environment=environment,
                 health_path=health_path,
                 health_paths=health_paths,
+                extra_headers=extra_headers,
+                user_agent=user_agent,
                 probe_transport=probe_transport,
             )
             if not endpoint_probe["reachable"] and endpoint_probe["error"]:
@@ -999,10 +1124,12 @@ class GenericCatalogModelAdapter:
         secret_resolver: SecretResolver | None = None,
     ) -> dict[str, str]:
         """Build outbound HTTP headers resolving ``secret://`` strictly at the transport edge."""
-        headers: dict[str, str] = {"Content-Type": "application/json"}
-        if isinstance(request.extra_headers, Mapping):
-            for key, value in request.extra_headers.items():
-                headers[str(key)] = str(value)
+        headers = merge_http_headers(
+            {"Content-Type": "application/json", "Accept": "application/json"},
+            self._default_headers,
+            request.extra_headers,
+            default_user_agent=self._default_user_agent,
+        )
 
         if request.secret_ref is not None:
             readiness_errors = self._check_secret_readiness(

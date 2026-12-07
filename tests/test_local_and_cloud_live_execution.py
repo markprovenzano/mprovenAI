@@ -74,7 +74,7 @@ def _ok_completion_response(model_name: str) -> HttpTransportResponse:
 
 
 class TestCloudAndLocalLiveReadinessAndSecretRedaction(unittest.TestCase):
-    """Verify NVIDIA NIM / Groq style cloud slots, Ollama slots, secret:// overrides, and fallback."""
+    """Verify NIM/Groq cloud slots, Ollama slots, secret:// overrides, and fallback."""
 
     def test_cloud_secret_resolution_overrides_and_nvidia_groq_redaction(self) -> None:
         """Cloud slots resolve Bitwarden/OS keyring/local_env overrides while redacting raw keys."""
@@ -237,7 +237,7 @@ class TestCloudAndLocalLiveReadinessAndSecretRedaction(unittest.TestCase):
         self.assertNotIn(groq_key, repr(bundle))
 
     def test_bidirectional_local_and_cloud_routing_fallback_and_actionable_guidance(self) -> None:
-        """Local busy/offline fails over to cloud; absent cloud key falls back to local qwen3:32b."""
+        """Local offline fails over to cloud; absent cloud key falls back to local qwen3:32b."""
         models_catalog = _load_json("catalogs/models.json")
         secrets_catalog = _load_json("catalogs/secrets.json")
         step_schema = load_schema(STEP_DECISION_SCHEMA_PATH)
@@ -316,7 +316,7 @@ class TestCloudAndLocalLiveReadinessAndSecretRedaction(unittest.TestCase):
             self.assertEqual(scan_text_for_secrets(json.dumps(res_cloud)), [])
             self.assertEqual(validate_payload(res_cloud["telemetry_events"][0], traj_schema), [])
 
-            # 2. Cloud reasoning endpoint/key absent -> complex_reasoning falls back to local qwen3:32b.
+            # 2. Absent cloud reasoning endpoint/key -> falls back to local qwen3:32b.
             offline_markers.clear()
             local_reasoning_ledger = root / "local_reasoning.json"
             res_local_reasoning = run_step(

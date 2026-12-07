@@ -90,6 +90,19 @@
             "minLength": 1,
             "description": "Optional HTTP authentication scheme prefix (for example Bearer) applied to the resolved secret value, or null when omitted."
           },
+          "user_agent": {
+            "type": ["string", "null"],
+            "minLength": 1,
+            "description": "Optional HTTP User-Agent header value sent on transport and reachability probe calls; defaults to the adapter client User-Agent when null."
+          },
+          "default_headers": {
+            "type": "object",
+            "description": "Optional non-secret default HTTP headers sent on transport and reachability probe calls (such as Accept or gateway headers).",
+            "additionalProperties": {
+              "type": "string",
+              "minLength": 1
+            }
+          },
           "fallback_chain": {
             "type": "array",
             "description": "Ordered list of fallback model_id identifiers attempted sequentially on upstream error or rate ceiling.",
@@ -217,6 +230,62 @@
               "minLength": 1
             }
           },
+          "capability_labels": {
+            "type": "object",
+            "description": "Declarative capability labels classifying runtime class, provider family, workflow roles (such as drafter and mismatch_checker), strengths, speed tier, and cost profile for large-scale onboarding and slot selection.",
+            "additionalProperties": false,
+            "properties": {
+              "runtime_class": {
+                "type": "string",
+                "enum": [
+                  "local_ollama",
+                  "local_openai_compatible",
+                  "local_vllm",
+                  "cloud_openai_compatible",
+                  "cloud_routed"
+                ]
+              },
+              "provider_family": {
+                "type": "string",
+                "minLength": 1
+              },
+              "workflow_roles": {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "enum": [
+                    "drafter",
+                    "mismatch_checker",
+                    "routine_executor",
+                    "code_reviewer",
+                    "high_stakes_reasoner",
+                    "long_context_synthesizer",
+                    "fallback_responder"
+                  ]
+                }
+              },
+              "strengths": {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "minLength": 1
+                }
+              },
+              "speed_tier": {
+                "type": "string",
+                "enum": ["ultra_fast", "fast", "balanced", "deliberate"]
+              },
+              "cost_profile": {
+                "type": "string",
+                "enum": [
+                  "zero_local",
+                  "free_tier_or_low_cost",
+                  "standard_cloud",
+                  "premium_cloud"
+                ]
+              }
+            }
+          },
           "cost_per_1m_cached_input": {
             "type": "number",
             "minimum": 0,
@@ -294,6 +363,7 @@
               },
               "requires_api_key": { "type": "boolean" },
               "endpoint_template": { "type": ["string", "null"], "minLength": 1 },
+              "default_upstream_model": { "type": ["string", "null"], "minLength": 1 },
               "local_runtime_hint": { "type": ["string", "null"], "minLength": 1 }
             }
           },

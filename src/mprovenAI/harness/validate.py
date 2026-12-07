@@ -126,6 +126,24 @@ def _collect_field_errors(payload: Mapping[str, Any], properties: Mapping[str, A
     return errors
 
 
+def _validate_additional_properties(
+    payload: Mapping[str, Any],
+    properties: Mapping[str, Any],
+    additional: Any,
+) -> list[str]:
+    """Validate payload keys outside ``properties`` against ``additionalProperties``."""
+    if additional is False:
+        extra = sorted(key for key in payload if key not in properties)
+        return [f"unexpected extra field: {field}" for field in extra]
+    if isinstance(additional, Mapping):
+        errors: list[str] = []
+        for key, value in payload.items():
+            if key not in properties:
+                errors.extend(_validate_value(key, value, additional))
+        return errors
+    return []
+
+
 def validate_payload(payload: Any, schema: Mapping[str, Any]) -> list[str]:
     """Validate a payload dictionary against a JSON Schema mapping.
 
@@ -142,9 +160,13 @@ def validate_payload(payload: Any, schema: Mapping[str, Any]) -> list[str]:
 
     properties = schema.get("properties", {})
     if isinstance(properties, Mapping):
-        if schema.get("additionalProperties", True) is False:
-            extra = sorted(key for key in payload if key not in properties)
-            errors.extend(f"unexpected extra field: {field}" for field in extra)
+        errors.extend(
+            _validate_additional_properties(
+                payload,
+                properties,
+                schema.get("additionalProperties", True),
+            )
+        )
         errors.extend(_collect_field_errors(payload, properties))
 
     return errors

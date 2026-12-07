@@ -659,6 +659,52 @@
         "local_openai_compatible_workstation"
       ],
       "notes": "Merged to main via PR #70 (commit 87a304bf102214224fde21c5536c2fd4188bd8a5); delivered catalog-driven health_paths probing, overlapping-segment URL joining, and live Ollama smoke hardening."
+    },
+    {
+      "slice_id": "5.8.7",
+      "milestone": 5,
+      "title": "Local and Cloud Live Execution Readiness, Secret Redaction, and Candidate Drafting",
+      "status": "completed",
+      "branch_name": "feat/milestone5-local-and-cloud-live-execution",
+      "pr_ref": "#71",
+      "merged_commit": "c352b323522ed42f85a9558a0a4bdc871d5f6ed1",
+      "objective": "Verify end-to-end cloud OpenAI-compatible and local Ollama model slot readiness, multi-backend secret:// resolution with NVIDIA NIM and Groq key redaction, local-vs-cloud routing fallback with actionable guidance, and safe planned candidate entry drafting without mutating active catalogs.",
+      "deliverables": [
+        "Archived Slice 5.8.6 (#70, 87a304bf102214224fde21c5536c2fd4188bd8a5) in catalogs/roadmap_completed.json with updated roadmap_archiving_gate provenance.",
+        "Catalog model slots and router rules in catalogs/models.json and catalogs/routers.json adding local_gpu_reasoning and cloud_openai_compatible_direct for bidirectional local-vs-cloud routing and fallback.",
+        "Edge secret_ref_override support across adapters/contracts.py, adapters/transport.py, and adapters/onboarding.py plus NVIDIA NIM and Groq secret pattern ratchets in code_checks.py and transport redaction.",
+        "Non-mutating planned candidate batch drafting helper (draft_planned_candidate_batch) in src/mprovenAI/harness/onboarding.py plus unit and opt-in/mocked live-adapter tests."
+      ],
+      "dependencies": [
+        "5.8.6"
+      ],
+      "exit_criteria": [
+        "Cloud OpenAI-compatible slots and local Ollama slots validate, probe, route, and fail over bidirectionally across Bitwarden, OS keyring, and local_env with zero raw secrets in Git, catalogs, logs, or telemetry.",
+        "Planned candidate entry drafting validates local model, cloud model, scoped skill, and tool batches cleanly without mutating active catalogs.",
+        "All local .venv pre-commit hooks, deterministic gates, module_boundary_check, projection purity, and >= 80% coverage checks pass."
+      ],
+      "catalog_impacts": [
+        "catalogs/models.json",
+        "catalogs/routers.json",
+        "catalogs/gates.json",
+        "catalogs/roadmap.json",
+        "catalogs/roadmap_completed.json"
+      ],
+      "adaptation_hooks": [
+        "Swap local Ollama tags, cloud OpenAI-compatible endpoints, and external secret:// references purely via user configuration overrides and catalogs/models.json with zero core Python changes.",
+        "Stage future Notebook-derived planned catalog candidates through draft_planned_candidate_batch ahead of curated PR admission."
+      ],
+      "adr_required": false,
+      "live_models_active": true,
+      "target_model_slots": [
+        "local_cpu_fast",
+        "local_gpu_default",
+        "local_gpu_reasoning",
+        "cloud_fast_routine_routed",
+        "cloud_openai_compatible_direct",
+        "cloud_reasoning_high_stakes"
+      ],
+      "notes": "Merged to main via PR #71 (commit c352b323522ed42f85a9558a0a4bdc871d5f6ed1); delivered local and cloud live execution readiness, NVIDIA NIM and Groq key redaction, secret_ref_override support, and non-mutating planned candidate drafting."
     }
   ]
 }

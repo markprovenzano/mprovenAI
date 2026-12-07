@@ -47,6 +47,23 @@
         "tool_calling",
         "compact_handoff"
       ],
+      "capability_labels": {
+        "runtime_class": "local_ollama",
+        "provider_family": "ollama",
+        "workflow_roles": [
+          "drafter",
+          "routine_executor",
+          "code_reviewer",
+          "fallback_responder"
+        ],
+        "strengths": [
+          "private_local",
+          "code_generation",
+          "structured_json"
+        ],
+        "speed_tier": "balanced",
+        "cost_profile": "zero_local"
+      },
       "quota_policy": {
         "daily_token_limit": 0,
         "monthly_budget_usd": 0.0,
@@ -71,6 +88,7 @@
         "deployment_mode": "local_endpoint",
         "requires_api_key": false,
         "endpoint_template": "http://localhost:11434/v1",
+        "default_upstream_model": "qwen2.5:14b",
         "local_runtime_hint": "Check whether Ollama is installed and running locally (ollama serve) and select an installed model via upstream_model override, or switch to an alternate local or cloud slot."
       },
       "schema_maturity": "provisional",
@@ -123,6 +141,21 @@
         "json_schema_strict",
         "compact_handoff"
       ],
+      "capability_labels": {
+        "runtime_class": "local_ollama",
+        "provider_family": "ollama",
+        "workflow_roles": [
+          "drafter",
+          "routine_executor"
+        ],
+        "strengths": [
+          "private_local",
+          "low_latency",
+          "compact_handoff"
+        ],
+        "speed_tier": "fast",
+        "cost_profile": "zero_local"
+      },
       "quota_policy": {
         "daily_token_limit": 0,
         "monthly_budget_usd": 0.0,
@@ -146,6 +179,7 @@
         "deployment_mode": "local_endpoint",
         "requires_api_key": false,
         "endpoint_template": "http://localhost:11434/v1",
+        "default_upstream_model": "qwen3:8b",
         "local_runtime_hint": "Check whether Ollama is installed and running locally with a fast small-context model for routine microsteps, or fall back to an alternate local or cloud slot."
       },
       "schema_maturity": "provisional",
@@ -197,6 +231,23 @@
         "adversarial_critique",
         "compact_handoff"
       ],
+      "capability_labels": {
+        "runtime_class": "cloud_routed",
+        "provider_family": "litellm",
+        "workflow_roles": [
+          "drafter",
+          "mismatch_checker",
+          "code_reviewer",
+          "fallback_responder"
+        ],
+        "strengths": [
+          "routed_multi_provider",
+          "structured_json",
+          "adversarial_critique"
+        ],
+        "speed_tier": "balanced",
+        "cost_profile": "standard_cloud"
+      },
       "quota_policy": {
         "daily_token_limit": 2000000,
         "monthly_budget_usd": 50.0,
@@ -274,6 +325,22 @@
         "json_schema_strict",
         "tool_calling"
       ],
+      "capability_labels": {
+        "runtime_class": "cloud_routed",
+        "provider_family": "litellm",
+        "workflow_roles": [
+          "mismatch_checker",
+          "code_reviewer",
+          "high_stakes_reasoner"
+        ],
+        "strengths": [
+          "extended_reasoning",
+          "adversarial_critique",
+          "mismatch_detection"
+        ],
+        "speed_tier": "deliberate",
+        "cost_profile": "premium_cloud"
+      },
       "quota_policy": {
         "daily_token_limit": 1000000,
         "monthly_budget_usd": 100.0,
@@ -348,6 +415,20 @@
         "json_schema_strict",
         "tool_calling"
       ],
+      "capability_labels": {
+        "runtime_class": "cloud_openai_compatible",
+        "provider_family": "litellm",
+        "workflow_roles": [
+          "long_context_synthesizer",
+          "mismatch_checker"
+        ],
+        "strengths": [
+          "long_context_synthesis",
+          "adversarial_critique"
+        ],
+        "speed_tier": "deliberate",
+        "cost_profile": "premium_cloud"
+      },
       "quota_policy": {
         "daily_token_limit": 3000000,
         "monthly_budget_usd": 100.0,
@@ -423,6 +504,22 @@
         "tool_calling",
         "compact_handoff"
       ],
+      "capability_labels": {
+        "runtime_class": "local_vllm",
+        "provider_family": "vllm",
+        "workflow_roles": [
+          "drafter",
+          "routine_executor",
+          "code_reviewer"
+        ],
+        "strengths": [
+          "private_local",
+          "high_throughput",
+          "structured_json"
+        ],
+        "speed_tier": "fast",
+        "cost_profile": "zero_local"
+      },
       "quota_policy": {
         "daily_token_limit": 0,
         "monthly_budget_usd": 0.0,
@@ -492,6 +589,14 @@
       "stop_sequences": [],
       "timeout_seconds": 120,
       "capabilities": ["code_generation", "json_schema_strict", "tool_calling", "compact_handoff"],
+      "capability_labels": {
+        "runtime_class": "local_openai_compatible",
+        "provider_family": "local_openai_compatible",
+        "workflow_roles": ["drafter", "routine_executor"],
+        "strengths": ["private_local", "openai_compatible"],
+        "speed_tier": "balanced",
+        "cost_profile": "zero_local"
+      },
       "quota_policy": {
         "daily_token_limit": 0,
         "monthly_budget_usd": 0.0,
@@ -530,6 +635,8 @@
       ],
       "auth_header": "Authorization",
       "auth_scheme": "Bearer",
+      "user_agent": "mprovenAI/0.1.0 (catalog-transport)",
+      "default_headers": {"Accept": "application/json"},
       "fallback_chain": ["local_gpu_default"],
       "context_window": 65536,
       "max_input_tokens": 57344,
@@ -555,6 +662,14 @@
       "stop_sequences": [],
       "timeout_seconds": 60,
       "capabilities": ["fast_classification", "json_schema_strict", "compact_handoff", "tool_calling"],
+      "capability_labels": {
+        "runtime_class": "cloud_openai_compatible",
+        "provider_family": "openai_compatible_cloud",
+        "workflow_roles": ["drafter", "routine_executor", "fallback_responder"],
+        "strengths": ["low_latency", "structured_json", "compact_handoff"],
+        "speed_tier": "ultra_fast",
+        "cost_profile": "free_tier_or_low_cost"
+      },
       "quota_policy": {
         "daily_token_limit": 4000000,
         "monthly_budget_usd": 25.0,
@@ -630,6 +745,23 @@
         "tool_calling",
         "compact_handoff"
       ],
+      "capability_labels": {
+        "runtime_class": "local_ollama",
+        "provider_family": "ollama",
+        "workflow_roles": [
+          "mismatch_checker",
+          "code_reviewer",
+          "high_stakes_reasoner",
+          "fallback_responder"
+        ],
+        "strengths": [
+          "private_local",
+          "extended_reasoning",
+          "mismatch_detection"
+        ],
+        "speed_tier": "deliberate",
+        "cost_profile": "zero_local"
+      },
       "quota_policy": {
         "daily_token_limit": 0,
         "monthly_budget_usd": 0.0,
@@ -654,6 +786,7 @@
         "deployment_mode": "local_endpoint",
         "requires_api_key": false,
         "endpoint_template": "http://localhost:11434/v1",
+        "default_upstream_model": "qwen3:32b",
         "local_runtime_hint": "Check whether Ollama is running locally with a heavy reasoning model tag (such as qwen3:32b) supplied via upstream_model override, or fall back cleanly to a configured cloud slot."
       },
       "schema_maturity": "provisional",
@@ -674,6 +807,10 @@
       ],
       "auth_header": "Authorization",
       "auth_scheme": "Bearer",
+      "user_agent": "mprovenAI/0.1.0 (catalog-transport)",
+      "default_headers": {
+        "Accept": "application/json"
+      },
       "fallback_chain": [
         "local_gpu_default"
       ],
@@ -707,6 +844,23 @@
         "adversarial_critique",
         "compact_handoff"
       ],
+      "capability_labels": {
+        "runtime_class": "cloud_openai_compatible",
+        "provider_family": "openai_compatible_cloud",
+        "workflow_roles": [
+          "drafter",
+          "mismatch_checker",
+          "code_reviewer",
+          "fallback_responder"
+        ],
+        "strengths": [
+          "openai_compatible",
+          "structured_json",
+          "adversarial_critique"
+        ],
+        "speed_tier": "balanced",
+        "cost_profile": "standard_cloud"
+      },
       "quota_policy": {
         "daily_token_limit": 2000000,
         "monthly_budget_usd": 50.0,
@@ -736,6 +890,203 @@
       "schema_maturity": "provisional",
       "status": "planned",
       "description": "Provider-agnostic direct OpenAI-compatible cloud slot (such as NVIDIA NIM or Groq gateways) configured via user endpoint, model, and external secret:// overrides."
+    },
+    {
+      "model_id": "cloud_nvidia_nim_default",
+      "provider": "nvidia_nim",
+      "adapter_type": "openai_compatible",
+      "endpoint_url": "https://integrate.api.nvidia.com/v1",
+      "upstream_model": "meta/llama-3.3-70b-instruct",
+      "api_path": "/chat/completions",
+      "health_paths": [
+        "/models",
+        "/v1/models"
+      ],
+      "auth_header": "Authorization",
+      "auth_scheme": "Bearer",
+      "user_agent": "mprovenAI/0.1.0 (catalog-transport)",
+      "default_headers": {
+        "Accept": "application/json"
+      },
+      "fallback_chain": [
+        "cloud_groq_fast",
+        "local_gpu_default"
+      ],
+      "context_window": 128000,
+      "max_input_tokens": 119808,
+      "max_output_tokens": 8192,
+      "context_tier": "large",
+      "supports_structured_outputs": true,
+      "supports_tool_calling": true,
+      "supports_vision": false,
+      "supports_streaming": true,
+      "supports_prompt_caching": true,
+      "reasoning_effort": "medium",
+      "cost_per_1m_input": 0.0,
+      "cost_per_1m_output": 0.0,
+      "cost_per_1m_cached_input": 0.0,
+      "latency_p95_ms": 2600,
+      "tier": "balanced",
+      "privacy_tier": "cloud_zero_retention",
+      "rl_prior_weight": 0.6,
+      "rpm_limit": 40,
+      "tpm_limit": 200000,
+      "temperature": 0.0,
+      "top_p": 1.0,
+      "stop_sequences": [],
+      "timeout_seconds": 90,
+      "capabilities": [
+        "code_generation",
+        "json_schema_strict",
+        "tool_calling",
+        "adversarial_critique",
+        "compact_handoff"
+      ],
+      "capability_labels": {
+        "runtime_class": "cloud_openai_compatible",
+        "provider_family": "nvidia_nim",
+        "workflow_roles": [
+          "drafter",
+          "mismatch_checker",
+          "code_reviewer",
+          "high_stakes_reasoner"
+        ],
+        "strengths": [
+          "structured_json",
+          "mismatch_detection",
+          "code_review"
+        ],
+        "speed_tier": "balanced",
+        "cost_profile": "free_tier_or_low_cost"
+      },
+      "quota_policy": {
+        "daily_token_limit": 2000000,
+        "monthly_budget_usd": 25.0,
+        "daily_request_limit": 1000,
+        "quota_source": "provider_header"
+      },
+      "eval_priors": {
+        "schema_adherence_rate": 0.95,
+        "gate_pass_rate": 0.91,
+        "sample_count": 0,
+        "last_evaluated_at": null
+      },
+      "allowed_harness_types": [
+        "dev",
+        "prod",
+        "review",
+        "council"
+      ],
+      "secret_ref": "secret://local_env/workspace/nvidia_nim_api_key",
+      "delegation_tier": "standard_balanced",
+      "onboarding_profile": {
+        "deployment_mode": "cloud_direct",
+        "requires_api_key": true,
+        "endpoint_template": "https://integrate.api.nvidia.com/v1",
+        "default_upstream_model": "meta/llama-3.3-70b-instruct",
+        "local_runtime_hint": null
+      },
+      "schema_maturity": "provisional",
+      "status": "planned",
+      "description": "Selectable NVIDIA NIM OpenAI-compatible cloud slot with clean endpoint, header, and capability-label defaults for drafter and mismatch-checker runs."
+    },
+    {
+      "model_id": "cloud_groq_fast",
+      "provider": "groq",
+      "adapter_type": "openai_compatible",
+      "endpoint_url": "https://api.groq.com/openai/v1",
+      "upstream_model": "llama-3.3-70b-versatile",
+      "api_path": "/chat/completions",
+      "health_paths": [
+        "/models"
+      ],
+      "auth_header": "Authorization",
+      "auth_scheme": "Bearer",
+      "user_agent": "mprovenAI/0.1.0 (catalog-transport)",
+      "default_headers": {
+        "Accept": "application/json"
+      },
+      "fallback_chain": [
+        "local_gpu_default"
+      ],
+      "context_window": 128000,
+      "max_input_tokens": 119808,
+      "max_output_tokens": 8192,
+      "context_tier": "large",
+      "supports_structured_outputs": true,
+      "supports_tool_calling": true,
+      "supports_vision": false,
+      "supports_streaming": true,
+      "supports_prompt_caching": true,
+      "reasoning_effort": "low",
+      "cost_per_1m_input": 0.0,
+      "cost_per_1m_output": 0.0,
+      "cost_per_1m_cached_input": 0.0,
+      "latency_p95_ms": 900,
+      "tier": "fast",
+      "privacy_tier": "cloud_zero_retention",
+      "rl_prior_weight": 0.56,
+      "rpm_limit": 60,
+      "tpm_limit": 250000,
+      "temperature": 0.0,
+      "top_p": 1.0,
+      "stop_sequences": [],
+      "timeout_seconds": 60,
+      "capabilities": [
+        "fast_classification",
+        "code_generation",
+        "json_schema_strict",
+        "tool_calling",
+        "adversarial_critique",
+        "compact_handoff"
+      ],
+      "capability_labels": {
+        "runtime_class": "cloud_openai_compatible",
+        "provider_family": "groq",
+        "workflow_roles": [
+          "drafter",
+          "mismatch_checker",
+          "routine_executor",
+          "fallback_responder"
+        ],
+        "strengths": [
+          "low_latency",
+          "structured_json",
+          "mismatch_detection"
+        ],
+        "speed_tier": "ultra_fast",
+        "cost_profile": "free_tier_or_low_cost"
+      },
+      "quota_policy": {
+        "daily_token_limit": 2000000,
+        "monthly_budget_usd": 25.0,
+        "daily_request_limit": 1000,
+        "quota_source": "provider_header"
+      },
+      "eval_priors": {
+        "schema_adherence_rate": 0.94,
+        "gate_pass_rate": 0.9,
+        "sample_count": 0,
+        "last_evaluated_at": null
+      },
+      "allowed_harness_types": [
+        "dev",
+        "prod",
+        "review",
+        "council"
+      ],
+      "secret_ref": "secret://local_env/workspace/groq_api_key",
+      "delegation_tier": "routine_local",
+      "onboarding_profile": {
+        "deployment_mode": "cloud_direct",
+        "requires_api_key": true,
+        "endpoint_template": "https://api.groq.com/openai/v1",
+        "default_upstream_model": "llama-3.3-70b-versatile",
+        "local_runtime_hint": null
+      },
+      "schema_maturity": "provisional",
+      "status": "planned",
+      "description": "Selectable Groq OpenAI-compatible cloud slot with explicit User-Agent and header defaults for ultra-fast drafting, probing, and mismatch checking."
     }
   ]
 }

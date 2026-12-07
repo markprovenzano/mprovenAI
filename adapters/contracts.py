@@ -379,6 +379,39 @@ def _optional_clean_str(value: Any) -> str | None:
     return None
 
 
+def _merge_header_layers(
+    model_entry: Mapping[str, Any],
+    extra_headers: Mapping[str, str] | None,
+) -> dict[str, str] | None:
+    """Merge catalog ``default_headers``/``user_agent`` with caller ``extra_headers``."""
+    merged: dict[str, str] = {}
+    keys_by_lower: dict[str, str] = {}
+
+    def _put(raw_key: Any, raw_val: Any) -> None:
+        key = _optional_clean_str(raw_key)
+        val = _optional_clean_str(raw_val)
+        if key is None or val is None:
+            return
+        lower = key.lower()
+        prior = keys_by_lower.get(lower)
+        if prior is not None and prior != key:
+            merged.pop(prior, None)
+        merged[key] = val
+        keys_by_lower[lower] = key
+
+    catalog_headers = model_entry.get("default_headers")
+    if isinstance(catalog_headers, Mapping):
+        for key, value in catalog_headers.items():
+            _put(key, value)
+    catalog_ua = _optional_clean_str(model_entry.get("user_agent"))
+    if catalog_ua is not None:
+        _put("User-Agent", catalog_ua)
+    if isinstance(extra_headers, Mapping):
+        for key, value in extra_headers.items():
+            _put(key, value)
+    return merged or None
+
+
 def build_model_request_from_catalog(  # noqa: PLR0913
     model_entry: Mapping[str, Any],
     projected_slice: Mapping[str, Any],
@@ -405,6 +438,7 @@ def build_model_request_from_catalog(  # noqa: PLR0913
     upstream = _optional_clean_str(upstream_model_override) or _optional_clean_str(
         model_entry.get("upstream_model")
     )
+    merged_headers = _merge_header_layers(model_entry, extra_headers)
     prompt = json.dumps(dict(projected_slice), sort_keys=True)
     return ModelInvocationRequest(
         model_id=str(model_entry["model_id"]),
@@ -417,7 +451,7 @@ def build_model_request_from_catalog(  # noqa: PLR0913
         api_path=_optional_clean_str(model_entry.get("api_path")),
         auth_header=_optional_clean_str(model_entry.get("auth_header")),
         auth_scheme=_optional_clean_str(model_entry.get("auth_scheme")),
-        extra_headers=dict(extra_headers) if isinstance(extra_headers, Mapping) else None,
+        extra_headers=merged_headers,
         system_instruction=_optional_clean_str(system_instruction),
         secret_ref=secret_ref,
         temperature=float(model_entry.get("temperature", 0.0)),
@@ -752,6 +786,7 @@ def _try_fallback_slot(  # noqa: PLR0913
         ConnectionError,
         OSError,
         PermissionError,
+        KeyError,
         ValueError,
     ) as exc:
         return None, _classify_fallback_exception(exc, slot_id)
