@@ -12,7 +12,6 @@
         "README.md",
         "docs/architecture.md",
         "docs/adr/*.md",
-        "skills/core/*.md",
         "skills/*.md",
         "projected_context",
         "step_decision"
@@ -70,7 +69,6 @@
         "README.md",
         "docs/architecture.md",
         "docs/adr/*.md",
-        "skills/core/*.md",
         "skills/*.md",
         "projected_context",
         "step_decision"
@@ -140,7 +138,6 @@
         "HANDOFF.md",
         "docs/architecture.md",
         "docs/adr/*.md",
-        "skills/core/*.md",
         "skills/*.md"
       ],
       "command_template": "python -m mprovenAI.harness.run_gates",
@@ -160,8 +157,7 @@
       "target_scope": [
         "projected_context",
         "step_decision",
-        "skills/*.md",
-        "skills/core/*.md"
+        "skills/*.md"
       ],
       "command_template": "python -m mprovenAI.harness.run_gates",
       "on_fail_action": "block_step",
@@ -267,7 +263,6 @@
       "blocking": true,
       "target_scope": [
         "catalogs/skills.json",
-        "skills/core/*.md",
         "skills/*.md"
       ],
       "command_template": "python -m mprovenAI.harness.run_gates",
@@ -293,6 +288,7 @@
       "rl_penalty_weight": -1.0,
       "status": "active",
       "schema_map": {
+        "adrs.json": "catalogs/schemas/adrs.json",
         "failures.json": "catalogs/schemas/failures.json",
         "file_relationships.json": "catalogs/schemas/file_relationships.json",
         "gates.json": "catalogs/schemas/gates.json",
@@ -512,7 +508,8 @@
       "execution_phase": "pre_commit",
       "blocking": true,
       "target_scope": [
-        "src/mprovenAI/**/*.py"
+        "src/mprovenAI/**/*.py",
+        "adapters/**/*.py"
       ],
       "command_template": "python -m mprovenAI.harness.run_gates",
       "on_fail_action": "block_commit",
@@ -521,7 +518,7 @@
       "failure_id": "complexity_cap_exceeded",
       "rl_penalty_weight": -0.5,
       "status": "active",
-      "description": "Enforces McCabe cyclomatic complexity limits (<= 10) across all core Python modules."
+      "description": "Enforces McCabe cyclomatic complexity limits (<= 10) across all core and adapter Python modules."
     },
     {
       "check_id": "module_boundary_check",
@@ -552,14 +549,15 @@
       "execution_phase": "pre_commit",
       "blocking": true,
       "target_scope": [
-        "src/mprovenAI/**/*.py"
+        "src/mprovenAI/**/*.py",
+        "adapters/**/*.py"
       ],
       "command_template": "python -m mprovenAI.harness.run_gates",
       "on_fail_action": "block_commit",
       "max_gate_retries": 0,
       "rl_penalty_weight": -1.5,
       "status": "active",
-      "description": "Performs deterministic AST security scanning across core Python modules to catch unsafe dynamic execution and shell calls."
+      "description": "Performs deterministic AST security scanning across core and adapter Python modules to catch unsafe dynamic execution and shell calls."
     },
     {
       "check_id": "build_and_artifact_verification",
@@ -569,14 +567,15 @@
       "target_scope": [
         "pyproject.toml",
         "src/mprovenAI/**/*.py",
+        "adapters/**/*.py",
         "tests/**/*.py"
       ],
-      "command_template": "python -m compileall -q src tests",
+      "command_template": "python -m compileall -q src adapters tests",
       "on_fail_action": "block_commit",
       "max_gate_retries": 0,
       "rl_penalty_weight": -1.0,
       "status": "active",
-      "description": "Verifies all src/mprovenAI and test Python modules compile cleanly with complete syntax."
+      "description": "Verifies all src/mprovenAI, adapters, and test Python modules compile cleanly with complete syntax."
     },
     {
       "check_id": "adr_presence_check",
@@ -585,15 +584,17 @@
       "blocking": true,
       "target_scope": [
         "docs/adr/*.md",
-        "docs/architecture.md"
+        "docs/architecture.md",
+        "catalogs/adrs.json"
       ],
       "command_template": "python -m mprovenAI.harness.run_gates",
       "on_fail_action": "block_merge",
       "max_gate_retries": 0,
+      "catalog_ref": "catalogs/adrs.json",
       "failure_id": "adr_missing",
       "rl_penalty_weight": -0.75,
       "status": "active",
-      "description": "Validates ADR documents under docs/adr/ and confirms ADR-triggering changes carry an adr_ref."
+      "description": "Validates ADR documents under docs/adr/, verifies synchronization and deferred revisit triggers in catalogs/adrs.json, and confirms ADR-triggering changes carry an adr_ref."
     },
     {
       "check_id": "unit_and_integration_test_suite",
@@ -839,6 +840,58 @@
       "schema_maturity": "stable",
       "status": "active",
       "description": "Verifies local development environment prerequisites (.venv interpreter, pre-commit executable, and PYTHONUTF8/PYTHONPATH variables) as a non-blocking advisory check emitting actionable guidance."
+    },
+    {
+      "check_id": "runtime_secret_redaction_gate",
+      "gate_type": "python_check",
+      "execution_phase": "pre_call",
+      "blocking": true,
+      "target_scope": [
+        "projected_context",
+        "step_decision",
+        "rl_trajectory_record"
+      ],
+      "command_template": "python -m mprovenAI.harness.run_gates",
+      "on_fail_action": "block_step",
+      "max_gate_retries": 0,
+      "failure_id": "secret_leak_detected",
+      "rl_penalty_weight": -2.0,
+      "applies_to_harnesses": [
+        "all"
+      ],
+      "provenance": {
+        "origin": "core"
+      },
+      "schema_maturity": "stable",
+      "status": "active",
+      "description": "Verifies projected prompts, candidate step decisions, roadblocks, and exported telemetry remain free of unredacted secrets and PII at runtime."
+    },
+    {
+      "check_id": "model_activation_gate",
+      "gate_type": "python_check",
+      "execution_phase": "pre_commit",
+      "blocking": true,
+      "target_scope": [
+        "catalogs/models.json",
+        "catalogs/secrets.json",
+        "catalogs/telemetry.json",
+        "catalogs/input_formats.json",
+        "catalogs/harnesses.json"
+      ],
+      "command_template": "python -m mprovenAI.harness.run_gates",
+      "on_fail_action": "block_commit",
+      "max_gate_retries": 0,
+      "catalog_ref": "catalogs/models.json",
+      "rl_penalty_weight": -1.5,
+      "applies_to_harnesses": [
+        "all"
+      ],
+      "provenance": {
+        "origin": "core"
+      },
+      "schema_maturity": "stable",
+      "status": "active",
+      "description": "Verifies model adapter readiness, acyclic fallback chains, secret:// references, privacy tiers, and active redaction compliance across catalogs/models.json."
     }
   ]
 }

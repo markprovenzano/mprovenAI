@@ -27,6 +27,7 @@ from mprovenAI.harness.runtime_policy import (
     INPUT_FORMATS_CATALOG_PATH,
     MAX_LEDGER_ROADBLOCKS,
     RESILIENCE_CATALOG_PATH,
+    TELEMETRY_CATALOG_PATH,
     GateEvaluationResult,
     append_roadblock_to_jsonl,
     apply_roadblock_persistence_to_ledger,
@@ -38,11 +39,14 @@ from mprovenAI.harness.runtime_policy import (
     evaluate_pre_call_catalog_gates,
     load_input_formats_catalog,
     load_resilience_catalog,
-    redact_secret_text,
+    load_telemetry_catalog,
+    redact_sensitive_text,
     resolve_input_format,
     resolve_resilience_policy,
     resolve_roadblock_persistence_policy,
+    resolve_telemetry_redact_pii,
     should_retry_failure,
+    verify_telemetry_redaction,
 )
 from mprovenAI.harness.skills import load_skill_summary, resolve_step_skills
 from mprovenAI.harness.validate import validate_ledger_state
@@ -149,6 +153,7 @@ class _StepContext:
         }
     )
     resolved_roadblock_log_path: Path | None = None
+    telemetry_redact_pii: bool = True
     routing_decision: dict[str, Any] | None = None
     started_monotonic: float = field(default_factory=time.monotonic)
     active_skills: tuple[str, ...] = ()
@@ -725,7 +730,12 @@ def _emit_step_trajectory(
         input_format_id=input_fmt_id,
         roadblock_persistence_mode=str(ctx.roadblock_policy.get("mode", "ledger_embedded")),
         shadow_evaluation=routing.get("shadow_evaluation"),
+        redact_pii=ctx.telemetry_redact_pii,
     )
+    redaction_hits = verify_telemetry_redaction(event, check_pii=ctx.telemetry_redact_pii)
+    if redaction_hits:
+        ctx.gate_warnings.append(f"telemetry redaction guard blocked export: {redaction_hits}")
+        return event
     ctx.telemetry_events.append(event)
     if ctx.telemetry_callback is not None:
         ctx.telemetry_callback(event)
@@ -744,7 +754,9 @@ def _stage_project_context(ctx: _StepContext) -> str | None:
     if ctx.state is None:
         return "projection failed: state unavailable"
     ctx.active_skills = (
-        resolve_step_skills(ctx.step_name) if ctx.skill_names is None else tuple(ctx.skill_names)
+        resolve_step_skills(ctx.step_name, harness_id=str(ctx.profile["harness_id"]))
+        if ctx.skill_names is None
+        else tuple(ctx.skill_names)
     )
     loader: SkillLoader = _default_skill_loader if ctx.skill_loader is None else ctx.skill_loader
     try:
@@ -755,7 +767,7 @@ def _stage_project_context(ctx: _StepContext) -> str | None:
             skill_loader=loader,
             input_format=ctx.active_input_format,
             retry_context=ctx.retry_context,
-            redactor=redact_secret_text,
+            redactor=redact_sensitive_text,
         )
     except (FileNotFoundError, ValueError) as exc:
         return f"skill contract failed: {exc}"
@@ -1048,7 +1060,7 @@ def _prepare_retry_context(
             skill_loader=loader,
             input_format=retry_format,
             retry_context=ctx.retry_context,
-            redactor=redact_secret_text,
+            redactor=redact_sensitive_text,
         )
         ctx.context = render_projected_prompt(ctx.projected)
 
@@ -1286,11 +1298,13 @@ def _load_step_catalog_policies(  # noqa: PLR0913
     if rb_error is not None or rb_policy is None:
         return None, f"roadblock persistence policy failed: {rb_error}"
 
+    telemetry_catalog, _tel_errors = load_telemetry_catalog(TELEMETRY_CATALOG_PATH)
     return {
         "resilience_policies": resilience_policies,
         "input_formats": input_formats,
         "active_input_format": active_format,
         "roadblock_policy": rb_policy,
+        "telemetry_redact_pii": resolve_telemetry_redact_pii(profile, telemetry_catalog),
     }, None
 
 
@@ -1399,6 +1413,7 @@ def run_step(  # noqa: PLR0913
         resolved_roadblock_log_path=_resolve_companion_log_path(
             target_path, rb_policy, roadblock_log_path
         ),
+        telemetry_redact_pii=bool(loaded.get("telemetry_redact_pii", True)),
         approval_decision=evaluate_approval_policy(profile, goal),
     )
     stage_error = _execute_stage_sequence(ctx, sequence, loaded["resilience_policies"])

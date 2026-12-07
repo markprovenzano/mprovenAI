@@ -38,7 +38,7 @@
       "category": "execution",
       "status": "active",
       "milestone": 1,
-      "description": "Active workspace rules file loading core invariants and seven living Core skills."
+      "description": "Active workspace rules file referencing core invariants and catalogs/skills.json as the single source of truth."
     },
     {
       "id": "feature-issue",

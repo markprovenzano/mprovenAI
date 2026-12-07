@@ -1,0 +1,41 @@
+"""Isolated adapter boundary package outside ``src/mprovenAI/``."""
+
+from adapters.contracts import (
+    REDACTED_SECRET_PLACEHOLDER,
+    SECRET_REF_PATTERN,
+    SECRET_REF_SCHEME,
+    ModelAdapter,
+    ModelInvocationRequest,
+    ModelInvocationResponse,
+    ParsedSecretRef,
+    SecretResolver,
+    SecretValue,
+    TelemetryExporter,
+    TelemetryExportResult,
+    build_model_request_from_catalog,
+    build_roadblock_callback,
+    build_step_handler_from_adapter,
+    build_telemetry_callback,
+    is_valid_secret_ref,
+    parse_secret_ref,
+)
+
+__all__ = [
+    "REDACTED_SECRET_PLACEHOLDER",
+    "SECRET_REF_PATTERN",
+    "SECRET_REF_SCHEME",
+    "ModelAdapter",
+    "ModelInvocationRequest",
+    "ModelInvocationResponse",
+    "ParsedSecretRef",
+    "SecretResolver",
+    "SecretValue",
+    "TelemetryExportResult",
+    "TelemetryExporter",
+    "build_model_request_from_catalog",
+    "build_roadblock_callback",
+    "build_step_handler_from_adapter",
+    "build_telemetry_callback",
+    "is_valid_secret_ref",
+    "parse_secret_ref",
+]

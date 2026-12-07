@@ -3,8 +3,17 @@
     {
       "skill_id": "compact-handoff",
       "description": "Conclude every micro-step with a structured, self-contained summary of outcome, artifacts, and next state.",
-      "file_path": "skills/core/compact-handoff.md",
+      "file_path": null,
       "is_core": true,
+      "purpose": "Conclude every micro-step with a structured, self-contained summary of outcome, artifacts, and next state so a fresh stateless agent can resume without prior context.",
+      "context_requirements": [
+        "Include outcome, artifacts produced, and the next expected state.",
+        "Keep the handoff compact and schema-valid."
+      ],
+      "exit_condition": "The step produces a compact handoff that a fresh stateless agent can use to continue.",
+      "applies_to_harnesses": [
+        "all"
+      ],
       "status": "active",
       "version": "1.0.0",
       "min_context_tokens": 512,
@@ -17,24 +26,19 @@
       "schema_maturity": "stable"
     },
     {
-      "skill_id": "glossary-compliance",
-      "description": "Use established repository terms consistently and define any newly introduced domain term in the same turn.",
-      "file_path": "skills/core/glossary-compliance.md",
-      "is_core": true,
-      "status": "active",
-      "version": "1.0.0",
-      "min_context_tokens": 512,
-      "rl_priority_weight": 1.0,
-      "required_capabilities": [],
-      "preferred_context_tier": "small",
-      "min_privacy_tier": "local_only",
-      "schema_maturity": "stable"
-    },
-    {
       "skill_id": "one-primary-output",
       "description": "Produce a single primary deliverable matching the step target schema.",
-      "file_path": "skills/core/one-primary-output.md",
+      "file_path": null,
       "is_core": true,
+      "purpose": "Produce a single primary deliverable matching the step target schema.",
+      "context_requirements": [
+        "Expand scope only when the Ledger slice explicitly instructs it.",
+        "Emit one primary output per harness invocation by default."
+      ],
+      "exit_condition": "The harness emits one primary validated result for the step.",
+      "applies_to_harnesses": [
+        "all"
+      ],
       "status": "active",
       "version": "1.0.0",
       "min_context_tokens": 512,
@@ -49,8 +53,17 @@
     {
       "skill_id": "positive-framing",
       "description": "Describe target states and required actions in affirmative language free of negative constraints.",
-      "file_path": "skills/core/positive-framing.md",
+      "file_path": null,
       "is_core": true,
+      "purpose": "Describe target states and required actions in affirmative language so instructions stay free of negative constraints.",
+      "context_requirements": [
+        "State the exact desired output structure, schema, or behavior for the current micro-step.",
+        "Provide affirmative examples or target constraints."
+      ],
+      "exit_condition": "The projected prompt and proposed output contain zero negative-framing terms.",
+      "applies_to_harnesses": [
+        "all"
+      ],
       "status": "active",
       "version": "1.0.0",
       "min_context_tokens": 512,
@@ -63,8 +76,17 @@
     {
       "skill_id": "scope-to-projected-slice",
       "description": "Operate strictly on the minimal Ledger slice and acceptance criteria projected for the current micro-step.",
-      "file_path": "skills/core/scope-to-projected-slice.md",
+      "file_path": null,
       "is_core": true,
+      "purpose": "Operate strictly on the minimal Ledger slice and acceptance criteria projected for the current micro-step.",
+      "context_requirements": [
+        "Use only the fields present in the projected slice.",
+        "Produce work that matches the acceptance criteria for this step."
+      ],
+      "exit_condition": "The output addresses strictly the current micro-step and remains bounded to its projected slice.",
+      "applies_to_harnesses": [
+        "all"
+      ],
       "status": "active",
       "version": "1.0.0",
       "min_context_tokens": 512,
@@ -75,38 +97,103 @@
       "schema_maturity": "stable"
     },
     {
-      "skill_id": "source-of-truth-alignment",
-      "description": "Emit explicit state updates whenever a micro-step changes domain language, architecture, or planned files.",
-      "file_path": "skills/core/source-of-truth-alignment.md",
-      "is_core": true,
+      "skill_id": "glossary-compliance",
+      "description": "Use established repository terms consistently and define any newly introduced domain term in the same turn.",
+      "file_path": null,
+      "is_core": false,
+      "purpose": "Use established repository terms consistently and define any newly introduced domain term in GLOSSARY.md in the same change.",
+      "context_requirements": [
+        "Prefer terms already defined in GLOSSARY.md.",
+        "When a new domain term appears, add its definition to GLOSSARY.md in the same change."
+      ],
+      "exit_condition": "Every bolded domain term used in documentation or catalogs is defined in GLOSSARY.md in the same change.",
+      "applies_to_harnesses": [
+        "dev",
+        "ci_review",
+        "crawling_review"
+      ],
       "status": "active",
       "version": "1.0.0",
       "min_context_tokens": 512,
-      "rl_priority_weight": 1.0,
+      "rl_priority_weight": 0.9,
       "required_capabilities": [],
       "preferred_context_tier": "small",
       "min_privacy_tier": "local_only",
-      "schema_maturity": "stable"
+      "schema_maturity": "stable",
+      "steps": [
+        "docs",
+        "glossary",
+        "review"
+      ]
+    },
+    {
+      "skill_id": "source-of-truth-alignment",
+      "description": "Emit explicit state updates whenever a micro-step changes domain language, architecture, or catalogs.",
+      "file_path": null,
+      "is_core": false,
+      "purpose": "Emit explicit state updates whenever a micro-step changes domain language, architecture, or catalogs so authoritative repository files stay synchronized.",
+      "context_requirements": [
+        "Update docs/architecture.md, catalogs/, and GLOSSARY.md in the same change whenever domain language, architecture, or workspace files evolve."
+      ],
+      "exit_condition": "Every change to domain language, architecture, or catalogs is reflected in authoritative source-of-truth files ahead of completion.",
+      "applies_to_harnesses": [
+        "dev",
+        "crawling_review"
+      ],
+      "status": "active",
+      "version": "1.0.0",
+      "min_context_tokens": 512,
+      "rl_priority_weight": 0.9,
+      "required_capabilities": [],
+      "preferred_context_tier": "small",
+      "min_privacy_tier": "local_only",
+      "schema_maturity": "stable",
+      "steps": [
+        "architecture",
+        "catalog",
+        "docs"
+      ]
     },
     {
       "skill_id": "surface-disagreement",
       "description": "Flag conflicts, missing prerequisites, or suspected errors across gates, models, or inputs explicitly.",
-      "file_path": "skills/core/surface-disagreement.md",
-      "is_core": true,
+      "file_path": null,
+      "is_core": false,
+      "purpose": "Flag conflicts, missing prerequisites, or suspected errors across gates, models, or inputs explicitly rather than silently assuming resolution.",
+      "context_requirements": [
+        "When a conflict or missing prerequisite is detected, report it explicitly.",
+        "Prefer a blocked status or structured disagreement flag over an assumed correction."
+      ],
+      "exit_condition": "Conflicts and missing prerequisites are surfaced explicitly in the output for deterministic or human review.",
+      "applies_to_harnesses": [
+        "dev",
+        "ci_review",
+        "crawling_review",
+        "council_review"
+      ],
       "status": "active",
       "version": "1.0.0",
       "min_context_tokens": 512,
-      "rl_priority_weight": 1.0,
+      "rl_priority_weight": 0.95,
       "required_capabilities": [],
       "preferred_context_tier": "small",
       "min_privacy_tier": "local_only",
-      "schema_maturity": "stable"
+      "schema_maturity": "stable",
+      "steps": [
+        "adversarial_review",
+        "review",
+        "crawling_review",
+        "gate_ratchet"
+      ]
     },
     {
       "skill_id": "init-microstep",
       "description": "Advance the Ledger phase deterministically for the init microstep and emit one schema-valid step decision.",
       "file_path": "skills/init-microstep.md",
       "is_core": false,
+      "applies_to_harnesses": [
+        "all"
+      ],
       "status": "active",
       "version": "1.0.0",
       "output_schema": "catalogs/schemas/step_decision.json",
@@ -128,6 +215,11 @@
       "description": "Evaluate a model-crossed gap and decide whether to promote a new deterministic gate or retain model judgment.",
       "file_path": "skills/gate-ratchet-review.md",
       "is_core": false,
+      "applies_to_harnesses": [
+        "dev",
+        "ci_review",
+        "council_review"
+      ],
       "status": "planned",
       "version": "0.1.0",
       "output_schema": "catalogs/schemas/step_decision.json",
@@ -149,6 +241,11 @@
       "description": "Challenge candidate outputs with targeted edge-case checks ahead of commit under the disagreeable harness pattern.",
       "file_path": "skills/adversarial-challenge.md",
       "is_core": false,
+      "applies_to_harnesses": [
+        "dev",
+        "ci_review",
+        "council_review"
+      ],
       "status": "planned",
       "version": "0.1.0",
       "output_schema": "catalogs/schemas/step_decision.json",
@@ -170,6 +267,10 @@
       "description": "Inspect Ledger snapshots, catalogs, and deterministic gates for stale rules or cross-document inconsistencies.",
       "file_path": "skills/crawling-consistency-audit.md",
       "is_core": false,
+      "applies_to_harnesses": [
+        "crawling_review",
+        "ci_review"
+      ],
       "status": "planned",
       "version": "0.1.0",
       "output_schema": "catalogs/schemas/step_decision.json",

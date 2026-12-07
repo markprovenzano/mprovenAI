@@ -127,9 +127,9 @@
       "slice_id": "5.4",
       "milestone": 5,
       "title": "Pure Projection Config Passing and Catalog-Driven Routing with Shadow Evaluation",
-      "status": "in_progress",
+      "status": "completed",
       "branch_name": "feat/milestone5-slice-5-4-catalog-routing-and-projection",
-      "pr_ref": null,
+      "pr_ref": "#60",
       "objective": "Drive context projection slice bounds explicitly from catalogs/input_formats.json while keeping src/mprovenAI/projection/ strictly pure, expose trade-offs such as roadblock persistence modes and retry/projection profiles as selectable catalog options, and implement deterministic catalog-driven model/handler routing over task priority, remaining usage/quotas, context tiers, capabilities, and cost/latency bounds with shadow_eval counterfactual logging.",
       "deliverables": [
         "Explicit caller-supplied input_format slice configuration interface in src/mprovenAI/projection/project.py (including retry context projection, token/list bounds, and redactor hook) preserving zero harness, adapter, or I/O/network imports.",
@@ -168,43 +168,54 @@
       ],
       "adr_required": false,
       "live_models_active": false,
-      "notes": "Implemented on feat/milestone5-slice-5-4-catalog-routing-and-projection (ready for PR review and merge into main); validates pure projection config passing, selectable catalog trade-offs (with ledger/*.jsonl gitignored), and catalog-driven routing with shadow evaluation deterministically ahead of ADR-gated Slice 5.5 adapters/ isolation."
+      "notes": "Merged to main via PR #60 (commit 5f1a152)."
     },
     {
       "slice_id": "5.5",
       "milestone": 5,
-      "title": "Isolated adapters/ Package Boundary and Secret-Store Contract (ADR-Gated)",
-      "status": "planned",
-      "branch_name": "feat/milestone5-slice-5-5-adapters-and-secrets-contract",
+      "title": "Isolated adapters/ Package Boundary, Secret-Store Contract, and Skills Cleanup (ADR-Gated)",
+      "status": "in_progress",
+      "branch_name": "feat/milestone5-slice-5-5-adapters-and-skills-cleanup",
       "pr_ref": null,
-      "objective": "Define the ADR-gated adapters/ boundary for model, secret-store, and telemetry integrations while keeping src/mprovenAI/ core runtime modules strictly isolated from direct adapter imports and enforcing runtime secret redaction.",
+      "objective": "Consolidate skills into catalogs/skills.json as the single source of truth (retiring superseded skills/core/ files and narrowing mandatory core skills), define the ADR-gated adapters/ protocol boundary for model, secret-store, and telemetry integrations strictly outside src/mprovenAI/, and activate runtime secret/PII redaction and model activation readiness gates.",
       "deliverables": [
-        "Candidate ADR drafted under docs/adr/ specifying the adapters/ protocol boundary, secret:// reference resolution, and runtime redaction invariants awaiting ADR human gate approval.",
-        "Abstract protocol contracts for model adapters, secret-store resolution, and telemetry export strictly isolated outside src/mprovenAI/.",
-        "Runtime secret and PII redaction verification wired into pre_call_gates and emit_telemetry.",
-        "Active model_activation_gate enforcing adapter readiness, acyclic fallback_chain, privacy_tier, and redaction compliance ahead of live slot activation."
+        "Skills audit and cleanup retiring superseded skills/core/ markdown files, consolidating narrow universal core skills and harness/step-scoped governance skills in catalogs/skills.json, and updating skills.py, gates, AGENTS.md, and tests.",
+        "Candidate ADR docs/adr/0003-adapters-boundary-and-secret-resolution.md marked Proposed awaiting ADR human gate approval.",
+        "Dynamic ADRs catalog (catalogs/adrs.json + catalogs/schemas/adrs.json) representing deferred ADR dispositions and machine-evaluable revisit triggers for ADRs 0001, 0002, and 0003 without premature acceptance, synchronized by adr_presence_check.",
+        "Abstract stdlib-only protocol contracts (ModelAdapter, SecretResolver, TelemetryExporter, SecretValue, parse_secret_ref, and edge composition builders) isolated in adapters/ outside src/mprovenAI/.",
+        "Active runtime_secret_redaction_gate verifying projected prompts, step decisions, roadblocks, and emitted rl_trajectory_record payloads stay free of unredacted secrets and PII.",
+        "Active model_activation_gate enforcing adapter readiness, acyclic fallback_chain graphs, secret:// catalog references, privacy_tier alignment, and active redaction compliance while permitting planned or empty model catalogs."
       ],
       "dependencies": [
         "5.4"
       ],
       "exit_criteria": [
-        "Candidate ADR passes adr_presence_check and receives explicit human approval under the ADR human gate.",
-        "module_boundary_check confirms zero direct adapter imports inside src/mprovenAI/.",
-        "Secret-isolation and mock-adapter integration tests verify raw credentials remain absent from Ledger, projected prompts, and telemetry."
+        "catalogs/skills.json serves as the single source of truth with zero orphaned files under skills/ and narrow core skills separated from scoped governance skills.",
+        "Candidate ADR 0003 and catalogs/adrs.json pass adr_presence_check with deferred revisit triggers tracked cleanly for ADRs 0001, 0002, and 0003.",
+        "module_boundary_check confirms zero direct adapter imports inside src/mprovenAI/ and pure projection isolation.",
+        "Secret-isolation, runtime redaction, model_activation_gate, deferred ADR revisit evaluation, and mock-adapter integration tests verify raw credentials remain absent from Ledger, projected prompts, roadblocks, and telemetry."
       ],
       "catalog_impacts": [
+        "catalogs/roadmap.json",
+        "catalogs/adrs.json",
+        "catalogs/schemas/adrs.json",
+        "catalogs/skills.json",
+        "catalogs/schemas/skills.json",
         "catalogs/secrets.json",
         "catalogs/gates.json",
+        "catalogs/failures.json",
         "catalogs/telemetry.json",
-        "catalogs/models.json"
+        "catalogs/models.json",
+        "catalogs/templates.json"
       ],
       "adaptation_hooks": [
-        "Add new open-source secret-store or observability adapter implementations in adapters/ without modifying core harness orchestration.",
-        "Tighten runtime redaction patterns in catalogs/gates.json whenever new credential formats appear."
+        "Add new open-source model, secret-store, or observability adapter implementations in adapters/ without modifying core harness orchestration.",
+        "Evaluate catalogs/adrs.json revisit triggers after Slice 5.6 live local model runs to refine or accept candidate ADRs 0001, 0002, and 0003 with empirical evidence.",
+        "Tighten runtime secret/PII redaction patterns and scoped skill bindings declaratively in catalogs/gates.json and catalogs/skills.json as live traces accumulate."
       ],
       "adr_required": true,
       "live_models_active": false,
-      "notes": "Gated by explicit human approval under the ADR human gate ahead of live model activation in Slice 5.6."
+      "notes": "Implemented on feat/milestone5-slice-5-5-adapters-and-skills-cleanup; candidate ADRs 0001, 0002, and 0003 remain Proposed on disk and tracked as deferred with explicit revisit triggers in catalogs/adrs.json so Slice 5.6 live local testing can inform final acceptance."
     },
     {
       "slice_id": "5.6",
@@ -238,7 +249,7 @@
       ],
       "adaptation_hooks": [
         "Swap concrete local Ollama model weights or quantization via user configuration and catalog metadata with zero core Python changes.",
-        "Feed live local latency, schema-adherence, and gate-hit trajectories back into Slice 5.2-5.4 provisional schemas, scoring weights, and deterministic gates."
+        "Feed live local latency, schema-adherence, and gate-hit trajectories back into Slice 5.2-5.4 provisional schemas, scoring weights, deterministic gates, and catalogs/adrs.json revisit triggers for ADRs 0001-0003."
       ],
       "adr_required": false,
       "live_models_active": true,
@@ -246,7 +257,7 @@
         "local_gpu_default",
         "coordination_routed_default"
       ],
-      "notes": "Activates local zero-cost GPU inference (Ollama/Qwen on RTX 5090) first to validate telemetry, schema retries, and gate ratcheting ahead of cloud/LiteLLM routing."
+      "notes": "Activates local zero-cost GPU inference (Ollama/Qwen on RTX 5090) first to validate telemetry, schema retries, and gate ratcheting ahead of cloud/LiteLLM routing; proceeds cleanly while ADRs 0001-0003 stay deferred in catalogs/adrs.json and feeds their revisit triggers with empirical data."
     }
   ]
 }

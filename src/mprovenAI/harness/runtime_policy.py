@@ -15,7 +15,12 @@ from hashlib import sha256
 from pathlib import Path
 from typing import Any
 
-from mprovenAI.harness.code_checks import SECRET_PATTERNS
+from mprovenAI.harness.code_checks import (
+    PII_PATTERNS,
+    SECRET_PATTERNS,
+    scan_text_for_pii,
+    scan_text_for_secrets,
+)
 from mprovenAI.harness.gates import (
     conversation_history_hits,
     negative_framing_detector,
@@ -33,6 +38,7 @@ GATES_CATALOG_PATH = Path("catalogs/gates.json")
 FAILURES_CATALOG_PATH = Path("catalogs/failures.json")
 RESILIENCE_CATALOG_PATH = Path("catalogs/resilience.json")
 INPUT_FORMATS_CATALOG_PATH = Path("catalogs/input_formats.json")
+TELEMETRY_CATALOG_PATH = Path("catalogs/telemetry.json")
 ROADBLOCK_SCHEMA_PATH = Path("catalogs/schemas/roadblock_record.json")
 RL_TRAJECTORY_SCHEMA_PATH = Path("catalogs/schemas/rl_trajectory_record.json")
 
@@ -469,6 +475,13 @@ def _core_pre_call_violation(
             "stateful_drift_detector",
             "drift",
         )
+    secret_hits = scan_text_for_secrets(context)
+    if secret_hits:
+        return (
+            f"unredacted secret in context: {secret_hits}",
+            "runtime_secret_redaction_gate",
+            "secret_leak_detected",
+        )
     return None
 
 
@@ -477,18 +490,25 @@ def _eval_pre_call_gate_entry(
     projected: Mapping[str, Any],
     combined_text: str,
     base_dir: Path,
-) -> list[str]:
+) -> tuple[list[str], str | None]:
     """Evaluate one active pre_call catalog gate entry."""
     gate_type = str(gate.get("gate_type", ""))
     check_id = str(gate.get("check_id", "unknown"))
     if gate_type == "regex_exclusion":
-        return _eval_regex_rule(gate, combined_text)
+        return (_eval_regex_rule(gate, combined_text), None)
     if gate_type == "schema_validation":
-        return _eval_schema_rule(gate, projected, base_dir)
+        return (_eval_schema_rule(gate, projected, base_dir), None)
     if gate_type == "python_check" and check_id == "projected_prompt_history_check":
         hits = projected_payload_history_hits(projected) + conversation_history_hits(combined_text)
-        return hits
-    return []
+        return (hits, None)
+    if gate_type == "python_check" and check_id == "runtime_secret_redaction_gate":
+        secret_hits = scan_text_for_secrets(combined_text)
+        if secret_hits:
+            return ([f"secret:{label}" for label in secret_hits], "secret_leak_detected")
+        pii_hits = scan_text_for_pii(combined_text)
+        if pii_hits:
+            return ([f"pii:{label}" for label in pii_hits], "pii_leak_detected")
+    return ([], None)
 
 
 def _run_pre_call_dynamic_gates(  # noqa: PLR0913
@@ -505,7 +525,7 @@ def _run_pre_call_dynamic_gates(  # noqa: PLR0913
     for gate in gates:
         if not _matches_target_scope(gate, PRE_CALL_TARGET_SCOPES):
             continue
-        hits = _eval_pre_call_gate_entry(gate, projected, combined_text, base_dir)
+        hits, detected_failure = _eval_pre_call_gate_entry(gate, projected, combined_text, base_dir)
         if not hits:
             continue
         check_id = str(gate["check_id"])
@@ -516,7 +536,7 @@ def _run_pre_call_dynamic_gates(  # noqa: PLR0913
         blocked = _build_blocked_result(
             reason=message,
             gate_id=check_id,
-            failure_id=None,
+            failure_id=detected_failure,
             gates_by_id=gates_by_id,
             failures_by_id=failures_by_id,
             warnings=warnings,
@@ -630,6 +650,34 @@ def _classify_core_post_call_reason(reason: str) -> tuple[str, str]:
     return ("structural_validator", "schema_extra_field")
 
 
+def _check_text_secret_or_pii(text: str) -> tuple[list[str], str | None]:
+    """Return sensitive-data hit labels and corresponding failure_id for ``text``."""
+    secret_hits = scan_text_for_secrets(text)
+    if secret_hits:
+        return ([f"secret:{label}" for label in secret_hits], "secret_leak_detected")
+    pii_hits = scan_text_for_pii(text)
+    if pii_hits:
+        return ([f"pii:{label}" for label in pii_hits], "pii_leak_detected")
+    return ([], None)
+
+
+def _first_active_failure_hit(
+    failures: Sequence[Mapping[str, Any]],
+    delta: Mapping[str, Any],
+    delta_text: str,
+) -> tuple[list[str], str | None]:
+    """Return the first active Failure catalog safeguard hit against ``delta``."""
+    for rule in failures:
+        if (
+            rule.get("status") == "active"
+            and isinstance(rule.get("check_type"), str)
+            and _eval_failure_rule(rule, delta, delta_text)
+        ):
+            fid = str(rule["failure_id"])
+            return ([f"failure rule triggered: {fid}"], fid)
+    return ([], None)
+
+
 def _eval_post_call_python_check(
     check_id: str,
     delta: Mapping[str, Any],
@@ -650,15 +698,9 @@ def _eval_post_call_python_check(
                 "source_of_truth_mismatch",
             )
     elif check_id == "failure_mode_safeguard_check":
-        for rule in failures:
-            if (
-                rule.get("status") == "active"
-                and isinstance(rule.get("check_type"), str)
-                and _eval_failure_rule(rule, delta, delta_text)
-            ):
-                fid = str(rule["failure_id"])
-                outcome = ([f"failure rule triggered: {fid}"], fid)
-                break
+        outcome = _first_active_failure_hit(failures, delta, delta_text)
+    elif check_id == "runtime_secret_redaction_gate":
+        outcome = _check_text_secret_or_pii(delta_text)
     return outcome
 
 
@@ -725,6 +767,24 @@ def _check_core_post_call(
             reason=f"ledger validation failed: {ledger_errors}",
             gate_id="structural_validator",
             failure_id="schema_extra_field",
+            gates_by_id=gates_by_id,
+            failures_by_id=failures_by_id,
+        )
+    secret_hits = scan_text_for_secrets(_flatten_payload_text(delta))
+    if secret_hits:
+        return _build_blocked_result(
+            reason=f"unredacted secret in step_decision: {secret_hits}",
+            gate_id="runtime_secret_redaction_gate",
+            failure_id="secret_leak_detected",
+            gates_by_id=gates_by_id,
+            failures_by_id=failures_by_id,
+        )
+    pii_hits = scan_text_for_pii(_flatten_payload_text(delta))
+    if pii_hits:
+        return _build_blocked_result(
+            reason=f"unredacted pii in step_decision: {pii_hits}",
+            gate_id="runtime_secret_redaction_gate",
+            failure_id="pii_leak_detected",
             gates_by_id=gates_by_id,
             failures_by_id=failures_by_id,
         )
@@ -1046,9 +1106,89 @@ def redact_secret_text(text: str) -> str:
     return cleaned
 
 
+def redact_pii_text(text: str) -> str:
+    """Redact known PII patterns from arbitrary text."""
+    cleaned = text
+    for _label, pattern in PII_PATTERNS:
+        cleaned = re.sub(pattern, "[REDACTED_PII]", cleaned)
+    return cleaned
+
+
+def redact_sensitive_text(text: str, *, redact_pii: bool = True) -> str:
+    """Redact credentials and optional PII patterns from ``text``."""
+    cleaned = redact_secret_text(text)
+    return redact_pii_text(cleaned) if redact_pii else cleaned
+
+
+def redact_payload_values(payload: Any, *, redact_pii: bool = True) -> Any:
+    """Recursively redact strings in nested mappings and lists without mutating input."""
+    if isinstance(payload, str):
+        return redact_sensitive_text(payload, redact_pii=redact_pii)
+    if isinstance(payload, Mapping):
+        return {
+            key: redact_payload_values(val, redact_pii=redact_pii) for key, val in payload.items()
+        }
+    if isinstance(payload, list):
+        return [redact_payload_values(item, redact_pii=redact_pii) for item in payload]
+    return payload
+
+
+def scan_payload_sensitive_data(payload: Any, *, check_pii: bool = True) -> list[str]:
+    """Return unredacted secret and optional PII labels found anywhere inside ``payload``."""
+    text = _flatten_payload_text(payload)
+    hits = [f"secret:{label}" for label in scan_text_for_secrets(text)]
+    if check_pii:
+        hits.extend(f"pii:{label}" for label in scan_text_for_pii(text))
+    return hits
+
+
+def verify_telemetry_redaction(
+    record: Mapping[str, Any],
+    *,
+    check_pii: bool = True,
+) -> list[str]:
+    """Verify an emitted telemetry payload is free of unredacted secrets and PII."""
+    return scan_payload_sensitive_data(record, check_pii=check_pii)
+
+
+def load_telemetry_catalog(
+    path: Path = TELEMETRY_CATALOG_PATH,
+) -> tuple[dict[str, dict[str, Any]], list[str]]:
+    """Defensively load telemetry pipeline entries keyed by ``telemetry_id``."""
+    data, load_error = _load_json_dict(path)
+    if load_error is not None or data is None:
+        return {}, [load_error or f"unable to load {path}"]
+    raw_entries = data.get("telemetry")
+    if not isinstance(raw_entries, list):
+        return {}, [f"{path}: missing or invalid 'telemetry' array"]
+    pipelines: dict[str, dict[str, Any]] = {}
+    errors: list[str] = []
+    for index, entry in enumerate(raw_entries):
+        if not isinstance(entry, dict):
+            errors.append(f"{path}: telemetry[{index}] expected JSON object")
+            continue
+        telemetry_id = entry.get("telemetry_id")
+        if not isinstance(telemetry_id, str) or not telemetry_id.strip():
+            errors.append(f"{path}: telemetry[{index}] missing valid telemetry_id")
+            continue
+        pipelines[telemetry_id.strip()] = entry
+    return pipelines, errors
+
+
+def resolve_telemetry_redact_pii(
+    profile: Mapping[str, Any],
+    telemetry_catalog: Mapping[str, Mapping[str, Any]],
+) -> bool:
+    """Resolve fail-closed ``redact_pii`` policy from ``catalogs/telemetry.json``."""
+    default_id = _non_blank_str(profile.get("default_telemetry_id"))
+    if default_id is not None and default_id in telemetry_catalog:
+        return bool(telemetry_catalog[default_id].get("redact_pii", True))
+    return True
+
+
 def _redact_summary(summary: str) -> str:
-    """Redact any secret patterns and bound summary length cleanly."""
-    cleaned = redact_secret_text(" ".join(summary.split()).strip())
+    """Redact any secret or PII patterns and bound summary length cleanly."""
+    cleaned = redact_sensitive_text(" ".join(summary.split()).strip(), redact_pii=True)
     if not cleaned:
         return "Blocked microstep surfaced for deterministic review."
     if len(cleaned) <= MAX_ROADBLOCK_SUMMARY_CHARS:
@@ -1153,7 +1293,7 @@ def build_roadblock_record(  # noqa: PLR0913
 ) -> dict[str, Any]:
     """Construct a schema-valid, redacted ``roadblock_record`` payload."""
     normalized_source = source if source in VALID_ROADBLOCK_SOURCES else "post_call_gate"
-    redacted_step = redact_secret_text(step_name.strip()) or "unknown"
+    redacted_step = redact_sensitive_text(step_name.strip(), redact_pii=True) or "unknown"
     redacted_summary = _redact_summary(summary)
     fingerprint_basis = "|".join(
         [
@@ -1266,8 +1406,9 @@ def build_trajectory_record(  # noqa: PLR0913
     input_format_id: str | None = None,
     roadblock_persistence_mode: str | None = None,
     shadow_evaluation: Mapping[str, Any] | None = None,
+    redact_pii: bool = True,
 ) -> dict[str, Any]:
-    """Construct a schema-valid ``rl_trajectory_record`` for passing or blocked outcomes."""
+    """Construct a schema-valid, redacted ``rl_trajectory_record`` for any step outcome."""
     rl_tuning = profile.get("rl_tuning")
     policy_mode = (
         str(rl_tuning.get("policy_mode", "deterministic_only"))
@@ -1276,7 +1417,7 @@ def build_trajectory_record(  # noqa: PLR0913
     )
     event: dict[str, Any] = {
         "harness_id": str(profile["harness_id"]),
-        "step_name": step_name,
+        "step_name": redact_sensitive_text(step_name, redact_pii=redact_pii),
         "phase_before": _non_blank_str(phase_before),
         "phase_after": _non_blank_str(phase_after),
         "status": status,
@@ -1306,4 +1447,4 @@ def build_trajectory_record(  # noqa: PLR0913
         event["episode_id"] = clean_episode
     if isinstance(step_index, int) and not isinstance(step_index, bool) and step_index >= 1:
         event["step_index"] = step_index
-    return event
+    return dict(redact_payload_values(event, redact_pii=redact_pii))

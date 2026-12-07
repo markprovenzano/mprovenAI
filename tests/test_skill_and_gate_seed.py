@@ -41,9 +41,17 @@ class TestSkillContracts(unittest.TestCase):
     """Verify deterministic loading and validation of living skill contracts."""
 
     def test_first_step_skill_and_core_skills_validate_and_load(self) -> None:
-        """Init step skill and all seven core skills pass contract validation via skills.json."""
+        """Init step skill and narrow core skills pass contract validation via skills.json."""
         core_names = core_skill_names(SKILLS_CATALOG_PATH)
-        self.assertEqual(len(core_names), 7)
+        self.assertEqual(
+            core_names,
+            (
+                "compact-handoff",
+                "one-primary-output",
+                "positive-framing",
+                "scope-to-projected-slice",
+            ),
+        )
         self.assertEqual(resolve_step_skills("init", SKILLS_CATALOG_PATH), ("init-microstep",))
 
         step_path = resolve_skill_path("init-microstep", SKILLS_CATALOG_PATH)
