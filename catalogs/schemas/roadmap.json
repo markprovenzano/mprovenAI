@@ -1,11 +1,87 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "title": "Roadmap Catalog Schema",
-  "description": "Strict Draft 2020-12 catalog schema defining lean forward-looking active, planned, and deferred milestone slices, dependencies, exit criteria, catalog impacts, and empirical adaptation hooks.",
+  "description": "Strict Draft 2020-12 catalog schema defining lean forward-looking active, planned, and deferred milestone slices, declarative priority scoring policy, dependencies, exit criteria, catalog impacts, and empirical adaptation hooks.",
   "type": "object",
   "additionalProperties": false,
   "required": ["slices"],
   "properties": {
+    "prioritization_policy": {
+      "type": "object",
+      "description": "Declarative catalog policy weighting roadmap priority signals, dependency readiness, and tie-breaking for dynamic next-slice selection.",
+      "additionalProperties": false,
+      "required": [
+        "policy_version",
+        "eligible_statuses",
+        "deferred_statuses",
+        "enforce_dependency_readiness",
+        "dependency_blocked_penalty",
+        "weights",
+        "tie_breaker"
+      ],
+      "properties": {
+        "policy_version": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Version identifier for the declarative roadmap prioritization policy."
+        },
+        "eligible_statuses": {
+          "type": "array",
+          "minItems": 1,
+          "description": "Slice lifecycle statuses eligible for active next-slice ranking.",
+          "items": {
+            "type": "string",
+            "enum": ["in_progress", "planned", "deferred"]
+          }
+        },
+        "deferred_statuses": {
+          "type": "array",
+          "description": "Slice lifecycle statuses classified as deferred until scale or empirical triggers fire.",
+          "items": {
+            "type": "string",
+            "enum": ["deferred"]
+          }
+        },
+        "enforce_dependency_readiness": {
+          "type": "boolean",
+          "description": "Indicates whether unsatisfied upstream dependencies apply dependency_blocked_penalty during ranking."
+        },
+        "dependency_blocked_penalty": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 2,
+          "description": "Score deduction applied to slices whose upstream dependencies remain incomplete."
+        },
+        "weights": {
+          "type": "object",
+          "description": "Non-negative signal weights summing to 1.0 for computing composite slice priority scores.",
+          "additionalProperties": false,
+          "required": [
+            "compounding_leverage",
+            "unblocks_count",
+            "risk_reduction",
+            "readiness",
+            "effort_inverse"
+          ],
+          "properties": {
+            "compounding_leverage": { "type": "number", "minimum": 0, "maximum": 1 },
+            "unblocks_count": { "type": "number", "minimum": 0, "maximum": 1 },
+            "risk_reduction": { "type": "number", "minimum": 0, "maximum": 1 },
+            "readiness": { "type": "number", "minimum": 0, "maximum": 1 },
+            "effort_inverse": { "type": "number", "minimum": 0, "maximum": 1 }
+          }
+        },
+        "tie_breaker": {
+          "type": "string",
+          "enum": ["slice_id_asc", "catalog_order"],
+          "description": "Deterministic tie-breaking order when two slices yield equal composite scores."
+        },
+        "schema_maturity": {
+          "type": "string",
+          "enum": ["stable", "provisional"]
+        }
+      }
+    },
     "slices": {
       "type": "array",
       "description": "Ordered list of forward-looking implementation slices across active, planned, and deferred milestones (completed slices reside in catalogs/roadmap_completed.json).",
@@ -117,6 +193,40 @@
             "items": {
               "type": "string",
               "minLength": 1
+            }
+          },
+          "priority_signals": {
+            "type": "object",
+            "description": "Declarative normalized priority signals in [0.0, 1.0] driving dynamic catalog-based slice ranking.",
+            "additionalProperties": false,
+            "required": [
+              "compounding_leverage",
+              "unblocks_count",
+              "risk_reduction",
+              "readiness",
+              "effort_inverse",
+              "priority_tier"
+            ],
+            "properties": {
+              "compounding_leverage": { "type": "number", "minimum": 0, "maximum": 1 },
+              "unblocks_count": { "type": "number", "minimum": 0, "maximum": 1 },
+              "risk_reduction": { "type": "number", "minimum": 0, "maximum": 1 },
+              "readiness": { "type": "number", "minimum": 0, "maximum": 1 },
+              "effort_inverse": { "type": "number", "minimum": 0, "maximum": 1 },
+              "priority_tier": {
+                "type": "string",
+                "enum": ["immediate", "near_term", "later", "deferred"]
+              },
+              "rationale": {
+                "type": "string",
+                "minLength": 1,
+                "description": "Affirmative rationale explaining the slice priority signals."
+              },
+              "deferral_trigger": {
+                "type": ["string", "null"],
+                "minLength": 1,
+                "description": "Optional empirical scale or milestone trigger for revisiting a deferred slice."
+              }
             }
           },
           "notes": {

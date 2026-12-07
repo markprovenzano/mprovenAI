@@ -9,8 +9,9 @@ compatible with ``mprovenAI.harness.harness.run_step``.
 from __future__ import annotations
 
 import json
+import os
 import re
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Callable, Collection, Mapping, Sequence
 from dataclasses import dataclass
 from typing import Any, Protocol, runtime_checkable
 
@@ -19,6 +20,8 @@ SECRET_REF_PATTERN = re.compile(
     r"^secret://([a-z0-9][a-z0-9_-]*)/([a-z0-9][a-z0-9_.-]*)/([A-Za-z0-9][A-Za-z0-9_.-]*)$"
 )
 REDACTED_SECRET_PLACEHOLDER = "[REDACTED_SECRET]"
+DEFAULT_ENV_SECRET_PREFIX = "MPROVENAI_SECRET_"
+_ENV_TOKEN_SANITIZE_RE = re.compile(r"[^A-Za-z0-9]+")
 
 
 class AdapterTransportError(RuntimeError):
@@ -984,3 +987,335 @@ def build_roadblock_callback(
             on_export(result)
 
     return _callback
+
+
+def _index_secret_catalog_entries(
+    secrets_catalog: Mapping[str, Any] | None,
+) -> dict[str, Mapping[str, Any]]:
+    """Index ``catalogs/secrets.json`` adapter entries by ``id``."""
+    if not isinstance(secrets_catalog, Mapping):
+        return {}
+    raw_adapters = secrets_catalog.get("adapters", [])
+    if not isinstance(raw_adapters, list):
+        return {}
+    indexed: dict[str, Mapping[str, Any]] = {}
+    for entry in raw_adapters:
+        if isinstance(entry, Mapping):
+            adapter_id = _optional_clean_str(entry.get("id"))
+            if adapter_id is not None:
+                indexed[adapter_id] = entry
+    return indexed
+
+
+class EnvSecretResolver:
+    """Ephemeral process-environment ``SecretResolver`` keeping raw keys strictly outside Git.
+
+    Maps ``secret://<adapter_id>/<scope>/<key_name>`` deterministically to
+    ``<env_prefix><SCOPE>_<KEY_NAME>`` using an injectable ``env_getter`` so callers
+    can verify guided setup and resolve credentials at the outbound adapter edge.
+    """
+
+    def __init__(
+        self,
+        *,
+        adapter_id: str = "local_env",
+        env_prefix: str = DEFAULT_ENV_SECRET_PREFIX,
+        allowed_environments: Collection[str] = ("local", "cloud_computer", "github"),
+        env_getter: Callable[[str], str | None] | None = None,
+    ) -> None:
+        cleaned = adapter_id.strip()
+        if not cleaned:
+            raise ValueError("adapter_id must be a non-blank string")
+        self._adapter_id = cleaned
+        self._env_prefix = env_prefix.strip() or DEFAULT_ENV_SECRET_PREFIX
+        self._allowed_environments = frozenset(
+            str(item).strip() for item in allowed_environments if str(item).strip()
+        )
+        self._env_getter: Callable[[str], str | None] = (
+            os.environ.get if env_getter is None else env_getter
+        )
+
+    @property
+    def adapter_id(self) -> str:
+        """Cataloged secret adapter identifier (default ``local_env``)."""
+        return self._adapter_id
+
+    def supports_environment(self, environment: str) -> bool:
+        """Return True when ``environment`` is authorized for this environment resolver."""
+        return environment.strip() in self._allowed_environments
+
+    def expected_env_var(self, secret_ref: str) -> str:
+        """Return the canonical uppercase environment variable name for ``secret_ref``."""
+        parsed = parse_secret_ref(secret_ref)
+        scope_tok = _ENV_TOKEN_SANITIZE_RE.sub("_", parsed.scope).strip("_").upper()
+        key_tok = _ENV_TOKEN_SANITIZE_RE.sub("_", parsed.key_name).strip("_").upper()
+        return f"{self._env_prefix}{scope_tok}_{key_tok}"
+
+    def resolve(self, secret_ref: str, *, environment: str = "local") -> SecretValue:
+        """Resolve ``secret_ref`` from ephemeral process environment into a redacting wrapper."""
+        parsed = parse_secret_ref(secret_ref)
+        if parsed.adapter_id != self._adapter_id:
+            raise PermissionError(
+                f"secret_ref adapter {parsed.adapter_id!r} differs from resolver "
+                f"{self._adapter_id!r}"
+            )
+        if not self.supports_environment(environment):
+            raise PermissionError(
+                f"secret resolver {self._adapter_id!r} excludes environment {environment!r}"
+            )
+        env_var = self.expected_env_var(parsed.raw_ref)
+        raw_val = self._env_getter(env_var)
+        if not isinstance(raw_val, str) or not raw_val.strip():
+            raise KeyError(
+                f"ephemeral environment variable {env_var!r} is unset for {parsed.raw_ref}"
+            )
+        return SecretValue(raw_val.strip(), ref=parsed.raw_ref)
+
+
+@dataclass(frozen=True)
+class SecretSetupCheckResult:
+    """Redacted guided setup validation result for a ``secret://`` reference."""
+
+    ready: bool
+    secret_ref: str | None
+    adapter_id: str | None
+    environment: str
+    resolved: bool
+    errors: tuple[str, ...] = ()
+    setup_steps: tuple[str, ...] = ()
+    guidance: str = ""
+
+
+def build_guided_secret_ref(
+    adapter_id: str,
+    scope: str,
+    key_name: str,
+    *,
+    secrets_catalog: Mapping[str, Any] | None = None,
+) -> str:
+    """Construct and validate a canonical opaque ``secret://`` URI against ``secrets.json``."""
+    candidate = f"{SECRET_REF_SCHEME}{adapter_id.strip()}/{scope.strip()}/{key_name.strip()}"
+    parsed = parse_secret_ref(candidate)
+    catalog_entries = _index_secret_catalog_entries(secrets_catalog)
+    if catalog_entries and parsed.adapter_id not in catalog_entries:
+        raise ValueError(f"secret adapter {parsed.adapter_id!r} absent from catalogs/secrets.json")
+    return parsed.raw_ref
+
+
+def _extract_catalog_setup_steps(catalog_entry: Mapping[str, Any] | None) -> tuple[str, ...]:
+    """Extract affirmative guided setup steps from a ``catalogs/secrets.json`` adapter entry."""
+    if not isinstance(catalog_entry, Mapping):
+        return ()
+    guidance = catalog_entry.get("onboarding_guidance")
+    if not isinstance(guidance, Mapping):
+        return ()
+    raw_steps = guidance.get("setup_steps", [])
+    if not isinstance(raw_steps, list):
+        return ()
+    return tuple(str(step).strip() for step in raw_steps if isinstance(step, str) and step.strip())
+
+
+def _check_resolver_for_secret_ref(
+    parsed: ParsedSecretRef,
+    secret_resolver: SecretResolver | None,
+    environment: str,
+) -> str | None:
+    """Return a redacted readiness issue when ``secret_resolver`` cannot serve ``parsed``."""
+    if secret_resolver is None:
+        return f"secret_resolver unconfigured for {parsed.raw_ref}"
+    check_fn = getattr(secret_resolver, "check_secret_ref", None)
+    if callable(check_fn):
+        raw_issue = check_fn(parsed.raw_ref, environment=environment)
+        return str(raw_issue) if raw_issue else None
+    if secret_resolver.adapter_id != parsed.adapter_id:
+        return (
+            f"secret_resolver adapter_id {secret_resolver.adapter_id!r} differs from "
+            f"secret_ref adapter {parsed.adapter_id!r}"
+        )
+    if not secret_resolver.supports_environment(environment):
+        return f"secret_resolver excludes environment {environment!r}"
+    return None
+
+
+def _probe_secret_resolution(
+    parsed: ParsedSecretRef,
+    secret_resolver: SecretResolver,
+    environment: str,
+) -> tuple[bool, str | None]:
+    """Probe secret resolution without ever returning or logging the raw credential."""
+    try:
+        resolved_val = secret_resolver.resolve(parsed.raw_ref, environment=environment)
+    except (KeyError, PermissionError, ValueError, OSError) as exc:
+        env_hint_fn = getattr(secret_resolver, "expected_env_var", None)
+        if callable(env_hint_fn):
+            return False, f"credential absent: export {env_hint_fn(parsed.raw_ref)} outside Git"
+        return False, f"secret resolution incomplete ({type(exc).__name__}): {parsed.raw_ref}"
+    return isinstance(resolved_val, SecretValue), None
+
+
+def _check_catalog_adapter_for_env(
+    parsed: ParsedSecretRef,
+    catalog_entries: Mapping[str, Mapping[str, Any]],
+    environment: str,
+) -> tuple[Mapping[str, Any] | None, list[str]]:
+    """Verify ``parsed.adapter_id`` exists in ``catalog_entries`` and permits ``environment``."""
+    entry = catalog_entries.get(parsed.adapter_id)
+    if not catalog_entries:
+        return None, []
+    if entry is None:
+        return None, [f"secret adapter {parsed.adapter_id!r} absent from catalogs/secrets.json"]
+    allowed = entry.get("allowed_environments", [])
+    if isinstance(allowed, list) and allowed and environment not in allowed:
+        return entry, [f"secret adapter {parsed.adapter_id!r} excludes environment {environment!r}"]
+    return entry, []
+
+
+def validate_secret_ref_setup(  # noqa: PLR0913
+    secret_ref: str | None,
+    *,
+    secrets_catalog: Mapping[str, Any] | None = None,
+    secret_resolver: SecretResolver | None = None,
+    environment: str = "local",
+    probe_resolve: bool = False,
+) -> SecretSetupCheckResult:
+    """Validate guided ``secret://`` setup and optional dry-run resolution with full redaction."""
+    if secret_ref is None:
+        return SecretSetupCheckResult(
+            ready=True,
+            secret_ref=None,
+            adapter_id=None,
+            environment=environment,
+            resolved=False,
+            guidance="Local unauthenticated slot requires zero external credentials.",
+        )
+    try:
+        parsed = parse_secret_ref(secret_ref)
+    except ValueError:
+        return SecretSetupCheckResult(
+            ready=False,
+            secret_ref=REDACTED_SECRET_PLACEHOLDER,
+            adapter_id=None,
+            environment=environment,
+            resolved=False,
+            errors=(
+                "secret_ref requires canonical 'secret://<adapter_id>/<scope>/<key_name>' URI "
+                "syntax; keep raw credentials strictly in an external store outside Git",
+            ),
+            guidance=(
+                "Replace raw keys or malformed strings with a logical secret:// URI from "
+                "catalogs/secrets.json and store the credential strictly outside Git."
+            ),
+        )
+
+    catalog_entries = _index_secret_catalog_entries(secrets_catalog)
+    adapter_entry, errors = _check_catalog_adapter_for_env(parsed, catalog_entries, environment)
+    setup_steps = _extract_catalog_setup_steps(adapter_entry)
+    resolver_issue = _check_resolver_for_secret_ref(parsed, secret_resolver, environment)
+    if resolver_issue is not None:
+        errors.append(resolver_issue)
+
+    resolved = False
+    if probe_resolve and not errors and secret_resolver is not None:
+        resolved, probe_err = _probe_secret_resolution(parsed, secret_resolver, environment)
+        if probe_err is not None:
+            errors.append(probe_err)
+
+    guidance = (
+        f"Secret reference {parsed.raw_ref} validated cleanly for environment {environment!r}."
+        if not errors
+        else f"Complete external secret setup for {parsed.raw_ref}: {'; '.join(errors)}."
+    )
+    return SecretSetupCheckResult(
+        ready=not errors,
+        secret_ref=parsed.raw_ref,
+        adapter_id=parsed.adapter_id,
+        environment=environment,
+        resolved=resolved,
+        errors=tuple(errors),
+        setup_steps=setup_steps,
+        guidance=guidance,
+    )
+
+
+def _evaluate_single_slot_onboarding(  # noqa: PLR0913
+    slot: Mapping[str, Any],
+    *,
+    models_by_id: Mapping[str, Mapping[str, Any]],
+    adapters: ModelAdapter | Mapping[str, ModelAdapter],
+    secret_resolver: SecretResolver | None,
+    secrets_catalog: Mapping[str, Any] | None,
+    environment: str,
+    probe_secrets: bool,
+) -> dict[str, Any]:
+    """Evaluate transport, secret, and fallback readiness for one model slot."""
+    slot_id = str(slot.get("model_id", "")).strip() or "<missing_model_id>"
+    adapter_type = str(slot.get("adapter_type", "")).strip()
+    adapter = _resolve_adapter_for_slot(adapters, adapter_type)
+    errors: list[str] = []
+    if adapter is None:
+        errors.append(f"matching adapter unconfigured for adapter_type {adapter_type!r}")
+    else:
+        errors.extend(
+            adapter.check_readiness(slot, secret_resolver=secret_resolver, environment=environment)
+        )
+    secret_check = validate_secret_ref_setup(
+        _optional_clean_str(slot.get("secret_ref")),
+        secrets_catalog=secrets_catalog,
+        secret_resolver=secret_resolver,
+        environment=environment,
+        probe_resolve=probe_secrets,
+    )
+    if not secret_check.ready:
+        for err in secret_check.errors:
+            if err not in errors:
+                errors.append(err)
+    fallbacks = expand_catalog_fallback_chain([slot_id], models_by_id)
+    return {
+        "model_id": slot_id,
+        "adapter_type": adapter_type,
+        "delegation_tier": _optional_clean_str(slot.get("delegation_tier")),
+        "ready": not errors,
+        "secret_ready": secret_check.ready,
+        "secret_resolved": secret_check.resolved,
+        "fallback_chain_expanded": fallbacks,
+        "errors": errors,
+        "setup_steps": list(secret_check.setup_steps),
+        "guidance": secret_check.guidance,
+    }
+
+
+def validate_model_onboarding_bundle(  # noqa: PLR0913
+    model_entries: Sequence[Mapping[str, Any]],
+    *,
+    adapters: ModelAdapter | Mapping[str, ModelAdapter],
+    secret_resolver: SecretResolver | None = None,
+    secrets_catalog: Mapping[str, Any] | None = None,
+    environment: str = "local",
+    probe_secrets: bool = False,
+) -> dict[str, Any]:
+    """Validate onboarding readiness across multiple local and cloud model slots in one pass."""
+    models_by_id = _index_models_catalog(model_entries)
+    slots: list[dict[str, Any]] = []
+    ready_slots: list[str] = []
+    pending_slots: list[str] = []
+    for entry in model_entries:
+        report = _evaluate_single_slot_onboarding(
+            entry,
+            models_by_id=models_by_id,
+            adapters=adapters,
+            secret_resolver=secret_resolver,
+            secrets_catalog=secrets_catalog,
+            environment=environment,
+            probe_secrets=probe_secrets,
+        )
+        slots.append(report)
+        if report["ready"]:
+            ready_slots.append(report["model_id"])
+        else:
+            pending_slots.append(report["model_id"])
+    return {
+        "status": "ready" if (slots and not pending_slots) else "partial_or_blocked",
+        "ready_slots": ready_slots,
+        "pending_slots": pending_slots,
+        "slots": slots,
+    }

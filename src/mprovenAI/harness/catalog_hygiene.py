@@ -15,8 +15,10 @@ from mprovenAI.harness.code_checks import (
     check_model_slot_readiness,
     find_fallback_chain_issues,
     scan_text_for_secrets,
+    validate_secret_ref,
 )
 from mprovenAI.harness.gates import negative_framing_detector, stateful_drift_detector
+from mprovenAI.harness.runtime_policy import validate_roadmap_prioritization_policy
 from mprovenAI.harness.skills import validate_inline_skill_entry
 from mprovenAI.harness.validate import load_schema, validate_payload
 
@@ -420,36 +422,149 @@ def _check_entry_cross_catalog(  # noqa: PLR0913
     existing_entries: Sequence[Mapping[str, Any]],
     target_status: str,
     base_dir: Path,
+    extra_known_tools: set[str] | None = None,
 ) -> list[str]:
     """Run one registered cross-catalog onboarding check for a candidate entry."""
+    errors: list[str] = []
     if check_name == "model_activation_gate" and target_catalog == "models.json":
-        return _check_candidate_model_entry(
+        errors = _check_candidate_model_entry(
             entry_payload,
             existing_entries,
             target_status=target_status,
             base_dir=base_dir,
         )
-    if check_name == "harness_topology_parity":
-        return _check_candidate_topology_parity(
-            target_catalog,
+    elif check_name == "harness_topology_parity":
+        errors = _check_candidate_topology_parity(target_catalog, entry_payload, base_dir=base_dir)
+    elif check_name == "skill_contracts_check" and target_catalog == "skills.json":
+        errors = _check_candidate_skill_entry(
             entry_payload,
             base_dir=base_dir,
+            extra_known_tools=extra_known_tools,
         )
-    if check_name == "skill_contracts_check" and target_catalog == "skills.json":
-        return validate_inline_skill_entry(entry_payload, base_dir=base_dir)
-    if check_name == "tool_gate_cross_ref" and target_catalog == "gates.json":
-        return _check_candidate_gate_tool_ref(entry_payload, base_dir=base_dir)
-    if check_name == "roadmap_archiving_hygiene" and target_catalog in {
+    elif check_name == "tool_gate_cross_ref" and target_catalog == "gates.json":
+        errors = _check_candidate_gate_tool_ref(entry_payload, base_dir=base_dir)
+    elif check_name == "tool_onboarding_check" and target_catalog == "tools.json":
+        errors = _check_candidate_tool_entry(
+            entry_payload,
+            target_status=target_status,
+            base_dir=base_dir,
+        )
+    elif check_name == "secret_adapter_onboarding_check" and target_catalog == "secrets.json":
+        errors = _check_candidate_secret_adapter_entry(entry_payload)
+    elif check_name == "roadmap_archiving_hygiene" and target_catalog in {
         "roadmap.json",
         "roadmap_completed.json",
     }:
-        return _check_candidate_roadmap_entry(
+        errors = _check_candidate_roadmap_entry(
             target_catalog,
             entry_payload,
             target_status=target_status,
             base_dir=base_dir,
         )
-    return []
+    return errors
+
+
+def _load_secret_adapters_map(base_dir: Path) -> tuple[dict[str, Mapping[str, Any]], list[str]]:
+    """Load cataloged secret adapters keyed by ``id`` from ``catalogs/secrets.json``."""
+    secrets_data, sec_err = _read_json_dict(base_dir / "catalogs" / "secrets.json")
+    if sec_err is not None or secrets_data is None:
+        return {}, [sec_err or "secrets catalog unavailable"]
+    adapters = {
+        str(item["id"]).strip(): item
+        for item in secrets_data.get("adapters", [])
+        if isinstance(item, Mapping) and isinstance(item.get("id"), str) and item["id"].strip()
+    }
+    return adapters, []
+
+
+def _check_candidate_skill_entry(
+    entry_payload: Mapping[str, Any],
+    *,
+    base_dir: Path,
+    extra_known_tools: set[str] | None = None,
+) -> list[str]:
+    """Validate an inline candidate skill and verify any declared ``required_tools`` exist."""
+    errors = validate_inline_skill_entry(entry_payload, base_dir=base_dir)
+    req_tools = entry_payload.get("required_tools")
+    if not isinstance(req_tools, list) or not req_tools:
+        return errors
+    tools_data, err = _read_json_dict(base_dir / "catalogs" / "tools.json")
+    if err is not None or tools_data is None:
+        return [*errors, err or "tools catalog unavailable"]
+    known_tools = {
+        str(item.get("tool_id", "")).strip()
+        for item in tools_data.get("tools", [])
+        if isinstance(item, Mapping)
+    }
+    if extra_known_tools:
+        known_tools |= extra_known_tools
+    for tool_id in req_tools:
+        cleaned = str(tool_id).strip()
+        if cleaned and cleaned not in known_tools:
+            errors.append(f"candidate skill references unknown required_tool {cleaned!r}")
+    return errors
+
+
+def _check_candidate_tool_entry(
+    entry_payload: Mapping[str, Any],
+    *,
+    target_status: str,
+    base_dir: Path,
+) -> list[str]:
+    """Validate MCP binding, schema objects, and optional ``secret://`` ref on a candidate tool."""
+    tool_id = str(entry_payload.get("tool_id", "")).strip() or "<missing_tool_id>"
+    errors: list[str] = []
+    if entry_payload.get("adapter_type") == "mcp_server":
+        mcp_server = entry_payload.get("mcp_server")
+        if not isinstance(mcp_server, str) or not mcp_server.strip():
+            errors.append(
+                f"tool {tool_id!r}: mcp_server adapter_type requires non-blank mcp_server"
+            )
+    for schema_key in ("input_schema", "output_schema"):
+        schema_obj = entry_payload.get(schema_key)
+        if not isinstance(schema_obj, Mapping) or "type" not in schema_obj:
+            errors.append(f"tool {tool_id!r}: {schema_key} requires a JSON Schema 'type' field")
+
+    secret_ref = entry_payload.get("secret_ref")
+    if secret_ref is None:
+        return errors
+    adapter_id, ref_err = validate_secret_ref(secret_ref)
+    if ref_err is not None or adapter_id is None:
+        return [*errors, f"tool {tool_id!r}: {ref_err}"]
+    adapters, sec_errs = _load_secret_adapters_map(base_dir)
+    if sec_errs:
+        return [*errors, *sec_errs]
+    adapter_entry = adapters.get(adapter_id)
+    if adapter_entry is None:
+        errors.append(
+            f"tool {tool_id!r}: secret_ref adapter {adapter_id!r} absent from secrets.json"
+        )
+    elif target_status == "active" and adapter_entry.get("status") != "active":
+        errors.append(
+            f"tool {tool_id!r}: active tool references non-active secret adapter {adapter_id!r}"
+        )
+    return errors
+
+
+def _check_candidate_secret_adapter_entry(entry_payload: Mapping[str, Any]) -> list[str]:
+    """Validate URI scheme, allowed environments, and guided setup template on a secret adapter."""
+    adapter_id = str(entry_payload.get("id", "")).strip() or "<missing_adapter_id>"
+    errors: list[str] = []
+    ref_scheme = str(entry_payload.get("ref_scheme", "secret://")).strip()
+    if ref_scheme != "secret://":
+        errors.append(f"secret_adapter {adapter_id!r}: ref_scheme must equal 'secret://'")
+    allowed_envs = entry_payload.get("allowed_environments")
+    if not isinstance(allowed_envs, list) or not allowed_envs:
+        errors.append(f"secret_adapter {adapter_id!r}: allowed_environments must be non-empty")
+    guidance = entry_payload.get("onboarding_guidance")
+    if isinstance(guidance, Mapping):
+        template = str(guidance.get("ref_template", "")).strip()
+        expected_prefix = f"secret://{adapter_id}/"
+        if not template.startswith(expected_prefix):
+            errors.append(
+                f"secret_adapter {adapter_id!r}: ref_template must start with {expected_prefix!r}"
+            )
+    return errors
 
 
 def _index_harness_privacy(harnesses_data: Mapping[str, Any]) -> dict[str, set[str]]:
@@ -605,6 +720,71 @@ def _check_candidate_required_and_unique(  # noqa: PLR0913
     return errors
 
 
+def _validate_secret_setup_adapter(
+    secret_setup: Mapping[str, Any],
+    adapter_id: str,
+    *,
+    base_dir: Path,
+    label: str,
+) -> list[str]:
+    """Verify ``secret_setup`` adapter alignment, catalog membership, and environment access."""
+    errors: list[str] = []
+    declared_adapter = secret_setup.get("adapter_id")
+    if isinstance(declared_adapter, str) and declared_adapter.strip() != adapter_id:
+        errors.append(
+            f"{label}: secret_setup.adapter_id {declared_adapter!r} differs from URI {adapter_id!r}"
+        )
+    adapters, sec_errs = _load_secret_adapters_map(base_dir)
+    if sec_errs:
+        return [*errors, *sec_errs]
+    adapter_entry = adapters.get(adapter_id)
+    if adapter_entry is None:
+        return [*errors, f"{label}: secret_setup adapter {adapter_id!r} absent from secrets.json"]
+
+    allowed_envs = adapter_entry.get("allowed_environments", [])
+    target_envs = secret_setup.get("target_environments", [])
+    if isinstance(allowed_envs, list) and isinstance(target_envs, list):
+        for env_name in target_envs:
+            if str(env_name).strip() not in allowed_envs:
+                errors.append(
+                    f"{label}: secret adapter {adapter_id!r} excludes environment {env_name!r}"
+                )
+    return errors
+
+
+def _validate_secret_setup_metadata(
+    record: Mapping[str, Any],
+    entry_payload: Mapping[str, Any],
+    *,
+    base_dir: Path,
+    label: str,
+) -> list[str]:
+    """Validate optional guided ``secret_setup`` metadata without touching raw credentials."""
+    secret_setup = record.get("secret_setup")
+    if not isinstance(secret_setup, Mapping):
+        return []
+    errors: list[str] = []
+    if secret_setup.get("external_store_confirmed") is not True:
+        errors.append(f"{label}: secret_setup requires external_store_confirmed=true")
+    if secret_setup.get("redaction_verified") is not True:
+        errors.append(f"{label}: secret_setup requires redaction_verified=true")
+
+    setup_ref = secret_setup.get("secret_ref")
+    payload_ref = entry_payload.get("secret_ref")
+    if isinstance(payload_ref, str) and payload_ref.strip() and setup_ref != payload_ref:
+        errors.append(f"{label}: secret_setup.secret_ref must match entry_payload.secret_ref")
+    if setup_ref is None:
+        return errors
+
+    adapter_id, ref_err = validate_secret_ref(setup_ref)
+    if ref_err is not None or adapter_id is None:
+        return [*errors, f"{label}: secret_setup {ref_err}"]
+    return [
+        *errors,
+        *_validate_secret_setup_adapter(secret_setup, adapter_id, base_dir=base_dir, label=label),
+    ]
+
+
 def _validate_candidate_against_target_catalog(  # noqa: PLR0913
     record: Mapping[str, Any],
     reg_entry: Mapping[str, Any],
@@ -612,6 +792,8 @@ def _validate_candidate_against_target_catalog(  # noqa: PLR0913
     target_data: Mapping[str, Any],
     base_dir: Path,
     label: str,
+    extra_existing_entries: Sequence[Mapping[str, Any]] = (),
+    extra_known_tools: set[str] | None = None,
 ) -> list[str]:
     """Validate candidate entry schema, unique ID, required fields, hygiene, and cross checks."""
     collection_key = reg_entry.get("collection_key")
@@ -625,6 +807,7 @@ def _validate_candidate_against_target_catalog(  # noqa: PLR0913
     reqs = reg_entry.get("entry_onboarding_requirements", {})
     existing_raw = target_data.get(collection_key, [])
     existing_entries = [item for item in existing_raw if isinstance(item, Mapping)]
+    combined_existing = [*existing_entries, *extra_existing_entries]
 
     errors = _check_candidate_required_and_unique(
         entry_payload,
@@ -636,10 +819,12 @@ def _validate_candidate_against_target_catalog(  # noqa: PLR0913
         label=label,
     )
     target_schema_path = base_dir / str(reg_entry["schema_path"])
+    candidate_doc = {**target_data, collection_key: [entry_payload]}
+    errors.extend(validate_payload(candidate_doc, load_schema(target_schema_path)))
+    errors.extend(_check_text_hygiene(label, record))
     errors.extend(
-        validate_payload({collection_key: [entry_payload]}, load_schema(target_schema_path))
+        _validate_secret_setup_metadata(record, entry_payload, base_dir=base_dir, label=label)
     )
-    errors.extend(_check_text_hygiene(label, entry_payload))
 
     target_catalog = str(record["target_catalog"]).strip()
     for check_name in reqs.get("cross_catalog_checks", []):
@@ -648,22 +833,25 @@ def _validate_candidate_against_target_catalog(  # noqa: PLR0913
                 str(check_name),
                 target_catalog=target_catalog,
                 entry_payload=entry_payload,
-                existing_entries=existing_entries,
+                existing_entries=combined_existing,
                 target_status=target_status,
                 base_dir=base_dir,
+                extra_known_tools=extra_known_tools,
             )
         )
     return errors
 
 
-def validate_catalog_entry_onboarding(
+def _validate_single_onboarding_entry(  # noqa: PLR0913
     record: Any,
     *,
-    base_dir: Path = Path("."),
-    meta_path: Path | None = None,
-    schema_path: Path | None = None,
+    base_dir: Path,
+    meta_path: Path | None,
+    schema_path: Path | None,
+    extra_entries_by_catalog: Mapping[str, Sequence[Mapping[str, Any]]] | None = None,
+    extra_known_tools: set[str] | None = None,
 ) -> dict[str, Any]:
-    """Deterministically validate an individual candidate catalog entry ahead of activation."""
+    """Validate one candidate onboarding record with optional batch context."""
     entry_schema_path = schema_path or (base_dir / CATALOG_ENTRY_ONBOARDING_SCHEMA_PATH)
     schema_errors = validate_payload(record, load_schema(entry_schema_path))
     if schema_errors or not isinstance(record, Mapping):
@@ -692,12 +880,19 @@ def validate_catalog_entry_onboarding(
         }
 
     label = f"entry_onboarding ({target_catalog}:{record['entry_id']})"
+    extra_existing = (
+        list(extra_entries_by_catalog.get(target_catalog, ()))
+        if isinstance(extra_entries_by_catalog, Mapping)
+        else []
+    )
     errors = _validate_candidate_against_target_catalog(
         record,
         reg_entry,
         target_data=target_data,
         base_dir=base_dir,
         label=label,
+        extra_existing_entries=extra_existing,
+        extra_known_tools=extra_known_tools,
     )
     if errors:
         return {"status": "blocked", "errors": errors, "checks_passed": []}
@@ -711,6 +906,114 @@ def validate_catalog_entry_onboarding(
             "positive_framing_and_secret_scan",
             "cross_catalog_checks_passed",
         ],
+    }
+
+
+def validate_catalog_entry_onboarding(
+    record: Any,
+    *,
+    base_dir: Path = Path("."),
+    meta_path: Path | None = None,
+    schema_path: Path | None = None,
+) -> dict[str, Any]:
+    """Deterministically validate an individual candidate catalog entry ahead of activation."""
+    return _validate_single_onboarding_entry(
+        record,
+        base_dir=base_dir,
+        meta_path=meta_path,
+        schema_path=schema_path,
+    )
+
+
+def _collect_batch_context(
+    records: Sequence[Any],
+) -> tuple[dict[str, list[Mapping[str, Any]]], set[str], list[str]]:
+    """Collect batch sibling entries and detect duplicate (target_catalog, entry_id) keys."""
+    by_catalog: dict[str, list[Mapping[str, Any]]] = {}
+    batch_tools: set[str] = set()
+    seen_pairs: set[tuple[str, str]] = set()
+    dup_errors: list[str] = []
+    for index, record in enumerate(records):
+        if not isinstance(record, Mapping):
+            continue
+        catalog = str(record.get("target_catalog", "")).strip()
+        entry_id = str(record.get("entry_id", "")).strip()
+        payload = record.get("entry_payload")
+        if catalog and entry_id:
+            pair = (catalog, entry_id)
+            if pair in seen_pairs:
+                dup_errors.append(f"batch[{index}]: duplicate ({catalog}, {entry_id}) in batch")
+            else:
+                seen_pairs.add(pair)
+        if catalog and isinstance(payload, Mapping):
+            by_catalog.setdefault(catalog, []).append(payload)
+            if catalog == "tools.json" and entry_id:
+                batch_tools.add(entry_id)
+    return by_catalog, batch_tools, dup_errors
+
+
+def _sibling_entries_for_record(
+    record: Any,
+    by_catalog: Mapping[str, Sequence[Mapping[str, Any]]],
+) -> dict[str, list[Mapping[str, Any]]]:
+    """Return batch sibling entries excluding the record's own payload."""
+    if not isinstance(record, Mapping):
+        return {}
+    own_payload = record.get("entry_payload")
+    return {
+        cat: [item for item in items if item is not own_payload]
+        for cat, items in by_catalog.items()
+    }
+
+
+def validate_catalog_entry_onboarding_batch(
+    records: Sequence[Any],
+    *,
+    base_dir: Path = Path("."),
+    meta_path: Path | None = None,
+    schema_path: Path | None = None,
+) -> dict[str, Any]:
+    """Validate a multi-entry batch of candidate models, tools, skills, and secret adapters."""
+    if not records:
+        return {
+            "status": "blocked",
+            "validated_count": 0,
+            "blocked_count": 0,
+            "results": [],
+            "errors": ["entry_onboarding_batch: records must be non-empty"],
+        }
+
+    by_catalog, batch_tools, batch_errors = _collect_batch_context(records)
+    results: list[dict[str, Any]] = []
+    validated_count = 0
+    blocked_count = 0
+    all_errors = list(batch_errors)
+
+    for index, record in enumerate(records):
+        is_map = isinstance(record, Mapping)
+        catalog = str(record.get("target_catalog", "")).strip() if is_map else ""
+        entry_id = str(record.get("entry_id", "")).strip() if is_map else ""
+        outcome = _validate_single_onboarding_entry(
+            record,
+            base_dir=base_dir,
+            meta_path=meta_path,
+            schema_path=schema_path,
+            extra_entries_by_catalog=_sibling_entries_for_record(record, by_catalog),
+            extra_known_tools=batch_tools,
+        )
+        results.append({"index": index, "target_catalog": catalog, "entry_id": entry_id, **outcome})
+        if outcome["status"] == "validated":
+            validated_count += 1
+        else:
+            blocked_count += 1
+            all_errors.extend(outcome["errors"])
+
+    return {
+        "status": "validated" if not all_errors else "blocked",
+        "validated_count": validated_count,
+        "blocked_count": blocked_count,
+        "results": results,
+        "errors": all_errors,
     }
 
 
@@ -1205,4 +1508,9 @@ def validate_roadmap_archiving(  # noqa: PLR0913
             completed_status=cfg["completed_status"],
         )
     )
+    active_raw, _ = _read_json_dict(cfg["active_path"])
+    if isinstance(active_raw, Mapping) and "prioritization_policy" in active_raw:
+        raw_policy = active_raw.get("prioritization_policy")
+        if isinstance(raw_policy, Mapping):
+            errors.extend(validate_roadmap_prioritization_policy(raw_policy, active_entries))
     return errors

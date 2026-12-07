@@ -1,27 +1,39 @@
 {
+  "prioritization_policy": {
+    "policy_version": "0.1.0",
+    "eligible_statuses": ["planned", "in_progress"],
+    "deferred_statuses": ["deferred"],
+    "enforce_dependency_readiness": true,
+    "dependency_blocked_penalty": 0.5,
+    "weights": {
+      "compounding_leverage": 0.35,
+      "unblocks_count": 0.2,
+      "risk_reduction": 0.2,
+      "readiness": 0.15,
+      "effort_inverse": 0.1
+    },
+    "tie_breaker": "slice_id_asc",
+    "schema_maturity": "provisional"
+  },
   "slices": [
     {
-      "slice_id": "5.8.1",
+      "slice_id": "5.8.2",
       "milestone": 5,
-      "title": "Roadmap Archiving, Slim Forward Focus, and Database Normalization Plan",
+      "title": "Dynamic Roadmap Prioritization and Model, Tool, Skill, and Secret Onboarding Contracts",
       "status": "in_progress",
-      "branch_name": "feat/milestone5-roadmap-archiving-and-slim-focus",
+      "branch_name": "feat/milestone5-dynamic-prioritization-and-onboarding",
       "pr_ref": null,
-      "objective": "Keep catalogs/roadmap.json lean and forward-looking by archiving completed Milestone 5 slices (including Slice 5.8 merged via PR #64) into catalogs/roadmap_completed.json under a strict Draft 2020-12 schema, enforcing active-vs-completed separation via deterministic gates, and recording the planned database normalization and storage engine evaluation roadmap slice.",
+      "objective": "Add declarative catalog-driven roadmap prioritization scoring and selection, defer database storage evaluation behind higher-leverage near-term capabilities, and expand onboarding contracts across models, tools, skills, and guided secret-reference workflows.",
       "deliverables": [
-        "Completed Roadmap catalog (catalogs/roadmap_completed.json) governed by strict Draft 2020-12 schema catalogs/schemas/roadmap_completed.json recording Milestone 5 Slices 5.1 through 5.8 (with Slice 5.8 #64 recorded as completed on main at 2ec69f3b642dc0d439673a75905d461327fc3724).",
-        "Lean forward-looking catalogs/roadmap.json and tightened catalogs/schemas/roadmap.json focused exclusively on in_progress, planned, and deferred slices.",
-        "Planned Slice 5.10 capturing database normalization principles and evaluating SQLite, PostgreSQL, and DuckDB for large skill/tool catalogs and telemetry/RL trajectories ahead of any storage refactor.",
-        "Declarative roadmap_archiving_gate in catalogs/gates.json, catalogs/schemas/gates.json, catalogs/meta.json, src/mprovenAI/harness/catalog_hygiene.py, src/mprovenAI/harness/code_checks.py, and src/mprovenAI/harness/run_gates.py verifying active-vs-completed separation, cross-store slice ID uniqueness, resolved dependencies, schema/onboarding/retention compliance, ADR revisit-trigger awareness across archived slices, and Slice 5.8 (#64) provenance.",
-        "Updated tests/test_roadmap_catalog.py, dedicated tests/test_roadmap_archiving.py, updated ADR/hygiene tests, and synchronized docs/architecture.md, GLOSSARY.md, README.md, and HANDOFF.md."
+        "Archived Slice 5.8.1 (#65, 3b13e252774e1e51122067a7abeca5f16a62c3c5) in catalogs/roadmap_completed.json with updated roadmap_archiving_gate provenance.",
+        "Declarative prioritization_policy and per-slice priority_signals in catalogs/roadmap.json and catalogs/schemas/roadmap.json with dynamic ranking and selection helpers in runtime_policy.py and catalog_hygiene.py.",
+        "Reprioritized forward roadmap placing model/tool/skill/secret onboarding and live multi-tier execution ahead of deferred Slice 5.10 database storage evaluation.",
+        "Expanded onboarding contracts across catalogs/schemas/catalog_entry_onboarding.json, models.json, tools.json, skills.json, secrets.json, and adapters/contracts.py plus adapters/transport.py supporting multi-slot onboarding and safe guided secret-reference validation."
       ],
-      "dependencies": [
-        "5.8"
-      ],
+      "dependencies": ["5.8.1"],
       "exit_criteria": [
-        "catalogs/roadmap.json holds zero completed slices and stays well within curation size bounds in catalogs/meta.json.",
-        "catalogs/roadmap_completed.json records Slices 5.1 through 5.8 (including Slice 5.8 #64) with strict Draft 2020-12 schema compliance and zero duplicate slice IDs across stores.",
-        "roadmap_archiving_gate, catalog_onboarding_and_retention_gate, adr_presence_check, module_boundary_check, and all active gates pass deterministically.",
+        "Dynamic roadmap ranking selects higher-leverage onboarding and live execution slices ahead of deferred Slice 5.10 purely from catalog signals.",
+        "Batch and single-entry onboarding validation verifies local and cloud model slots, reusable tools and skills, and guided secret:// setup while keeping raw secrets outside Git and catalogs.",
         "All local .venv pre-commit hooks, deterministic gates, and >= 80% coverage checks pass."
       ],
       "catalog_impacts": [
@@ -29,17 +41,141 @@
         "catalogs/schemas/roadmap.json",
         "catalogs/roadmap_completed.json",
         "catalogs/schemas/roadmap_completed.json",
-        "catalogs/meta.json",
+        "catalogs/schemas/catalog_entry_onboarding.json",
+        "catalogs/models.json",
+        "catalogs/schemas/models.json",
+        "catalogs/tools.json",
+        "catalogs/schemas/tools.json",
+        "catalogs/skills.json",
+        "catalogs/schemas/skills.json",
+        "catalogs/secrets.json",
+        "catalogs/schemas/secrets.json",
         "catalogs/gates.json",
-        "catalogs/schemas/gates.json"
+        "catalogs/meta.json"
       ],
       "adaptation_hooks": [
-        "Move each newly merged slice from catalogs/roadmap.json to catalogs/roadmap_completed.json in the next slice setup so the forward roadmap stays compact for fresh stateless sessions.",
-        "Partition catalogs/roadmap_completed.json by milestone once historical slice volume exceeds declared curation bounds in catalogs/meta.json."
+        "Tune prioritization_policy weights and slice priority_signals declaratively in catalogs/roadmap.json as empirical throughput and roadblock telemetry accumulate.",
+        "Extend guided secret setup hints and batch onboarding checks purely through catalog schemas and isolated adapters/ resolvers."
       ],
       "adr_required": false,
       "live_models_active": true,
-      "notes": "In progress on feat/milestone5-roadmap-archiving-and-slim-focus; executes the archive_completed_slices curation plan declared on catalogs/roadmap.json in Slice 5.8."
+      "target_model_slots": [
+        "local_gpu_default",
+        "local_vllm_high_throughput",
+        "local_openai_compatible_workstation",
+        "coordination_routed_default",
+        "cloud_fast_routine_routed"
+      ],
+      "priority_signals": {
+        "compounding_leverage": 0.96,
+        "unblocks_count": 0.95,
+        "risk_reduction": 0.9,
+        "readiness": 1.0,
+        "effort_inverse": 0.85,
+        "priority_tier": "immediate",
+        "rationale": "Establishes dynamic catalog prioritization and strengthens onboarding contracts across models, tools, skills, and secrets ahead of live execution."
+      },
+      "notes": "In progress on feat/milestone5-dynamic-prioritization-and-onboarding."
+    },
+    {
+      "slice_id": "5.8.3",
+      "milestone": 5,
+      "title": "Guided Secret Configuration, Multi-Model Onboarding, and Reusable Tool/Skill Workflows",
+      "status": "planned",
+      "branch_name": "feat/milestone5-slice-5-8-3-guided-onboarding-workflows",
+      "pr_ref": null,
+      "objective": "Deliver safe guided API-key and secret-reference configuration workflows (keeping credentials strictly outside Git and redacting everywhere) alongside repeatable onboarding flows for local GPU/endpoint models, cloud slots, reusable tools, and scoped skills.",
+      "deliverables": [
+        "Guided secret-reference setup and validation workflow backed by catalogs/secrets.json and isolated adapters/ SecretResolver implementations (OS keychain, Bitwarden, OpenBao, Infisical, and ephemeral process env) with zero raw credentials written to disk or Git.",
+        "Repeatable onboarding workflow admitting multiple local GPU/endpoint slots (Ollama, vLLM, OpenAI-compatible workstations) and cloud slots with capability labeling and fallback verification.",
+        "Reusable tool and skill onboarding workflow validating MCP/CLI schemas, required_tools bindings, secret:// references, and positive framing via catalog_entry_onboarding records."
+      ],
+      "dependencies": ["5.8.1"],
+      "exit_criteria": [
+        "Users can validate secret:// references and external secret-store readiness with redacted diagnostics and actionable setup steps while keeping raw keys strictly outside Git.",
+        "Batch onboarding admits multiple local and cloud model slots plus reusable skills and tools cleanly through validate_catalog_entry_onboarding_batch.",
+        "All local .venv pre-commit hooks, deterministic gates, and >= 80% coverage checks pass."
+      ],
+      "catalog_impacts": [
+        "catalogs/models.json",
+        "catalogs/tools.json",
+        "catalogs/skills.json",
+        "catalogs/secrets.json",
+        "catalogs/schemas/catalog_entry_onboarding.json"
+      ],
+      "adaptation_hooks": [
+        "Promote recurring onboarding friction and misconfiguration signatures into deterministic onboarding checks via gate_ratchet_review.",
+        "Calibrate initial eval_priors on newly onboarded model slots from smoke-test receipts."
+      ],
+      "adr_required": false,
+      "live_models_active": true,
+      "target_model_slots": [
+        "local_gpu_default",
+        "local_vllm_high_throughput",
+        "local_openai_compatible_workstation",
+        "coordination_routed_default",
+        "cloud_fast_routine_routed"
+      ],
+      "priority_signals": {
+        "compounding_leverage": 0.95,
+        "unblocks_count": 0.95,
+        "risk_reduction": 0.92,
+        "readiness": 0.95,
+        "effort_inverse": 0.8,
+        "priority_tier": "immediate",
+        "rationale": "Highest-leverage next slice enabling safe credential setup and rapid onboarding of local and cloud models, tools, and skills."
+      },
+      "notes": "Highest-ranked planned slice prioritizing model onboarding, tool and skill onboarding, and safe guided secret configuration."
+    },
+    {
+      "slice_id": "5.8.4",
+      "milestone": 5,
+      "title": "Live Local/Cloud Execution Testing and Multi-Tier Task Delegation",
+      "status": "planned",
+      "branch_name": "feat/milestone5-slice-5-8-4-live-execution-and-delegation",
+      "pr_ref": null,
+      "objective": "Exercise live local GPU/endpoint and cloud model slots end-to-end through GenericCatalogModelAdapter and catalog-driven multi-tier delegation, routing large complex reasoning tasks to high-capability slots while delegating routine microsteps to fast local slots.",
+      "deliverables": [
+        "Live smoke-test harness exercising local GPU/endpoint slots and cloud routed slots behind adapters/ with schema-validated step decisions, fallback-chain failover, and redacted RL trajectory logging.",
+        "Catalog-driven multi-tier delegation rules in catalogs/routers.json and catalogs/models.json separating complex high-stakes reasoning tasks from smaller routine local microsteps.",
+        "Comparative latency, token, cost, quota-cooldown, and gate-pass telemetry calibration feeding eval_priors and shadow_eval counterfactual logs."
+      ],
+      "dependencies": ["5.8.3"],
+      "exit_criteria": [
+        "Live local and cloud execution tests verify deterministic pre/post-call gates, secret redaction, and crash-safe disk Ledger commits.",
+        "Multi-tier delegation routes complex high-stakes tasks and routine microsteps to matching cataloged delegation_tier slots with zero hardcoded model IDs in Python.",
+        "All local .venv pre-commit hooks, deterministic gates, and >= 80% coverage checks pass."
+      ],
+      "catalog_impacts": [
+        "catalogs/models.json",
+        "catalogs/routers.json",
+        "catalogs/resilience.json",
+        "catalogs/harnesses.json"
+      ],
+      "adaptation_hooks": [
+        "Feed live execution trajectory samples into catalogs/adrs.json revisit triggers and contextual_bandit_router offline evaluation.",
+        "Tune multi-tier delegation thresholds and fallback chains declaratively in catalogs/routers.json from empirical pass-rate data."
+      ],
+      "adr_required": false,
+      "live_models_active": true,
+      "target_model_slots": [
+        "local_cpu_fast",
+        "local_gpu_default",
+        "local_vllm_high_throughput",
+        "coordination_routed_default",
+        "cloud_reasoning_high_stakes",
+        "cloud_fast_routine_routed"
+      ],
+      "priority_signals": {
+        "compounding_leverage": 0.92,
+        "unblocks_count": 0.85,
+        "risk_reduction": 0.88,
+        "readiness": 0.85,
+        "effort_inverse": 0.75,
+        "priority_tier": "near_term",
+        "rationale": "Validates real local and cloud inference with cost-aware multi-tier delegation across complex and routine tasks."
+      },
+      "notes": "Follows Slice 5.8.3 to validate live local/cloud execution and multi-tier delegation."
     },
     {
       "slice_id": "5.9",
@@ -52,16 +188,12 @@
       "deliverables": [
         "Deterministic claim-vs.-execution verification gate cross-checking claimed file paths, code symbols, artifact additions, and test/gate outcomes in step decisions and handoffs against real workspace and execution receipts.",
         "Activation of the hallucination failure rule in catalogs/failures.json wired into post_call_gates, automated roadblock capture, RL penalty weighting, and adversarial_disagreement_escalation routing.",
-        "Provisional execution-evidence receipt fields in step_decision, roadblock_record, and rl_trajectory_record schemas linking verified checks to deterministic hashes and exit codes.",
-        "Adversarial review and crawling-audit escalation workflows surfacing unresolved claim-vs.-execution discrepancies for Council arbitration or gate-ratchet promotion."
+        "Provisional execution-evidence receipt fields in step_decision, roadblock_record, and rl_trajectory_record schemas linking verified checks to deterministic hashes and exit codes."
       ],
-      "dependencies": [
-        "5.7"
-      ],
+      "dependencies": ["5.7"],
       "exit_criteria": [
         "Deterministic claim-vs.-execution checks block fabricated file paths, nonexistent symbols, and unverified test claims at zero token cost ahead of commit.",
         "Active hallucination failure rule emits redacted, schema-valid roadblock_record and rl_trajectory_record events while preserving the disk Ledger intact.",
-        "Gate-ratchet review tests verify observed hallucination patterns promote cleanly into zero-token catalog gates.",
         "All local .venv pre-commit hooks, deterministic gates, and >= 80% coverage checks pass."
       ],
       "catalog_impacts": [
@@ -78,31 +210,35 @@
       ],
       "adr_required": false,
       "live_models_active": true,
-      "notes": "Planned follow-up slice hardening factual grounding by comparing agent claims directly against deterministic execution evidence and workspace state."
+      "priority_signals": {
+        "compounding_leverage": 0.78,
+        "unblocks_count": 0.6,
+        "risk_reduction": 0.9,
+        "readiness": 0.75,
+        "effort_inverse": 0.65,
+        "priority_tier": "near_term",
+        "rationale": "Hardens factual grounding by cross-checking model claims against real workspace artifacts and command receipts after onboarding and live execution."
+      },
+      "notes": "Planned follow-up slice hardening factual grounding after onboarding and live multi-tier execution testing."
     },
     {
       "slice_id": "5.10",
       "milestone": 5,
       "title": "Normalized Catalog Storage Principles and SQLite, PostgreSQL, and DuckDB Evaluation",
-      "status": "planned",
+      "status": "deferred",
       "branch_name": "feat/milestone5-slice-5-10-db-normalization-evaluation",
       "pr_ref": null,
-      "objective": "Capture database normalization principles and systematically evaluate SQLite, PostgreSQL, and DuckDB as optional adapter-backed stores for large skill/tool/model catalogs and high-volume telemetry/RL trajectories as catalog scale grows, preserving declarative git-auditable JSON catalogs ahead of any storage refactor.",
+      "objective": "Capture database normalization principles and systematically evaluate SQLite, PostgreSQL, and DuckDB as optional adapter-backed stores for large skill/tool/model catalogs and high-volume telemetry/RL trajectories once live catalog and trajectory scale warrants optional database indexing, preserving git-auditable JSON catalogs.",
       "deliverables": [
         "Database normalization specification (1NF-3NF entity separation for skills, tools, models, capability-tag join tables, foreign-key cross-catalog references, and append-only RL trajectory and roadblock fact tables) maintaining deterministic round-trip fidelity with Draft 2020-12 JSON catalogs.",
-        "Comparative evaluation report benchmarking SQLite (zero-server embedded local catalog index and Dev harness query acceleration), PostgreSQL (transactional multi-user Prod harness catalog, Ledger checkpoint, and tenant-isolated RBAC store), and DuckDB (columnar analytical store for offline RL trajectory aggregation, shadow-evaluation propensity scoring, and contextual-bandit training over Parquet/JSONL exports).",
-        "Empirical scale triggers (catalog entry counts, query latency ceilings, trajectory row volumes, and concurrent writer counts) specifying when optional database indexing activates strictly under adapters/ with zero core Python storage coupling.",
-        "Candidate catalog-backed ADR assessment and planned catalogs/memory.json and catalogs/telemetry.json backend descriptors enabling selectable storage trade-offs without hardcoding a single engine."
+        "Comparative evaluation report benchmarking SQLite (embedded local catalog index), PostgreSQL (transactional multi-user Prod harness catalog and Ledger checkpoint store), and DuckDB (columnar analytical store for offline RL trajectory aggregation and shadow-evaluation propensity scoring).",
+        "Empirical scale triggers specifying when optional database indexing activates strictly under adapters/ with zero core Python storage coupling, plus candidate catalog-backed ADR assessment."
       ],
-      "dependencies": [
-        "5.8",
-        "5.8.1"
-      ],
+      "dependencies": ["5.8", "5.8.1"],
       "exit_criteria": [
-        "Normalization blueprint cleanly models skills, tools, models, capability tags, cross-catalog integrity constraints, and append-only trajectory/roadblock analytics while keeping JSON catalogs git-auditable.",
+        "Normalization blueprint models skills, tools, models, capability tags, cross-catalog integrity constraints, and append-only trajectory/roadblock analytics while keeping JSON catalogs git-auditable.",
         "Comparative SQLite, PostgreSQL, and DuckDB matrix documents cold-start footprint, concurrent write isolation, schema migration discipline, JSON determinism, and analytical RL throughput.",
-        "Adapter boundary contract keeps all database drivers isolated strictly under adapters/ while src/mprovenAI/projection/ retains zero I/O or database imports.",
-        "All local .venv pre-commit hooks, deterministic gates, and >= 80% coverage checks pass."
+        "Adapter boundary contract keeps all database drivers isolated strictly under adapters/ while src/mprovenAI/projection/ retains zero I/O or database imports."
       ],
       "catalog_impacts": [
         "catalogs/roadmap.json",
@@ -117,7 +253,17 @@
       ],
       "adr_required": true,
       "live_models_active": false,
-      "notes": "Planned design and evaluation slice capturing database normalization principles and comparing SQLite, PostgreSQL, and DuckDB for large skill/tool catalogs and telemetry/RL trajectories ahead of any storage refactor."
+      "priority_signals": {
+        "compounding_leverage": 0.45,
+        "unblocks_count": 0.3,
+        "risk_reduction": 0.35,
+        "readiness": 0.5,
+        "effort_inverse": 0.4,
+        "priority_tier": "deferred",
+        "rationale": "Deferred behind model/tool/skill/secret onboarding and live multi-tier execution until catalog entry counts or RL trajectory volume cross empirical scale thresholds.",
+        "deferral_trigger": "Revisit when catalog entries exceed 100 items or verified RL trajectory records exceed 5000 rows across live execution runs."
+      },
+      "notes": "Deferred storage design and evaluation slice comparing SQLite, PostgreSQL, and DuckDB for large skill/tool catalogs and RL trajectories once near-term onboarding and live execution slices complete."
     }
   ]
 }

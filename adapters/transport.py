@@ -11,7 +11,7 @@ from __future__ import annotations
 import json
 import re
 import time
-from collections.abc import Callable, Collection, Mapping
+from collections.abc import Callable, Collection, Mapping, Sequence
 from dataclasses import dataclass
 from typing import Any
 from urllib import error as urllib_error
@@ -25,6 +25,7 @@ from adapters.contracts import (
     ModelInvocationResponse,
     SecretResolver,
     parse_secret_ref,
+    validate_secret_ref_setup,
 )
 
 ALLOWED_HTTP_SCHEMES: frozenset[str] = frozenset({"http", "https"})
@@ -55,6 +56,8 @@ _SECRET_LIKE_RE = re.compile(
     r"|sk-ant-(?:api\d{2}|admin\d{2})-[A-Za-z0-9_-]{12,}"
     r"|sk-[A-Za-z0-9]{20,}"
     r"|xai-[A-Za-z0-9_-]{16,}"
+    r"|AIza[0-9A-Za-z_-]{35}"
+    r"|hf_[A-Za-z0-9]{20,}"
     r"|gh[pousr]_[A-Za-z0-9]{20,}"
     r"|AKIA[0-9A-Z]{16})"
 )
@@ -364,6 +367,82 @@ class GenericCatalogModelAdapter:
             default_system_instruction=default_system_instruction,
             http_transport=http_transport,
         )
+
+    @classmethod
+    def for_catalog_models(
+        cls,
+        models_catalog: Sequence[Mapping[str, Any]] | Mapping[str, Any],
+        *,
+        http_transport: HttpTransportCallable | None = None,
+        default_system_instruction: str = DEFAULT_SYSTEM_INSTRUCTION,
+    ) -> GenericCatalogModelAdapter:
+        """Build a catalog-driven adapter supporting all HTTP adapter types declared in models."""
+        raw_models = (
+            models_catalog.get("models", [])
+            if isinstance(models_catalog, Mapping)
+            else list(models_catalog)
+        )
+        discovered = {
+            str(entry.get("adapter_type", "")).strip()
+            for entry in raw_models
+            if isinstance(entry, Mapping)
+            and str(entry.get("adapter_type", "")).strip() in OPENAI_COMPATIBLE_ADAPTER_TYPES
+        }
+        supported = discovered or set(OPENAI_COMPATIBLE_ADAPTER_TYPES)
+        return cls(
+            adapter_type="openai_compatible",
+            supported_adapter_types=supported,
+            default_system_instruction=default_system_instruction,
+            http_transport=http_transport,
+        )
+
+    def check_slot_onboarding_readiness(  # noqa: PLR0913
+        self,
+        model_entry: Mapping[str, Any],
+        *,
+        secret_resolver: SecretResolver | None = None,
+        secrets_catalog: Mapping[str, Any] | None = None,
+        environment: str = "local",
+        probe_secret: bool = False,
+    ) -> dict[str, Any]:
+        """Return structured redacted onboarding diagnostics and setup guidance for one slot."""
+        model_id = str(model_entry.get("model_id", "")).strip() or "<missing_model_id>"
+        transport_issues = self.check_readiness(
+            model_entry,
+            secret_resolver=secret_resolver,
+            environment=environment,
+        )
+        raw_secret_ref = model_entry.get("secret_ref")
+        secret_ref = str(raw_secret_ref).strip() if isinstance(raw_secret_ref, str) else None
+        secret_result = validate_secret_ref_setup(
+            secret_ref,
+            secrets_catalog=secrets_catalog,
+            secret_resolver=secret_resolver,
+            environment=environment,
+            probe_resolve=probe_secret,
+        )
+        combined_issues = list(transport_issues)
+        for err in secret_result.errors:
+            if err not in combined_issues:
+                combined_issues.append(err)
+        guidance = (
+            f"Model slot {model_id!r} passed transport and secret onboarding checks."
+            if not combined_issues
+            else (
+                f"Complete onboarding prerequisites for model slot {model_id!r}: "
+                f"{'; '.join(combined_issues)}."
+            )
+        )
+        return {
+            "model_id": model_id,
+            "ready": not combined_issues,
+            "transport_issues": transport_issues,
+            "secret_ready": secret_result.ready,
+            "secret_resolved": secret_result.resolved,
+            "setup_steps": list(secret_result.setup_steps),
+            "issues": combined_issues,
+            "guidance": guidance,
+        }
 
     @property
     def adapter_type(self) -> str:

@@ -42,20 +42,24 @@ class TestMilestone5RoadmapCatalog(unittest.TestCase):
 
         self.assertFalse(check_catalog_integrity())
 
-    def test_forward_roadmap_stays_lean_and_includes_db_normalization_slice(self) -> None:
-        """Forward roadmap holds active and planned slices including Slice 5.10 DB evaluation."""
+    def test_forward_roadmap_stays_lean_and_defers_db_normalization_slice(self) -> None:
+        """Forward roadmap ranks onboarding and live execution ahead of deferred Slice 5.10."""
         roadmap = json.loads(ROADMAP_CATALOG_PATH.read_text(encoding="utf-8"))
+        self.assertIn("prioritization_policy", roadmap)
         slices = roadmap["slices"]
         slice_ids = [entry["slice_id"] for entry in slices]
-        self.assertEqual(slice_ids, ["5.8.1", "5.9", "5.10"])
+        self.assertEqual(slice_ids, ["5.8.2", "5.8.3", "5.8.4", "5.9", "5.10"])
 
         by_id = {entry["slice_id"]: entry for entry in slices}
-        self.assertEqual(by_id["5.8.1"]["status"], "in_progress")
+        self.assertEqual(by_id["5.8.2"]["status"], "in_progress")
+        self.assertEqual(by_id["5.8.3"]["status"], "planned")
+        self.assertEqual(by_id["5.8.4"]["status"], "planned")
         self.assertEqual(by_id["5.9"]["status"], "planned")
-        self.assertEqual(by_id["5.10"]["status"], "planned")
+        self.assertEqual(by_id["5.10"]["status"], "deferred")
 
         for entry in slices:
             self.assertNotEqual(entry["status"], "completed")
+            self.assertIn("priority_signals", entry)
             self.assertTrue(entry["deliverables"], entry["slice_id"])
             self.assertTrue(entry["exit_criteria"], entry["slice_id"])
             self.assertTrue(entry["catalog_impacts"], entry["slice_id"])
@@ -66,13 +70,17 @@ class TestMilestone5RoadmapCatalog(unittest.TestCase):
         for token in ("normalization", "SQLite", "PostgreSQL", "DuckDB", "RL"):
             self.assertIn(token, db_slice_text)
         self.assertIs(by_id["5.10"]["adr_required"], True)
+        self.assertEqual(by_id["5.10"]["priority_signals"]["priority_tier"], "deferred")
 
-    def test_completed_roadmap_archive_records_slices_5_1_through_5_8_and_gates(self) -> None:
-        """Completed archive records Slices 5.1-5.8 with PR provenance and valid model slots."""
+    def test_completed_roadmap_archive_records_slices_5_1_through_5_8_1_and_gates(self) -> None:
+        """Completed archive records Slices 5.1-5.8.1 with PR provenance and valid model slots."""
         completed = json.loads(ROADMAP_COMPLETED_CATALOG_PATH.read_text(encoding="utf-8"))
         entries = completed["completed_slices"]
         slice_ids = [entry["slice_id"] for entry in entries]
-        self.assertEqual(slice_ids, ["5.1", "5.2", "5.3", "5.4", "5.5", "5.6", "5.7", "5.8"])
+        self.assertEqual(
+            slice_ids,
+            ["5.1", "5.2", "5.3", "5.4", "5.5", "5.6", "5.7", "5.8", "5.8.1"],
+        )
 
         by_id = {entry["slice_id"]: entry for entry in entries}
         expected_prs = {
@@ -84,6 +92,7 @@ class TestMilestone5RoadmapCatalog(unittest.TestCase):
             "5.6": "#62",
             "5.7": "#63",
             "5.8": "#64",
+            "5.8.1": "#65",
         }
         for sid, pr_ref in expected_prs.items():
             self.assertEqual(by_id[sid]["status"], "completed")
@@ -96,6 +105,10 @@ class TestMilestone5RoadmapCatalog(unittest.TestCase):
         self.assertEqual(
             by_id["5.8"]["merged_commit"],
             "2ec69f3b642dc0d439673a75905d461327fc3724",
+        )
+        self.assertEqual(
+            by_id["5.8.1"]["merged_commit"],
+            "3b13e252774e1e51122067a7abeca5f16a62c3c5",
         )
         for pre_live_id in ("5.1", "5.2", "5.3", "5.4", "5.5"):
             self.assertIs(by_id[pre_live_id]["live_models_active"], False)

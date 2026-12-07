@@ -264,6 +264,31 @@
             "minLength": 1,
             "description": "Provisional logical secret:// reference resolved via catalogs/secrets.json, or null for local inference."
           },
+          "delegation_tier": {
+            "type": "string",
+            "enum": [
+              "routine_local",
+              "standard_balanced",
+              "complex_reasoning",
+              "extended_synthesis"
+            ],
+            "description": "Declarative multi-tier delegation role separating complex high-stakes reasoning slots from smaller routine local slots."
+          },
+          "onboarding_profile": {
+            "type": "object",
+            "description": "Declarative onboarding metadata guiding safe local endpoint or cloud credential setup with zero embedded secrets.",
+            "additionalProperties": false,
+            "required": ["deployment_mode", "requires_api_key"],
+            "properties": {
+              "deployment_mode": {
+                "type": "string",
+                "enum": ["local_endpoint", "cloud_routed", "cloud_direct"]
+              },
+              "requires_api_key": { "type": "boolean" },
+              "endpoint_template": { "type": ["string", "null"], "minLength": 1 },
+              "local_runtime_hint": { "type": ["string", "null"], "minLength": 1 }
+            }
+          },
           "schema_maturity": {
             "type": "string",
             "enum": ["stable", "provisional"],

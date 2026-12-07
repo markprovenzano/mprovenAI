@@ -9,7 +9,7 @@ capture/deduplication, and schema-valid RL trajectory construction.
 import json
 import re
 import time
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Callable, Collection, Mapping, Sequence
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from hashlib import sha256
@@ -41,8 +41,36 @@ RESILIENCE_CATALOG_PATH = Path("catalogs/resilience.json")
 INPUT_FORMATS_CATALOG_PATH = Path("catalogs/input_formats.json")
 LOOP_TOPOLOGIES_CATALOG_PATH = Path("catalogs/loop_topologies.json")
 TELEMETRY_CATALOG_PATH = Path("catalogs/telemetry.json")
+ROADMAP_CATALOG_PATH = Path("catalogs/roadmap.json")
+ROADMAP_COMPLETED_CATALOG_PATH = Path("catalogs/roadmap_completed.json")
 ROADBLOCK_SCHEMA_PATH = Path("catalogs/schemas/roadblock_record.json")
 RL_TRAJECTORY_SCHEMA_PATH = Path("catalogs/schemas/rl_trajectory_record.json")
+
+PRIORITY_SIGNAL_KEYS: tuple[str, ...] = (
+    "compounding_leverage",
+    "unblocks_count",
+    "risk_reduction",
+    "readiness",
+    "effort_inverse",
+)
+VALID_PRIORITY_TIE_BREAKERS: frozenset[str] = frozenset({"slice_id_asc", "catalog_order"})
+WEIGHT_SUM_TOLERANCE = 1e-6
+MAX_DEPENDENCY_BLOCKED_PENALTY = 2.0
+DEFAULT_ROADMAP_PRIORITIZATION_POLICY: dict[str, Any] = {
+    "policy_version": "0.1.0",
+    "eligible_statuses": ["planned", "in_progress"],
+    "deferred_statuses": ["deferred"],
+    "enforce_dependency_readiness": True,
+    "dependency_blocked_penalty": 0.5,
+    "weights": {
+        "compounding_leverage": 0.35,
+        "unblocks_count": 0.2,
+        "risk_reduction": 0.2,
+        "readiness": 0.15,
+        "effort_inverse": 0.1,
+    },
+    "tie_breaker": "slice_id_asc",
+}
 
 MAX_LEDGER_ROADBLOCKS = 25
 MAX_ROADBLOCK_SUMMARY_CHARS = 240
@@ -1820,3 +1848,329 @@ def build_trajectory_record(  # noqa: PLR0913
         usage_updates_applied=usage_updates_applied,
     )
     return dict(redact_payload_values(event, redact_pii=redact_pii))
+
+
+def _is_unit_number(value: Any) -> bool:
+    """Return True when ``value`` is a non-boolean float or int in [0.0, 1.0]."""
+    return (
+        isinstance(value, int | float)
+        and not isinstance(value, bool)
+        and 0.0 <= float(value) <= 1.0
+    )
+
+
+def _merge_prioritization_policy(policy: Mapping[str, Any] | None) -> dict[str, Any]:
+    """Merge an optional catalog prioritization policy onto schema-valid defaults."""
+    merged = dict(DEFAULT_ROADMAP_PRIORITIZATION_POLICY)
+    merged["weights"] = dict(DEFAULT_ROADMAP_PRIORITIZATION_POLICY["weights"])
+    if not isinstance(policy, Mapping):
+        return merged
+    for key, value in policy.items():
+        if key == "weights" and isinstance(value, Mapping):
+            merged["weights"] = dict(value)
+        else:
+            merged[key] = value
+    return merged
+
+
+def _validate_policy_weights(weights: Any) -> list[str]:
+    """Verify prioritization_policy weights cover all signal keys and sum to 1.0."""
+    if not isinstance(weights, Mapping):
+        return ["prioritization_policy: missing or invalid 'weights' object"]
+    errors: list[str] = []
+    total = 0.0
+    for key in PRIORITY_SIGNAL_KEYS:
+        raw = weights.get(key)
+        if isinstance(raw, int | float) and not isinstance(raw, bool) and 0.0 <= float(raw) <= 1.0:
+            total += float(raw)
+        else:
+            errors.append(f"prioritization_policy.weights.{key}: expected number in [0.0, 1.0]")
+    if not errors and abs(total - 1.0) > WEIGHT_SUM_TOLERANCE:
+        errors.append(f"prioritization_policy.weights: weights must sum to 1.0 (got {total:.4f})")
+    return errors
+
+
+def _validate_slice_priority_signals(entry: Mapping[str, Any]) -> list[str]:
+    """Validate optional priority_signals fields and deferred-tier alignment on one slice."""
+    slice_id = str(entry.get("slice_id", "")).strip() or "<missing_slice_id>"
+    signals = entry.get("priority_signals")
+    if signals is None:
+        return []
+    if not isinstance(signals, Mapping):
+        return [f"roadmap ({slice_id}): priority_signals must be an object"]
+    errors: list[str] = []
+    for key in PRIORITY_SIGNAL_KEYS:
+        if not _is_unit_number(signals.get(key)):
+            errors.append(f"roadmap ({slice_id}): priority_signals.{key} expected number in [0, 1]")
+    status = str(entry.get("status", "")).strip()
+    tier = str(signals.get("priority_tier", "")).strip()
+    if status == "deferred" and tier != "deferred":
+        errors.append(f"roadmap ({slice_id}): deferred slice requires priority_tier='deferred'")
+    if status != "deferred" and tier == "deferred":
+        errors.append(
+            f"roadmap ({slice_id}): non-deferred slice cannot use priority_tier='deferred'"
+        )
+    return errors
+
+
+def validate_roadmap_prioritization_policy(
+    policy: Mapping[str, Any],
+    slices: Sequence[Mapping[str, Any]] = (),
+) -> list[str]:
+    """Validate roadmap prioritization_policy weights, tie-breaker, and slice signals."""
+    errors = _validate_policy_weights(policy.get("weights"))
+    tie_breaker = str(policy.get("tie_breaker", "")).strip()
+    if tie_breaker not in VALID_PRIORITY_TIE_BREAKERS:
+        errors.append(
+            f"prioritization_policy.tie_breaker {tie_breaker!r} outside "
+            f"{sorted(VALID_PRIORITY_TIE_BREAKERS)}"
+        )
+    penalty = policy.get("dependency_blocked_penalty", 0.5)
+    if (
+        not isinstance(penalty, int | float)
+        or isinstance(penalty, bool)
+        or not (0.0 <= float(penalty) <= MAX_DEPENDENCY_BLOCKED_PENALTY)
+    ):
+        errors.append("prioritization_policy.dependency_blocked_penalty must be in [0.0, 2.0]")
+    for entry in slices:
+        if isinstance(entry, Mapping):
+            errors.extend(_validate_slice_priority_signals(entry))
+    return errors
+
+
+def load_roadmap_prioritization_policy(
+    path: Path = ROADMAP_CATALOG_PATH,
+) -> tuple[dict[str, Any], list[str]]:
+    """Defensively load and validate ``prioritization_policy`` from ``catalogs/roadmap.json``."""
+    data, load_error = _load_json_dict(path)
+    if load_error is not None or data is None:
+        return _merge_prioritization_policy(None), [load_error or f"unable to load {path}"]
+    raw_policy = data.get("prioritization_policy")
+    if raw_policy is None:
+        return _merge_prioritization_policy(None), []
+    if not isinstance(raw_policy, Mapping):
+        return _merge_prioritization_policy(None), [f"{path}: prioritization_policy must be object"]
+    raw_slices = data.get("slices", [])
+    slices = (
+        [item for item in raw_slices if isinstance(item, Mapping)]
+        if isinstance(raw_slices, list)
+        else []
+    )
+    policy = _merge_prioritization_policy(raw_policy)
+    return policy, validate_roadmap_prioritization_policy(policy, slices)
+
+
+def _slice_dependency_state(
+    slice_entry: Mapping[str, Any],
+    completed_ids: set[str],
+) -> tuple[bool, list[str]]:
+    """Return ``(all_satisfied, unsatisfied_ids)`` for a slice's declared dependencies."""
+    raw_deps = slice_entry.get("dependencies", [])
+    if not isinstance(raw_deps, list):
+        return True, []
+    unsatisfied = [
+        str(dep).strip()
+        for dep in raw_deps
+        if isinstance(dep, str) and dep.strip() and str(dep).strip() not in completed_ids
+    ]
+    return (not unsatisfied), unsatisfied
+
+
+def _compute_signal_breakdown(
+    signals: Mapping[str, Any],
+    weights: Mapping[str, Any],
+) -> tuple[float, dict[str, float]]:
+    """Compute weighted raw priority score and per-signal contribution breakdown."""
+    breakdown: dict[str, float] = {}
+    raw_score = 0.0
+    for key in PRIORITY_SIGNAL_KEYS:
+        val = float(signals[key]) if _is_unit_number(signals.get(key)) else 0.5
+        weight = float(weights[key]) if _is_unit_number(weights.get(key)) else 0.0
+        breakdown[key] = round(val * weight, 6)
+        raw_score += val * weight
+    return raw_score, breakdown
+
+
+def score_roadmap_slice(
+    slice_entry: Mapping[str, Any],
+    prioritization_policy: Mapping[str, Any] | None = None,
+    *,
+    completed_slice_ids: Collection[str] = (),
+    catalog_index: int = 0,
+    respect_dependencies: bool | None = None,
+) -> dict[str, Any]:
+    """Compute deterministic composite priority score for one slice from catalog signals."""
+    policy = _merge_prioritization_policy(prioritization_policy)
+    raw_signals = slice_entry.get("priority_signals")
+    signals: Mapping[str, Any] = raw_signals if isinstance(raw_signals, Mapping) else {}
+    raw_score, breakdown = _compute_signal_breakdown(signals, policy["weights"])
+
+    completed_set = {str(item).strip() for item in completed_slice_ids if str(item).strip()}
+    deps_ok, unsatisfied = _slice_dependency_state(slice_entry, completed_set)
+    enforce_deps = (
+        bool(policy.get("enforce_dependency_readiness", True))
+        if respect_dependencies is None
+        else bool(respect_dependencies)
+    )
+    penalty = (
+        float(policy.get("dependency_blocked_penalty", 0.5))
+        if (enforce_deps and not deps_ok)
+        else 0.0
+    )
+    effective_score = max(0.0, raw_score - penalty)
+
+    status = str(slice_entry.get("status", "planned")).strip()
+    deferred_statuses = {
+        str(item).strip() for item in policy.get("deferred_statuses", ["deferred"])
+    }
+    raw_tier = str(signals.get("priority_tier", "")).strip()
+    is_deferred = status in deferred_statuses or raw_tier == "deferred"
+    return {
+        "slice_id": str(slice_entry.get("slice_id", "")).strip(),
+        "title": str(slice_entry.get("title", "")).strip(),
+        "status": status,
+        "priority_tier": raw_tier or ("deferred" if is_deferred else "near_term"),
+        "raw_score": round(raw_score, 6),
+        "effective_score": round(effective_score, 6),
+        "dependencies_satisfied": deps_ok,
+        "unsatisfied_dependencies": unsatisfied,
+        "deferred": is_deferred,
+        "catalog_index": catalog_index,
+        "signal_breakdown": breakdown,
+    }
+
+
+def _slice_sort_key(scored: Mapping[str, Any], tie_breaker: str) -> tuple[int, float, int | str]:
+    """Build deterministic sort key placing ready non-deferred higher-scoring slices first."""
+    deferred_bucket = 1 if scored["deferred"] else 0
+    tie_val: int | str = (
+        int(scored["catalog_index"]) if tie_breaker == "catalog_order" else str(scored["slice_id"])
+    )
+    return (deferred_bucket, -float(scored["effective_score"]), tie_val)
+
+
+def rank_roadmap_slices(  # noqa: PLR0913
+    slices: Sequence[Mapping[str, Any]],
+    prioritization_policy: Mapping[str, Any] | None = None,
+    *,
+    completed_slice_ids: Collection[str] = (),
+    include_in_progress: bool = False,
+    include_deferred: bool = False,
+    respect_dependencies: bool | None = None,
+) -> list[dict[str, Any]]:
+    """Rank forward roadmap slices dynamically from declarative catalog priority signals."""
+    policy = _merge_prioritization_policy(prioritization_policy)
+    allowed_statuses = {"planned"}
+    if include_in_progress:
+        allowed_statuses.add("in_progress")
+    if include_deferred:
+        allowed_statuses.update(
+            str(s).strip() for s in policy.get("deferred_statuses", ["deferred"])
+        )
+
+    scored: list[dict[str, Any]] = []
+    for index, entry in enumerate(slices):
+        if not isinstance(entry, Mapping):
+            continue
+        status = str(entry.get("status", "")).strip()
+        if status not in allowed_statuses:
+            continue
+        scored.append(
+            score_roadmap_slice(
+                entry,
+                policy,
+                completed_slice_ids=completed_slice_ids,
+                catalog_index=index,
+                respect_dependencies=respect_dependencies,
+            )
+        )
+
+    tie_breaker = str(policy.get("tie_breaker", "slice_id_asc")).strip()
+    scored.sort(key=lambda item: _slice_sort_key(item, tie_breaker))
+    for rank_idx, item in enumerate(scored, start=1):
+        item["rank"] = rank_idx
+    return scored
+
+
+def _load_roadmap_stores_for_selection(
+    active_path: Path,
+    comp_path: Path,
+) -> tuple[list[Any], set[str], dict[str, Any], list[str]]:
+    """Load forward slices, completed slice IDs, and validated prioritization policy."""
+    active_data, active_err = _load_json_dict(active_path)
+    comp_data, comp_err = _load_json_dict(comp_path)
+    errors = [err for err in (active_err, comp_err) if err is not None]
+    if errors or active_data is None or comp_data is None:
+        return [], set(), {}, errors
+
+    raw_slices = active_data.get("slices")
+    raw_completed = comp_data.get("completed_slices")
+    if not isinstance(raw_slices, list) or not isinstance(raw_completed, list):
+        return (
+            [],
+            set(),
+            {},
+            ["roadmap catalogs require valid 'slices' and 'completed_slices' arrays"],
+        )
+
+    policy = _merge_prioritization_policy(active_data.get("prioritization_policy"))
+    policy_errors = validate_roadmap_prioritization_policy(policy, raw_slices)
+    if policy_errors:
+        return [], set(), policy, policy_errors
+
+    completed_ids = {
+        str(item["slice_id"]).strip()
+        for item in raw_completed
+        if isinstance(item, Mapping) and isinstance(item.get("slice_id"), str)
+    }
+    return raw_slices, completed_ids, policy, []
+
+
+def select_next_roadmap_slice(
+    base_dir: Path = Path("."),
+    *,
+    roadmap_path: Path | None = None,
+    completed_roadmap_path: Path | None = None,
+    include_in_progress: bool = False,
+    include_deferred: bool = False,
+) -> dict[str, Any]:
+    """Select the highest-priority open roadmap slice dynamically from disk catalogs."""
+    active_path = roadmap_path or (base_dir / ROADMAP_CATALOG_PATH)
+    comp_path = completed_roadmap_path or (base_dir / ROADMAP_COMPLETED_CATALOG_PATH)
+    raw_slices, completed_ids, policy, errors = _load_roadmap_stores_for_selection(
+        active_path, comp_path
+    )
+    if errors:
+        return {
+            "status": "error",
+            "selected_slice": None,
+            "ranked_slices": [],
+            "deferred_slices": [],
+            "policy_version": policy.get("policy_version"),
+            "errors": errors,
+        }
+
+    ranked = rank_roadmap_slices(
+        raw_slices,
+        policy,
+        completed_slice_ids=completed_ids,
+        include_in_progress=include_in_progress,
+        include_deferred=include_deferred,
+    )
+    all_with_deferred = rank_roadmap_slices(
+        raw_slices,
+        policy,
+        completed_slice_ids=completed_ids,
+        include_in_progress=False,
+        include_deferred=True,
+    )
+    deferred_only = [item for item in all_with_deferred if item["deferred"]]
+    selected = ranked[0] if ranked else None
+    return {
+        "status": "selected" if selected is not None else "empty",
+        "selected_slice": selected,
+        "ranked_slices": ranked,
+        "deferred_slices": deferred_only,
+        "policy_version": policy.get("policy_version"),
+        "errors": [],
+    }

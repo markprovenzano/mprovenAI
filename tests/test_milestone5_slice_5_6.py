@@ -728,6 +728,13 @@ class TestCatalogFallbackOfflineResilienceAndSecretRegistry(unittest.TestCase):
         self.assertIn("local_gpu_default", healthy["fallback_chain_candidates"])
         self.assertIn("local_vllm_high_throughput", healthy["fallback_chain_candidates"])
 
+        all_model_ids = [
+            entry["model_id"]
+            for entry in json.loads(Path("catalogs/models.json").read_text(encoding="utf-8"))[
+                "models"
+            ]
+        ]
+
         # Quota-exhausted usage snapshot blocks cleanly when require_model_slot=True.
         exhausted_usage = {
             "snapshot_at_utc": "2026-12-06T12:00:00Z",
@@ -737,14 +744,7 @@ class TestCatalogFallbackOfflineResilienceAndSecretRegistry(unittest.TestCase):
             "quota_headroom_ratio": 0.0,
             "models": [
                 {"model_id": slot, "health_status": "rate_limited", "remaining_rpm": 0}
-                for slot in (
-                    "local_gpu_default",
-                    "local_cpu_fast",
-                    "local_vllm_high_throughput",
-                    "coordination_routed_default",
-                    "cloud_reasoning_high_stakes",
-                    "cloud_long_context_synthesis",
-                )
+                for slot in all_model_ids
             ],
         }
         with tempfile.TemporaryDirectory() as tmp_dir:
@@ -769,15 +769,7 @@ class TestCatalogFallbackOfflineResilienceAndSecretRegistry(unittest.TestCase):
             "period_budget_usd": 50.0,
             "quota_headroom_ratio": 1.0,
             "models": [
-                {"model_id": slot, "health_status": "unavailable"}
-                for slot in (
-                    "local_gpu_default",
-                    "local_cpu_fast",
-                    "local_vllm_high_throughput",
-                    "coordination_routed_default",
-                    "cloud_reasoning_high_stakes",
-                    "cloud_long_context_synthesis",
-                )
+                {"model_id": slot, "health_status": "unavailable"} for slot in all_model_ids
             ],
         }
         with tempfile.TemporaryDirectory() as tmp_dir:

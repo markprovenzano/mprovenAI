@@ -125,6 +125,32 @@
               "minLength": 1
             }
           },
+          "priority_signals": {
+            "type": "object",
+            "description": "Optional archived priority signals recorded ahead of slice completion.",
+            "additionalProperties": false,
+            "required": [
+              "compounding_leverage",
+              "unblocks_count",
+              "risk_reduction",
+              "readiness",
+              "effort_inverse",
+              "priority_tier"
+            ],
+            "properties": {
+              "compounding_leverage": { "type": "number", "minimum": 0, "maximum": 1 },
+              "unblocks_count": { "type": "number", "minimum": 0, "maximum": 1 },
+              "risk_reduction": { "type": "number", "minimum": 0, "maximum": 1 },
+              "readiness": { "type": "number", "minimum": 0, "maximum": 1 },
+              "effort_inverse": { "type": "number", "minimum": 0, "maximum": 1 },
+              "priority_tier": {
+                "type": "string",
+                "enum": ["immediate", "near_term", "later", "deferred"]
+              },
+              "rationale": { "type": "string", "minLength": 1 },
+              "deferral_trigger": { "type": ["string", "null"], "minLength": 1 }
+            }
+          },
           "notes": {
             "type": "string",
             "minLength": 1,
