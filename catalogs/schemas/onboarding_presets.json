@@ -1,0 +1,155 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Onboarding Presets Catalog Schema",
+  "description": "Strict Draft 2020-12 schema governing plain-English guided onboarding presets for local or cloud models, scoped inline skills, reusable tools, and external secret:// references while keeping raw credentials strictly outside Git.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["presets"],
+  "properties": {
+    "presets": {
+      "type": "array",
+      "description": "Ordered list of catalog-backed guided onboarding presets.",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "preset_id",
+          "title",
+          "entry_kind",
+          "target_catalog",
+          "audiences",
+          "risk_level",
+          "requires_secret_ref",
+          "default_target_status",
+          "verification_profile_id",
+          "summary",
+          "plain_english_steps",
+          "required_user_inputs",
+          "payload_template",
+          "schema_maturity",
+          "status"
+        ],
+        "properties": {
+          "preset_id": {
+            "type": "string",
+            "minLength": 1,
+            "description": "Unique stable identifier for the onboarding preset."
+          },
+          "title": {
+            "type": "string",
+            "minLength": 1,
+            "description": "Plain-English title shown to end users and contributors."
+          },
+          "entry_kind": {
+            "type": "string",
+            "enum": ["model", "skill", "tool", "secret_ref"],
+            "description": "Semantic onboarding category produced by this preset."
+          },
+          "target_catalog": {
+            "type": "string",
+            "enum": ["models.json", "skills.json", "tools.json", "secrets.json"],
+            "description": "Registered catalog filename under catalogs/ targeted by this preset."
+          },
+          "audiences": {
+            "type": "array",
+            "description": "Intended users and automation tiers served by this preset.",
+            "items": {
+              "type": "string",
+              "enum": ["non_technical_user", "contributor", "small_local_model"]
+            }
+          },
+          "risk_level": {
+            "type": "string",
+            "enum": ["low_stakes", "moderate", "high_stakes"],
+            "description": "Risk classification governing safe defaults and review escalation."
+          },
+          "requires_secret_ref": {
+            "type": "boolean",
+            "description": "Indicates whether this preset requires an opaque secret:// reference backed by catalogs/secrets.json."
+          },
+          "default_target_status": {
+            "type": "string",
+            "enum": ["planned", "active"],
+            "description": "Default lifecycle status assigned to newly rendered candidate entries."
+          },
+          "verification_profile_id": {
+            "type": "string",
+            "minLength": 1,
+            "description": "Declarative check_selection_policy profile_id recommended to verify entries created from this preset."
+          },
+          "summary": {
+            "type": "string",
+            "minLength": 1,
+            "description": "Concise plain-English affirmative description of what this preset sets up."
+          },
+          "plain_english_steps": {
+            "type": "array",
+            "description": "Ordered plain-English checklist guiding end users step by step.",
+            "items": { "type": "string", "minLength": 1 }
+          },
+          "required_user_inputs": {
+            "type": "array",
+            "description": "Structured user-facing form fields collected to render a schema-valid onboarding candidate.",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "field_name",
+                "label",
+                "prompt_hint",
+                "value_type",
+                "example",
+                "required",
+                "sensitive"
+              ],
+              "properties": {
+                "field_name": { "type": "string", "minLength": 1 },
+                "label": { "type": "string", "minLength": 1 },
+                "prompt_hint": { "type": "string", "minLength": 1 },
+                "value_type": {
+                  "type": "string",
+                  "enum": ["string", "integer", "number", "boolean", "string_list"]
+                },
+                "example": { "type": "string", "minLength": 1 },
+                "required": { "type": "boolean" },
+                "sensitive": {
+                  "type": "boolean",
+                  "enum": [false],
+                  "description": "Onboarding input forms collect logical references only; raw credentials remain strictly external."
+                },
+                "default_value": {
+                  "type": ["string", "integer", "number", "boolean", "array", "null"]
+                }
+              }
+            }
+          },
+          "payload_template": {
+            "type": "object",
+            "description": "Safe baseline JSON entry template merged with validated non-secret user inputs."
+          },
+          "secret_setup_defaults": {
+            "type": ["object", "null"],
+            "additionalProperties": false,
+            "required": ["default_adapter_id", "default_scope", "target_environments"],
+            "properties": {
+              "default_adapter_id": { "type": "string", "minLength": 1 },
+              "default_scope": { "type": "string", "minLength": 1 },
+              "target_environments": {
+                "type": "array",
+                "items": { "type": "string", "minLength": 1 }
+              }
+            }
+          },
+          "schema_maturity": {
+            "type": "string",
+            "enum": ["stable", "provisional"]
+          },
+          "status": {
+            "type": "string",
+            "enum": ["active", "planned"]
+          }
+        }
+      }
+    }
+  }
+}

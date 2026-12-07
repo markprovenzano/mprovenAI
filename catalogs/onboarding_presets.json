@@ -1,0 +1,648 @@
+{
+  "presets": [
+    {
+      "preset_id": "local_ollama_model",
+      "title": "Add a Local Ollama Model (Private, Zero API Keys)",
+      "entry_kind": "model",
+      "target_catalog": "models.json",
+      "audiences": ["non_technical_user", "contributor", "small_local_model"],
+      "risk_level": "low_stakes",
+      "requires_secret_ref": false,
+      "default_target_status": "planned",
+      "verification_profile_id": "catalog_targeted",
+      "summary": "Register a private local Ollama model slot running on your own machine with zero external API keys and safe routine-task defaults.",
+      "plain_english_steps": [
+        "Start Ollama on your computer and confirm the model name you installed locally.",
+        "Pick a short unique slot name (model_id) and supply your local Ollama URL and model name.",
+        "Run the guided onboarding validation check to verify schema and safety rules ahead of saving."
+      ],
+      "required_user_inputs": [
+        {
+          "field_name": "model_id",
+          "label": "Unique Slot Name",
+          "prompt_hint": "Short lowercase identifier with underscores for this local slot.",
+          "value_type": "string",
+          "example": "local_ollama_workstation",
+          "required": true,
+          "sensitive": false
+        },
+        {
+          "field_name": "upstream_model",
+          "label": "Installed Ollama Model Name",
+          "prompt_hint": "Exact model tag installed in Ollama (kept selectable via user configuration).",
+          "value_type": "string",
+          "example": "llama3.1:8b",
+          "required": true,
+          "sensitive": false
+        },
+        {
+          "field_name": "endpoint_url",
+          "label": "Local Ollama Endpoint URL",
+          "prompt_hint": "Local HTTP URL exposed by Ollama.",
+          "value_type": "string",
+          "example": "http://localhost:11434/v1",
+          "required": false,
+          "sensitive": false,
+          "default_value": "http://localhost:11434/v1"
+        },
+        {
+          "field_name": "description",
+          "label": "Plain-English Summary",
+          "prompt_hint": "One affirmative sentence explaining when to use this local model.",
+          "value_type": "string",
+          "example": "Private local Ollama slot for fast routine microsteps on workstation hardware.",
+          "required": true,
+          "sensitive": false
+        }
+      ],
+      "payload_template": {
+        "model_id": "",
+        "provider": "local_gpu",
+        "adapter_type": "ollama",
+        "endpoint_url": "http://localhost:11434/v1",
+        "upstream_model": null,
+        "api_path": "/chat/completions",
+        "auth_header": null,
+        "auth_scheme": null,
+        "fallback_chain": ["local_gpu_default"],
+        "context_window": 32768,
+        "max_input_tokens": 28672,
+        "max_output_tokens": 4096,
+        "context_tier": "medium",
+        "supports_structured_outputs": true,
+        "supports_tool_calling": true,
+        "supports_vision": false,
+        "supports_streaming": true,
+        "supports_prompt_caching": true,
+        "reasoning_effort": "none",
+        "cost_per_1m_input": 0.0,
+        "cost_per_1m_output": 0.0,
+        "cost_per_1m_cached_input": 0.0,
+        "latency_p95_ms": 1500,
+        "tier": "local",
+        "privacy_tier": "local_only",
+        "rl_prior_weight": 0.45,
+        "rpm_limit": 0,
+        "tpm_limit": 0,
+        "temperature": 0.0,
+        "top_p": 1.0,
+        "stop_sequences": [],
+        "timeout_seconds": 120,
+        "capabilities": ["json_schema_strict", "compact_handoff", "code_generation"],
+        "quota_policy": {
+          "daily_token_limit": 0,
+          "monthly_budget_usd": 0.0,
+          "daily_request_limit": 0,
+          "quota_source": "local_tracker"
+        },
+        "eval_priors": {
+          "schema_adherence_rate": 0.88,
+          "gate_pass_rate": 0.84,
+          "sample_count": 0,
+          "last_evaluated_at": null
+        },
+        "allowed_harness_types": ["dev", "prod", "review"],
+        "secret_ref": null,
+        "delegation_tier": "routine_local",
+        "onboarding_profile": {
+          "deployment_mode": "local_endpoint",
+          "requires_api_key": false,
+          "endpoint_template": "http://localhost:11434/v1",
+          "local_runtime_hint": "Start Ollama locally and confirm the selected model tag is pulled."
+        },
+        "schema_maturity": "provisional",
+        "status": "planned",
+        "description": ""
+      },
+      "secret_setup_defaults": null,
+      "schema_maturity": "provisional",
+      "status": "active"
+    },
+    {
+      "preset_id": "local_openai_compatible_model",
+      "title": "Add a Local OpenAI-Compatible Server (LM Studio, vLLM, llama.cpp)",
+      "entry_kind": "model",
+      "target_catalog": "models.json",
+      "audiences": ["non_technical_user", "contributor", "small_local_model"],
+      "risk_level": "low_stakes",
+      "requires_secret_ref": false,
+      "default_target_status": "planned",
+      "verification_profile_id": "catalog_targeted",
+      "summary": "Connect any local OpenAI-compatible inference server (such as LM Studio, vLLM, or llama.cpp) using local-only privacy defaults.",
+      "plain_english_steps": [
+        "Launch your local OpenAI-compatible server and note its localhost URL.",
+        "Enter a unique slot name, endpoint URL, and served model identifier.",
+        "Validate the generated catalog record with zero external API keys."
+      ],
+      "required_user_inputs": [
+        {
+          "field_name": "model_id",
+          "label": "Unique Slot Name",
+          "prompt_hint": "Short lowercase identifier with underscores for this workstation slot.",
+          "value_type": "string",
+          "example": "local_lmstudio_balanced",
+          "required": true,
+          "sensitive": false
+        },
+        {
+          "field_name": "endpoint_url",
+          "label": "Local Server URL",
+          "prompt_hint": "HTTP endpoint serving OpenAI-compatible chat completions.",
+          "value_type": "string",
+          "example": "http://localhost:1234/v1",
+          "required": true,
+          "sensitive": false,
+          "default_value": "http://localhost:1234/v1"
+        },
+        {
+          "field_name": "upstream_model",
+          "label": "Served Model Identifier",
+          "prompt_hint": "Model name advertised by your local server.",
+          "value_type": "string",
+          "example": "local-balanced-model",
+          "required": true,
+          "sensitive": false
+        },
+        {
+          "field_name": "description",
+          "label": "Plain-English Summary",
+          "prompt_hint": "One affirmative sentence describing this workstation model slot.",
+          "value_type": "string",
+          "example": "Self-hosted OpenAI-compatible workstation slot for local development tasks.",
+          "required": true,
+          "sensitive": false
+        }
+      ],
+      "payload_template": {
+        "model_id": "",
+        "provider": "local_gpu",
+        "adapter_type": "openai_compatible",
+        "endpoint_url": "http://localhost:1234/v1",
+        "upstream_model": null,
+        "api_path": "/chat/completions",
+        "auth_header": null,
+        "auth_scheme": null,
+        "fallback_chain": ["local_gpu_default"],
+        "context_window": 32768,
+        "max_input_tokens": 28672,
+        "max_output_tokens": 4096,
+        "context_tier": "medium",
+        "supports_structured_outputs": true,
+        "supports_tool_calling": true,
+        "supports_vision": false,
+        "supports_streaming": true,
+        "supports_prompt_caching": true,
+        "reasoning_effort": "none",
+        "cost_per_1m_input": 0.0,
+        "cost_per_1m_output": 0.0,
+        "cost_per_1m_cached_input": 0.0,
+        "latency_p95_ms": 1400,
+        "tier": "local",
+        "privacy_tier": "local_only",
+        "rl_prior_weight": 0.48,
+        "rpm_limit": 0,
+        "tpm_limit": 0,
+        "temperature": 0.0,
+        "top_p": 1.0,
+        "stop_sequences": [],
+        "timeout_seconds": 120,
+        "capabilities": ["json_schema_strict", "compact_handoff", "tool_calling"],
+        "quota_policy": {
+          "daily_token_limit": 0,
+          "monthly_budget_usd": 0.0,
+          "daily_request_limit": 0,
+          "quota_source": "local_tracker"
+        },
+        "eval_priors": {
+          "schema_adherence_rate": 0.9,
+          "gate_pass_rate": 0.85,
+          "sample_count": 0,
+          "last_evaluated_at": null
+        },
+        "allowed_harness_types": ["dev", "prod", "review"],
+        "secret_ref": null,
+        "delegation_tier": "standard_balanced",
+        "onboarding_profile": {
+          "deployment_mode": "local_endpoint",
+          "requires_api_key": false,
+          "endpoint_template": "http://localhost:1234/v1",
+          "local_runtime_hint": "Launch LM Studio, vLLM, or llama.cpp server locally and confirm the port."
+        },
+        "schema_maturity": "provisional",
+        "status": "planned",
+        "description": ""
+      },
+      "secret_setup_defaults": null,
+      "schema_maturity": "provisional",
+      "status": "active"
+    },
+    {
+      "preset_id": "cloud_routed_model",
+      "title": "Add a Cloud or Routed Model Slot (External Secret Store Only)",
+      "entry_kind": "model",
+      "target_catalog": "models.json",
+      "audiences": ["non_technical_user", "contributor"],
+      "risk_level": "moderate",
+      "requires_secret_ref": true,
+      "default_target_status": "planned",
+      "verification_profile_id": "catalog_targeted",
+      "summary": "Configure a cloud or coordination-layer model slot linked strictly via an opaque secret:// reference while keeping raw API keys outside Git.",
+      "plain_english_steps": [
+        "Store your provider API key inside your chosen external secret store (OS keychain, Bitwarden, OpenBao, Infisical, or ephemeral shell environment).",
+        "Provide only the logical secret store name, scope, and key label (rather than the raw API key itself).",
+        "Run guided onboarding validation to verify schema, secret reference hygiene, and fallback chain safety."
+      ],
+      "required_user_inputs": [
+        {
+          "field_name": "model_id",
+          "label": "Unique Slot Name",
+          "prompt_hint": "Short lowercase identifier with underscores for this cloud slot.",
+          "value_type": "string",
+          "example": "cloud_team_reasoning_slot",
+          "required": true,
+          "sensitive": false
+        },
+        {
+          "field_name": "endpoint_url",
+          "label": "HTTPS Endpoint URL",
+          "prompt_hint": "HTTPS base URL for your OpenAI-compatible provider or LiteLLM proxy.",
+          "value_type": "string",
+          "example": "https://proxy.example.internal/v1",
+          "required": true,
+          "sensitive": false
+        },
+        {
+          "field_name": "secret_adapter_id",
+          "label": "External Secret Store Backend",
+          "prompt_hint": "Cataloged backend from catalogs/secrets.json (os_keyring, local_env, bitwarden, openbao, or infisical).",
+          "value_type": "string",
+          "example": "local_env",
+          "required": true,
+          "sensitive": false,
+          "default_value": "local_env"
+        },
+        {
+          "field_name": "secret_scope",
+          "label": "Logical Secret Scope",
+          "prompt_hint": "Workspace or personal namespace label inside your external secret store.",
+          "value_type": "string",
+          "example": "workspace",
+          "required": true,
+          "sensitive": false,
+          "default_value": "workspace"
+        },
+        {
+          "field_name": "secret_key_name",
+          "label": "Logical Secret Key Name",
+          "prompt_hint": "Logical label naming the key inside your external secret store (leave raw API key values strictly external).",
+          "value_type": "string",
+          "example": "provider_api_key",
+          "required": true,
+          "sensitive": false
+        },
+        {
+          "field_name": "description",
+          "label": "Plain-English Summary",
+          "prompt_hint": "One affirmative sentence describing this cloud model slot.",
+          "value_type": "string",
+          "example": "Provider-agnostic cloud slot routed through an authenticated HTTPS gateway.",
+          "required": true,
+          "sensitive": false
+        }
+      ],
+      "payload_template": {
+        "model_id": "",
+        "provider": "litellm",
+        "adapter_type": "openai_compatible",
+        "endpoint_url": null,
+        "upstream_model": null,
+        "api_path": "/chat/completions",
+        "auth_header": "Authorization",
+        "auth_scheme": "Bearer",
+        "fallback_chain": ["local_gpu_default"],
+        "context_window": 128000,
+        "max_input_tokens": 119808,
+        "max_output_tokens": 8192,
+        "context_tier": "large",
+        "supports_structured_outputs": true,
+        "supports_tool_calling": true,
+        "supports_vision": false,
+        "supports_streaming": true,
+        "supports_prompt_caching": true,
+        "reasoning_effort": "medium",
+        "cost_per_1m_input": 0.0,
+        "cost_per_1m_output": 0.0,
+        "cost_per_1m_cached_input": 0.0,
+        "latency_p95_ms": 2500,
+        "tier": "balanced",
+        "privacy_tier": "cloud_zero_retention",
+        "rl_prior_weight": 0.55,
+        "rpm_limit": 60,
+        "tpm_limit": 200000,
+        "temperature": 0.0,
+        "top_p": 1.0,
+        "stop_sequences": [],
+        "timeout_seconds": 90,
+        "capabilities": ["json_schema_strict", "compact_handoff", "tool_calling", "code_generation"],
+        "quota_policy": {
+          "daily_token_limit": 2000000,
+          "monthly_budget_usd": 50.0,
+          "daily_request_limit": 1000,
+          "quota_source": "coordination_layer"
+        },
+        "eval_priors": {
+          "schema_adherence_rate": 0.94,
+          "gate_pass_rate": 0.9,
+          "sample_count": 0,
+          "last_evaluated_at": null
+        },
+        "allowed_harness_types": ["dev", "prod", "review"],
+        "secret_ref": null,
+        "delegation_tier": "complex_reasoning",
+        "onboarding_profile": {
+          "deployment_mode": "cloud_routed",
+          "requires_api_key": true,
+          "endpoint_template": "https://<provider-or-proxy-host>/v1",
+          "local_runtime_hint": null
+        },
+        "schema_maturity": "provisional",
+        "status": "planned",
+        "description": ""
+      },
+      "secret_setup_defaults": {
+        "default_adapter_id": "local_env",
+        "default_scope": "workspace",
+        "target_environments": ["local"]
+      },
+      "schema_maturity": "provisional",
+      "status": "active"
+    },
+    {
+      "preset_id": "scoped_inline_skill",
+      "title": "Add a Scoped Reusable Skill (Inline in catalogs/skills.json)",
+      "entry_kind": "skill",
+      "target_catalog": "skills.json",
+      "audiences": ["non_technical_user", "contributor", "small_local_model"],
+      "risk_level": "low_stakes",
+      "requires_secret_ref": false,
+      "default_target_status": "planned",
+      "verification_profile_id": "catalog_targeted",
+      "summary": "Create a lean, step-scoped inline skill in catalogs/skills.json using affirmative language while keeping universal core skills minimal.",
+      "plain_english_steps": [
+        "Choose a kebab-case skill_id and write a brief affirmative purpose and verifiable exit condition.",
+        "Pick the specific steps and harness profiles where this skill activates so unrelated microsteps stay fast.",
+        "Run guided validation to confirm schema compliance, positive framing, and cataloged tool references."
+      ],
+      "required_user_inputs": [
+        {
+          "field_name": "skill_id",
+          "label": "Skill Identifier (kebab-case)",
+          "prompt_hint": "Lowercase letters, digits, and hyphens (for example release-notes-check).",
+          "value_type": "string",
+          "example": "release-notes-check",
+          "required": true,
+          "sensitive": false
+        },
+        {
+          "field_name": "description",
+          "label": "Short Summary",
+          "prompt_hint": "One clear affirmative sentence summarizing the skill.",
+          "value_type": "string",
+          "example": "Verify release notes cover merged changes clearly for end users.",
+          "required": true,
+          "sensitive": false
+        },
+        {
+          "field_name": "purpose",
+          "label": "Skill Goal",
+          "prompt_hint": "Affirmative statement of the desired microstep outcome.",
+          "value_type": "string",
+          "example": "Produce a concise, schema-valid release summary from projected changelog artifacts.",
+          "required": true,
+          "sensitive": false
+        },
+        {
+          "field_name": "exit_condition",
+          "label": "Verifiable Exit Condition",
+          "prompt_hint": "Clear checkable condition showing when the skill succeeded.",
+          "value_type": "string",
+          "example": "The release summary validates against step_decision.json with affirmative wording.",
+          "required": true,
+          "sensitive": false
+        },
+        {
+          "field_name": "steps",
+          "label": "Bound Step Names",
+          "prompt_hint": "Comma-separated list of step names where this skill loads selectively.",
+          "value_type": "string_list",
+          "example": "review,docs",
+          "required": true,
+          "sensitive": false
+        }
+      ],
+      "payload_template": {
+        "skill_id": "",
+        "description": "",
+        "file_path": null,
+        "is_core": false,
+        "purpose": "",
+        "context_requirements": [
+          "Operate strictly on the projected Ledger slice supplied for this microstep.",
+          "Keep every instruction and summary concise and positively framed."
+        ],
+        "output_contract": [
+          "Emit one JSON object conforming to catalogs/schemas/step_decision.json."
+        ],
+        "exit_condition": "",
+        "applies_to_harnesses": ["dev"],
+        "status": "planned",
+        "version": "0.1.0",
+        "output_schema": "catalogs/schemas/step_decision.json",
+        "min_context_tokens": 1024,
+        "rl_priority_weight": 0.8,
+        "required_capabilities": ["json_schema_strict", "compact_handoff"],
+        "preferred_context_tier": "small",
+        "min_privacy_tier": "local_only",
+        "delegation_tier": "routine_local",
+        "required_tools": [],
+        "schema_maturity": "provisional",
+        "steps": []
+      },
+      "secret_setup_defaults": null,
+      "schema_maturity": "provisional",
+      "status": "active"
+    },
+    {
+      "preset_id": "reusable_cli_or_mcp_tool",
+      "title": "Add a Reusable CLI or MCP Tool",
+      "entry_kind": "tool",
+      "target_catalog": "tools.json",
+      "audiences": ["contributor", "small_local_model"],
+      "risk_level": "low_stakes",
+      "requires_secret_ref": false,
+      "default_target_status": "planned",
+      "verification_profile_id": "catalog_targeted",
+      "summary": "Register a read-only, schema-validated CLI or MCP server tool in catalogs/tools.json with safe timeout, truncation, and optional secret:// defaults.",
+      "plain_english_steps": [
+        "Pick a unique tool_id, capability category, and integration type (cli or mcp_server).",
+        "Provide an install hint and plain-English summary (supply mcp_server when using MCP).",
+        "Validate the generated entry against catalogs/schemas/tools.json and cross-catalog checks."
+      ],
+      "required_user_inputs": [
+        {
+          "field_name": "tool_id",
+          "label": "Unique Tool Identifier",
+          "prompt_hint": "Lowercase identifier naming this tool entry.",
+          "value_type": "string",
+          "example": "markdown-link-checker",
+          "required": true,
+          "sensitive": false
+        },
+        {
+          "field_name": "category",
+          "label": "Capability Category",
+          "prompt_hint": "Language-agnostic capability contract label (for example docs_validation or lint).",
+          "value_type": "string",
+          "example": "docs_validation",
+          "required": true,
+          "sensitive": false
+        },
+        {
+          "field_name": "adapter_type",
+          "label": "Tool Adapter Type",
+          "prompt_hint": "Choose cli, python_library, mcp_server, github_action, http_api, or container.",
+          "value_type": "string",
+          "example": "cli",
+          "required": true,
+          "sensitive": false,
+          "default_value": "cli"
+        },
+        {
+          "field_name": "install_hint",
+          "label": "Install or Setup Hint",
+          "prompt_hint": "Concise non-secret install command or configuration note.",
+          "value_type": "string",
+          "example": "pip install markdown-link-checker",
+          "required": true,
+          "sensitive": false
+        },
+        {
+          "field_name": "description",
+          "label": "Plain-English Summary",
+          "prompt_hint": "One affirmative sentence explaining what the tool checks or performs.",
+          "value_type": "string",
+          "example": "Read-only tool verifying repository markdown links stay valid.",
+          "required": true,
+          "sensitive": false
+        }
+      ],
+      "payload_template": {
+        "tool_id": "",
+        "category": "",
+        "adapter_type": "cli",
+        "mcp_server": null,
+        "input_schema": {
+          "type": "object",
+          "properties": {
+            "target": { "type": "string" }
+          }
+        },
+        "output_schema": {
+          "type": "object",
+          "properties": {
+            "passed": { "type": "boolean" },
+            "summary": { "type": "string" }
+          }
+        },
+        "return_truncation_limit": 4096,
+        "mutability": "read_only",
+        "reversible": true,
+        "requires_confirmation": false,
+        "timeout_ms": 30000,
+        "retry_policy": {
+          "max_retries": 0,
+          "backoff_strategy": "none",
+          "base_delay_ms": 0
+        },
+        "cacheable": true,
+        "supports_offline": true,
+        "license": "MIT",
+        "install_hint": "",
+        "capability_tags": ["read_only"],
+        "secret_ref": null,
+        "delegation_tier": "routine_local",
+        "rate_limit": {
+          "requests_per_minute": 0,
+          "burst_limit": 0
+        },
+        "status": "planned",
+        "description": ""
+      },
+      "secret_setup_defaults": null,
+      "schema_maturity": "provisional",
+      "status": "active"
+    },
+    {
+      "preset_id": "guided_secret_reference",
+      "title": "Set Up a Safe External Secret Reference (secret://)",
+      "entry_kind": "secret_ref",
+      "target_catalog": "secrets.json",
+      "audiences": ["non_technical_user", "contributor"],
+      "risk_level": "low_stakes",
+      "requires_secret_ref": true,
+      "default_target_status": "planned",
+      "verification_profile_id": "catalog_targeted",
+      "summary": "Build and verify a canonical secret://<adapter_id>/<scope>/<key_name> reference backed by catalogs/secrets.json while keeping raw credentials strictly outside Git.",
+      "plain_english_steps": [
+        "Choose a secret store backend listed in catalogs/secrets.json (such as os_keyring, bitwarden, openbao, infisical, or local_env).",
+        "Enter only a logical scope and key name to generate your opaque secret:// URI.",
+        "Save the actual API key in your chosen external secret store and run redacted verification."
+      ],
+      "required_user_inputs": [
+        {
+          "field_name": "secret_adapter_id",
+          "label": "External Secret Store Backend",
+          "prompt_hint": "Backend ID from catalogs/secrets.json (os_keyring, local_env, bitwarden, openbao, or infisical).",
+          "value_type": "string",
+          "example": "local_env",
+          "required": true,
+          "sensitive": false,
+          "default_value": "local_env"
+        },
+        {
+          "field_name": "secret_scope",
+          "label": "Logical Scope",
+          "prompt_hint": "Short lowercase scope such as personal or workspace.",
+          "value_type": "string",
+          "example": "workspace",
+          "required": true,
+          "sensitive": false,
+          "default_value": "workspace"
+        },
+        {
+          "field_name": "secret_key_name",
+          "label": "Logical Key Label",
+          "prompt_hint": "Descriptive label for the stored key (keep the raw secret value strictly in your external store).",
+          "value_type": "string",
+          "example": "cloud_api_key",
+          "required": true,
+          "sensitive": false
+        }
+      ],
+      "payload_template": {
+        "secret_ref": null,
+        "adapter_id": "local_env",
+        "target_environments": ["local"],
+        "external_store_confirmed": true,
+        "redaction_verified": true
+      },
+      "secret_setup_defaults": {
+        "default_adapter_id": "local_env",
+        "default_scope": "workspace",
+        "target_environments": ["local"]
+      },
+      "schema_maturity": "provisional",
+      "status": "active"
+    }
+  ]
+}

@@ -407,7 +407,7 @@ class TestCatalogOnboardingAndRetentionProtection(unittest.TestCase):
         registry, protected_classes, reg_errors = load_catalog_registry()
         self.assertEqual(reg_errors, [])
         self.assertEqual(protected_classes, {"protected_core", "long_term_foundation"})
-        self.assertEqual(len(registry), 22)
+        self.assertEqual(len(registry), 23)
 
         report = audit_catalog_hygiene(Path("."))
         self.assertEqual(report["errors"], [])
@@ -415,6 +415,7 @@ class TestCatalogOnboardingAndRetentionProtection(unittest.TestCase):
         self.assertIn("secrets.json", report["protected_catalogs"])
         self.assertIn("gates.json", report["protected_catalogs"])
         self.assertIn("loop_topologies.json", report["protected_catalogs"])
+        self.assertIn("onboarding_presets.json", report["protected_catalogs"])
         self.assertIn("roadmap_completed.json", report["protected_catalogs"])
 
         oversized_files = {item["catalog_file"] for item in report["oversized_catalogs"]}

@@ -335,8 +335,8 @@
       ],
       "exit_condition": "The candidate entry passes validate_catalog_entry_onboarding with zero schema, uniqueness, secret-scan, or cross-catalog errors.",
       "applies_to_harnesses": ["dev", "ci_review"],
-      "status": "planned",
-      "version": "0.1.0",
+      "status": "active",
+      "version": "1.0.0",
       "output_schema": "catalogs/schemas/catalog_entry_onboarding.json",
       "min_context_tokens": 2048,
       "rl_priority_weight": 0.88,
@@ -364,8 +364,8 @@
       ],
       "exit_condition": "The target secret:// reference validates cleanly against catalogs/secrets.json and the configured SecretResolver with zero raw secrets emitted.",
       "applies_to_harnesses": ["dev", "prod"],
-      "status": "planned",
-      "version": "0.1.0",
+      "status": "active",
+      "version": "1.0.0",
       "output_schema": "catalogs/schemas/step_decision.json",
       "min_context_tokens": 1024,
       "rl_priority_weight": 0.9,
@@ -376,6 +376,204 @@
       "required_tools": ["gitleaks"],
       "schema_maturity": "provisional",
       "steps": ["secret_setup", "onboarding"]
+    },
+    {
+      "skill_id": "scoped-verification-checks",
+      "description": "Select minimal, targeted, or full deterministic verification checks dynamically from change scope and harness profile to conserve tokens and context.",
+      "file_path": null,
+      "is_core": false,
+      "purpose": "Resolve the smallest safe set of active deterministic gates, pre-commit hooks, and unit test patterns required for a change scope and harness profile, escalating automatically to full verification on high-impact infrastructure, workflow, or schema changes.",
+      "context_requirements": [
+        "Read only the changed file list, active harness profile, and declarative check_selection_policy.",
+        "Keep every diagnostic and escalation summary compact, affirmative, and redacted."
+      ],
+      "output_contract": [
+        "Emit selected_check_ids, skipped_check_ids, selected_profile_id, escalation_reasons, and estimated token savings.",
+        "Execute full verification ahead of merge or whenever escalation patterns match."
+      ],
+      "exit_condition": "Every selected deterministic check for the resolved verification profile passes cleanly.",
+      "applies_to_harnesses": ["dev", "ci_review", "crawling_review"],
+      "status": "active",
+      "version": "1.0.0",
+      "output_schema": "catalogs/schemas/step_decision.json",
+      "min_context_tokens": 1024,
+      "rl_priority_weight": 0.92,
+      "required_capabilities": ["json_schema_strict", "compact_handoff"],
+      "preferred_context_tier": "small",
+      "min_privacy_tier": "local_only",
+      "delegation_tier": "routine_local",
+      "required_tools": ["ruff", "gitleaks", "coverage"],
+      "check_selection_policy": {
+        "policy_version": "0.1.0",
+        "default_profile_id": "minimal_scoped",
+        "full_profile_id": "full_verification",
+        "escalation_change_count_threshold": 12,
+        "full_escalation_patterns": [
+          "pyproject.toml",
+          ".pre-commit-config.yaml",
+          ".github/workflows/*.yml",
+          "catalogs/schemas/*.json",
+          "src/mprovenAI/harness/run_gates.py",
+          "src/mprovenAI/harness/harness.py",
+          "src/mprovenAI/projection/*.py"
+        ],
+        "harness_default_profiles": {
+          "dev": "minimal_scoped",
+          "ci_review": "full_verification",
+          "crawling_review": "catalog_targeted"
+        },
+        "profiles": [
+          {
+            "profile_id": "docs_lightweight",
+            "verification_tier": "minimal",
+            "description": "Fast minimal check set for documentation, glossary, and handoff edits conserving tokens and context.",
+            "applies_to_harnesses": ["dev", "crawling_review"],
+            "max_token_budget": 512,
+            "include_always_check_ids": ["secret_scan"],
+            "include_all_active_gates": false,
+            "include_pre_commit_hooks": ["deterministic-gates"],
+            "include_test_scope": "none",
+            "scope_rules": [
+              {
+                "rule_id": "docs_and_handoff",
+                "path_patterns": ["docs/*.md", "GLOSSARY.md", "HANDOFF.md", "README.md", "PLAN.md"],
+                "check_ids": ["negative_framing_detector", "stateful_drift_detector", "domain_term_check", "handoff_check"],
+                "test_patterns": [],
+                "escalate_to_profile": null
+              },
+              {
+                "rule_id": "adr_documents",
+                "path_patterns": ["docs/adr/*.md"],
+                "check_ids": ["negative_framing_detector", "stateful_drift_detector", "domain_term_check", "adr_presence_check"],
+                "test_patterns": ["test_milestone5_slice_5_7.py"],
+                "escalate_to_profile": null
+              }
+            ],
+            "rl_prior_weight": 0.9
+          },
+          {
+            "profile_id": "catalog_targeted",
+            "verification_tier": "targeted",
+            "description": "Targeted catalog integrity, hygiene, onboarding, and skill contract checks for declarative JSON catalog updates.",
+            "applies_to_harnesses": ["dev", "crawling_review", "ci_review"],
+            "max_token_budget": 1024,
+            "include_always_check_ids": ["secret_scan", "catalog_integrity_check", "catalog_onboarding_and_retention_gate"],
+            "include_all_active_gates": false,
+            "include_pre_commit_hooks": ["deterministic-gates"],
+            "include_test_scope": "targeted",
+            "scope_rules": [
+              {
+                "rule_id": "catalog_models_and_secrets",
+                "path_patterns": ["catalogs/models.json", "catalogs/secrets.json", "catalogs/onboarding_presets.json"],
+                "check_ids": ["model_activation_gate", "runtime_secret_redaction_gate"],
+                "test_patterns": ["test_dynamic_prioritization_and_onboarding.py", "test_catalog_check_skill_and_onboarding.py"],
+                "escalate_to_profile": null
+              },
+              {
+                "rule_id": "catalog_skills_and_tools",
+                "path_patterns": ["catalogs/skills.json", "catalogs/tools.json"],
+                "check_ids": ["skill_contracts_check", "agnostic_tooling_check"],
+                "test_patterns": ["test_skill_and_gate_seed.py", "test_catalog_check_skill_and_onboarding.py"],
+                "escalate_to_profile": null
+              },
+              {
+                "rule_id": "catalog_roadmap_and_adrs",
+                "path_patterns": ["catalogs/roadmap.json", "catalogs/roadmap_completed.json", "catalogs/adrs.json"],
+                "check_ids": ["roadmap_archiving_gate", "adr_presence_check"],
+                "test_patterns": ["test_roadmap_catalog.py", "test_roadmap_archiving.py"],
+                "escalate_to_profile": null
+              },
+              {
+                "rule_id": "catalog_harnesses_and_topologies",
+                "path_patterns": ["catalogs/harnesses.json", "catalogs/loop_topologies.json"],
+                "check_ids": ["harness_topology_parity_check"],
+                "test_patterns": ["test_milestone5_slice_5_8.py"],
+                "escalate_to_profile": null
+              },
+              {
+                "rule_id": "catalog_general",
+                "path_patterns": ["catalogs/*.json"],
+                "check_ids": ["negative_framing_detector", "stateful_drift_detector"],
+                "test_patterns": ["test_data_driven_execution.py"],
+                "escalate_to_profile": null
+              }
+            ],
+            "rl_prior_weight": 0.85
+          },
+          {
+            "profile_id": "minimal_scoped",
+            "verification_tier": "minimal",
+            "description": "Change-scoped minimal verification selecting only relevant deterministic gates and targeted tests for fast local iterations.",
+            "applies_to_harnesses": ["dev"],
+            "max_token_budget": 1536,
+            "include_always_check_ids": ["secret_scan"],
+            "include_all_active_gates": false,
+            "include_pre_commit_hooks": ["ruff", "ruff-format", "deterministic-gates"],
+            "include_test_scope": "targeted",
+            "scope_rules": [
+              {
+                "rule_id": "docs_edits",
+                "path_patterns": ["docs/*.md", "GLOSSARY.md", "HANDOFF.md", "README.md", "PLAN.md"],
+                "check_ids": ["negative_framing_detector", "stateful_drift_detector", "domain_term_check", "handoff_check"],
+                "test_patterns": [],
+                "escalate_to_profile": null
+              },
+              {
+                "rule_id": "adr_edits",
+                "path_patterns": ["docs/adr/*.md", "catalogs/adrs.json"],
+                "check_ids": ["adr_presence_check", "catalog_integrity_check"],
+                "test_patterns": ["test_milestone5_slice_5_7.py"],
+                "escalate_to_profile": null
+              },
+              {
+                "rule_id": "catalog_edits",
+                "path_patterns": ["catalogs/*.json"],
+                "check_ids": ["catalog_integrity_check", "catalog_onboarding_and_retention_gate", "skill_contracts_check", "model_activation_gate", "roadmap_archiving_gate", "harness_topology_parity_check"],
+                "test_patterns": ["test_dynamic_prioritization_and_onboarding.py", "test_catalog_check_skill_and_onboarding.py"],
+                "escalate_to_profile": null
+              },
+              {
+                "rule_id": "adapter_and_harness_code",
+                "path_patterns": ["src/mprovenAI/**/*.py", "adapters/**/*.py"],
+                "check_ids": ["module_boundary_check", "complexity_cap", "static_security_scan", "lockfile_check", "anti_hardcoding_gate", "build_and_artifact_verification", "runtime_secret_redaction_gate"],
+                "test_patterns": ["test_*.py"],
+                "escalate_to_profile": null
+              },
+              {
+                "rule_id": "test_only_edits",
+                "path_patterns": ["tests/**/*.py"],
+                "check_ids": ["build_and_artifact_verification", "secret_scan"],
+                "test_patterns": ["test_*.py"],
+                "escalate_to_profile": null
+              }
+            ],
+            "rl_prior_weight": 0.95
+          },
+          {
+            "profile_id": "full_verification",
+            "verification_tier": "full",
+            "description": "Complete repository verification running every active deterministic gate, pre-commit hook, and full unit test suite with coverage.",
+            "applies_to_harnesses": ["dev", "ci_review", "crawling_review"],
+            "max_token_budget": 4096,
+            "include_always_check_ids": ["secret_scan"],
+            "include_all_active_gates": true,
+            "include_pre_commit_hooks": ["ruff", "ruff-format", "mypy", "vulture", "deptry", "deterministic-gates"],
+            "include_test_scope": "full_with_coverage",
+            "scope_rules": [
+              {
+                "rule_id": "full_repository",
+                "path_patterns": ["**/*"],
+                "check_ids": [],
+                "test_patterns": ["test_*.py"],
+                "escalate_to_profile": null
+              }
+            ],
+            "rl_prior_weight": 0.75
+          }
+        ]
+      },
+      "schema_maturity": "provisional",
+      "steps": ["verify", "pre_commit", "review", "onboarding", "catalog", "docs"]
     }
   ]
 }

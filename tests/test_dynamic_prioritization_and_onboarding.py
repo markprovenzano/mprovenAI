@@ -6,7 +6,6 @@ import json
 import tempfile
 import unittest
 from pathlib import Path
-from typing import Any
 
 from adapters import (
     REDACTED_SECRET_PLACEHOLDER,
@@ -17,6 +16,7 @@ from adapters import (
     validate_model_onboarding_bundle,
     validate_secret_ref_setup,
 )
+
 from mprovenAI.harness.catalog_hygiene import (
     ROADMAP_COMPLETED_SCHEMA_PATH,
     ROADMAP_SCHEMA_PATH,
@@ -43,26 +43,30 @@ class TestDynamicRoadmapPrioritization(unittest.TestCase):
     """Verify catalog-driven roadmap priority scoring, dependency gating, and deferred DB rank."""
 
     def test_live_roadmap_prioritization_ranks_onboarding_ahead_of_deferred_db_slice(self) -> None:
-        """Live selection picks Slice 5.8.3 first and keeps DB evaluation Slice 5.10 deferred."""
+        """Live selection ranks active Slice 5.8.3 first and keeps DB Slice 5.10 deferred."""
         policy, policy_errors = load_roadmap_prioritization_policy()
         self.assertEqual(policy_errors, [])
         self.assertEqual(policy["tie_breaker"], "slice_id_asc")
 
-        selection = select_next_roadmap_slice(Path("."))
-        self.assertEqual(selection["status"], "selected")
-        self.assertEqual(selection["errors"], [])
-        self.assertEqual(selection["selected_slice"]["slice_id"], "5.8.3")
-        self.assertTrue(selection["selected_slice"]["dependencies_satisfied"])
-        self.assertEqual(selection["selected_slice"]["priority_tier"], "immediate")
+        with_active = select_next_roadmap_slice(Path("."), include_in_progress=True)
+        self.assertEqual(with_active["status"], "selected")
+        self.assertEqual(with_active["errors"], [])
+        self.assertEqual(with_active["selected_slice"]["slice_id"], "5.8.3")
+        self.assertTrue(with_active["selected_slice"]["dependencies_satisfied"])
+        self.assertEqual(with_active["selected_slice"]["priority_tier"], "immediate")
 
         # Deferred Slice 5.10 stays outside active planned rankings and appears in deferred_slices.
+        selection = select_next_roadmap_slice(Path("."))
+        self.assertEqual(selection["status"], "selected")
         active_ids = [item["slice_id"] for item in selection["ranked_slices"]]
         self.assertNotIn("5.10", active_ids)
         deferred_ids = [item["slice_id"] for item in selection["deferred_slices"]]
         self.assertEqual(deferred_ids, ["5.10"])
 
         # Including deferred items ranks Slice 5.10 last behind all non-deferred slices.
-        with_deferred = select_next_roadmap_slice(Path("."), include_deferred=True)
+        with_deferred = select_next_roadmap_slice(
+            Path("."), include_in_progress=True, include_deferred=True
+        )
         all_ids = [item["slice_id"] for item in with_deferred["ranked_slices"]]
         self.assertEqual(all_ids[0], "5.8.3")
         self.assertEqual(all_ids[-1], "5.10")

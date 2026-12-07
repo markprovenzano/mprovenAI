@@ -5,13 +5,14 @@ from ``catalogs/failures.json``, resolving output formats, skills, tools, and
 routers from their granular catalogs. Used by local runs and GitHub Actions.
 """
 
+import argparse
 import json
 import re
 import shlex
 import subprocess
 import sys
 import tempfile
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Callable, Collection, Mapping, Sequence
 from pathlib import Path
 from typing import Any
 
@@ -53,6 +54,7 @@ from mprovenAI.harness.skills import (
     SKILLS_CATALOG_PATH,
     find_uncataloged_skill_files,
     load_skills_catalog_with_errors,
+    select_verification_checks,
     validate_inline_skill_entry,
     validate_skill_contract_file,
 )
@@ -1748,26 +1750,60 @@ def _log_gate_hit_context(
     return False
 
 
-def run_gates_from_catalog(
-    gates_path: Path = GATES_CATALOG_PATH,
-    failures_path: Path = FAILURES_CATALOG_PATH,
-    base_dir: Path = Path("."),
-) -> int:
-    """Load gates and failure metadata defensively from JSON catalogs and execute active rules."""
-    gates, gate_errors = load_gates_catalog(gates_path)
-    failures, failure_errors = load_failures_catalog(failures_path)
-    failure_index = {entry["failure_id"]: entry for entry in failures}
+def _resolve_selected_gate_ids(  # noqa: PLR0913
+    *,
+    only_check_ids: Collection[str] | None,
+    changed_files: Sequence[str] | None,
+    harness_id: str | None,
+    verification_profile_id: str | None,
+    force_full: bool,
+    gates_path: Path,
+    skills_path: Path,
+) -> tuple[set[str] | None, bool]:
+    """Resolve optional scoped check IDs from caller filter or catalog check_selection_policy."""
+    if only_check_ids is not None:
+        return {str(cid).strip() for cid in only_check_ids if str(cid).strip()}, False
+    if changed_files is None and verification_profile_id is None and not force_full:
+        return None, False
+    plan = select_verification_checks(
+        changed_files or (),
+        harness_id=harness_id or "dev",
+        requested_profile_id=verification_profile_id,
+        force_full=force_full,
+        skills_catalog_path=skills_path,
+        gates_catalog_path=gates_path,
+    )
+    if plan["status"] != "selected":
+        print(f"HIT check_selection_policy: {plan['errors']}")
+        return set(), True
+    selected = plan["selected_check_ids"]
+    skipped = plan["skipped_check_ids"]
+    print(
+        f"CHECK_PLAN skill={plan['skill_id']} profile={plan['selected_profile_id']} "
+        f"tier={plan['verification_tier']} selected={len(selected)} "
+        f"skipped={len(skipped)} est_tokens_saved={plan['estimated_tokens_saved']}"
+    )
+    return set(selected), False
 
+
+def _filter_active_gates(
+    active_gates: list[dict[str, Any]],
+    selected_ids: set[str] | None,
+) -> list[dict[str, Any]]:
+    """Filter active gates by optional ``selected_ids`` while preserving catalog order."""
+    if selected_ids is None:
+        return active_gates
+    return [gate for gate in active_gates if str(gate.get("check_id", "")).strip() in selected_ids]
+
+
+def _run_gate_list(
+    active_gates: Sequence[Mapping[str, Any]],
+    failure_index: Mapping[str, Mapping[str, Any]],
+    base_dir: Path,
+    failures_path: Path,
+) -> bool:
+    """Execute each active gate and return True when any blocking gate hits."""
     hits_found = False
-    for error in gate_errors + failure_errors:
-        print(f"HIT catalog_loader: {error}")
-        hits_found = True
-
-    active_gates = [gate for gate in gates if gate.get("status", "active") == "active"]
-    if not active_gates:
-        print("HIT catalog_loader: zero active gates loaded")
-        return 1
-
     for gate in active_gates:
         check_id = str(gate.get("check_id", "unknown"))
         try:
@@ -1777,13 +1813,116 @@ def run_gates_from_catalog(
             gate_hit = True
         if gate_hit and _log_gate_hit_context(gate, failure_index):
             hits_found = True
+    return hits_found
 
-    return 1 if hits_found else 0
+
+def run_gates_from_catalog(  # noqa: PLR0913
+    gates_path: Path = GATES_CATALOG_PATH,
+    failures_path: Path = FAILURES_CATALOG_PATH,
+    base_dir: Path = Path("."),
+    *,
+    only_check_ids: Collection[str] | None = None,
+    changed_files: Sequence[str] | None = None,
+    harness_id: str | None = None,
+    verification_profile_id: str | None = None,
+    force_full: bool = False,
+    skills_path: Path | None = None,
+) -> int:
+    """Load gates and failure metadata defensively from JSON catalogs and execute active rules."""
+    gates, gate_errors = load_gates_catalog(gates_path)
+    failures, failure_errors = load_failures_catalog(failures_path)
+    failure_index = {entry["failure_id"]: entry for entry in failures}
+
+    loader_errors = gate_errors + failure_errors
+    for error in loader_errors:
+        print(f"HIT catalog_loader: {error}")
+
+    active_gates = [gate for gate in gates if gate.get("status", "active") == "active"]
+    if not active_gates:
+        print("HIT catalog_loader: zero active gates loaded")
+        return 1
+
+    resolved_skills_path = skills_path or (base_dir / SKILLS_CATALOG_PATH)
+    selected_ids, plan_failed = _resolve_selected_gate_ids(
+        only_check_ids=only_check_ids,
+        changed_files=changed_files,
+        harness_id=harness_id,
+        verification_profile_id=verification_profile_id,
+        force_full=force_full,
+        gates_path=gates_path,
+        skills_path=resolved_skills_path,
+    )
+    if plan_failed:
+        return 1
+
+    filtered_gates = _filter_active_gates(active_gates, selected_ids)
+    gate_hits = _run_gate_list(filtered_gates, failure_index, base_dir, failures_path)
+    return 1 if (bool(loader_errors) or gate_hits) else 0
 
 
-def main() -> int:
-    """Run all active deterministic gates defined in ``catalogs/gates.json``."""
-    return run_gates_from_catalog()
+def _build_cli_parser() -> argparse.ArgumentParser:
+    """Build optional CLI argument parser preserving zero-arg full gate execution by default."""
+    parser = argparse.ArgumentParser(description="Run deterministic mprovenAI catalog gates.")
+    parser.add_argument(
+        "--changed-files",
+        nargs="*",
+        default=None,
+        help="Optional changed file paths used by the catalog check_selection_policy.",
+    )
+    parser.add_argument(
+        "--harness",
+        default="dev",
+        help="Harness profile identifier used when resolving scoped verification checks.",
+    )
+    parser.add_argument(
+        "--profile",
+        default=None,
+        help="Optional verification profile_id from catalogs/skills.json check_selection_policy.",
+    )
+    parser.add_argument(
+        "--force-full",
+        action="store_true",
+        help="Escalate to the catalog full_verification profile explicitly.",
+    )
+    parser.add_argument(
+        "--plan-only",
+        action="store_true",
+        help="Print the resolved JSON verification plan without executing gates.",
+    )
+    return parser
+
+
+_CLI_FLAGS: frozenset[str] = frozenset(
+    {"--changed-files", "--harness", "--profile", "--force-full", "--plan-only", "-h", "--help"}
+)
+
+
+def main(argv: Sequence[str] | None = None) -> int:
+    """Run deterministic gates defined in ``catalogs/gates.json`` (full suite by default)."""
+    if argv is None:
+        raw_sys = sys.argv[1:]
+        if not any(token in _CLI_FLAGS for token in raw_sys):
+            return run_gates_from_catalog()
+        parsed_argv = list(raw_sys)
+    else:
+        parsed_argv = list(argv)
+
+    args = _build_cli_parser().parse_args(parsed_argv)
+    if args.plan_only:
+        plan = select_verification_checks(
+            args.changed_files or (),
+            harness_id=args.harness,
+            requested_profile_id=args.profile,
+            force_full=bool(args.force_full),
+        )
+        print(json.dumps(plan, indent=2, sort_keys=True))
+        return 0 if plan["status"] == "selected" else 1
+    return run_gates_from_catalog(
+        changed_files=args.changed_files,
+        harness_id=args.harness if args.changed_files is not None or args.profile else None,
+        verification_profile_id=args.profile,
+        force_full=bool(args.force_full),
+    )
 
 
 if __name__ == "__main__":
