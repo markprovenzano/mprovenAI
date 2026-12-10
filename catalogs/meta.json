@@ -253,6 +253,31 @@
       "description": "Authoritative meta-description governing catalog conventions, schema maturity, retention protection classes, curation bounds, and onboarding contracts."
     },
     {
+      "catalog_file": "model_capabilities.json",
+      "schema_path": "catalogs/schemas/model_capabilities.json",
+      "collection_key": "model_capabilities",
+      "entry_id_field": "model_id",
+      "retention_class": "long_term_foundation",
+      "allow_retirement": false,
+      "onboarding_status": "active",
+      "curation_policy": {
+        "max_recommended_lines": 400,
+        "max_recommended_entries": 40,
+        "split_strategy": "split_by_domain_category",
+        "overlap_watch_targets": ["models.json"],
+        "split_plan_note": "Partition model capability label records by runtime_class or provider_family once model catalog volume scales."
+      },
+      "entry_onboarding_requirements": {
+        "require_schema_validation": true,
+        "require_unique_id": true,
+        "require_positive_framing": true,
+        "require_secret_scan": true,
+        "required_fields": ["model_id", "runtime_class", "provider_family", "workflow_roles", "speed_tier", "cost_profile"],
+        "cross_catalog_checks": ["catalog_normalization_check"]
+      },
+      "description": "Stores normalized declarative capability labels (runtime class, provider family, workflow roles, strengths, speed tier, cost profile) keyed by model_id outside catalogs/models.json."
+    },
+    {
       "catalog_file": "models.json",
       "schema_path": "catalogs/schemas/models.json",
       "collection_key": "models",
@@ -261,10 +286,10 @@
       "allow_retirement": false,
       "onboarding_status": "active",
       "curation_policy": {
-        "max_recommended_lines": 600,
+        "max_recommended_lines": 700,
         "max_recommended_entries": 30,
         "split_strategy": "split_by_domain_category",
-        "overlap_watch_targets": ["routers.json", "secrets.json"],
+        "overlap_watch_targets": ["model_capabilities.json", "onboarding_profiles.json", "routers.json", "secrets.json"],
         "split_plan_note": "Partition local runtime slots and cloud/routed model slots by capability family once bulk model onboarding scales."
       },
       "entry_onboarding_requirements": {
@@ -275,7 +300,7 @@
         "required_fields": ["model_id", "provider", "adapter_type", "privacy_tier", "context_window"],
         "cross_catalog_checks": ["model_activation_gate"]
       },
-      "description": "Defines selectable provider-agnostic local, routed, and cloud model slots with transport metadata, fallback chains, and eval priors."
+      "description": "Defines lean ML-prepared provider-agnostic local, routed, and cloud model slots with identity, routing, transport metadata, fallback chains, and eval priors."
     },
     {
       "catalog_file": "onboarding_presets.json",
@@ -289,7 +314,7 @@
         "max_recommended_lines": 800,
         "max_recommended_entries": 25,
         "split_strategy": "split_by_domain_category",
-        "overlap_watch_targets": ["models.json", "skills.json", "tools.json", "secrets.json"],
+        "overlap_watch_targets": ["onboarding_profiles.json", "models.json", "skills.json", "tools.json", "secrets.json"],
         "split_plan_note": "Partition onboarding presets by entry_kind (models, skills, tools, secrets) once preset volume exceeds curation bounds."
       },
       "entry_onboarding_requirements": {
@@ -301,6 +326,31 @@
         "cross_catalog_checks": ["onboarding_preset_check"]
       },
       "description": "Defines plain-English guided onboarding presets for local and cloud model slots, scoped inline skills, reusable tools, and external secret:// references."
+    },
+    {
+      "catalog_file": "onboarding_profiles.json",
+      "schema_path": "catalogs/schemas/onboarding_profiles.json",
+      "collection_key": "profiles",
+      "entry_id_field": "profile_id",
+      "retention_class": "long_term_foundation",
+      "allow_retirement": false,
+      "onboarding_status": "active",
+      "curation_policy": {
+        "max_recommended_lines": 500,
+        "max_recommended_entries": 50,
+        "split_strategy": "split_by_domain_category",
+        "overlap_watch_targets": ["onboarding_presets.json", "models.json", "secrets.json"],
+        "split_plan_note": "Partition centralized onboarding profiles by entity_catalog once onboarded entity counts exceed curation bounds."
+      },
+      "entry_onboarding_requirements": {
+        "require_schema_validation": true,
+        "require_unique_id": true,
+        "require_positive_framing": true,
+        "require_secret_scan": true,
+        "required_fields": ["profile_id", "entity_catalog", "entity_id", "entity_kind", "status"],
+        "cross_catalog_checks": ["catalog_normalization_check"]
+      },
+      "description": "Centralizes per-entity onboarding profiles and guided external setup instructions across models.json and secrets.json outside domain entity catalogs."
     },
     {
       "catalog_file": "output_formats.json",
@@ -464,7 +514,7 @@
         "max_recommended_lines": 500,
         "max_recommended_entries": 20,
         "split_strategy": "keep_unified",
-        "overlap_watch_targets": ["models.json"],
+        "overlap_watch_targets": ["models.json", "model_capabilities.json"],
         "split_plan_note": null
       },
       "entry_onboarding_requirements": {
@@ -489,7 +539,7 @@
         "max_recommended_lines": 250,
         "max_recommended_entries": 15,
         "split_strategy": "keep_unified",
-        "overlap_watch_targets": ["models.json"],
+        "overlap_watch_targets": ["models.json", "onboarding_profiles.json"],
         "split_plan_note": null
       },
       "entry_onboarding_requirements": {

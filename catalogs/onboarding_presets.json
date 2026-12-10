@@ -107,12 +107,6 @@
         "allowed_harness_types": ["dev", "prod", "review"],
         "secret_ref": null,
         "delegation_tier": "routine_local",
-        "onboarding_profile": {
-          "deployment_mode": "local_endpoint",
-          "requires_api_key": false,
-          "endpoint_template": "http://localhost:11434/v1",
-          "local_runtime_hint": "Check whether Ollama is installed and running locally (ollama serve) and confirm the selected model tag is pulled, or switch to an alternate local or cloud fallback slot."
-        },
         "schema_maturity": "provisional",
         "status": "planned",
         "description": ""
@@ -228,12 +222,6 @@
         "allowed_harness_types": ["dev", "prod", "review"],
         "secret_ref": null,
         "delegation_tier": "standard_balanced",
-        "onboarding_profile": {
-          "deployment_mode": "local_endpoint",
-          "requires_api_key": false,
-          "endpoint_template": "http://localhost:1234/v1",
-          "local_runtime_hint": "Launch LM Studio, vLLM, or llama.cpp server locally and confirm the port."
-        },
         "schema_maturity": "provisional",
         "status": "planned",
         "description": ""
@@ -368,12 +356,6 @@
         "allowed_harness_types": ["dev", "prod", "review"],
         "secret_ref": null,
         "delegation_tier": "complex_reasoning",
-        "onboarding_profile": {
-          "deployment_mode": "cloud_routed",
-          "requires_api_key": true,
-          "endpoint_template": "https://<provider-or-proxy-host>/v1",
-          "local_runtime_hint": null
-        },
         "schema_maturity": "provisional",
         "status": "planned",
         "description": ""

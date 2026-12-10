@@ -16,6 +16,8 @@ from pathlib import Path
 from typing import Any
 
 from adapters.contracts import (
+    DEFAULT_MODEL_CAPABILITIES_CATALOG_PATH,
+    DEFAULT_ONBOARDING_PROFILES_CATALOG_PATH,
     REDACTED_SECRET_PLACEHOLDER,
     AdapterTransportError,
     ModelInvocationRequest,
@@ -28,6 +30,7 @@ from adapters.onboarding import (
 )
 from adapters.secrets import build_default_secret_resolver_registry
 from adapters.transport import (
+    _SECRET_LIKE_RE,
     HTTP_OK_MAX,
     HTTP_OK_MIN,
     TOKENS_PER_MILLION,
@@ -36,7 +39,6 @@ from adapters.transport import (
     HttpTransportCallable,
     _extract_content_and_usage,
     _redact_raw_excerpt,
-    _SECRET_LIKE_RE,
     _strip_json_fence,
     classify_http_status_error,
     urllib_http_transport,
@@ -187,7 +189,7 @@ def _base_report(
     }
 
 
-def _finalize_error_report(
+def _finalize_error_report(  # noqa: PLR0913
     report: dict[str, Any],
     *,
     message: str,
@@ -222,9 +224,7 @@ def _decode_check_response(
         return "", None, 0, 0, "model response envelope must be a JSON object"
     content, in_tokens, out_tokens = _extract_content_and_usage(envelope)
     text = (
-        json.dumps(content, sort_keys=True)
-        if isinstance(content, Mapping | list)
-        else str(content)
+        json.dumps(content, sort_keys=True) if isinstance(content, Mapping | list) else str(content)
     )
     redacted_text = _redact_model_text(text)
     parsed_json = _try_parse_json_object(redacted_text)
@@ -355,6 +355,8 @@ def run_model_check(  # noqa: PLR0913
     role: str = "drafter",
     models_catalog: Mapping[str, Any] | Sequence[Mapping[str, Any]] | None = None,
     secrets_catalog: Mapping[str, Any] | None = None,
+    model_capabilities: Mapping[str, Any] | Sequence[Mapping[str, Any]] | None = None,
+    onboarding_profiles: Mapping[str, Any] | Sequence[Mapping[str, Any]] | None = None,
     secret_resolver: SecretResolver | None = None,
     endpoint_url_override: str | None = None,
     upstream_model_override: str | None = None,
@@ -382,6 +384,8 @@ def run_model_check(  # noqa: PLR0913
         secret_ref_override=secret_ref_override,
         extra_headers=extra_headers,
         user_agent=user_agent,
+        model_capabilities=model_capabilities,
+        onboarding_profiles=onboarding_profiles,
     )
     adapter = GenericCatalogModelAdapter.for_catalog_models(
         loaded_models,
@@ -497,6 +501,8 @@ def run_drafter_and_checker(  # noqa: PLR0913
     ),
     models_catalog: Mapping[str, Any] | Sequence[Mapping[str, Any]] | None = None,
     secrets_catalog: Mapping[str, Any] | None = None,
+    model_capabilities: Mapping[str, Any] | Sequence[Mapping[str, Any]] | None = None,
+    onboarding_profiles: Mapping[str, Any] | Sequence[Mapping[str, Any]] | None = None,
     secret_resolver: SecretResolver | None = None,
     drafter_overrides: Mapping[str, Any] | None = None,
     checker_overrides: Mapping[str, Any] | None = None,
@@ -516,6 +522,8 @@ def run_drafter_and_checker(  # noqa: PLR0913
         role="drafter",
         models_catalog=models_catalog,
         secrets_catalog=secrets_catalog,
+        model_capabilities=model_capabilities,
+        onboarding_profiles=onboarding_profiles,
         secret_resolver=secret_resolver,
         endpoint_url_override=d_ovr.get("endpoint_url"),
         upstream_model_override=d_ovr.get("upstream_model"),
@@ -542,6 +550,8 @@ def run_drafter_and_checker(  # noqa: PLR0913
             role="mismatch_checker",
             models_catalog=models_catalog,
             secrets_catalog=secrets_catalog,
+            model_capabilities=model_capabilities,
+            onboarding_profiles=onboarding_profiles,
             secret_resolver=secret_resolver,
             endpoint_url_override=c_ovr.get("endpoint_url"),
             upstream_model_override=c_ovr.get("upstream_model"),
@@ -613,6 +623,14 @@ def _build_arg_parser() -> argparse.ArgumentParser:
     parser.add_argument("--output", help="Optional output JSON report path outside catalogs/.")
     parser.add_argument("--models-catalog", default=str(DEFAULT_MODELS_CATALOG_PATH))
     parser.add_argument("--secrets-catalog", default=str(DEFAULT_SECRETS_CATALOG_PATH))
+    parser.add_argument(
+        "--model-capabilities",
+        default=str(DEFAULT_MODEL_CAPABILITIES_CATALOG_PATH),
+    )
+    parser.add_argument(
+        "--onboarding-profiles",
+        default=str(DEFAULT_ONBOARDING_PROFILES_CATALOG_PATH),
+    )
     return parser
 
 
@@ -627,12 +645,18 @@ def main(argv: Sequence[str] | None = None) -> int:
     """CLI entrypoint printing structured redacted JSON output without mutating catalogs."""
     args = _build_arg_parser().parse_args(list(argv) if argv is not None else None)
     models_catalog = _load_json_catalog(Path(args.models_catalog))
+    cap_path = Path(args.model_capabilities)
+    model_capabilities = _load_json_catalog(cap_path) if cap_path.is_file() else None
+    prof_path = Path(args.onboarding_profiles)
+    onboarding_profiles = _load_json_catalog(prof_path) if prof_path.is_file() else None
     if args.list_slots:
         slots = list_model_slots_by_capability(
             models_catalog,
             workflow_role=args.role,
             runtime_class=args.runtime_class,
             provider_family=args.provider_family,
+            model_capabilities=model_capabilities,
+            onboarding_profiles=onboarding_profiles,
         )
         print(json.dumps({"status": "ok", "slots": slots, "catalogs_mutated": False}, indent=2))
         return 0
@@ -656,6 +680,8 @@ def main(argv: Sequence[str] | None = None) -> int:
             ),
             models_catalog=models_catalog,
             secrets_catalog=secrets_catalog,
+            model_capabilities=model_capabilities,
+            onboarding_profiles=onboarding_profiles,
             drafter_overrides={
                 "endpoint_url": args.endpoint,
                 "upstream_model": args.upstream_model,
@@ -674,6 +700,8 @@ def main(argv: Sequence[str] | None = None) -> int:
             role=effective_role,
             models_catalog=models_catalog,
             secrets_catalog=secrets_catalog,
+            model_capabilities=model_capabilities,
+            onboarding_profiles=onboarding_profiles,
             endpoint_url_override=args.endpoint,
             upstream_model_override=args.upstream_model,
             secret_ref_override=args.secret_ref,

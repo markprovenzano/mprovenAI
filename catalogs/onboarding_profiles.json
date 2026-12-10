@@ -1,0 +1,242 @@
+{
+  "profiles": [
+    {
+      "profile_id": "models:local_gpu_default",
+      "entity_catalog": "models.json",
+      "entity_id": "local_gpu_default",
+      "entity_kind": "model",
+      "deployment_mode": "local_endpoint",
+      "requires_api_key": false,
+      "endpoint_template": "http://localhost:11434/v1",
+      "default_upstream_model": "qwen2.5:14b",
+      "local_runtime_hint": "Check whether Ollama is installed and running locally (ollama serve) and select an installed model via upstream_model override, or switch to an alternate local or cloud slot.",
+      "schema_maturity": "provisional",
+      "status": "active"
+    },
+    {
+      "profile_id": "models:local_cpu_fast",
+      "entity_catalog": "models.json",
+      "entity_id": "local_cpu_fast",
+      "entity_kind": "model",
+      "deployment_mode": "local_endpoint",
+      "requires_api_key": false,
+      "endpoint_template": "http://localhost:11434/v1",
+      "default_upstream_model": "qwen3:8b",
+      "local_runtime_hint": "Check whether Ollama is installed and running locally with a fast small-context model for routine microsteps, or fall back to an alternate local or cloud slot.",
+      "schema_maturity": "provisional",
+      "status": "active"
+    },
+    {
+      "profile_id": "models:coordination_routed_default",
+      "entity_catalog": "models.json",
+      "entity_id": "coordination_routed_default",
+      "entity_kind": "model",
+      "deployment_mode": "cloud_routed",
+      "requires_api_key": true,
+      "endpoint_template": "https://<litellm-host>/v1",
+      "default_upstream_model": null,
+      "local_runtime_hint": null,
+      "schema_maturity": "provisional",
+      "status": "active"
+    },
+    {
+      "profile_id": "models:cloud_reasoning_high_stakes",
+      "entity_catalog": "models.json",
+      "entity_id": "cloud_reasoning_high_stakes",
+      "entity_kind": "model",
+      "deployment_mode": "cloud_routed",
+      "requires_api_key": true,
+      "endpoint_template": "https://<litellm-host>/v1",
+      "default_upstream_model": null,
+      "local_runtime_hint": null,
+      "schema_maturity": "provisional",
+      "status": "active"
+    },
+    {
+      "profile_id": "models:cloud_long_context_synthesis",
+      "entity_catalog": "models.json",
+      "entity_id": "cloud_long_context_synthesis",
+      "entity_kind": "model",
+      "deployment_mode": "cloud_direct",
+      "requires_api_key": true,
+      "endpoint_template": "https://<provider-endpoint>/v1",
+      "default_upstream_model": null,
+      "local_runtime_hint": null,
+      "schema_maturity": "provisional",
+      "status": "active"
+    },
+    {
+      "profile_id": "models:local_vllm_high_throughput",
+      "entity_catalog": "models.json",
+      "entity_id": "local_vllm_high_throughput",
+      "entity_kind": "model",
+      "deployment_mode": "local_endpoint",
+      "requires_api_key": false,
+      "endpoint_template": "http://localhost:8000/v1",
+      "default_upstream_model": null,
+      "local_runtime_hint": "Run a vLLM OpenAI-compatible server locally and supply upstream_model via user configuration.",
+      "schema_maturity": "provisional",
+      "status": "active"
+    },
+    {
+      "profile_id": "models:local_openai_compatible_workstation",
+      "entity_catalog": "models.json",
+      "entity_id": "local_openai_compatible_workstation",
+      "entity_kind": "model",
+      "deployment_mode": "local_endpoint",
+      "requires_api_key": false,
+      "endpoint_template": "http://localhost:1234/v1",
+      "default_upstream_model": null,
+      "local_runtime_hint": "Launch a local OpenAI-compatible inference server (such as LM Studio or llama.cpp server) and configure upstream_model.",
+      "schema_maturity": "provisional",
+      "status": "active"
+    },
+    {
+      "profile_id": "models:cloud_fast_routine_routed",
+      "entity_catalog": "models.json",
+      "entity_id": "cloud_fast_routine_routed",
+      "entity_kind": "model",
+      "deployment_mode": "cloud_routed",
+      "requires_api_key": true,
+      "endpoint_template": "https://<provider-or-proxy-host>/v1",
+      "default_upstream_model": null,
+      "local_runtime_hint": null,
+      "schema_maturity": "provisional",
+      "status": "active"
+    },
+    {
+      "profile_id": "models:local_gpu_reasoning",
+      "entity_catalog": "models.json",
+      "entity_id": "local_gpu_reasoning",
+      "entity_kind": "model",
+      "deployment_mode": "local_endpoint",
+      "requires_api_key": false,
+      "endpoint_template": "http://localhost:11434/v1",
+      "default_upstream_model": "qwen3:32b",
+      "local_runtime_hint": "Check whether Ollama is running locally with a heavy reasoning model tag (such as qwen3:32b) supplied via upstream_model override, or fall back cleanly to a configured cloud slot.",
+      "schema_maturity": "provisional",
+      "status": "active"
+    },
+    {
+      "profile_id": "models:cloud_openai_compatible_direct",
+      "entity_catalog": "models.json",
+      "entity_id": "cloud_openai_compatible_direct",
+      "entity_kind": "model",
+      "deployment_mode": "cloud_direct",
+      "requires_api_key": true,
+      "endpoint_template": "https://<provider-endpoint>/v1",
+      "default_upstream_model": null,
+      "local_runtime_hint": null,
+      "schema_maturity": "provisional",
+      "status": "active"
+    },
+    {
+      "profile_id": "models:cloud_nvidia_nim_default",
+      "entity_catalog": "models.json",
+      "entity_id": "cloud_nvidia_nim_default",
+      "entity_kind": "model",
+      "deployment_mode": "cloud_direct",
+      "requires_api_key": true,
+      "endpoint_template": "https://integrate.api.nvidia.com/v1",
+      "default_upstream_model": "nvidia/nemotron-3.5-super-vl-120b-a12b",
+      "local_runtime_hint": null,
+      "schema_maturity": "provisional",
+      "status": "active"
+    },
+    {
+      "profile_id": "models:cloud_groq_fast",
+      "entity_catalog": "models.json",
+      "entity_id": "cloud_groq_fast",
+      "entity_kind": "model",
+      "deployment_mode": "cloud_direct",
+      "requires_api_key": true,
+      "endpoint_template": "https://api.groq.com/openai/v1",
+      "default_upstream_model": "llama-3.3-70b-versatile",
+      "local_runtime_hint": null,
+      "schema_maturity": "provisional",
+      "status": "active"
+    },
+    {
+      "profile_id": "secrets:bitwarden",
+      "entity_catalog": "secrets.json",
+      "entity_id": "bitwarden",
+      "entity_kind": "secret_adapter",
+      "ref_template": "secret://bitwarden/<scope>/<key_name>",
+      "storage_boundary": "external_vault",
+      "setup_steps": [
+        "Install and sign in to the Bitwarden CLI (bw login) and unlock your vault (bw unlock) to export BW_SESSION in your local shell.",
+        "Store the provider API key as a Bitwarden item named mprovenAI/<scope>/<key_name> (password or secure note) strictly outside Git.",
+        "Reference the item in user configuration using secret://bitwarden/<scope>/<key_name> and verify cleanly via adapters.BitwardenSecretResolver."
+      ],
+      "verification_command_hint": "bw status",
+      "supports_guided_setup": true,
+      "schema_maturity": "stable",
+      "status": "active"
+    },
+    {
+      "profile_id": "secrets:os_keyring",
+      "entity_catalog": "secrets.json",
+      "entity_id": "os_keyring",
+      "entity_kind": "secret_adapter",
+      "ref_template": "secret://os_keyring/<scope>/<key_name>",
+      "storage_boundary": "os_keychain",
+      "setup_steps": [
+        "Install the optional Python keyring package if absent (pip install keyring) and confirm your desktop keychain backend is available.",
+        "Save the API key under service mprovenAI:<scope> and account <key_name> (python -m keyring set mprovenAI:<scope> <key_name>) outside repository files.",
+        "Reference the entry via secret://os_keyring/<scope>/<key_name> and verify cleanly via adapters.OsKeyringSecretResolver."
+      ],
+      "verification_command_hint": "python -c \"import keyring; print(keyring.get_keyring())\"",
+      "supports_guided_setup": true,
+      "schema_maturity": "stable",
+      "status": "active"
+    },
+    {
+      "profile_id": "secrets:openbao",
+      "entity_catalog": "secrets.json",
+      "entity_id": "openbao",
+      "entity_kind": "secret_adapter",
+      "ref_template": "secret://openbao/<scope>/<key_name>",
+      "storage_boundary": "external_vault",
+      "setup_steps": [
+        "Write the scoped API key to an OpenBao KV path with least-privilege read policy.",
+        "Reference the path via secret://openbao/<scope>/<key_name> and authenticate at the adapter edge."
+      ],
+      "verification_command_hint": "bao status",
+      "supports_guided_setup": true,
+      "schema_maturity": "stable",
+      "status": "active"
+    },
+    {
+      "profile_id": "secrets:infisical",
+      "entity_catalog": "secrets.json",
+      "entity_id": "infisical",
+      "entity_kind": "secret_adapter",
+      "ref_template": "secret://infisical/<scope>/<key_name>",
+      "storage_boundary": "external_vault",
+      "setup_steps": [
+        "Create an environment-scoped secret inside the Infisical workspace outside Git.",
+        "Reference the entry via secret://infisical/<scope>/<key_name> for edge-only resolution."
+      ],
+      "verification_command_hint": "infisical secrets --env=dev --silent",
+      "supports_guided_setup": true,
+      "schema_maturity": "stable",
+      "status": "active"
+    },
+    {
+      "profile_id": "secrets:local_env",
+      "entity_catalog": "secrets.json",
+      "entity_id": "local_env",
+      "entity_kind": "secret_adapter",
+      "ref_template": "secret://local_env/<scope>/<key_name>",
+      "storage_boundary": "process_env_ephemeral",
+      "setup_steps": [
+        "Export MPROVENAI_SECRET_<SCOPE>_<KEY_NAME> in your ephemeral shell session or CI secret manager strictly outside tracked repository files.",
+        "Validate resolution through adapters.EnvSecretResolver and validate_secret_ref_setup so raw credentials stay redacted everywhere."
+      ],
+      "verification_command_hint": "python -m mprovenAI.harness.run_gates",
+      "supports_guided_setup": true,
+      "schema_maturity": "provisional",
+      "status": "active"
+    }
+  ]
+}

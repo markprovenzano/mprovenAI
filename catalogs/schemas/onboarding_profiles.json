@@ -1,0 +1,108 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Onboarding Profiles Catalog Schema",
+  "description": "Strict Draft 2020-12 schema centralizing per-entity onboarding profiles and guided setup metadata outside core domain catalogs (models.json, secrets.json, skills.json, tools.json).",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["profiles"],
+  "properties": {
+    "profiles": {
+      "type": "array",
+      "description": "Centralized per-entity onboarding profiles keyed by profile_id and referencing (entity_catalog, entity_id).",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "profile_id",
+          "entity_catalog",
+          "entity_id",
+          "entity_kind",
+          "schema_maturity",
+          "status"
+        ],
+        "properties": {
+          "profile_id": {
+            "type": "string",
+            "minLength": 1,
+            "description": "Unique stable identifier for this centralized onboarding profile (for example models:local_gpu_default or secrets:bitwarden)."
+          },
+          "entity_catalog": {
+            "type": "string",
+            "enum": ["models.json", "secrets.json", "skills.json", "tools.json"],
+            "description": "Registered catalog filename under catalogs/ holding the referenced domain entity."
+          },
+          "entity_id": {
+            "type": "string",
+            "minLength": 1,
+            "description": "Foreign key matching the unique entity identifier inside entity_catalog."
+          },
+          "entity_kind": {
+            "type": "string",
+            "enum": ["model", "secret_adapter", "skill", "tool"],
+            "description": "Domain entity category governed by this onboarding profile."
+          },
+          "deployment_mode": {
+            "type": "string",
+            "enum": ["local_endpoint", "cloud_routed", "cloud_direct"],
+            "description": "Model onboarding deployment mode separating local runtimes from routed or direct cloud gateways."
+          },
+          "requires_api_key": {
+            "type": "boolean",
+            "description": "Indicates whether onboarding this entity requires an external secret:// credential reference."
+          },
+          "endpoint_template": {
+            "type": ["string", "null"],
+            "minLength": 1,
+            "description": "Plain-English endpoint URL template displayed during guided model onboarding."
+          },
+          "default_upstream_model": {
+            "type": ["string", "null"],
+            "minLength": 1,
+            "description": "Optional recommended upstream model tag used during guided setup or slot resolution when upstream_model is null."
+          },
+          "local_runtime_hint": {
+            "type": ["string", "null"],
+            "minLength": 1,
+            "description": "Affirmative local runtime readiness guidance displayed during end-user onboarding."
+          },
+          "ref_template": {
+            "type": "string",
+            "minLength": 1,
+            "description": "Canonical secret:// URI template displayed during guided secret-store setup."
+          },
+          "storage_boundary": {
+            "type": "string",
+            "enum": ["external_vault", "os_keychain", "process_env_ephemeral"],
+            "description": "Credential isolation boundary keeping raw secrets outside Git repositories."
+          },
+          "setup_steps": {
+            "type": "array",
+            "minItems": 1,
+            "description": "Ordered affirmative setup steps guiding users through external configuration outside Git.",
+            "items": {
+              "type": "string",
+              "minLength": 1
+            }
+          },
+          "verification_command_hint": {
+            "type": ["string", "null"],
+            "minLength": 1,
+            "description": "Optional non-secret command hint verifying backend readiness."
+          },
+          "supports_guided_setup": {
+            "type": "boolean",
+            "description": "Indicates whether this entity supports deterministic guided onboarding validation."
+          },
+          "schema_maturity": {
+            "type": "string",
+            "enum": ["stable", "provisional"]
+          },
+          "status": {
+            "type": "string",
+            "enum": ["active", "planned"]
+          }
+        }
+      }
+    }
+  }
+}

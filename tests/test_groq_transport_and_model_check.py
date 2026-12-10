@@ -226,10 +226,15 @@ class TestCapabilityLabelsAndModelCheckUtility(unittest.TestCase):
         before_hashes = _catalog_sha256_snapshot()
         models_catalog = _load_json("catalogs/models.json")
 
-        # Every slot in catalogs/models.json carries declarative capability_labels.
+        # Core catalogs/models.json omits inline capability_labels and onboarding_profile;
+        # normalized labels resolve seamlessly via catalogs/model_capabilities.json.
         for entry in models_catalog["models"]:
-            self.assertIn("capability_labels", entry, entry["model_id"])
-            self.assertTrue(entry["capability_labels"]["workflow_roles"], entry["model_id"])
+            self.assertNotIn("capability_labels", entry, entry["model_id"])
+            self.assertNotIn("onboarding_profile", entry, entry["model_id"])
+        all_labeled = list_model_slots_by_capability(models_catalog)
+        self.assertEqual(len(all_labeled), len(models_catalog["models"]))
+        for item in all_labeled:
+            self.assertTrue(item["capability_labels"]["workflow_roles"], item["model_id"])
 
         checkers = list_model_slots_by_capability(models_catalog, workflow_role="mismatch_checker")
         checker_ids = {item["model_id"] for item in checkers}
@@ -251,7 +256,7 @@ class TestCapabilityLabelsAndModelCheckUtility(unittest.TestCase):
 
         nim_profile = resolve_model_slot_profile(models_catalog, "cloud_nvidia_nim_default")
         self.assertEqual(nim_profile["endpoint_url"], "https://integrate.api.nvidia.com/v1")
-        self.assertEqual(nim_profile["upstream_model"], "meta/llama-3.3-70b-instruct")
+        self.assertEqual(nim_profile["upstream_model"], "nvidia/nemotron-3.5-super-vl-120b-a12b")
 
         groq_profile = resolve_model_slot_profile(models_catalog, "cloud_groq_fast")
         self.assertEqual(groq_profile["endpoint_url"], "https://api.groq.com/openai/v1")
@@ -290,7 +295,7 @@ class TestCapabilityLabelsAndModelCheckUtility(unittest.TestCase):
         self.assertIs(staged["catalogs_mutated"], False)
         self.assertEqual(_catalog_sha256_snapshot(), before_hashes)
 
-    def test_model_check_helper_runs_drafter_and_mismatch_checker_without_mutating_catalogs(
+    def test_model_check_helper_runs_drafter_and_mismatch_checker_without_mutating_catalogs(  # noqa: PLR0915
         self,
     ) -> None:
         """Model-check runs across Ollama, NIM, and Groq save redacted JSON outside catalogs/."""
@@ -344,7 +349,7 @@ class TestCapabilityLabelsAndModelCheckUtility(unittest.TestCase):
             )
 
         def fake_probe(
-            url: str, headers: Mapping[str, str], _timeout: int
+            _url: str, headers: Mapping[str, str], _timeout: int
         ) -> HttpTransportResponse:
             return HttpTransportResponse(
                 status_code=200,

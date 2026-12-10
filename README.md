@@ -7,7 +7,7 @@ Every layer — deterministic checks, models, and humans — is treated as falli
 ## Current Status
 
 <!-- BEGIN_REFLECT_STATUS -->
-Derived from `catalogs/gates.json`: catalogs/gates.json (gates): 39 active, 11 planned (50 total).
+Derived from `catalogs/gates.json`: catalogs/gates.json (gates): 40 active, 11 planned (51 total).
 <!-- END_REFLECT_STATUS -->
 
 Refresh this derived status block anytime via `PYTHONPATH=src PYTHONUTF8=1 .venv/Scripts/python.exe -m mprovenAI.harness.reflect_readme` (configured by `catalogs/file_relationships.json`).

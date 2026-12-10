@@ -17,36 +17,45 @@
   },
   "slices": [
     {
-      "slice_id": "5.8.8",
+      "slice_id": "5.8.9",
       "milestone": 5,
-      "title": "Groq/Cloudflare Transport Headers, Capability Labeling, Provider Defaults, and Model-Check Utility",
+      "title": "Catalog Normalization, Centralized Onboarding Split, and Normalization Gate",
       "status": "in_progress",
-      "branch_name": "feat/milestone5-8-8-groq-transport-and-onboarding",
+      "branch_name": "feat/catalog-normalization-and-onboarding-split",
       "pr_ref": null,
-      "objective": "Support configurable HTTP headers and explicit non-urllib User-Agent defaults across transport and reachability probes (preventing Cloudflare Error 1010 blocks on endpoints such as Groq), introduce declarative capability_labels and cleaner provider-default slots across Ollama, NVIDIA NIM, and Groq, and provide a read-only inspectable model-check CLI/helper for monitoring drafter vs. mismatch-checker runs.",
+      "objective": "Keep catalogs/models.json lean and ML-prepared for core slot identity, routing, and transport attributes by extracting capability_labels into catalogs/model_capabilities.json and centralizing per-entity onboarding profiles across models.json and secrets.json into catalogs/onboarding_profiles.json, updating cloud_nvidia_nim_default to nvidia/nemotron-3.5-super-vl-120b-a12b, and enforcing normalization and onboarding separation via an active deterministic catalog_normalization_gate.",
       "deliverables": [
-        "Archived Slice 5.8.7 (#71, c352b323522ed42f85a9558a0a4bdc871d5f6ed1) in catalogs/roadmap_completed.json with updated roadmap_archiving_gate provenance.",
-        "Configurable user_agent and default_headers fields in catalogs/schemas/models.json, catalogs/models.json, catalogs/onboarding_presets.json, adapters/contracts.py, and adapters/transport.py (including DEFAULT_USER_AGENT, merge_http_headers, and clear HTTP 403 WAF/User-Agent guidance with zero secret leakage).",
-        "Declarative capability_labels and cleaner slot/provider defaults (including cloud_nvidia_nim_default, cloud_groq_fast, and local Ollama default_upstream_model hints) plus list_model_slots_by_capability and resolve_model_slot_profile in adapters/onboarding.py.",
-        "Read-only inspectable model-check CLI and helper (adapters/model_check.py: run_model_check and run_drafter_and_checker) printing or saving redacted structured reports outside catalogs/ with zero catalog mutation, backed by dedicated unit tests."
+        "Archived Slice 5.8.8 (#72, 5b5f4735a0ff8ae9083ab8a8372dbe91ec7556f7) in catalogs/roadmap_completed.json with updated roadmap_archiving_gate provenance.",
+        "Dedicated Model capabilities catalog (catalogs/model_capabilities.json + catalogs/schemas/model_capabilities.json) and centralized Onboarding profiles catalog (catalogs/onboarding_profiles.json + catalogs/schemas/onboarding_profiles.json) registered in catalogs/meta.json and catalogs/gates.json.",
+        "Normalized lean catalogs/models.json (updating cloud_nvidia_nim_default to nvidia/nemotron-3.5-super-vl-120b-a12b with supports_vision=true), catalogs/secrets.json, and catalogs/onboarding_presets.json plus backward-compatible lookups across adapters/contracts.py, adapters/secrets.py, adapters/onboarding.py, adapters/model_check.py, and src/mprovenAI/harness/onboarding.py.",
+        "Active declarative catalog_normalization_gate in catalogs/gates.json, catalogs/schemas/gates.json, catalogs/skills.json, src/mprovenAI/harness/catalog_hygiene.py, and src/mprovenAI/harness/run_gates.py verifying onboarding separation, retired inline fields, preset template hygiene, and cross-catalog foreign-key referential integrity."
       ],
-      "dependencies": ["5.8.7"],
+      "dependencies": ["5.8.8"],
       "exit_criteria": [
-        "HTTP GET probes and OpenAI-compatible POST calls send configurable headers and an explicit non-urllib User-Agent by default, surface clear redacted guidance on HTTP 403 Cloudflare Error 1010 blocks, and keep all raw secrets redacted.",
-        "Catalog capability_labels and provider-default slots enable switching across local Ollama, NVIDIA NIM, and Groq with minimal override ceremony while keeping zero hardcoded choices in core Python.",
-        "The model-check utility runs drafter and mismatch-checker checks cleanly, blocks writes into catalogs/, preserves catalog immutability, and passes all local .venv pre-commit hooks, deterministic gates, and >= 80% coverage checks."
+        "catalogs/models.json, catalogs/secrets.json, and other domain catalogs omit embedded onboarding workflow definitions and retired inline capability_labels while preserving full caller compatibility via centralized companion catalogs.",
+        "catalog_normalization_gate passes deterministically across all 25 registered catalogs and blocks reintroducing inline onboarding fields, orphan foreign keys, or stale preset templates.",
+        "All local .venv pre-commit hooks, deterministic gates, module_boundary_check, pure projection isolation, and >= 80% coverage checks pass."
       ],
       "catalog_impacts": [
         "catalogs/models.json",
         "catalogs/schemas/models.json",
+        "catalogs/model_capabilities.json",
+        "catalogs/schemas/model_capabilities.json",
+        "catalogs/onboarding_profiles.json",
+        "catalogs/schemas/onboarding_profiles.json",
         "catalogs/onboarding_presets.json",
+        "catalogs/secrets.json",
+        "catalogs/schemas/secrets.json",
+        "catalogs/meta.json",
         "catalogs/gates.json",
+        "catalogs/schemas/gates.json",
+        "catalogs/skills.json",
         "catalogs/roadmap.json",
         "catalogs/roadmap_completed.json"
       ],
       "adaptation_hooks": [
-        "Add or adjust provider headers, User-Agent strings, default_upstream_model hints, and capability_labels purely in catalogs/models.json with zero core Python changes.",
-        "Use adapters/model_check.py output reports across local Ollama, NVIDIA NIM, and Groq to calibrate eval_priors and drafter vs. mismatch-checker pairings."
+        "Extend normalization_policy disallowed field lists and companion_foreign_keys purely in catalogs/gates.json as additional domain catalogs split out secondary metadata.",
+        "Onboard new model slots alongside companion model_capabilities and onboarding_profiles drafts via draft_planned_candidate_batch without inflating core catalogs/models.json."
       ],
       "adr_required": false,
       "live_models_active": true,
@@ -59,15 +68,15 @@
         "cloud_openai_compatible_direct"
       ],
       "priority_signals": {
-        "compounding_leverage": 0.91,
-        "unblocks_count": 0.86,
-        "risk_reduction": 0.93,
+        "compounding_leverage": 0.92,
+        "unblocks_count": 0.88,
+        "risk_reduction": 0.94,
         "readiness": 1.0,
         "effort_inverse": 0.9,
         "priority_tier": "immediate",
-        "rationale": "In-progress onboarding and transport slice resolving Cloudflare Error 1010 User-Agent blocks, labeling model capabilities cleanly across Ollama, NVIDIA NIM, and Groq, and providing a read-only drafter vs. mismatch-checker monitoring helper."
+        "rationale": "In-progress normalization slice decoupling capability labels and onboarding workflows from core entity catalogs and enforcing separation with a zero-token deterministic gate."
       },
-      "notes": "In progress on feat/milestone5-8-8-groq-transport-and-onboarding."
+      "notes": "In progress on feat/catalog-normalization-and-onboarding-split."
     },
     {
       "slice_id": "5.9",
@@ -109,9 +118,9 @@
         "readiness": 0.75,
         "effort_inverse": 0.65,
         "priority_tier": "near_term",
-        "rationale": "Hardens factual grounding by cross-checking model claims against real workspace artifacts and command receipts after onboarding and live execution."
+        "rationale": "Hardens factual grounding by cross-checking model claims against real workspace artifacts and command receipts after catalog normalization and onboarding separation."
       },
-      "notes": "Planned follow-up slice hardening factual grounding after onboarding and live multi-tier execution testing."
+      "notes": "Highest-ranked near-term planned slice hardening factual grounding after Slice 5.8.9 normalization."
     },
     {
       "slice_id": "5.10",
@@ -126,7 +135,7 @@
         "Comparative evaluation report benchmarking SQLite (embedded local catalog index), PostgreSQL (transactional multi-user Prod harness catalog and Ledger checkpoint store), and DuckDB (columnar analytical store for offline RL trajectory aggregation and shadow-evaluation propensity scoring).",
         "Empirical scale triggers specifying when optional database indexing activates strictly under adapters/ with zero core Python storage coupling, plus candidate catalog-backed ADR assessment."
       ],
-      "dependencies": ["5.8", "5.8.1"],
+      "dependencies": ["5.8", "5.8.1", "5.8.9"],
       "exit_criteria": [
         "Normalization blueprint models skills, tools, models, capability tags, cross-catalog integrity constraints, and append-only trajectory/roadblock analytics while keeping JSON catalogs git-auditable.",
         "Comparative SQLite, PostgreSQL, and DuckDB matrix documents cold-start footprint, concurrent write isolation, schema migration discipline, JSON determinism, and analytical RL throughput.",
@@ -152,10 +161,61 @@
         "readiness": 0.5,
         "effort_inverse": 0.4,
         "priority_tier": "deferred",
-        "rationale": "Deferred behind model/tool/skill/secret onboarding and live multi-tier execution until catalog entry counts or RL trajectory volume cross empirical scale thresholds.",
+        "rationale": "Deferred behind claim verification and empirical telemetry accumulation until catalog entry counts or RL trajectory volume cross scale thresholds.",
         "deferral_trigger": "Revisit when catalog entries exceed 100 items or verified RL trajectory records exceed 5000 rows across live execution runs."
       },
-      "notes": "Deferred storage design and evaluation slice comparing SQLite, PostgreSQL, and DuckDB for large skill/tool catalogs and RL trajectories once near-term onboarding and live execution slices complete."
+      "notes": "Deferred storage design and evaluation slice comparing SQLite, PostgreSQL, and DuckDB for large skill/tool catalogs and RL trajectories once near-term verification slices complete."
+    },
+    {
+      "slice_id": "5.11",
+      "milestone": 5,
+      "title": "RL/ML Feature and Telemetry Separation with Live Model Cross-Checking",
+      "status": "deferred",
+      "branch_name": "feat/milestone5-slice-5-11-rl-feature-telemetry-and-crosscheck",
+      "pr_ref": null,
+      "objective": "Separate mutable RL/ML feature priors and empirical evaluation metrics cleanly from static model slot transport definitions and run reproducible multi-provider drafter vs. mismatch-checker cross-checks across local Ollama, NVIDIA NIM (nvidia/nemotron-3.5-super-vl-120b-a12b), and Groq to calibrate offline bandit routing within catalog safety bounds.",
+      "deliverables": [
+        "Normalized companion RL/ML feature and empirical evaluation catalog separating mutable eval_priors, shadow-evaluation propensity baselines, and latency/cost observations from static slot definitions in catalogs/models.json.",
+        "Structured live cross-checking workflow extending adapters/model_check.py to record redacted multi-provider drafter vs. mismatch-checker agreement scores outside catalogs/ for offline calibration.",
+        "Offline bandit calibration harness evaluating contextual_bandit_router counterfactual propensities strictly inside locked deterministic gate safety invariants."
+      ],
+      "dependencies": ["5.8.9", "5.9"],
+      "exit_criteria": [
+        "Mutable RL/ML feature priors and empirical benchmark statistics stay cleanly decoupled from static transport/routing catalogs under catalog_normalization_gate.",
+        "Live and mocked multi-provider cross-checks calibrate drafter vs. mismatch-checker agreement metrics with zero raw credential leakage and zero catalog mutation.",
+        "All local .venv pre-commit hooks, deterministic gates, and >= 80% coverage checks pass."
+      ],
+      "catalog_impacts": [
+        "catalogs/models.json",
+        "catalogs/model_capabilities.json",
+        "catalogs/routers.json",
+        "catalogs/telemetry.json",
+        "catalogs/gates.json",
+        "catalogs/meta.json"
+      ],
+      "adaptation_hooks": [
+        "Feed verified multi-provider model_check cross-check telemetry into offline contextual bandit evaluation once verified samples cross min_samples_before_update.",
+        "Promote high-signal disagreement patterns between drafter and mismatch-checker runs into zero-token deterministic gates via gate_ratchet_review."
+      ],
+      "adr_required": false,
+      "live_models_active": true,
+      "target_model_slots": [
+        "local_gpu_default",
+        "local_gpu_reasoning",
+        "cloud_nvidia_nim_default",
+        "cloud_groq_fast"
+      ],
+      "priority_signals": {
+        "compounding_leverage": 0.55,
+        "unblocks_count": 0.35,
+        "risk_reduction": 0.5,
+        "readiness": 0.45,
+        "effort_inverse": 0.45,
+        "priority_tier": "deferred",
+        "rationale": "Deferred behind Slice 5.9 claim-vs.-execution verification so RL/ML feature separation and live cross-check calibration build on grounded execution receipts.",
+        "deferral_trigger": "Revisit after Slice 5.9 merges and verified multi-provider model_check and trajectory samples reach at least 50 runs."
+      },
+      "notes": "Deferred follow-up slice separating mutable RL/ML evaluation features from static model definitions and calibrating multi-provider drafter vs. mismatch-checker cross-checks."
     }
   ]
 }

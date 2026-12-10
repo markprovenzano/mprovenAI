@@ -457,16 +457,16 @@
             "description": "Targeted catalog integrity, hygiene, onboarding, and skill contract checks for declarative JSON catalog updates.",
             "applies_to_harnesses": ["dev", "crawling_review", "ci_review"],
             "max_token_budget": 1024,
-            "include_always_check_ids": ["secret_scan", "catalog_integrity_check", "catalog_onboarding_and_retention_gate"],
+            "include_always_check_ids": ["secret_scan", "catalog_integrity_check", "catalog_onboarding_and_retention_gate", "catalog_normalization_gate"],
             "include_all_active_gates": false,
             "include_pre_commit_hooks": ["deterministic-gates"],
             "include_test_scope": "targeted",
             "scope_rules": [
               {
                 "rule_id": "catalog_models_and_secrets",
-                "path_patterns": ["catalogs/models.json", "catalogs/secrets.json", "catalogs/onboarding_presets.json"],
-                "check_ids": ["model_activation_gate", "runtime_secret_redaction_gate"],
-                "test_patterns": ["test_dynamic_prioritization_and_onboarding.py", "test_catalog_check_skill_and_onboarding.py"],
+                "path_patterns": ["catalogs/models.json", "catalogs/model_capabilities.json", "catalogs/secrets.json", "catalogs/onboarding_presets.json", "catalogs/onboarding_profiles.json"],
+                "check_ids": ["model_activation_gate", "runtime_secret_redaction_gate", "catalog_normalization_gate"],
+                "test_patterns": ["test_dynamic_prioritization_and_onboarding.py", "test_catalog_check_skill_and_onboarding.py", "test_catalog_normalization.py"],
                 "escalate_to_profile": null
               },
               {
@@ -528,8 +528,8 @@
               {
                 "rule_id": "catalog_edits",
                 "path_patterns": ["catalogs/*.json"],
-                "check_ids": ["catalog_integrity_check", "catalog_onboarding_and_retention_gate", "skill_contracts_check", "model_activation_gate", "roadmap_archiving_gate", "harness_topology_parity_check"],
-                "test_patterns": ["test_dynamic_prioritization_and_onboarding.py", "test_catalog_check_skill_and_onboarding.py"],
+                "check_ids": ["catalog_integrity_check", "catalog_onboarding_and_retention_gate", "catalog_normalization_gate", "skill_contracts_check", "model_activation_gate", "roadmap_archiving_gate", "harness_topology_parity_check"],
+                "test_patterns": ["test_dynamic_prioritization_and_onboarding.py", "test_catalog_check_skill_and_onboarding.py", "test_catalog_normalization.py"],
                 "escalate_to_profile": null
               },
               {

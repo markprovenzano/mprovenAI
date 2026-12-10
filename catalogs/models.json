@@ -7,17 +7,10 @@
       "endpoint_url": "http://localhost:11434/v1",
       "upstream_model": null,
       "api_path": "/v1/chat/completions",
-      "health_paths": [
-        "/v1/models",
-        "/api/tags",
-        "/models",
-        "/"
-      ],
+      "health_paths": ["/v1/models", "/api/tags", "/models", "/"],
       "auth_header": null,
       "auth_scheme": null,
-      "fallback_chain": [
-        "coordination_routed_default"
-      ],
+      "fallback_chain": ["coordination_routed_default"],
       "context_window": 32768,
       "max_input_tokens": 28672,
       "max_output_tokens": 4096,
@@ -41,29 +34,7 @@
       "top_p": 1.0,
       "stop_sequences": [],
       "timeout_seconds": 120,
-      "capabilities": [
-        "code_generation",
-        "json_schema_strict",
-        "tool_calling",
-        "compact_handoff"
-      ],
-      "capability_labels": {
-        "runtime_class": "local_ollama",
-        "provider_family": "ollama",
-        "workflow_roles": [
-          "drafter",
-          "routine_executor",
-          "code_reviewer",
-          "fallback_responder"
-        ],
-        "strengths": [
-          "private_local",
-          "code_generation",
-          "structured_json"
-        ],
-        "speed_tier": "balanced",
-        "cost_profile": "zero_local"
-      },
+      "capabilities": ["code_generation", "json_schema_strict", "tool_calling", "compact_handoff"],
       "quota_policy": {
         "daily_token_limit": 0,
         "monthly_budget_usd": 0.0,
@@ -76,21 +47,9 @@
         "sample_count": 0,
         "last_evaluated_at": null
       },
-      "allowed_harness_types": [
-        "dev",
-        "prod",
-        "review",
-        "crawler"
-      ],
+      "allowed_harness_types": ["dev", "prod", "review", "crawler"],
       "secret_ref": null,
       "delegation_tier": "standard_balanced",
-      "onboarding_profile": {
-        "deployment_mode": "local_endpoint",
-        "requires_api_key": false,
-        "endpoint_template": "http://localhost:11434/v1",
-        "default_upstream_model": "qwen2.5:14b",
-        "local_runtime_hint": "Check whether Ollama is installed and running locally (ollama serve) and select an installed model via upstream_model override, or switch to an alternate local or cloud slot."
-      },
       "schema_maturity": "provisional",
       "status": "planned",
       "description": "Provider-agnostic local GPU inference slot reserved for self-hosted model execution once a live adapter milestone activates."
@@ -102,17 +61,10 @@
       "endpoint_url": "http://localhost:11434/v1",
       "upstream_model": null,
       "api_path": "/v1/chat/completions",
-      "health_paths": [
-        "/v1/models",
-        "/api/tags",
-        "/models",
-        "/"
-      ],
+      "health_paths": ["/v1/models", "/api/tags", "/models", "/"],
       "auth_header": null,
       "auth_scheme": null,
-      "fallback_chain": [
-        "local_gpu_default"
-      ],
+      "fallback_chain": ["local_gpu_default"],
       "context_window": 8192,
       "max_input_tokens": 6144,
       "max_output_tokens": 2048,
@@ -136,26 +88,7 @@
       "top_p": 1.0,
       "stop_sequences": [],
       "timeout_seconds": 60,
-      "capabilities": [
-        "fast_classification",
-        "json_schema_strict",
-        "compact_handoff"
-      ],
-      "capability_labels": {
-        "runtime_class": "local_ollama",
-        "provider_family": "ollama",
-        "workflow_roles": [
-          "drafter",
-          "routine_executor"
-        ],
-        "strengths": [
-          "private_local",
-          "low_latency",
-          "compact_handoff"
-        ],
-        "speed_tier": "fast",
-        "cost_profile": "zero_local"
-      },
+      "capabilities": ["fast_classification", "json_schema_strict", "compact_handoff"],
       "quota_policy": {
         "daily_token_limit": 0,
         "monthly_budget_usd": 0.0,
@@ -168,20 +101,9 @@
         "sample_count": 0,
         "last_evaluated_at": null
       },
-      "allowed_harness_types": [
-        "dev",
-        "prod",
-        "review"
-      ],
+      "allowed_harness_types": ["dev", "prod", "review"],
       "secret_ref": null,
       "delegation_tier": "routine_local",
-      "onboarding_profile": {
-        "deployment_mode": "local_endpoint",
-        "requires_api_key": false,
-        "endpoint_template": "http://localhost:11434/v1",
-        "default_upstream_model": "qwen3:8b",
-        "local_runtime_hint": "Check whether Ollama is installed and running locally with a fast small-context model for routine microsteps, or fall back to an alternate local or cloud slot."
-      },
       "schema_maturity": "provisional",
       "status": "planned",
       "description": "Lightweight local small-context slot for rapid classification, triage, and compact handoff extraction."
@@ -193,11 +115,7 @@
       "endpoint_url": null,
       "upstream_model": null,
       "api_path": "/chat/completions",
-      "health_paths": [
-        "/models",
-        "/v1/models",
-        "/health"
-      ],
+      "health_paths": ["/models", "/v1/models", "/health"],
       "auth_header": "Authorization",
       "auth_scheme": "Bearer",
       "fallback_chain": [],
@@ -224,30 +142,7 @@
       "top_p": 1.0,
       "stop_sequences": [],
       "timeout_seconds": 90,
-      "capabilities": [
-        "code_generation",
-        "json_schema_strict",
-        "tool_calling",
-        "adversarial_critique",
-        "compact_handoff"
-      ],
-      "capability_labels": {
-        "runtime_class": "cloud_routed",
-        "provider_family": "litellm",
-        "workflow_roles": [
-          "drafter",
-          "mismatch_checker",
-          "code_reviewer",
-          "fallback_responder"
-        ],
-        "strengths": [
-          "routed_multi_provider",
-          "structured_json",
-          "adversarial_critique"
-        ],
-        "speed_tier": "balanced",
-        "cost_profile": "standard_cloud"
-      },
+      "capabilities": ["code_generation", "json_schema_strict", "tool_calling", "adversarial_critique", "compact_handoff"],
       "quota_policy": {
         "daily_token_limit": 2000000,
         "monthly_budget_usd": 50.0,
@@ -260,20 +155,9 @@
         "sample_count": 0,
         "last_evaluated_at": null
       },
-      "allowed_harness_types": [
-        "dev",
-        "prod",
-        "review",
-        "council"
-      ],
+      "allowed_harness_types": ["dev", "prod", "review", "council"],
       "secret_ref": "secret://openbao/workspace/litellm_api_key",
       "delegation_tier": "standard_balanced",
-      "onboarding_profile": {
-        "deployment_mode": "cloud_routed",
-        "requires_api_key": true,
-        "endpoint_template": "https://<litellm-host>/v1",
-        "local_runtime_hint": null
-      },
       "schema_maturity": "provisional",
       "status": "planned",
       "description": "Provider-agnostic model slot routed through an optional coordination layer with user-supplied credentials and model selection."
@@ -285,16 +169,10 @@
       "endpoint_url": null,
       "upstream_model": null,
       "api_path": "/chat/completions",
-      "health_paths": [
-        "/models",
-        "/v1/models",
-        "/health"
-      ],
+      "health_paths": ["/models", "/v1/models", "/health"],
       "auth_header": "Authorization",
       "auth_scheme": "Bearer",
-      "fallback_chain": [
-        "coordination_routed_default"
-      ],
+      "fallback_chain": ["coordination_routed_default"],
       "context_window": 200000,
       "max_input_tokens": 183616,
       "max_output_tokens": 16384,
@@ -318,29 +196,7 @@
       "top_p": 1.0,
       "stop_sequences": [],
       "timeout_seconds": 180,
-      "capabilities": [
-        "extended_reasoning",
-        "adversarial_critique",
-        "code_generation",
-        "json_schema_strict",
-        "tool_calling"
-      ],
-      "capability_labels": {
-        "runtime_class": "cloud_routed",
-        "provider_family": "litellm",
-        "workflow_roles": [
-          "mismatch_checker",
-          "code_reviewer",
-          "high_stakes_reasoner"
-        ],
-        "strengths": [
-          "extended_reasoning",
-          "adversarial_critique",
-          "mismatch_detection"
-        ],
-        "speed_tier": "deliberate",
-        "cost_profile": "premium_cloud"
-      },
+      "capabilities": ["extended_reasoning", "adversarial_critique", "code_generation", "json_schema_strict", "tool_calling"],
       "quota_policy": {
         "daily_token_limit": 1000000,
         "monthly_budget_usd": 100.0,
@@ -353,19 +209,9 @@
         "sample_count": 0,
         "last_evaluated_at": null
       },
-      "allowed_harness_types": [
-        "dev",
-        "prod",
-        "council"
-      ],
+      "allowed_harness_types": ["dev", "prod", "council"],
       "secret_ref": "secret://openbao/workspace/litellm_api_key",
       "delegation_tier": "complex_reasoning",
-      "onboarding_profile": {
-        "deployment_mode": "cloud_routed",
-        "requires_api_key": true,
-        "endpoint_template": "https://<litellm-host>/v1",
-        "local_runtime_hint": null
-      },
       "schema_maturity": "provisional",
       "status": "planned",
       "description": "Provider-agnostic extended-reasoning slot reserved for high-stakes decisions, council arbitration, and complex audits."
@@ -377,15 +223,10 @@
       "endpoint_url": null,
       "upstream_model": null,
       "api_path": "/chat/completions",
-      "health_paths": [
-        "/models",
-        "/v1/models"
-      ],
+      "health_paths": ["/models", "/v1/models"],
       "auth_header": "Authorization",
       "auth_scheme": "Bearer",
-      "fallback_chain": [
-        "coordination_routed_default"
-      ],
+      "fallback_chain": ["coordination_routed_default"],
       "context_window": 1000000,
       "max_input_tokens": 967232,
       "max_output_tokens": 32768,
@@ -409,26 +250,7 @@
       "top_p": 1.0,
       "stop_sequences": [],
       "timeout_seconds": 240,
-      "capabilities": [
-        "long_context_synthesis",
-        "adversarial_critique",
-        "json_schema_strict",
-        "tool_calling"
-      ],
-      "capability_labels": {
-        "runtime_class": "cloud_openai_compatible",
-        "provider_family": "litellm",
-        "workflow_roles": [
-          "long_context_synthesizer",
-          "mismatch_checker"
-        ],
-        "strengths": [
-          "long_context_synthesis",
-          "adversarial_critique"
-        ],
-        "speed_tier": "deliberate",
-        "cost_profile": "premium_cloud"
-      },
+      "capabilities": ["long_context_synthesis", "adversarial_critique", "json_schema_strict", "tool_calling"],
       "quota_policy": {
         "daily_token_limit": 3000000,
         "monthly_budget_usd": 100.0,
@@ -441,19 +263,9 @@
         "sample_count": 0,
         "last_evaluated_at": null
       },
-      "allowed_harness_types": [
-        "dev",
-        "crawler",
-        "council"
-      ],
+      "allowed_harness_types": ["dev", "crawler", "council"],
       "secret_ref": "secret://openbao/workspace/litellm_api_key",
       "delegation_tier": "extended_synthesis",
-      "onboarding_profile": {
-        "deployment_mode": "cloud_direct",
-        "requires_api_key": true,
-        "endpoint_template": "https://<provider-endpoint>/v1",
-        "local_runtime_hint": null
-      },
       "schema_maturity": "provisional",
       "status": "planned",
       "description": "Provider-agnostic extended-context slot reserved for repository-wide crawling reviews and multi-source synthesis."
@@ -465,16 +277,10 @@
       "endpoint_url": "http://localhost:8000/v1",
       "upstream_model": null,
       "api_path": "/v1/chat/completions",
-      "health_paths": [
-        "/models",
-        "/v1/models",
-        "/health"
-      ],
+      "health_paths": ["/models", "/v1/models", "/health"],
       "auth_header": null,
       "auth_scheme": null,
-      "fallback_chain": [
-        "local_gpu_default"
-      ],
+      "fallback_chain": ["local_gpu_default"],
       "context_window": 65536,
       "max_input_tokens": 57344,
       "max_output_tokens": 8192,
@@ -498,28 +304,7 @@
       "top_p": 1.0,
       "stop_sequences": [],
       "timeout_seconds": 120,
-      "capabilities": [
-        "code_generation",
-        "json_schema_strict",
-        "tool_calling",
-        "compact_handoff"
-      ],
-      "capability_labels": {
-        "runtime_class": "local_vllm",
-        "provider_family": "vllm",
-        "workflow_roles": [
-          "drafter",
-          "routine_executor",
-          "code_reviewer"
-        ],
-        "strengths": [
-          "private_local",
-          "high_throughput",
-          "structured_json"
-        ],
-        "speed_tier": "fast",
-        "cost_profile": "zero_local"
-      },
+      "capabilities": ["code_generation", "json_schema_strict", "tool_calling", "compact_handoff"],
       "quota_policy": {
         "daily_token_limit": 0,
         "monthly_budget_usd": 0.0,
@@ -532,20 +317,9 @@
         "sample_count": 0,
         "last_evaluated_at": null
       },
-      "allowed_harness_types": [
-        "dev",
-        "prod",
-        "review",
-        "crawler"
-      ],
+      "allowed_harness_types": ["dev", "prod", "review", "crawler"],
       "secret_ref": null,
       "delegation_tier": "standard_balanced",
-      "onboarding_profile": {
-        "deployment_mode": "local_endpoint",
-        "requires_api_key": false,
-        "endpoint_template": "http://localhost:8000/v1",
-        "local_runtime_hint": "Run a vLLM OpenAI-compatible server locally and supply upstream_model via user configuration."
-      },
       "schema_maturity": "provisional",
       "status": "planned",
       "description": "Provider-agnostic self-hosted vLLM high-throughput OpenAI-compatible local GPU slot selectable alongside Ollama."
@@ -557,11 +331,7 @@
       "endpoint_url": "http://localhost:1234/v1",
       "upstream_model": null,
       "api_path": "/v1/chat/completions",
-      "health_paths": [
-        "/models",
-        "/v1/models",
-        "/health"
-      ],
+      "health_paths": ["/models", "/v1/models", "/health"],
       "auth_header": null,
       "auth_scheme": null,
       "fallback_chain": ["local_gpu_default"],
@@ -589,14 +359,6 @@
       "stop_sequences": [],
       "timeout_seconds": 120,
       "capabilities": ["code_generation", "json_schema_strict", "tool_calling", "compact_handoff"],
-      "capability_labels": {
-        "runtime_class": "local_openai_compatible",
-        "provider_family": "local_openai_compatible",
-        "workflow_roles": ["drafter", "routine_executor"],
-        "strengths": ["private_local", "openai_compatible"],
-        "speed_tier": "balanced",
-        "cost_profile": "zero_local"
-      },
       "quota_policy": {
         "daily_token_limit": 0,
         "monthly_budget_usd": 0.0,
@@ -612,12 +374,6 @@
       "allowed_harness_types": ["dev", "prod", "review"],
       "secret_ref": null,
       "delegation_tier": "routine_local",
-      "onboarding_profile": {
-        "deployment_mode": "local_endpoint",
-        "requires_api_key": false,
-        "endpoint_template": "http://localhost:1234/v1",
-        "local_runtime_hint": "Launch a local OpenAI-compatible inference server (such as LM Studio or llama.cpp server) and configure upstream_model."
-      },
       "schema_maturity": "provisional",
       "status": "planned",
       "description": "Provider-agnostic workstation OpenAI-compatible local endpoint slot supporting LM Studio, llama.cpp, or custom local GPU servers."
@@ -629,14 +385,13 @@
       "endpoint_url": null,
       "upstream_model": null,
       "api_path": "/chat/completions",
-      "health_paths": [
-        "/models",
-        "/v1/models"
-      ],
+      "health_paths": ["/models", "/v1/models"],
       "auth_header": "Authorization",
       "auth_scheme": "Bearer",
       "user_agent": "mprovenAI/0.1.0 (catalog-transport)",
-      "default_headers": {"Accept": "application/json"},
+      "default_headers": {
+        "Accept": "application/json"
+      },
       "fallback_chain": ["local_gpu_default"],
       "context_window": 65536,
       "max_input_tokens": 57344,
@@ -662,14 +417,6 @@
       "stop_sequences": [],
       "timeout_seconds": 60,
       "capabilities": ["fast_classification", "json_schema_strict", "compact_handoff", "tool_calling"],
-      "capability_labels": {
-        "runtime_class": "cloud_openai_compatible",
-        "provider_family": "openai_compatible_cloud",
-        "workflow_roles": ["drafter", "routine_executor", "fallback_responder"],
-        "strengths": ["low_latency", "structured_json", "compact_handoff"],
-        "speed_tier": "ultra_fast",
-        "cost_profile": "free_tier_or_low_cost"
-      },
       "quota_policy": {
         "daily_token_limit": 4000000,
         "monthly_budget_usd": 25.0,
@@ -685,12 +432,6 @@
       "allowed_harness_types": ["dev", "prod", "review"],
       "secret_ref": "secret://local_env/workspace/cloud_fast_api_key",
       "delegation_tier": "routine_local",
-      "onboarding_profile": {
-        "deployment_mode": "cloud_routed",
-        "requires_api_key": true,
-        "endpoint_template": "https://<provider-or-proxy-host>/v1",
-        "local_runtime_hint": null
-      },
       "schema_maturity": "provisional",
       "status": "planned",
       "description": "Provider-agnostic low-latency cloud routine-task slot providing economical multi-tier delegation fallback when local endpoints are busy or offline."
@@ -702,18 +443,10 @@
       "endpoint_url": "http://localhost:11434/v1",
       "upstream_model": null,
       "api_path": "/v1/chat/completions",
-      "health_paths": [
-        "/v1/models",
-        "/api/tags",
-        "/models",
-        "/"
-      ],
+      "health_paths": ["/v1/models", "/api/tags", "/models", "/"],
       "auth_header": null,
       "auth_scheme": null,
-      "fallback_chain": [
-        "cloud_openai_compatible_direct",
-        "cloud_reasoning_high_stakes"
-      ],
+      "fallback_chain": ["cloud_openai_compatible_direct", "cloud_reasoning_high_stakes"],
       "context_window": 32768,
       "max_input_tokens": 24576,
       "max_output_tokens": 8192,
@@ -737,31 +470,7 @@
       "top_p": 1.0,
       "stop_sequences": [],
       "timeout_seconds": 180,
-      "capabilities": [
-        "extended_reasoning",
-        "adversarial_critique",
-        "code_generation",
-        "json_schema_strict",
-        "tool_calling",
-        "compact_handoff"
-      ],
-      "capability_labels": {
-        "runtime_class": "local_ollama",
-        "provider_family": "ollama",
-        "workflow_roles": [
-          "mismatch_checker",
-          "code_reviewer",
-          "high_stakes_reasoner",
-          "fallback_responder"
-        ],
-        "strengths": [
-          "private_local",
-          "extended_reasoning",
-          "mismatch_detection"
-        ],
-        "speed_tier": "deliberate",
-        "cost_profile": "zero_local"
-      },
+      "capabilities": ["extended_reasoning", "adversarial_critique", "code_generation", "json_schema_strict", "tool_calling", "compact_handoff"],
       "quota_policy": {
         "daily_token_limit": 0,
         "monthly_budget_usd": 0.0,
@@ -774,21 +483,9 @@
         "sample_count": 0,
         "last_evaluated_at": null
       },
-      "allowed_harness_types": [
-        "dev",
-        "prod",
-        "review",
-        "council"
-      ],
+      "allowed_harness_types": ["dev", "prod", "review", "council"],
       "secret_ref": null,
       "delegation_tier": "complex_reasoning",
-      "onboarding_profile": {
-        "deployment_mode": "local_endpoint",
-        "requires_api_key": false,
-        "endpoint_template": "http://localhost:11434/v1",
-        "default_upstream_model": "qwen3:32b",
-        "local_runtime_hint": "Check whether Ollama is running locally with a heavy reasoning model tag (such as qwen3:32b) supplied via upstream_model override, or fall back cleanly to a configured cloud slot."
-      },
       "schema_maturity": "provisional",
       "status": "planned",
       "description": "Private local Ollama heavy-reasoning GPU slot for high-stakes local execution and offline fallback when cloud keys or endpoints are absent."
@@ -800,20 +497,14 @@
       "endpoint_url": null,
       "upstream_model": null,
       "api_path": "/chat/completions",
-      "health_paths": [
-        "/models",
-        "/v1/models",
-        "/health"
-      ],
+      "health_paths": ["/models", "/v1/models", "/health"],
       "auth_header": "Authorization",
       "auth_scheme": "Bearer",
       "user_agent": "mprovenAI/0.1.0 (catalog-transport)",
       "default_headers": {
         "Accept": "application/json"
       },
-      "fallback_chain": [
-        "local_gpu_default"
-      ],
+      "fallback_chain": ["local_gpu_default"],
       "context_window": 128000,
       "max_input_tokens": 119808,
       "max_output_tokens": 8192,
@@ -837,30 +528,7 @@
       "top_p": 1.0,
       "stop_sequences": [],
       "timeout_seconds": 90,
-      "capabilities": [
-        "code_generation",
-        "json_schema_strict",
-        "tool_calling",
-        "adversarial_critique",
-        "compact_handoff"
-      ],
-      "capability_labels": {
-        "runtime_class": "cloud_openai_compatible",
-        "provider_family": "openai_compatible_cloud",
-        "workflow_roles": [
-          "drafter",
-          "mismatch_checker",
-          "code_reviewer",
-          "fallback_responder"
-        ],
-        "strengths": [
-          "openai_compatible",
-          "structured_json",
-          "adversarial_critique"
-        ],
-        "speed_tier": "balanced",
-        "cost_profile": "standard_cloud"
-      },
+      "capabilities": ["code_generation", "json_schema_strict", "tool_calling", "adversarial_critique", "compact_handoff"],
       "quota_policy": {
         "daily_token_limit": 2000000,
         "monthly_budget_usd": 50.0,
@@ -873,20 +541,9 @@
         "sample_count": 0,
         "last_evaluated_at": null
       },
-      "allowed_harness_types": [
-        "dev",
-        "prod",
-        "review",
-        "council"
-      ],
+      "allowed_harness_types": ["dev", "prod", "review", "council"],
       "secret_ref": "secret://bitwarden/workspace/cloud_openai_api_key",
       "delegation_tier": "standard_balanced",
-      "onboarding_profile": {
-        "deployment_mode": "cloud_direct",
-        "requires_api_key": true,
-        "endpoint_template": "https://<provider-endpoint>/v1",
-        "local_runtime_hint": null
-      },
       "schema_maturity": "provisional",
       "status": "planned",
       "description": "Provider-agnostic direct OpenAI-compatible cloud slot (such as NVIDIA NIM or Groq gateways) configured via user endpoint, model, and external secret:// overrides."
@@ -896,29 +553,23 @@
       "provider": "nvidia_nim",
       "adapter_type": "openai_compatible",
       "endpoint_url": "https://integrate.api.nvidia.com/v1",
-      "upstream_model": "meta/llama-3.3-70b-instruct",
+      "upstream_model": "nvidia/nemotron-3.5-super-vl-120b-a12b",
       "api_path": "/chat/completions",
-      "health_paths": [
-        "/models",
-        "/v1/models"
-      ],
+      "health_paths": ["/models", "/v1/models"],
       "auth_header": "Authorization",
       "auth_scheme": "Bearer",
       "user_agent": "mprovenAI/0.1.0 (catalog-transport)",
       "default_headers": {
         "Accept": "application/json"
       },
-      "fallback_chain": [
-        "cloud_groq_fast",
-        "local_gpu_default"
-      ],
+      "fallback_chain": ["cloud_groq_fast", "local_gpu_default"],
       "context_window": 128000,
       "max_input_tokens": 119808,
       "max_output_tokens": 8192,
       "context_tier": "large",
       "supports_structured_outputs": true,
       "supports_tool_calling": true,
-      "supports_vision": false,
+      "supports_vision": true,
       "supports_streaming": true,
       "supports_prompt_caching": true,
       "reasoning_effort": "medium",
@@ -935,30 +586,7 @@
       "top_p": 1.0,
       "stop_sequences": [],
       "timeout_seconds": 90,
-      "capabilities": [
-        "code_generation",
-        "json_schema_strict",
-        "tool_calling",
-        "adversarial_critique",
-        "compact_handoff"
-      ],
-      "capability_labels": {
-        "runtime_class": "cloud_openai_compatible",
-        "provider_family": "nvidia_nim",
-        "workflow_roles": [
-          "drafter",
-          "mismatch_checker",
-          "code_reviewer",
-          "high_stakes_reasoner"
-        ],
-        "strengths": [
-          "structured_json",
-          "mismatch_detection",
-          "code_review"
-        ],
-        "speed_tier": "balanced",
-        "cost_profile": "free_tier_or_low_cost"
-      },
+      "capabilities": ["code_generation", "json_schema_strict", "tool_calling", "adversarial_critique", "compact_handoff"],
       "quota_policy": {
         "daily_token_limit": 2000000,
         "monthly_budget_usd": 25.0,
@@ -971,24 +599,12 @@
         "sample_count": 0,
         "last_evaluated_at": null
       },
-      "allowed_harness_types": [
-        "dev",
-        "prod",
-        "review",
-        "council"
-      ],
+      "allowed_harness_types": ["dev", "prod", "review", "council"],
       "secret_ref": "secret://local_env/workspace/nvidia_nim_api_key",
       "delegation_tier": "standard_balanced",
-      "onboarding_profile": {
-        "deployment_mode": "cloud_direct",
-        "requires_api_key": true,
-        "endpoint_template": "https://integrate.api.nvidia.com/v1",
-        "default_upstream_model": "meta/llama-3.3-70b-instruct",
-        "local_runtime_hint": null
-      },
       "schema_maturity": "provisional",
       "status": "planned",
-      "description": "Selectable NVIDIA NIM OpenAI-compatible cloud slot with clean endpoint, header, and capability-label defaults for drafter and mismatch-checker runs."
+      "description": "Selectable NVIDIA NIM OpenAI-compatible cloud slot defaulting to nvidia/nemotron-3.5-super-vl-120b-a12b for multimodal drafting and mismatch-checker runs."
     },
     {
       "model_id": "cloud_groq_fast",
@@ -997,18 +613,14 @@
       "endpoint_url": "https://api.groq.com/openai/v1",
       "upstream_model": "llama-3.3-70b-versatile",
       "api_path": "/chat/completions",
-      "health_paths": [
-        "/models"
-      ],
+      "health_paths": ["/models"],
       "auth_header": "Authorization",
       "auth_scheme": "Bearer",
       "user_agent": "mprovenAI/0.1.0 (catalog-transport)",
       "default_headers": {
         "Accept": "application/json"
       },
-      "fallback_chain": [
-        "local_gpu_default"
-      ],
+      "fallback_chain": ["local_gpu_default"],
       "context_window": 128000,
       "max_input_tokens": 119808,
       "max_output_tokens": 8192,
@@ -1032,31 +644,7 @@
       "top_p": 1.0,
       "stop_sequences": [],
       "timeout_seconds": 60,
-      "capabilities": [
-        "fast_classification",
-        "code_generation",
-        "json_schema_strict",
-        "tool_calling",
-        "adversarial_critique",
-        "compact_handoff"
-      ],
-      "capability_labels": {
-        "runtime_class": "cloud_openai_compatible",
-        "provider_family": "groq",
-        "workflow_roles": [
-          "drafter",
-          "mismatch_checker",
-          "routine_executor",
-          "fallback_responder"
-        ],
-        "strengths": [
-          "low_latency",
-          "structured_json",
-          "mismatch_detection"
-        ],
-        "speed_tier": "ultra_fast",
-        "cost_profile": "free_tier_or_low_cost"
-      },
+      "capabilities": ["fast_classification", "code_generation", "json_schema_strict", "tool_calling", "adversarial_critique", "compact_handoff"],
       "quota_policy": {
         "daily_token_limit": 2000000,
         "monthly_budget_usd": 25.0,
@@ -1069,21 +657,9 @@
         "sample_count": 0,
         "last_evaluated_at": null
       },
-      "allowed_harness_types": [
-        "dev",
-        "prod",
-        "review",
-        "council"
-      ],
+      "allowed_harness_types": ["dev", "prod", "review", "council"],
       "secret_ref": "secret://local_env/workspace/groq_api_key",
       "delegation_tier": "routine_local",
-      "onboarding_profile": {
-        "deployment_mode": "cloud_direct",
-        "requires_api_key": true,
-        "endpoint_template": "https://api.groq.com/openai/v1",
-        "default_upstream_model": "llama-3.3-70b-versatile",
-        "local_runtime_hint": null
-      },
       "schema_maturity": "provisional",
       "status": "planned",
       "description": "Selectable Groq OpenAI-compatible cloud slot with explicit User-Agent and header defaults for ultra-fast drafting, probing, and mismatch checking."
