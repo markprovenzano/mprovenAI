@@ -73,7 +73,7 @@
       "deliverables": [
         "Normalized relational schema blueprint modeling catalog entities, capability tags, onboarding profiles, and append-only trajectory/roadblock records.",
         "Comparative evaluation matrix across SQLite, PostgreSQL, and DuckDB for footprint, concurrency, schema evolution, determinism, and analytical throughput.",
-        "Adapter-isolated storage triggers and optional ADR review once empirical scale thresholds fire."
+        "Adapter-isolated storage triggers once empirical scale thresholds fire."
       ],
       "dependencies": [
         "5.8",

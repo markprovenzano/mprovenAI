@@ -1,0 +1,228 @@
+"""Scope resolution plus regex, framing, history, and sample-case runners."""
+
+import json
+import re
+from collections.abc import Callable, Mapping, Sequence
+from pathlib import Path
+from typing import Any
+
+from mprovenAI.harness.gate_runners import GATES_CATALOG_PATH
+from mprovenAI.harness.gates import (
+    conversation_history_hits,
+    negative_framing_detector,
+    stateful_drift_detector,
+)
+
+HISTORY_PAYLOAD_KEYS = {"conversation_history", "messages", "transcript", "chat_log"}
+
+
+TEXT_DETECTORS: dict[str, Callable[[str], list[str]]] = {
+    "negative_framing_detector": negative_framing_detector,
+    "stateful_drift_detector": stateful_drift_detector,
+    "conversation_history_hits": conversation_history_hits,
+}
+
+
+def _load_json_object(path: Path) -> tuple[dict[str, Any] | None, str | None]:
+    """Defensively read a UTF-8 JSON object from disk without raising exceptions."""
+    if not path.is_file():
+        return None, f"catalog file missing: {path}"
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError) as exc:
+        return None, f"malformed or unreadable JSON ({path}): {exc}"
+    if not isinstance(data, dict):
+        return None, f"expected JSON object at root ({path})"
+    return data, None
+
+
+def load_gates_catalog(
+    path: Path = GATES_CATALOG_PATH,
+) -> tuple[list[dict[str, Any]], list[str]]:
+    """Defensively load gate entries and parse errors from ``catalogs/gates.json``."""
+    data, load_error = _load_json_object(path)
+    if load_error is not None or data is None:
+        return [], [load_error or f"unable to load {path}"]
+
+    raw_gates = data.get("gates")
+    if not isinstance(raw_gates, list):
+        return [], [f"{path}: missing or invalid 'gates' array"]
+
+    gates: list[dict[str, Any]] = []
+    errors: list[str] = []
+    for index, entry in enumerate(raw_gates):
+        if not isinstance(entry, dict):
+            errors.append(f"{path}: gates[{index}] expected JSON object")
+            continue
+        check_id = entry.get("check_id")
+        gate_type = entry.get("gate_type")
+        if not isinstance(check_id, str) or not check_id.strip():
+            errors.append(f"{path}: gates[{index}] missing valid check_id")
+            continue
+        if not isinstance(gate_type, str) or not gate_type.strip():
+            errors.append(f"{path}: gates[{index}] ({check_id}) missing valid gate_type")
+            continue
+        gates.append(entry)
+    return gates, errors
+
+
+def _is_path_scope(target: str) -> bool:
+    """Return True when a target_scope token refers to a filesystem path or glob."""
+    return any(marker in target for marker in ("/", "\\", "*", "."))
+
+
+def resolve_scope_paths(
+    target_scope: Any,
+    base_dir: Path = Path("."),
+) -> list[Path]:
+    """Defensively expand path and glob entries from a gate's ``target_scope``."""
+    if not isinstance(target_scope, Sequence) or isinstance(target_scope, str | bytes):
+        return []
+    resolved: list[Path] = []
+    seen: set[Path] = set()
+    for token in target_scope:
+        if not isinstance(token, str) or not token.strip() or not _is_path_scope(token):
+            continue
+        cleaned = token.strip()
+        matches = (
+            sorted(base_dir.glob(cleaned))
+            if any(char in cleaned for char in ("*", "?", "["))
+            else [base_dir / cleaned]
+        )
+        for match in matches:
+            if match.is_file() and match not in seen:
+                seen.add(match)
+                resolved.append(match)
+    return resolved
+
+
+def _extract_payload_text(payload: Any) -> str:
+    """Flatten string fields from a payload into searchable text."""
+    if isinstance(payload, str):
+        return payload
+    if isinstance(payload, Mapping):
+        return " ".join(str(value) for value in payload.values() if isinstance(value, str))
+    return ""
+
+
+def evaluate_regex_exclusion(gate: Mapping[str, Any], text: str) -> list[str]:
+    """Dynamically evaluate regex patterns and registered text detectors for a gate."""
+    hits: list[str] = []
+    detector_ref = gate.get("detector_ref")
+    if isinstance(detector_ref, str) and detector_ref.strip():
+        detector = TEXT_DETECTORS.get(detector_ref.strip())
+        if detector is None:
+            hits.append(f"unknown detector_ref: {detector_ref}")
+        else:
+            hits.extend(detector(text))
+
+    patterns = gate.get("patterns")
+    if isinstance(patterns, list):
+        for raw_pattern in patterns:
+            if not isinstance(raw_pattern, str) or not raw_pattern:
+                hits.append("invalid non-string regex pattern in catalog")
+                continue
+            try:
+                if re.search(raw_pattern, text):
+                    hits.append(f"matched pattern: {raw_pattern}")
+            except re.error as exc:
+                hits.append(f"invalid regex pattern {raw_pattern!r}: {exc}")
+    return hits
+
+
+def conversation_history_check(text: str) -> list[str]:
+    """Flag raw conversation-history markers in a projected context or prompt."""
+    return conversation_history_hits(text)
+
+
+def projected_prompt_history_check(payload: dict[str, Any]) -> bool:
+    """Return True (hit) when a projected prompt payload carries raw history keys or text."""
+    for key in HISTORY_PAYLOAD_KEYS:
+        if key in payload:
+            return True
+    context = " ".join([str(payload.get("context", "")), str(payload.get("system_prompt", ""))])
+    return bool(conversation_history_hits(context))
+
+
+def _run_sample_cases(
+    label: str,
+    checker: Callable[[Any], bool],
+    clean_cases: Sequence[tuple[str, Any]],
+    dirty_cases: Sequence[tuple[str, Any]],
+) -> bool:
+    """Verify clean cases pass and dirty cases hit for a deterministic check."""
+    hits_found = False
+    for case_name, sample in clean_cases:
+        if checker(sample):
+            print(f"HIT {label}: clean {case_name} flagged")
+            hits_found = True
+        else:
+            print(f"PASS {label} ({case_name})")
+    for case_name, sample in dirty_cases:
+        if not checker(sample):
+            print(f"HIT {label}: dirty {case_name} unflagged")
+            hits_found = True
+        else:
+            print(f"PASS {label} (rejects {case_name})")
+    return hits_found
+
+
+def check_source_files(
+    gates_path: Path = GATES_CATALOG_PATH,
+    base_dir: Path = Path("."),
+) -> bool:
+    """Run catalog-defined framing and stateful-drift gates across their declared scopes."""
+    gates, errors = load_gates_catalog(gates_path)
+    if errors:
+        print(f"HIT check_source_files: {errors}")
+        return True
+    target_ids = {"negative_framing_detector", "stateful_drift_detector"}
+    selected = [gate for gate in gates if gate.get("check_id") in target_ids]
+    if len(selected) < len(target_ids):
+        print("HIT check_source_files: missing framing or drift gate definitions in catalog")
+        return True
+    return any(_run_regex_exclusion_gate(gate, base_dir) for gate in selected)
+
+
+def _run_projected_prompt_history_gate(
+    _gate: Mapping[str, Any],
+    _base_dir: Path,
+    _failures_path: Path,
+) -> bool:
+    """Run sample verification for projected_prompt_history_check."""
+    return _run_sample_cases(
+        "projected_prompt_history_check",
+        projected_prompt_history_check,
+        [("clean", {"system_prompt": "Step: init. Phase: INIT.", "context": "ledger slice"})],
+        [("history", {"context": "ledger slice", "conversation_history": ["user: hi"]})],
+    )
+
+
+def _run_regex_exclusion_gate(gate: Mapping[str, Any], base_dir: Path) -> bool:
+    """Execute a regex_exclusion gate dynamically over files in its target_scope."""
+    check_id = str(gate.get("check_id", "regex_exclusion"))
+    paths = resolve_scope_paths(gate.get("target_scope", []), base_dir=base_dir)
+    hits_found = False
+    for path in paths:
+        try:
+            text = path.read_text(encoding="utf-8")
+        except OSError as exc:
+            print(f"HIT {check_id} ({path}): unreadable file ({exc})")
+            hits_found = True
+            continue
+        hits = evaluate_regex_exclusion(gate, text)
+        if hits:
+            print(f"HIT {check_id} ({path}): {hits}")
+            hits_found = True
+        else:
+            print(f"PASS {check_id} ({path})")
+
+    if check_id == "conversation_history_check":
+        sample_hit = _run_sample_cases(
+            "conversation_history_check",
+            lambda text: bool(conversation_history_check(text)),
+            [("clean", "Step: init. Phase: INIT.")],
+            [("history", "Step: init. Phase: INIT. conversation history: user said hello")],
+        )
+        hits_found = hits_found or sample_hit
+    return hits_found

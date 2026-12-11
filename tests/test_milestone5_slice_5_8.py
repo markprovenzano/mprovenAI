@@ -220,7 +220,8 @@ class TestCatalogOnboardingAndRetentionProtection(unittest.TestCase):
         registry, protected_classes, reg_errors = load_catalog_registry()
         self.assertEqual(reg_errors, [])
         self.assertEqual(protected_classes, {"protected_core", "long_term_foundation"})
-        self.assertEqual(len(registry), 24)
+        on_disk = {path.name for path in Path("catalogs").glob("*.json")}
+        self.assertEqual(set(registry), on_disk)
 
         report = audit_catalog_hygiene(Path("."))
         self.assertEqual(report["errors"], [])
