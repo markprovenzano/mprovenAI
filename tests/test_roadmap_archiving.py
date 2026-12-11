@@ -260,6 +260,30 @@ class TestRoadmapArchivingGate(unittest.TestCase):
             [],
         )
 
+    def test_completed_slug_archives_without_milestone_or_branch_name(self) -> None:
+        """A completed slug slice archives cleanly with pr_ref and merged_commit only."""
+        archived = _sample_slice(
+            "split-adapter-demo",
+            status="completed",
+            pr_ref="#88",
+            merged_commit="0c67978d13dd6301cdea8a22798326d3e7e40f1b",
+        )
+        archived.pop("milestone")
+        archived.pop("branch_name")
+        archived["epic"] = "adapter-modularization"
+        follow_on = _sample_slice(
+            "follow-on-slice",
+            status="planned",
+            dependencies=["split-adapter-demo"],
+        )
+        follow_on.pop("milestone")
+        follow_on.pop("branch_name")
+        errors = _archive_errors(
+            {"slices": [follow_on]},
+            {"completed_slices": [archived]},
+        )
+        self.assertEqual(errors, [])
+
 
 class TestRoadmapOnboardingAndRetention(unittest.TestCase):
     """Verify catalog registry, onboarding guards, and retention protection."""

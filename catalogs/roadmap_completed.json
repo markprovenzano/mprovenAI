@@ -901,6 +901,74 @@
         "rationale": "The secrets split keeps SecretValue resolution inside the line ratchet for a local CPU slot."
       },
       "notes": "Merged to main via PR #87 (commit 562a8f2804e6779a6c41f416d8b96febed78a476); delivered focused secret-store modules under adapters/secret_parts/ with a thin adapters/secrets.py facade."
+    },
+    {
+      "slice_id": "split-adapter-onboarding",
+      "epic": "adapter-modularization",
+      "title": "Split Adapter Onboarding Into Focused Modules",
+      "status": "completed",
+      "pr_ref": "#88",
+      "merged_commit": "0c67978d13dd6301cdea8a22798326d3e7e40f1b",
+      "objective": "Decompose adapters/onboarding.py (782 lines) into focused submodules plus a thin facade and remove it from grandfathered_line_caps.",
+      "deliverables": [
+        "Focused onboarding submodules with a thin adapters/onboarding.py facade preserving every public symbol.",
+        "adapters/onboarding.py removed from complexity_cap.grandfathered_line_caps."
+      ],
+      "dependencies": ["5.8.10"],
+      "exit_criteria": [
+        "adapters/onboarding.py sits within max_file_lines and is absent from grandfathered_line_caps.",
+        "Local deterministic gates, unit tests, coverage threshold, and pre-commit checks pass."
+      ],
+      "catalog_impacts": ["catalogs/gates.json", "catalogs/roadmap.json"],
+      "adaptation_hooks": [
+        "Land the onboarding split as one small reviewable change sized for local_cpu_fast."
+      ],
+      "live_models_active": false,
+      "target_model_slots": ["local_cpu_fast"],
+      "priority_signals": {
+        "compounding_leverage": 0.9,
+        "unblocks_count": 0.86,
+        "risk_reduction": 0.84,
+        "readiness": 0.88,
+        "effort_inverse": 0.86,
+        "priority_tier": "immediate",
+        "rationale": "The onboarding split follows the transport and secrets splits so guided setup stays inside the line ratchet for a local CPU slot."
+      },
+      "notes": "Merged to main via PR #88 (commit 0c67978d13dd6301cdea8a22798326d3e7e40f1b); delivered focused onboarding modules under adapters/onboarding_parts/ with a thin adapters/onboarding.py facade. Slug provenance lives in pr_ref and merged_commit."
+    },
+    {
+      "slice_id": "split-adapter-model-check",
+      "epic": "adapter-modularization",
+      "title": "Split Adapter Model Check Into Focused Modules",
+      "status": "completed",
+      "pr_ref": "#88",
+      "merged_commit": "0c67978d13dd6301cdea8a22798326d3e7e40f1b",
+      "objective": "Decompose adapters/model_check.py (720 lines) into focused submodules plus a thin facade and remove it from grandfathered_line_caps.",
+      "deliverables": [
+        "Focused model-check submodules with a thin adapters/model_check.py facade preserving every public symbol.",
+        "adapters/model_check.py removed from complexity_cap.grandfathered_line_caps."
+      ],
+      "dependencies": ["5.8.10"],
+      "exit_criteria": [
+        "adapters/model_check.py sits within max_file_lines and is absent from grandfathered_line_caps.",
+        "Local deterministic gates, unit tests, coverage threshold, and pre-commit checks pass."
+      ],
+      "catalog_impacts": ["catalogs/gates.json", "catalogs/roadmap.json"],
+      "adaptation_hooks": [
+        "Land the model-check split as one small reviewable change sized for local_cpu_fast."
+      ],
+      "live_models_active": false,
+      "target_model_slots": ["local_cpu_fast"],
+      "priority_signals": {
+        "compounding_leverage": 0.88,
+        "unblocks_count": 0.84,
+        "risk_reduction": 0.82,
+        "readiness": 0.86,
+        "effort_inverse": 0.84,
+        "priority_tier": "immediate",
+        "rationale": "The model-check split follows the transport and secrets splits so drafter and mismatch-checker helpers stay inside the line ratchet for a local CPU slot."
+      },
+      "notes": "Merged to main via PR #88 (commit 0c67978d13dd6301cdea8a22798326d3e7e40f1b); delivered focused model-check modules under adapters/model_check_parts/ with a thin adapters/model_check.py facade. Slug provenance lives in pr_ref and merged_commit."
     }
   ]
 }

@@ -14,88 +14,6 @@
   },
   "slices": [
     {
-      "slice_id": "split-adapter-onboarding",
-      "epic": "adapter-modularization",
-      "title": "Split Adapter Onboarding Into Focused Modules",
-      "status": "in_progress",
-      "objective": "Decompose adapters/onboarding.py (782 lines) into focused submodules plus a thin facade and remove it from grandfathered_line_caps.",
-      "deliverables": [
-        "Focused onboarding submodules with a thin adapters/onboarding.py facade preserving every public symbol.",
-        "adapters/onboarding.py removed from complexity_cap.grandfathered_line_caps."
-      ],
-      "dependencies": ["5.8.10"],
-      "exit_criteria": [
-        "adapters/onboarding.py sits within max_file_lines and is absent from grandfathered_line_caps.",
-        "Local deterministic gates, unit tests, coverage threshold, and pre-commit checks pass."
-      ],
-      "catalog_impacts": ["catalogs/gates.json", "catalogs/roadmap.json"],
-      "adaptation_hooks": ["Land the onboarding split as one small reviewable change sized for local_cpu_fast."],
-      "live_models_active": false,
-      "target_model_slots": ["local_cpu_fast"],
-      "priority_signals": {
-        "compounding_leverage": 0.9, "unblocks_count": 0.86, "risk_reduction": 0.84,
-        "readiness": 0.88, "effort_inverse": 0.86, "priority_tier": "immediate",
-        "rationale": "The onboarding split follows the transport and secrets splits so guided setup stays inside the line ratchet for a local CPU slot."
-      }
-    },
-    {
-      "slice_id": "split-adapter-model-check",
-      "epic": "adapter-modularization",
-      "title": "Split Adapter Model Check Into Focused Modules",
-      "status": "in_progress",
-      "objective": "Decompose adapters/model_check.py (720 lines) into focused submodules plus a thin facade and remove it from grandfathered_line_caps.",
-      "deliverables": [
-        "Focused model-check submodules with a thin adapters/model_check.py facade preserving every public symbol.",
-        "adapters/model_check.py removed from complexity_cap.grandfathered_line_caps."
-      ],
-      "dependencies": ["5.8.10"],
-      "exit_criteria": [
-        "adapters/model_check.py sits within max_file_lines and is absent from grandfathered_line_caps.",
-        "Local deterministic gates, unit tests, coverage threshold, and pre-commit checks pass."
-      ],
-      "catalog_impacts": ["catalogs/gates.json", "catalogs/roadmap.json"],
-      "adaptation_hooks": ["Land the model-check split as one small reviewable change sized for local_cpu_fast."],
-      "live_models_active": false,
-      "target_model_slots": ["local_cpu_fast"],
-      "priority_signals": {
-        "compounding_leverage": 0.88, "unblocks_count": 0.84, "risk_reduction": 0.82,
-        "readiness": 0.86, "effort_inverse": 0.84, "priority_tier": "immediate",
-        "rationale": "The model-check split follows the transport and secrets splits so drafter and mismatch-checker helpers stay inside the line ratchet for a local CPU slot."
-      }
-    },
-    {
-      "slice_id": "shard-oversized-catalogs",
-      "epic": "catalog-modularization",
-      "title": "Shard Oversized JSON Catalogs Into Domain Folders",
-      "status": "planned",
-      "objective": "Shard gates.json and tools.json into domain folders behind a folder-capable catalog loader so grandfathered_catalog_line_caps reaches zero catalogs.",
-      "deliverables": [
-        "Domain-folder shards for catalogs/gates.json and catalogs/tools.json with a folder-capable loader preserving current catalog reads.",
-        "grandfathered_catalog_line_caps lists zero catalogs once both shards sit within max_recommended_lines."
-      ],
-      "dependencies": [
-        "split-adapter-transport",
-        "split-adapter-onboarding",
-        "split-adapter-model-check",
-        "split-adapter-secrets"
-      ],
-      "exit_criteria": [
-        "gates.json and tools.json shards load through the folder-capable loader and grandfathered_catalog_line_caps is empty.",
-        "Local deterministic gates, unit tests, coverage threshold, and pre-commit checks pass."
-      ],
-      "catalog_impacts": ["catalogs/gates.json", "catalogs/tools.json", "catalogs/meta.json", "catalogs/roadmap.json"],
-      "adaptation_hooks": [
-        "Add further domain shards through the same folder-capable loader as additional catalogs grow past max_recommended_lines."
-      ],
-      "live_models_active": false,
-      "target_model_slots": ["local_cpu_fast"],
-      "priority_signals": {
-        "compounding_leverage": 0.82, "unblocks_count": 0.7, "risk_reduction": 0.74,
-        "readiness": 0.7, "effort_inverse": 0.72, "priority_tier": "near_term",
-        "rationale": "Catalog sharding follows the four adapter splits so the loader lands on modules that already sit within the line ratchet."
-      }
-    },
-    {
       "slice_id": "live-multimodel-drafter-checker-loop",
       "epic": "live-multi-model",
       "title": "Live Multi-Model Drafter Checker Loop",
@@ -105,12 +23,7 @@
         "Live verification coverage for the Ollama, NVIDIA NIM, and Groq slots declared in catalogs/models.json.",
         "One unified Drafter-Checker-Gate self-improvement loop entrypoint composed from existing harness and adapter helpers."
       ],
-      "dependencies": [
-        "split-adapter-transport",
-        "split-adapter-onboarding",
-        "split-adapter-model-check",
-        "split-adapter-secrets"
-      ],
+      "dependencies": ["split-adapter-transport", "split-adapter-onboarding", "split-adapter-model-check", "split-adapter-secrets"],
       "exit_criteria": [
         "Live Ollama, NVIDIA NIM, and Groq checks run through the unified Drafter-Checker-Gate entrypoint with redacted secret handling.",
         "Local deterministic gates, unit tests, coverage threshold, and pre-commit checks pass."
@@ -126,28 +39,85 @@
       }
     },
     {
-      "slice_id": "modular-catalog-ingestion-pipeline",
-      "epic": "catalog-ingestion",
-      "title": "Modular Catalog Ingestion Pipeline",
+      "slice_id": "shard-oversized-catalogs",
+      "epic": "catalog-modularization",
+      "title": "Shard Oversized JSON Catalogs Into Domain Folders",
       "status": "planned",
-      "objective": "Harden strict Draft 2020-12 schema-validated candidate onboarding for any catalog entity type (models, skills, tools, gates, roles, and further catalog entities) through validate_catalog_entry_onboarding_batch, with NotebookLM as one pluggable input source.",
+      "objective": "Shard gates.json and tools.json into domain folders behind a folder-capable catalog loader so grandfathered_catalog_line_caps reaches zero catalogs.",
       "deliverables": [
-        "A modular catalog ingestion pipeline that submits candidate batches for any catalog entity type to validate_catalog_entry_onboarding_batch.",
-        "Strict Draft 2020-12 validation of those batches ahead of catalog activation, with NotebookLM as one pluggable input source."
+        "Domain-folder shards for catalogs/gates.json and catalogs/tools.json with a folder-capable loader preserving current catalog reads.",
+        "grandfathered_catalog_line_caps lists zero catalogs once both shards sit within max_recommended_lines."
       ],
-      "dependencies": ["shard-oversized-catalogs"],
+      "dependencies": ["split-adapter-transport", "split-adapter-onboarding", "split-adapter-model-check", "split-adapter-secrets"],
       "exit_criteria": [
-        "Candidate batches from any pluggable source (including NotebookLM) validate through validate_catalog_entry_onboarding_batch against strict Draft 2020-12 schemas.",
+        "gates.json and tools.json shards load through the folder-capable loader and grandfathered_catalog_line_caps is empty.",
         "Local deterministic gates, unit tests, coverage threshold, and pre-commit checks pass."
       ],
-      "catalog_impacts": ["catalogs/meta.json", "catalogs/roadmap.json"],
-      "adaptation_hooks": ["Add further pluggable input sources through the same schema-validated onboarding batch path."],
+      "catalog_impacts": ["catalogs/gates.json", "catalogs/tools.json", "catalogs/meta.json", "catalogs/roadmap.json"],
+      "adaptation_hooks": ["Add further domain shards through the same folder-capable loader as additional catalogs grow past max_recommended_lines."],
       "live_models_active": false,
       "target_model_slots": ["local_cpu_fast"],
       "priority_signals": {
-        "compounding_leverage": 0.7, "unblocks_count": 0.55, "risk_reduction": 0.6,
-        "readiness": 0.66, "effort_inverse": 0.7, "priority_tier": "near_term",
-        "rationale": "Candidate ingestion follows catalog sharding so batches for any catalog entity type validate against the folder-capable catalog layout, with NotebookLM as one pluggable input source."
+        "compounding_leverage": 0.82, "unblocks_count": 0.7, "risk_reduction": 0.74,
+        "readiness": 0.7, "effort_inverse": 0.72, "priority_tier": "near_term",
+        "rationale": "Catalog sharding follows the four adapter splits so the loader lands on modules that already sit within the line ratchet."
+      }
+    },
+    {
+      "slice_id": "sandboxed-tool-execution-boundary",
+      "epic": "enterprise-hardening",
+      "title": "Sandboxed Tool Execution Boundary",
+      "status": "planned",
+      "objective": "Provide an isolated execution boundary for tool and shell runs through an ephemeral container or an allowlisted subprocess runner with workspace-root confinement, a timeout, and secret isolation.",
+      "deliverables": [
+        "Isolated runner confining tool and shell execution to the workspace root with a timeout and secret isolation.",
+        "Catalog declaration of that boundary ahead of autonomous tool and shell runs."
+      ],
+      "dependencies": ["split-adapter-model-check"],
+      "exit_criteria": [
+        "Tool and shell runs execute inside the isolated boundary with workspace-root confinement, a timeout, and secret isolation.",
+        "Local deterministic gates, unit tests, coverage threshold, and pre-commit checks pass."
+      ],
+      "catalog_impacts": ["catalogs/tools.json", "catalogs/gates.json", "catalogs/roadmap.json"],
+      "adaptation_hooks": ["Swap the ephemeral container and the allowlisted subprocess runner through the same boundary contract."],
+      "live_models_active": false,
+      "target_model_slots": ["local_cpu_fast"],
+      "priority_signals": {
+        "compounding_leverage": 0.7, "unblocks_count": 0.66, "risk_reduction": 0.78,
+        "readiness": 0.62, "effort_inverse": 0.58, "priority_tier": "near_term",
+        "rationale": "Isolated tool execution follows the archived model-check split and sits ahead of autonomous shell runs."
+      }
+    },
+    {
+      "slice_id": "storage-graduation-sqlite-postgres-duckdb",
+      "epic": "storage-scale",
+      "title": "Normalized Catalog Storage Evaluation Across SQLite, PostgreSQL, and DuckDB",
+      "status": "planned",
+      "adr_required": true,
+      "objective": "Evaluate normalized relational and analytical storage options (SQLite, PostgreSQL, and DuckDB) behind adapters/ once catalog entry counts or RL trajectory records cross declared activation triggers, preserving JSON catalogs as human-auditable source definitions.",
+      "deliverables": [
+        "Normalized relational schema blueprint modeling catalog entities, capability tags, onboarding profiles, and append-only trajectory and roadblock records.",
+        "Comparative evaluation matrix across SQLite, PostgreSQL, and DuckDB for footprint, concurrency, schema evolution, determinism, and analytical throughput.",
+        "Adapter-isolated storage triggers once the declared activation criteria fire, with an architecture decision recorded first."
+      ],
+      "dependencies": ["5.8", "5.8.1", "5.8.9"],
+      "exit_criteria": [
+        "Storage evaluation completes cleanly behind adapters/ with zero coupling inside src/mprovenAI/projection/.",
+        "All local .venv pre-commit hooks, deterministic gates, and >= 80% coverage checks pass."
+      ],
+      "catalog_impacts": ["catalogs/memory.json", "catalogs/meta.json", "catalogs/roadmap.json"],
+      "adaptation_hooks": ["Keep JSON catalogs as primary authoring files until live catalog and trajectory volume crosses the activation triggers."],
+      "live_models_active": false,
+      "target_model_slots": ["local_gpu_default"],
+      "activation_triggers": [
+        {"metric": "catalog_total_entries", "operator": ">=", "threshold": 500, "rationale": "Promote storage graduation once the combined catalog entry count reaches 500."},
+        {"metric": "grandfathered_catalog_caps", "operator": "==", "threshold": 0, "rationale": "Promote storage graduation once grandfathered_catalog_line_caps is empty."}
+      ],
+      "priority_signals": {
+        "compounding_leverage": 0.42, "unblocks_count": 0.28, "risk_reduction": 0.34,
+        "readiness": 0.3, "effort_inverse": 0.36, "priority_tier": "later",
+        "rationale": "Activation triggers stay advisory metadata while dependencies and priority signals place normalized storage evaluation behind immediate adapter splits and live verification.",
+        "deferral_trigger": "Advisory scale markers remain catalog_total_entries >= 500 or grandfathered_catalog_caps == 0."
       }
     },
     {
@@ -179,47 +149,153 @@
       }
     },
     {
-      "slice_id": "storage-graduation-sqlite-postgres-duckdb",
-      "epic": "storage-scale",
-      "title": "Normalized Catalog Storage Evaluation Across SQLite, PostgreSQL, and DuckDB",
+      "slice_id": "autonomous-dogfood-builder-loop",
+      "epic": "live-multi-model",
+      "title": "Autonomous Dogfood Builder Loop",
       "status": "planned",
-      "adr_required": true,
-      "objective": "Evaluate normalized relational and analytical storage options (SQLite, PostgreSQL, and DuckDB) behind adapters/ once catalog entry counts or RL trajectory records cross declared activation triggers, preserving JSON catalogs as human-auditable source definitions.",
+      "objective": "Run an end-to-end plan, edit, run_gates, unittest, and diff-checker loop on mprovenAI itself, with local Ollama, NVIDIA NIM, and Groq executing atomic slices.",
       "deliverables": [
-        "Normalized relational schema blueprint modeling catalog entities, capability tags, onboarding profiles, and append-only trajectory and roadblock records.",
-        "Comparative evaluation matrix across SQLite, PostgreSQL, and DuckDB for footprint, concurrency, schema evolution, determinism, and analytical throughput.",
-        "Adapter-isolated storage triggers once the declared activation criteria fire, with an architecture decision recorded first."
+        "One dogfood loop that plans, edits, runs gates and unit tests, and checks the diff for one atomic slice.",
+        "Live execution across the local Ollama, NVIDIA NIM, and Groq slots inside the sandboxed boundary."
       ],
-      "dependencies": ["5.8", "5.8.1", "5.8.9"],
+      "dependencies": ["live-multimodel-drafter-checker-loop", "sandboxed-tool-execution-boundary"],
       "exit_criteria": [
-        "Storage evaluation completes cleanly behind adapters/ with zero coupling inside src/mprovenAI/projection/.",
-        "All local .venv pre-commit hooks, deterministic gates, and >= 80% coverage checks pass."
+        "One atomic slice on this repository completes through plan, edit, run_gates, unittest, and diff check inside the sandboxed boundary.",
+        "Local deterministic gates, unit tests, coverage threshold, and pre-commit checks pass."
       ],
-      "catalog_impacts": ["catalogs/memory.json", "catalogs/meta.json", "catalogs/roadmap.json"],
-      "adaptation_hooks": [
-        "Keep JSON catalogs as primary authoring files until live catalog and trajectory volume crosses the activation triggers."
-      ],
-      "live_models_active": false,
-      "target_model_slots": ["local_gpu_default"],
-      "activation_triggers": [
-        {
-          "metric": "catalog_total_entries",
-          "operator": ">=",
-          "threshold": 500,
-          "rationale": "Promote storage graduation once the combined catalog entry count reaches 500."
-        },
-        {
-          "metric": "grandfathered_catalog_caps",
-          "operator": "==",
-          "threshold": 0,
-          "rationale": "Promote storage graduation once grandfathered_catalog_line_caps is empty."
-        }
-      ],
+      "catalog_impacts": ["catalogs/loop_topologies.json", "catalogs/harnesses.json", "catalogs/roadmap.json"],
+      "adaptation_hooks": ["Feed dogfood pass rate and diff-check outcomes into the golden benchmark suite."],
+      "live_models_active": true,
+      "target_model_slots": ["local_gpu_default", "cloud_nvidia_nim_default", "cloud_groq_fast"],
       "priority_signals": {
-        "compounding_leverage": 0.42, "unblocks_count": 0.28, "risk_reduction": 0.34,
-        "readiness": 0.3, "effort_inverse": 0.36, "priority_tier": "later",
-        "rationale": "Activation triggers stay advisory metadata while dependencies and priority signals place normalized storage evaluation behind immediate adapter splits and live verification.",
-        "deferral_trigger": "Advisory scale markers remain catalog_total_entries >= 500 or grandfathered_catalog_caps == 0."
+        "compounding_leverage": 0.78, "unblocks_count": 0.7, "risk_reduction": 0.66,
+        "readiness": 0.5, "effort_inverse": 0.42, "priority_tier": "near_term",
+        "rationale": "The dogfood loop turns the live drafter-checker entrypoint and the sandboxed boundary into atomic self-edits on this repository."
+      }
+    },
+    {
+      "slice_id": "modular-catalog-ingestion-pipeline",
+      "epic": "catalog-ingestion",
+      "title": "Modular Catalog Ingestion Pipeline",
+      "status": "planned",
+      "objective": "Harden strict Draft 2020-12 schema-validated candidate onboarding for any catalog entity type (models, skills, tools, gates, roles, and further catalog entities) through validate_catalog_entry_onboarding_batch, with NotebookLM as one pluggable input source.",
+      "deliverables": [
+        "A modular catalog ingestion pipeline that submits candidate batches for any catalog entity type to validate_catalog_entry_onboarding_batch.",
+        "Strict Draft 2020-12 validation of those batches ahead of catalog activation, with NotebookLM as one pluggable input source."
+      ],
+      "dependencies": ["shard-oversized-catalogs"],
+      "exit_criteria": [
+        "Candidate batches from any pluggable source (including NotebookLM) validate through validate_catalog_entry_onboarding_batch against strict Draft 2020-12 schemas.",
+        "Local deterministic gates, unit tests, coverage threshold, and pre-commit checks pass."
+      ],
+      "catalog_impacts": ["catalogs/meta.json", "catalogs/roadmap.json"],
+      "adaptation_hooks": ["Add further pluggable input sources through the same schema-validated onboarding batch path."],
+      "live_models_active": false,
+      "target_model_slots": ["local_cpu_fast"],
+      "priority_signals": {
+        "compounding_leverage": 0.7, "unblocks_count": 0.55, "risk_reduction": 0.6,
+        "readiness": 0.66, "effort_inverse": 0.7, "priority_tier": "near_term",
+        "rationale": "Candidate ingestion follows catalog sharding so batches for any catalog entity type validate against the folder-capable catalog layout, with NotebookLM as one pluggable input source."
+      }
+    },
+    {
+      "slice_id": "bounded-branching-subloops",
+      "epic": "harness-evolution",
+      "title": "Bounded Branching Sub-Loops",
+      "status": "planned",
+      "objective": "Spawn parent and child sub-loops that carry parent_goal_id and spawn_reason inside catalog-enforced max_spawn_depth and max_parallel_subloops caps.",
+      "deliverables": [
+        "Sub-loop records carrying parent_goal_id and spawn_reason.",
+        "Catalog caps max_spawn_depth and max_parallel_subloops enforced on every spawn."
+      ],
+      "dependencies": ["live-multimodel-drafter-checker-loop"],
+      "exit_criteria": [
+        "Parent and child sub-loops stay inside the catalog max_spawn_depth and max_parallel_subloops caps.",
+        "Local deterministic gates, unit tests, coverage threshold, and pre-commit checks pass."
+      ],
+      "catalog_impacts": ["catalogs/loop_topologies.json", "catalogs/harnesses.json", "catalogs/roadmap.json"],
+      "adaptation_hooks": ["Tune max_spawn_depth and max_parallel_subloops from observed sub-loop traces."],
+      "live_models_active": true,
+      "target_model_slots": ["local_gpu_default", "cloud_groq_fast"],
+      "priority_signals": {
+        "compounding_leverage": 0.74, "unblocks_count": 0.62, "risk_reduction": 0.58,
+        "readiness": 0.48, "effort_inverse": 0.44, "priority_tier": "near_term",
+        "rationale": "Bounded parent and child sub-loops follow the live drafter-checker loop so spawned work stays inside catalog depth and parallelism caps."
+      }
+    },
+    {
+      "slice_id": "golden-eval-benchmark-suite",
+      "epic": "verification-gates",
+      "title": "Golden Eval Benchmark Suite",
+      "status": "planned",
+      "objective": "Measure pass rate, token cost, latency, and drafter-versus-checker agreement on a deterministic golden task set across model slots ahead of RL tuning.",
+      "deliverables": [
+        "A deterministic golden task benchmark reporting pass rate, token cost, latency, and drafter-versus-checker agreement.",
+        "Slot-level scores for the targeted model slots in catalogs/models.json."
+      ],
+      "dependencies": ["live-multimodel-drafter-checker-loop"],
+      "exit_criteria": [
+        "The golden suite reports pass rate, token cost, latency, and drafter-versus-checker agreement for each targeted slot.",
+        "Local deterministic gates, unit tests, coverage threshold, and pre-commit checks pass."
+      ],
+      "catalog_impacts": ["catalogs/telemetry.json", "catalogs/roadmap.json"],
+      "adaptation_hooks": ["Extend the golden task set as verified live trajectories accumulate."],
+      "live_models_active": true,
+      "target_model_slots": ["local_gpu_default", "local_gpu_reasoning", "cloud_nvidia_nim_default", "cloud_groq_fast"],
+      "priority_signals": {
+        "compounding_leverage": 0.7, "unblocks_count": 0.58, "risk_reduction": 0.64,
+        "readiness": 0.52, "effort_inverse": 0.46, "priority_tier": "near_term",
+        "rationale": "A golden benchmark follows the live drafter-checker loop and supplies comparable pass, cost, latency, and agreement scores ahead of RL tuning."
+      }
+    },
+    {
+      "slice_id": "open-webui-edge-bridge",
+      "epic": "product-separation",
+      "title": "Open WebUI Edge Bridge",
+      "status": "planned",
+      "objective": "Give non-technical users a Prod harness edge through Open WebUI that reaches the live drafter-checker loop with catalog-selected model slots and edge-only secret resolution.",
+      "deliverables": [
+        "An adapters/ bridge connecting Open WebUI to the Prod harness drafter-checker entrypoint.",
+        "Catalog tool entry and slot selection for local Ollama, NVIDIA NIM, and Groq with secret:// resolution at the edge."
+      ],
+      "dependencies": ["live-multimodel-drafter-checker-loop"],
+      "exit_criteria": [
+        "A non-technical session reaches the live drafter-checker loop through the Open WebUI edge with redacted secret handling.",
+        "Local deterministic gates, unit tests, coverage threshold, and pre-commit checks pass."
+      ],
+      "catalog_impacts": ["catalogs/tools.json", "catalogs/harnesses.json", "catalogs/roadmap.json"],
+      "adaptation_hooks": ["Add further end-user edges through the same Prod harness bridge contract."],
+      "live_models_active": true,
+      "target_model_slots": ["local_gpu_default", "cloud_nvidia_nim_default", "cloud_groq_fast"],
+      "priority_signals": {
+        "compounding_leverage": 0.66, "unblocks_count": 0.54, "risk_reduction": 0.5,
+        "readiness": 0.46, "effort_inverse": 0.48, "priority_tier": "near_term",
+        "rationale": "An Open WebUI edge follows the live drafter-checker loop so non-technical users reach the Prod harness through catalog-selected slots."
+      }
+    },
+    {
+      "slice_id": "oss-pattern-scout-and-adapter-adoption",
+      "epic": "catalog-ingestion",
+      "title": "OSS Pattern Scout and Adapter Adoption",
+      "status": "planned",
+      "objective": "Scout vetted open-source repositories, Google research repositories from notebooks, and legacy repository patterns, confirm license and security fit, and wrap adopted capabilities behind adapters/ and catalogs/tools.json.",
+      "deliverables": [
+        "A structured adopt-before-build workflow that records license and security fit for each scouted candidate.",
+        "Adopted capabilities wrapped behind adapters/ and catalogs/tools.json."
+      ],
+      "dependencies": ["modular-catalog-ingestion-pipeline"],
+      "exit_criteria": [
+        "Scouted candidates record license and security fit before any capability lands behind adapters/ and catalogs/tools.json.",
+        "Local deterministic gates, unit tests, coverage threshold, and pre-commit checks pass."
+      ],
+      "catalog_impacts": ["catalogs/tools.json", "catalogs/meta.json", "catalogs/roadmap.json"],
+      "adaptation_hooks": ["Add further vetted repositories through the same license and security fit record."],
+      "live_models_active": false,
+      "target_model_slots": ["local_cpu_fast"],
+      "priority_signals": {
+        "compounding_leverage": 0.58, "unblocks_count": 0.46, "risk_reduction": 0.52,
+        "readiness": 0.44, "effort_inverse": 0.5, "priority_tier": "near_term",
+        "rationale": "Adopt-before-build scouting follows modular catalog ingestion so vetted repository patterns land behind adapters/ and catalogs/tools.json."
       }
     },
     {
@@ -239,26 +315,12 @@
         "Live and mocked multi-provider cross-checks calibrate drafter and mismatch-checker agreement with zero raw credential leakage and zero catalog mutation.",
         "All local .venv pre-commit hooks, deterministic gates, and >= 80% coverage checks pass."
       ],
-      "catalog_impacts": [
-        "catalogs/models.json",
-        "catalogs/model_capabilities.json",
-        "catalogs/routers.json",
-        "catalogs/telemetry.json",
-        "catalogs/gates.json",
-        "catalogs/meta.json"
-      ],
-      "adaptation_hooks": [
-        "Feed verified multi-provider model_check telemetry into offline contextual bandit evaluation once verified samples cross the activation trigger."
-      ],
+      "catalog_impacts": ["catalogs/models.json", "catalogs/model_capabilities.json", "catalogs/routers.json", "catalogs/telemetry.json", "catalogs/gates.json", "catalogs/meta.json"],
+      "adaptation_hooks": ["Feed verified multi-provider model_check telemetry into offline contextual bandit evaluation once verified samples cross the activation trigger."],
       "live_models_active": true,
       "target_model_slots": ["local_gpu_default", "local_gpu_reasoning", "cloud_nvidia_nim_default", "cloud_groq_fast"],
       "activation_triggers": [
-        {
-          "metric": "verified_live_trajectories",
-          "operator": ">=",
-          "threshold": 50,
-          "rationale": "Promote offline RL policy tuning once 50 verified live trajectories are recorded."
-        }
+        {"metric": "verified_live_trajectories", "operator": ">=", "threshold": 50, "rationale": "Promote offline RL policy tuning once 50 verified live trajectories are recorded."}
       ],
       "priority_signals": {
         "compounding_leverage": 0.38, "unblocks_count": 0.24, "risk_reduction": 0.3,
