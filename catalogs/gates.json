@@ -100,18 +100,7 @@
       "execution_phase": "pre_commit",
       "blocking": true,
       "target_scope": [
-        "src/mprovenAI/harness/reflect_readme.py",
-        "src/mprovenAI/harness/run_gates.py",
-        "src/mprovenAI/harness/harness.py",
-        "src/mprovenAI/harness/runtime_policy.py",
-        "src/mprovenAI/harness/policy/*.py",
-        "src/mprovenAI/harness/routing.py",
-        "src/mprovenAI/harness/gates.py",
-        "src/mprovenAI/harness/validate.py",
-        "src/mprovenAI/harness/skills.py",
-        "src/mprovenAI/harness/code_checks.py",
-        "src/mprovenAI/harness/catalog_hygiene.py",
-        "src/mprovenAI/harness/onboarding.py"
+        "src/mprovenAI/harness/**/*.py"
       ],
       "command_template": "python -m mprovenAI.harness.run_gates",
       "on_fail_action": "block_commit",
@@ -525,7 +514,6 @@
         "adapters/onboarding.py": 782,
         "adapters/secrets.py": 485,
         "adapters/transport.py": 1273,
-        "src/mprovenAI/harness/harness.py": 2231,
         "src/mprovenAI/harness/onboarding.py": 911,
         "src/mprovenAI/harness/routing.py": 1444,
         "src/mprovenAI/harness/skills.py": 963,
