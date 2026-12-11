@@ -9,14 +9,6 @@
       "description": "Request-for-comments template for major cross-cutting proposals."
     },
     {
-      "id": "adr",
-      "path": "docs/adr/0000-template.md",
-      "category": "planning",
-      "status": "planned",
-      "milestone": 2,
-      "description": "Architecture Decision Record template enforcing trigger criteria and human approval metadata."
-    },
-    {
       "id": "spike",
       "path": "docs/spikes/0000-template.md",
       "category": "planning",

@@ -33,7 +33,6 @@
         "Extend SECRET_PATTERNS or PROJECTION_RESTRICTED_STDLIB declaratively whenever new provider key formats or boundary risks surface.",
         "Evolve optional provisional fields in catalogs/schemas/rl_trajectory_record.json as offline evaluation signals mature."
       ],
-      "adr_required": false,
       "live_models_active": false,
       "notes": "Merged to main via PR #57 (commit 10cf263)."
     },
@@ -84,7 +83,6 @@
         "Mark experimental RL, quota, and roadblock columns as provisional so fields can tighten or retire after Slice 5.4 shadow_eval telemetry.",
         "Promote repeated environment setup friction directly into dev_preflight_check rules via catalogs/gates.json."
       ],
-      "adr_required": false,
       "live_models_active": false,
       "notes": "Merged to main via PR #58 (commit d275781); completed Roadmap catalog, schema_maturity metadata, provisional Draft 2020-12 schemas, catalog refinements, and active non-blocking dev_preflight_check."
     },
@@ -122,7 +120,6 @@
         "Adjust roadblock storage policy (Ledger-embedded vs. companion JSONL queue) based on Ledger size and replay benchmarks.",
         "Tune reward weights and resilience retry ceilings purely in catalogs/harnesses.json and catalogs/resilience.json as failure traces accumulate."
       ],
-      "adr_required": false,
       "live_models_active": false,
       "notes": "Merged to main via PR #59 (commit be5c806)."
     },
@@ -170,7 +167,6 @@
         "Tune roadblock_persistence_policy modes and input_formats projection budgets directly in catalogs/harnesses.json and catalogs/input_formats.json via caller or RL policy selection.",
         "Enable offline bandit evaluation in Slice 5.6+ once verified trajectory volume exceeds min_samples_before_update."
       ],
-      "adr_required": false,
       "live_models_active": false,
       "notes": "Merged to main via PR #60 (commit 5f1a152)."
     },
@@ -218,7 +214,6 @@
         "Evaluate catalogs/adrs.json revisit triggers after Slice 5.6 live local model runs to refine or accept candidate ADRs 0001, 0002, and 0003 with empirical evidence.",
         "Tighten runtime secret/PII redaction patterns and scoped skill bindings declaratively in catalogs/gates.json and catalogs/skills.json as live traces accumulate."
       ],
-      "adr_required": true,
       "live_models_active": false,
       "notes": "Merged to main via PR #61 (commit b81cbd3); candidate ADRs 0001, 0002, and 0003 remain Proposed on disk and tracked as catalog-backed with explicit revisit triggers in catalogs/adrs.json."
     },
@@ -269,7 +264,6 @@
         "Swap concrete local or cloud upstream_model identifiers, endpoints, and transport options purely in catalogs/models.json or user configuration with zero core Python changes.",
         "Feed subsequent live endpoint latency, schema-adherence, and gate-hit trajectories back into Slice 5.2-5.4 provisional schemas, scoring weights, deterministic gates, and catalogs/adrs.json revisit triggers for ADRs 0001-0003."
       ],
-      "adr_required": false,
       "live_models_active": true,
       "target_model_slots": [
         "local_gpu_default",
@@ -320,7 +314,6 @@
         "Add new loop topologies directly to catalogs/loop_topologies.json and catalogs/adrs.json with zero core Python changes while locked stage ordering prevents unsafe execution.",
         "Use rl_prior_weight and loop_topology_id trajectory telemetry to let future offline bandits and constrained RL policies compare topologies empirically."
       ],
-      "adr_required": false,
       "live_models_active": true,
       "notes": "Merged to main via PR #63 (commit 62bba63); transitioned ADRs 0001-0003 from static deferral to catalog-backed selectable option sets and wired catalogs/loop_topologies.json dynamically into harness execution."
     },
@@ -366,7 +359,6 @@
         "Onboard new catalogs and large model, skill, and tool batches through validate_catalog_onboarding_record and validate_catalog_entry_onboarding while keeping protected foundational catalogs permanently retained.",
         "Apply declared split_strategy plans on oversized catalogs (tools.json, gates.json, roadmap.json) and extend capability-labeling/cold-start benchmark calibration cleanly as catalog volume scales."
       ],
-      "adr_required": false,
       "live_models_active": true,
       "notes": "Merged to main via PR #64 (commit 2ec69f3b642dc0d439673a75905d461327fc3724); delivered single-source-of-truth topology parity, dynamic ADR option resolution, deterministic catalog/entry onboarding, long-term retention protection, and oversized catalog curation metadata."
     },
@@ -408,7 +400,6 @@
         "Move each newly merged slice from catalogs/roadmap.json to catalogs/roadmap_completed.json in the next slice setup so the forward roadmap stays compact for fresh stateless sessions.",
         "Partition catalogs/roadmap_completed.json by milestone once historical slice volume exceeds declared curation bounds in catalogs/meta.json."
       ],
-      "adr_required": false,
       "live_models_active": true,
       "notes": "Merged to main via PR #65 (commit 3b13e252774e1e51122067a7abeca5f16a62c3c5); archived Slices 5.1-5.8 into catalogs/roadmap_completed.json and activated roadmap_archiving_gate."
     },
@@ -456,7 +447,6 @@
         "Tune prioritization_policy weights and slice priority_signals declaratively in catalogs/roadmap.json as empirical throughput and roadblock telemetry accumulate.",
         "Extend guided secret setup hints and batch onboarding checks purely through catalog schemas and isolated adapters/ resolvers."
       ],
-      "adr_required": false,
       "live_models_active": true,
       "target_model_slots": [
         "local_gpu_default",
@@ -504,7 +494,6 @@
         "Tune check_selection_policy scope_rules, token budgets, and escalation thresholds purely in catalogs/skills.json from empirical verification runtimes and gate hit rates.",
         "Add new onboarding presets directly to catalogs/onboarding_presets.json validated automatically by catalog_onboarding_and_retention_gate."
       ],
-      "adr_required": false,
       "live_models_active": true,
       "target_model_slots": [
         "local_gpu_default",
@@ -553,7 +542,6 @@
         "Feed live execution trajectory samples into catalogs/adrs.json revisit triggers and contextual_bandit_router offline evaluation.",
         "Tune multi-tier delegation tier_fallback_order, prefer_local_for_tiers, and fallback chains declaratively in catalogs/routers.json from empirical pass-rate data."
       ],
-      "adr_required": false,
       "live_models_active": true,
       "target_model_slots": [
         "local_cpu_fast",
@@ -604,7 +592,6 @@
         "Reorder or expand secret backends (such as activating openbao or infisical) purely through preference_rank and recommended_tier in catalogs/secrets.json.",
         "Extend local runtime readiness probing to new local inference servers purely by adding entries in catalogs/models.json."
       ],
-      "adr_required": false,
       "live_models_active": true,
       "target_model_slots": [
         "local_cpu_fast",
@@ -650,7 +637,6 @@
         "Customize ordered health_paths per inference server purely in catalogs/models.json or via adapter default_health_paths with zero core Python changes.",
         "Extend live smoke coverage to additional local or cloud model slots purely via catalog entries and environment overrides."
       ],
-      "adr_required": false,
       "live_models_active": true,
       "target_model_slots": [
         "local_gpu_default",
@@ -694,7 +680,6 @@
         "Swap local Ollama tags, cloud OpenAI-compatible endpoints, and external secret:// references purely via user configuration overrides and catalogs/models.json with zero core Python changes.",
         "Stage future Notebook-derived planned catalog candidates through draft_planned_candidate_batch ahead of curated PR admission."
       ],
-      "adr_required": false,
       "live_models_active": true,
       "target_model_slots": [
         "local_cpu_fast",
@@ -741,7 +726,6 @@
         "Add or adjust provider headers, User-Agent strings, default_upstream_model hints, and capability_labels purely in declarative catalogs with zero core Python changes.",
         "Use adapters/model_check.py output reports across local Ollama, NVIDIA NIM, and Groq to calibrate eval_priors and drafter vs. mismatch-checker pairings."
       ],
-      "adr_required": false,
       "live_models_active": true,
       "target_model_slots": [
         "local_cpu_fast",
@@ -797,7 +781,6 @@
         "Extend normalization_policy disallowed field lists and companion_foreign_keys purely in catalogs/gates.json as additional domain catalogs split out secondary metadata.",
         "Onboard new model slots alongside companion model_capabilities and onboarding_profiles drafts via draft_planned_candidate_batch without inflating core catalogs/models.json."
       ],
-      "adr_required": false,
       "live_models_active": true,
       "target_model_slots": [
         "local_gpu_default",
@@ -838,7 +821,6 @@
         "Use docs/catalogs-and-ingestion.md as the standard intake checklist before drafting new planned catalog candidates.",
         "Route multi-file code edits, local .venv gate runs, and live provider endpoint verification through Grok or Antigravity sessions."
       ],
-      "adr_required": false,
       "live_models_active": true,
       "target_model_slots": [
         "local_gpu_default",

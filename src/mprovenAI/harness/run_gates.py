@@ -27,19 +27,13 @@ from mprovenAI.harness.catalog_hygiene import (
     validate_roadmap_archiving,
 )
 from mprovenAI.harness.code_checks import (
-    adr_presence_check,
     complexity_cap_check,
     dev_preflight_check,
-    list_adr_selectable_options,
-    load_adrs_catalog,
     lockfile_and_dependency_check,
     model_activation_check,
     module_boundary_check,
-    resolve_adr_option,
     secret_scan_repository,
     static_security_scan,
-    validate_adr_file,
-    validate_adrs_catalog_sync,
 )
 from mprovenAI.harness.gates import (
     build_gate_ratchet_record,
@@ -569,7 +563,6 @@ PAYLOAD_CHECK_REGISTRY: dict[str, Callable[[dict[str, Any]], bool]] = {
     "disagreeable_crawl_check": disagreeable_crawl_check,
     "multi_source_pipeline_check": multi_source_pipeline_check,
     "gate_ratchet_check": gate_ratchet_review_check,
-    "adr_presence_check": adr_presence_check,
     "runtime_secret_redaction_gate": runtime_secret_redaction_check,
 }
 
@@ -1272,92 +1265,6 @@ def _run_static_security_gate(
     return False
 
 
-def _verify_catalog_backed_adr_options(base_dir: Path) -> bool:
-    """Verify every catalog-backed ADR option set resolves selectable and default options."""
-    entries, load_errors = load_adrs_catalog(base_dir / "catalogs" / "adrs.json")
-    if load_errors:
-        return True
-    hits = False
-    for entry in entries:
-        if str(entry.get("review_disposition", "")).strip() != "catalog_backed":
-            continue
-        adr_id = str(entry.get("adr_id", ""))
-        for binding in entry.get("option_catalogs", []):
-            if not isinstance(binding, Mapping):
-                continue
-            topic_id = str(binding.get("topic_id", ""))
-            selectable, sel_err = list_adr_selectable_options(adr_id, topic_id, base_dir=base_dir)
-            resolved, err = resolve_adr_option(adr_id, topic_id, base_dir=base_dir)
-            if sel_err is not None or not selectable or err is not None or resolved is None:
-                print(
-                    f"HIT adr_presence_check (option {adr_id}:{topic_id}): "
-                    f"{sel_err or err or 'empty selectable set'}"
-                )
-                hits = True
-    if not hits:
-        print("PASS adr_presence_check (catalog-backed ADR options)")
-    return hits
-
-
-def _run_adr_presence_gate(
-    gate: Mapping[str, Any],
-    base_dir: Path,
-    _failures_path: Path,
-) -> bool:
-    """Validate ADR files on disk, catalog-backed option sync, and ADR trigger enforcement."""
-    adr_paths = [
-        path
-        for path in resolve_scope_paths(gate.get("target_scope", []), base_dir=base_dir)
-        if path.parent.name == "adr"
-    ]
-    hits_found = False
-    if not adr_paths:
-        print("HIT adr_presence_check: zero ADR files found under docs/adr/")
-        hits_found = True
-    for adr_path in adr_paths:
-        errors = validate_adr_file(adr_path)
-        if errors:
-            print(f"HIT adr_presence_check ({adr_path}): {errors}")
-            hits_found = True
-        else:
-            print(f"PASS adr_presence_check ({adr_path})")
-
-    sync_errors = validate_adrs_catalog_sync(base_dir)
-    if sync_errors:
-        print(f"HIT adr_presence_check (catalogs/adrs.json): {sync_errors}")
-        hits_found = True
-    else:
-        print("PASS adr_presence_check (catalogs/adrs.json)")
-        hits_found = _verify_catalog_backed_adr_options(base_dir) or hits_found
-
-    sample_hit = _run_sample_cases(
-        "adr_presence_check",
-        adr_presence_check,
-        [
-            (
-                "clean with adr_ref",
-                {
-                    "hard_to_reverse": True,
-                    "surprising_behavior": True,
-                    "real_tradeoff": True,
-                    "adr_ref": "docs/adr/0001-deterministic-six-step-harness.md",
-                },
-            ),
-            (
-                "clean partial criteria",
-                {"hard_to_reverse": True, "surprising_behavior": False, "real_tradeoff": True},
-            ),
-        ],
-        [
-            (
-                "missing adr_ref on triggered decision",
-                {"hard_to_reverse": True, "surprising_behavior": True, "real_tradeoff": True},
-            )
-        ],
-    )
-    return hits_found or sample_hit
-
-
 def _run_dev_preflight_gate(
     _gate: Mapping[str, Any],
     base_dir: Path,
@@ -1563,7 +1470,6 @@ PYTHON_GATE_RUNNERS: dict[str, GateRunner] = {
     "module_boundary_check": _run_module_boundary_gate,
     "complexity_cap": _run_complexity_cap_gate,
     "static_security_scan": _run_static_security_gate,
-    "adr_presence_check": _run_adr_presence_gate,
     "dev_preflight_check": _run_dev_preflight_gate,
     "runtime_secret_redaction_gate": _run_runtime_secret_redaction_gate,
     "model_activation_gate": _run_model_activation_gate,

@@ -102,7 +102,6 @@
       "assigned_checks": [
         "catalog_integrity_check",
         "domain_term_check",
-        "adr_presence_check",
         "secret_scan"
       ],
       "tone_profile": "structured_affirmative",

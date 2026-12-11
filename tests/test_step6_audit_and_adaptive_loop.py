@@ -11,14 +11,12 @@ from typing import Any
 from unittest.mock import patch
 
 from mprovenAI.harness.code_checks import (
-    adr_presence_check,
     complexity_cap_check,
     lockfile_and_dependency_check,
     module_boundary_check,
     scan_text_for_secrets,
     secret_scan_repository,
     static_security_scan,
-    validate_adr_file,
 )
 from mprovenAI.harness.gates import build_gate_ratchet_record
 from mprovenAI.harness.harness import (
@@ -180,7 +178,7 @@ class TestAdaptiveGoalDrivenLoops(unittest.TestCase):
 
 
 class TestActivatedSecurityQualityAndGovernanceChecks(unittest.TestCase):
-    """Verify newly activated security, dependency, boundary, complexity, ADR, and CI checks."""
+    """Verify newly activated security, dependency, boundary, complexity, and CI checks."""
 
     def test_secret_scanner_detects_credentials_and_passes_clean_text(self) -> None:
         """Secret pattern scanner catches AWS keys, GitHub PATs, and private key headers."""
@@ -193,14 +191,12 @@ class TestActivatedSecurityQualityAndGovernanceChecks(unittest.TestCase):
         self.assertIn("private_key_block", scan_text_for_secrets(fake_pem))
 
     def test_code_checks_pass_on_live_repository_and_catch_violations(self) -> None:
-        """Dependency, boundary, complexity, security, and ADR checks pass live and catch flaws."""
+        """Dependency, boundary, complexity, and security checks pass live and catch flaws."""
         self.assertEqual(lockfile_and_dependency_check(Path(".")), [])
         self.assertEqual(module_boundary_check(Path(".")), [])
         src_files = sorted(Path("src/mprovenAI").rglob("*.py"))
         self.assertEqual(complexity_cap_check(src_files, max_complexity=10), [])
         self.assertEqual(static_security_scan(src_files), [])
-        for adr_file in sorted(Path("docs/adr").glob("*.md")):
-            self.assertEqual(validate_adr_file(adr_file), [], str(adr_file))
 
         with tempfile.TemporaryDirectory() as tmp_dir:
             root = Path(tmp_dir)
@@ -221,26 +217,6 @@ class TestActivatedSecurityQualityAndGovernanceChecks(unittest.TestCase):
                 "from mprovenAI.harness import gates\n", encoding="utf-8"
             )
             self.assertTrue(module_boundary_check(root))
-
-            self.assertTrue(
-                adr_presence_check(
-                    {
-                        "hard_to_reverse": True,
-                        "surprising_behavior": True,
-                        "real_tradeoff": True,
-                    }
-                )
-            )
-            self.assertFalse(
-                adr_presence_check(
-                    {
-                        "hard_to_reverse": True,
-                        "surprising_behavior": True,
-                        "real_tradeoff": True,
-                        "adr_ref": "docs/adr/0002-src-layout-and-adaptive-catalog-harness.md",
-                    }
-                )
-            )
 
     def test_cli_tool_and_ci_policy_gates_execute_dynamically(self) -> None:
         """run_gates_from_catalog executes cli_tool and validates ci_policy workflow markers."""
@@ -392,7 +368,6 @@ class TestEndToEndGateRunnerAndCodeCheckEdgeCases(unittest.TestCase):
         self.assertIn("PASS complexity_cap", buf.getvalue())
         self.assertIn("PASS static_security_scan", buf.getvalue())
         self.assertIn("PASS build_and_artifact_verification", buf.getvalue())
-        self.assertIn("PASS adr_presence_check", buf.getvalue())
 
     def test_secret_scan_repository_flags_leaks_and_handles_gitleaks_exit(self) -> None:
         """Repository secret scanner catches leaked tokens and surfaces gitleaks failures."""
@@ -423,8 +398,8 @@ class TestEndToEndGateRunnerAndCodeCheckEdgeCases(unittest.TestCase):
                 gl_findings = secret_scan_repository(root)
             self.assertTrue(any("gitleaks: exit=1" in item for item in gl_findings))
 
-    def test_code_checks_cover_dependency_boundary_security_and_adr_failure_branches(self) -> None:
-        """Defensive code checks flag missing metadata, bad imports, unsafe calls, and bad ADRs."""
+    def test_code_checks_cover_dependency_boundary_and_security_failure_branches(self) -> None:
+        """Defensive code checks flag missing metadata, bad imports, and unsafe calls."""
         with tempfile.TemporaryDirectory() as tmp_dir:
             root = Path(tmp_dir)
 
@@ -461,11 +436,6 @@ class TestEndToEndGateRunnerAndCodeCheckEdgeCases(unittest.TestCase):
             )
             sec_hits = static_security_scan([unsafe_py])
             self.assertEqual(len(sec_hits), 3)
-
-            bad_adr = root / "bad-name.md"
-            bad_adr.write_text("# Incomplete ADR\n", encoding="utf-8")
-            adr_errors = validate_adr_file(bad_adr)
-            self.assertGreaterEqual(len(adr_errors), 5)
 
     def test_run_gates_cli_tool_ci_policy_domain_term_and_pr_metadata_error_paths(self) -> None:
         """Error paths for cli_tool, ci_policy, domain_term_check, and pr_metadata fail closed."""

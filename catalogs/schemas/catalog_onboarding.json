@@ -134,11 +134,6 @@
       "minLength": 1,
       "description": "Affirmative statement explaining the distinct architectural dimension owned by this catalog."
     },
-    "adr_ref": {
-      "type": ["string", "null"],
-      "minLength": 4,
-      "description": "Optional ADR identifier in catalogs/adrs.json associated with this catalog."
-    },
     "checks_passed": {
       "type": "array",
       "description": "Deterministic onboarding verification checks satisfied ahead of registration.",

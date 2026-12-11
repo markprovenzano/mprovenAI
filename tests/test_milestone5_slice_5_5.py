@@ -28,21 +28,14 @@ from adapters import (
 )
 
 from mprovenAI.harness.code_checks import (
-    ADRS_CATALOG_PATH,
     check_model_slot_readiness,
-    evaluate_adr_revisit_triggers,
-    extract_adr_status,
     find_fallback_chain_issues,
-    load_adrs_catalog,
     model_activation_check,
     module_boundary_check,
     scan_text_for_pii,
     scan_text_for_secrets,
-    validate_adr_file,
-    validate_adrs_catalog_sync,
     validate_secret_ref,
 )
-from mprovenAI.harness.gates import negative_framing_detector, stateful_drift_detector
 from mprovenAI.harness.harness import load_state, run_step
 from mprovenAI.harness.run_gates import check_skill_contracts, runtime_secret_redaction_check
 from mprovenAI.harness.runtime_policy import (
@@ -306,127 +299,8 @@ class TestSkillsSingleSourceOfTruthCleanup(unittest.TestCase):
             self.assertTrue(check_skill_contracts(catalog_path=catalog, base_dir=root))
 
 
-class TestCandidateADR0003AndAdapterBoundary(unittest.TestCase):
-    """Verify candidate ADR 0003, isolated adapters/ protocols, and secret:// isolation."""
-
-    def test_candidate_adr_0003_validates_and_stays_proposed(self) -> None:
-        """ADR 0003 passes ADR checks, positive framing, and stays Proposed for human review."""
-        adr_path = Path("docs/adr/0003-adapters-boundary-and-secret-resolution.md")
-        self.assertTrue(adr_path.is_file())
-        self.assertEqual(validate_adr_file(adr_path), [])
-        text = adr_path.read_text(encoding="utf-8")
-        self.assertIn("- Status: Proposed", text)
-        self.assertEqual(negative_framing_detector(text), [])
-        self.assertEqual(stateful_drift_detector(text), [])
-
-    def test_adrs_catalog_tracks_deferred_adrs_and_evaluates_revisit_triggers(self) -> None:
-        """catalogs/adrs.json tracks catalog-backed ADRs 0001-0003 and evaluates triggers."""
-        schema_path = Path("catalogs/schemas/adrs.json")
-        catalog_text = ADRS_CATALOG_PATH.read_text(encoding="utf-8")
-        schema_text = schema_path.read_text(encoding="utf-8")
-        self.assertEqual(negative_framing_detector(catalog_text), [])
-        self.assertEqual(stateful_drift_detector(catalog_text), [])
-        self.assertEqual(negative_framing_detector(schema_text), [])
-        self.assertEqual(stateful_drift_detector(schema_text), [])
-
-        adrs_data = json.loads(catalog_text)
-        self.assertEqual(validate_payload(adrs_data, load_schema(schema_path)), [])
-        self.assertEqual(validate_adrs_catalog_sync(Path(".")), [])
-
-        entries, load_errors = load_adrs_catalog(ADRS_CATALOG_PATH)
-        self.assertEqual(load_errors, [])
-        self.assertEqual([entry["adr_id"] for entry in entries], ["0001", "0002", "0003"])
-        for entry in entries:
-            self.assertEqual(entry["document_status"], "proposed")
-            self.assertEqual(entry["review_disposition"], "catalog_backed")
-            self.assertEqual(extract_adr_status(Path(entry["file_path"])), "proposed")
-            self.assertTrue(entry["option_catalogs"])
-            self.assertTrue(entry["revisit_triggers"])
-
-        # Slice 5.8 is completed in catalogs/roadmap_completed.json, surfacing ADRs 0001-0003.
-        due_live = evaluate_adr_revisit_triggers(Path("."))
-        self.assertEqual([item["adr_id"] for item in due_live], ["0001", "0002", "0003"])
-
-        # Isolated pre-5.8 roadmap evaluates zero baseline triggers, then metric and event triggers.
-        with tempfile.TemporaryDirectory() as tmp_dir:
-            root = Path(tmp_dir)
-            pre_5_8_roadmap = root / "pre_5_8_roadmap.json"
-            pre_5_8_roadmap.write_text(
-                json.dumps({"slices": [{"slice_id": "5.8", "status": "in_progress"}]}),
-                encoding="utf-8",
-            )
-            self.assertEqual(
-                evaluate_adr_revisit_triggers(Path("."), roadmap_catalog_path=pre_5_8_roadmap),
-                [],
-            )
-
-            due_metric = evaluate_adr_revisit_triggers(
-                Path("."),
-                roadmap_catalog_path=pre_5_8_roadmap,
-                metrics={"live_microstep_runs": 25},
-            )
-            self.assertEqual([item["adr_id"] for item in due_metric], ["0001"])
-            self.assertIn("adr0001_live_microstep_volume", due_metric[0]["matched_triggers"])
-
-            due_event = evaluate_adr_revisit_triggers(
-                Path("."),
-                roadmap_catalog_path=pre_5_8_roadmap,
-                events=["external_secret_adapter_activated"],
-            )
-            self.assertEqual([item["adr_id"] for item in due_event], ["0003"])
-            self.assertIn(
-                "adr0003_live_secret_adapter_activation", due_event[0]["matched_triggers"]
-            )
-
-            fake_roadmap = root / "roadmap.json"
-            fake_roadmap.write_text(
-                json.dumps({"slices": [{"slice_id": "5.8", "status": "completed"}]}),
-                encoding="utf-8",
-            )
-            due_slice = evaluate_adr_revisit_triggers(
-                Path("."),
-                roadmap_catalog_path=fake_roadmap,
-            )
-            self.assertEqual([item["adr_id"] for item in due_slice], ["0001", "0002", "0003"])
-
-            # Untracked ADR files, status drift, and deferred ADRs missing triggers are flagged.
-            adr_dir = root / "docs" / "adr"
-            adr_dir.mkdir(parents=True)
-            (adr_dir / "0001-demo.md").write_text(
-                "# ADR 0001\n\n- Status: Proposed\n",
-                encoding="utf-8",
-            )
-            (adr_dir / "0002-untracked.md").write_text(
-                "# ADR 0002\n\n- Status: Proposed\n",
-                encoding="utf-8",
-            )
-            bad_catalog = root / "adrs.json"
-            bad_catalog.write_text(
-                json.dumps(
-                    {
-                        "adrs": [
-                            {
-                                "adr_id": "0001",
-                                "title": "Demo",
-                                "file_path": "docs/adr/0001-demo.md",
-                                "document_status": "accepted",
-                                "review_disposition": "deferred",
-                                "deferral_rationale": None,
-                                "revisit_triggers": [],
-                                "revisit_owner_role": "developer",
-                                "schema_maturity": "provisional",
-                            }
-                        ]
-                    }
-                ),
-                encoding="utf-8",
-            )
-            sync_errs = validate_adrs_catalog_sync(root, adrs_catalog_path=bad_catalog)
-            joined = " | ".join(sync_errs)
-            self.assertIn("differs from disk status", joined)
-            self.assertIn("deferral_rationale", joined)
-            self.assertIn("revisit trigger", joined)
-            self.assertIn("0002-untracked.md", joined)
+class TestAdapterBoundaryAndSecretIsolation(unittest.TestCase):
+    """Verify isolated adapters/ protocols and secret:// isolation."""
 
     def test_secret_ref_parsing_and_redacting_secret_value(self) -> None:
         """parse_secret_ref validates secret:// URIs and SecretValue redacts str/repr."""

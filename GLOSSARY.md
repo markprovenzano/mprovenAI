@@ -139,27 +139,6 @@ A pure function (`src/mprovenAI/projection/project.py`) that, given the **Ledger
 **Deterministic gate**:
 A zero-token check (schema validator, linter, type checker, unit test, AST rule, glossary-compliance check, source-of-truth drift check, negative-framing detector, secret scan, etc.) that runs on every candidate output ahead of any model gate and ahead of committing to the **Ledger**. Gates are themselves assumed fallible and are kept in sync with the source of truth; stale or disagreeing gates are surfaced for review. Negative constraints live here rather than in prompts. Gates consult the **Failure catalog** for known failure patterns. Deterministic-gates-first is a Harness runtime invariant, not an agent skill.
 
-**ADR (Architecture Decision Record)**:
-A short, dated document under `docs/adr/` capturing one hard-to-reverse decision, the alternatives considered, and the reason for the choice. A harness or agent may draft candidate ADR text. Explicit human approval is required ahead of acceptance. ADRs themselves can be superseded when later evidence shows they were wrong.
-
-**ADR**:
-Short form of **ADR (Architecture Decision Record)**.
-
-**ADR trigger criteria**:
-The three-part condition that identifies a decision requiring an **ADR**: hard-to-reverse impact across modules or workflows, surprising behavior or scope, and a real trade-off across alternatives.
-
-**ADR human gate**:
-The requirement that a human approve a proposed **ADR** ahead of acceptance. A harness or agent may draft the candidate text; acceptance requires explicit human approval.
-
-**ADR presence check**:
-An active deterministic check (`adr_presence_check` in `src/mprovenAI/harness/code_checks.py` and `run_gates.py`) verifying ADR markdown files under `docs/adr/` carry valid naming, status metadata, and required sections, confirming synchronization and deferred revisit metadata against `catalogs/adrs.json`, and flagging ADR-triggering changes that omit an `adr_ref`.
-
-**ADRs catalog**:
-The strict Draft 2020-12 schema-validated catalog (`catalogs/adrs.json`, validated by `catalogs/schemas/adrs.json`) indexing every **ADR** under `docs/adr/` alongside its `document_status`, `review_disposition` (`catalog_backed`, `pending_review`, `deferred`, `accepted`, `superseded`, `deprecated`), `option_catalogs` bindings, `deferral_rationale`, `revisit_owner_role`, and machine-evaluable **Revisit trigger** conditions.
-
-**Catalog-backed ADR**:
-An **ADR** recorded with `review_disposition: "catalog_backed"` in `catalogs/adrs.json` whose architectural topic maps via dynamic `option_catalogs` (`option_resolution_mode`: `catalog_eligible`, `catalog_active`, `catalog_all`, or `explicit_list`) to one or more strict Draft 2020-12 catalogs of selectable options (such as `catalogs/loop_topologies.json`, `catalogs/memory.json`, `catalogs/input_formats.json`, `catalogs/harnesses.json`, `catalogs/routers.json`, `catalogs/resilience.json`, `catalogs/secrets.json`, `catalogs/models.json`, and `catalogs/telemetry.json`), enabling newly onboarded catalog entries to become dynamically selectable via profiles, goals, or future RL inputs while validated continuously by `adr_presence_check` and resolved via `list_adr_selectable_options` and `resolve_adr_option`.
-
 **Harness topology parity check**:
 An active blocking **Deterministic gate** (`harness_topology_parity_check` in `catalogs/gates.json`, `src/mprovenAI/harness/catalog_hygiene.py`, and `run_gates.py`) enforcing that `catalogs/harnesses.json` omits retired inline `execution_stages` and resolves base stage sequences solely through `default_loop_topology_id` into `catalogs/loop_topologies.json`, while verifying active status alignment, `commits_state` parity, approval-policy alignment, and locked core safety stages.
 
@@ -198,12 +177,6 @@ An active blocking **Deterministic gate** (`roadmap_archiving_gate` in `catalogs
 
 **Loop topology catalog**:
 The strict Draft 2020-12 catalog (`catalogs/loop_topologies.json`, validated by `catalogs/schemas/loop_topologies.json`) defining selectable microstep loop topologies — positioning the classic 6-step loop (`deterministic_six_step`) alongside `read_only_five_step_review`, `telemetry_seven_step`, `human_gated_seven_step`, `adversarial_eight_step`, `crawling_audit_seven_step`, and `council_nine_step_arbitration` — loaded dynamically by `src/mprovenAI/harness/runtime_policy.py` and `harness.py` while keeping locked core deterministic safety invariants intact.
-
-**Deferred ADR**:
-A candidate **ADR** recorded with `document_status: "proposed"` on disk and `review_disposition: "deferred"` in `catalogs/adrs.json`, paired with an affirmative `deferral_rationale` and explicit **Revisit trigger** rules so empirical runs (such as live local model testing) can inform final human acceptance under the **ADR human gate**.
-
-**Revisit trigger**:
-A structured, machine-evaluable condition (`slice_status`, `metric_threshold`, `event`, or `manual_review`) declared on an entry in `catalogs/adrs.json` and evaluated dynamically by `evaluate_adr_revisit_triggers` to surface when a **Deferred ADR** is ready for human review.
 
 **Lockfile check**:
 An active deterministic verification step (`lockfile_check`) confirming `pyproject.toml` packaging metadata is valid and all core Python imports match stdlib or declared dependencies.
@@ -340,7 +313,7 @@ A background or on-change process that continuously looks for inconsistencies be
 - One harness produces one primary output.
 - A **Coordination layer** is selected from the **Routers catalog** and remains optional for the core loop.
 - Secrets and API keys live only in a user-specific external store referenced abstractly in the **Secrets catalog**.
-- An **ADR** is created when the **ADR trigger criteria** are met. A harness or agent may draft the text; the **ADR human gate** requires explicit human approval ahead of acceptance. Automated validation runs via the **ADR presence check**.
+- Permanent architectural decisions live in the owning domain catalog: the 6-step harness and disk **Ledger** in `catalogs/loop_topologies.json` and `catalogs/memory.json`, the pure `src/mprovenAI/projection/` boundary in `module_boundary_check`, and edge-only `secret://` resolution in the **Secrets catalog**.
 - The **README reflection loop** runs outside the main **Harness** loop and refreshes `README.md` from authoritative catalogs via `catalogs/file_relationships.json`.
 - The **Handoff presence gate** and **Domain-term check** run inside `src/mprovenAI/harness/run_gates.py`.
 
@@ -350,7 +323,7 @@ A background or on-change process that continuously looks for inconsistencies be
 - **Harness** is the preferred term. Runner remains acceptable when referring specifically to the loop.
 - Glossary compliance checks only domain terms that are being introduced as project-specific concepts; ordinary English words are left undefined.
 - Positive framing is a core skill. Negative constraints are expressed as deterministic gates.
-- `PLAN.md` retired upon Milestone 4 completion to a concise pointer referencing `docs/architecture.md`, `docs/adr/`, `GLOSSARY.md`, `catalogs/`, and GitHub Issues.
+- `PLAN.md` retired upon Milestone 4 completion to a concise pointer referencing `docs/architecture.md`, `GLOSSARY.md`, `catalogs/`, and GitHub Issues.
 
 **Same-commit source-of-truth check**:
 A deterministic check in `src/mprovenAI/harness/run_gates.py` that flags a change introducing a new planned file or domain term when `docs/architecture.md`, `GLOSSARY.md`, `catalogs/`, or `PLAN.md` is absent from the same change.

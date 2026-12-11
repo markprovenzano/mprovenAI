@@ -203,21 +203,6 @@
       "schema_maturity": "stable"
     },
     {
-      "failure_id": "adr_missing",
-      "trigger_condition": "Change satisfies all three ADR trigger criteria without referencing an ADR file under docs/adr/.",
-      "recovery_action": "block_merge",
-      "severity": "high",
-      "status": "active",
-      "resilience_policy_id": "deterministic_gate_block",
-      "rl_penalty": -0.75,
-      "enforcing_gate_ids": [
-        "adr_presence_check"
-      ],
-      "ratchet_eligible": false,
-      "retryable": false,
-      "schema_maturity": "stable"
-    },
-    {
       "failure_id": "hallucination",
       "trigger_condition": "Candidate output asserts unverified files, symbols, or facts absent from the projected slice.",
       "recovery_action": "escalate_review",

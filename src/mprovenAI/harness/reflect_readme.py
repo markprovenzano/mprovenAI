@@ -104,8 +104,8 @@ $env:PYTHONPATH = "src"
 - `src/mprovenAI/` — core package (`harness/` adaptive loop and gates, pure `projection/`).
 - `adapters/` — isolated transport, secret-store, and telemetry contracts outside core.
 - `catalogs/` & `catalogs/schemas/` — strict Draft 2020-12 JSON catalogs (skills, models, routers,
-  harnesses, gates, ADRs, and modular roadmap).
-- `docs/architecture.md` & `docs/adr/` — enduring architecture and Architecture Decision Records.
+  harnesses, gates, and modular roadmap).
+- `docs/architecture.md` — enduring architecture specification.
 - `GLOSSARY.md` — authoritative repository domain language.
 - `HANDOFF.md` — compact cold-start handoff for fresh stateless sessions.
 - `AGENTS.md` — workspace rules and balanced skill-scoping contract.

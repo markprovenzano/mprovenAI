@@ -45,7 +45,6 @@
         "Capture real failure patterns from local Ollama, NVIDIA NIM, and Groq live runs first so verification rules target observed mismatches.",
         "Use Grok or Antigravity for multi-file harness edits and local .venv test/gate verification."
       ],
-      "adr_required": false,
       "live_models_active": true,
       "target_model_slots": [
         "local_gpu_reasoning",
@@ -94,7 +93,6 @@
         "Keep JSON catalogs as primary authoring files until live catalog and trajectory volume crosses scale triggers.",
         "Delegate multi-file adapter benchmarking and .venv verification to Antigravity or Grok when unblocked."
       ],
-      "adr_required": true,
       "live_models_active": false,
       "target_model_slots": [
         "local_gpu_default"
@@ -145,7 +143,6 @@
         "Feed verified multi-provider model_check cross-check telemetry into offline contextual bandit evaluation once verified samples cross min_samples_before_update.",
         "Promote high-signal disagreement patterns between drafter and mismatch-checker runs into zero-token deterministic gates via gate_ratchet_review."
       ],
-      "adr_required": false,
       "live_models_active": true,
       "target_model_slots": [
         "local_gpu_default",

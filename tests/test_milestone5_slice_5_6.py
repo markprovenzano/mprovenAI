@@ -501,7 +501,7 @@ class TestSkillsRemovalAndDocumentationAlignment(unittest.TestCase):
         self.assertEqual(completed_by_id["5.6"]["pr_ref"], "#62")
         self.assertEqual(completed_by_id["5.7"]["status"], "completed")
         self.assertEqual(completed_by_id["5.7"]["pr_ref"], "#63")
-        self.assertIn("ADR", completed_by_id["5.7"]["title"])
+        self.assertIn("Selectable Loop Topologies", completed_by_id["5.7"]["title"])
         self.assertEqual(completed_by_id["5.8"]["status"], "completed")
         self.assertEqual(completed_by_id["5.8"]["pr_ref"], "#64")
         self.assertIn("Onboarding", completed_by_id["5.8"]["title"])

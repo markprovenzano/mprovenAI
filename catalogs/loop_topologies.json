@@ -3,7 +3,6 @@
     {
       "topology_id": "deterministic_six_step",
       "label": "Deterministic 6-Step Microstep Loop",
-      "adr_ref": "0001",
       "execution_stages": [
         "load_state",
         "project_context",
@@ -43,7 +42,6 @@
     {
       "topology_id": "read_only_five_step_review",
       "label": "Read-Only 5-Step Review Loop",
-      "adr_ref": "0001",
       "execution_stages": [
         "load_state",
         "project_context",
@@ -80,7 +78,6 @@
     {
       "topology_id": "telemetry_seven_step",
       "label": "Telemetry-Instrumented 7-Step Loop",
-      "adr_ref": "0002",
       "execution_stages": [
         "load_state",
         "project_context",
@@ -118,7 +115,6 @@
     {
       "topology_id": "human_gated_seven_step",
       "label": "Human-Approved 7-Step Commit Loop",
-      "adr_ref": "0002",
       "execution_stages": [
         "load_state",
         "project_context",
@@ -152,7 +148,6 @@
     {
       "topology_id": "adversarial_eight_step",
       "label": "Adversarial 8-Step Disagreeable Loop",
-      "adr_ref": "0002",
       "execution_stages": [
         "load_state",
         "project_context",
@@ -186,7 +181,6 @@
     {
       "topology_id": "crawling_audit_seven_step",
       "label": "Crawling Audit 7-Step Read-Only Loop",
-      "adr_ref": "0002",
       "execution_stages": [
         "load_state",
         "project_context",
@@ -222,7 +216,6 @@
     {
       "topology_id": "council_nine_step_arbitration",
       "label": "Council 9-Step Arbitration Loop",
-      "adr_ref": "0002",
       "execution_stages": [
         "load_state",
         "project_context",

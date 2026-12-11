@@ -440,13 +440,6 @@
                 "check_ids": ["negative_framing_detector", "stateful_drift_detector", "domain_term_check", "handoff_check"],
                 "test_patterns": [],
                 "escalate_to_profile": null
-              },
-              {
-                "rule_id": "adr_documents",
-                "path_patterns": ["docs/adr/*.md"],
-                "check_ids": ["negative_framing_detector", "stateful_drift_detector", "domain_term_check", "adr_presence_check"],
-                "test_patterns": ["test_milestone5_slice_5_7.py"],
-                "escalate_to_profile": null
               }
             ],
             "rl_prior_weight": 0.9
@@ -477,9 +470,9 @@
                 "escalate_to_profile": null
               },
               {
-                "rule_id": "catalog_roadmap_and_adrs",
-                "path_patterns": ["catalogs/roadmap.json", "catalogs/roadmap_completed.json", "catalogs/adrs.json"],
-                "check_ids": ["roadmap_archiving_gate", "adr_presence_check"],
+                "rule_id": "catalog_roadmap",
+                "path_patterns": ["catalogs/roadmap.json", "catalogs/roadmap_completed.json"],
+                "check_ids": ["roadmap_archiving_gate"],
                 "test_patterns": ["test_roadmap_catalog.py", "test_roadmap_archiving.py"],
                 "escalate_to_profile": null
               },
@@ -516,13 +509,6 @@
                 "path_patterns": ["docs/*.md", "GLOSSARY.md", "HANDOFF.md", "README.md", "PLAN.md"],
                 "check_ids": ["negative_framing_detector", "stateful_drift_detector", "domain_term_check", "handoff_check"],
                 "test_patterns": [],
-                "escalate_to_profile": null
-              },
-              {
-                "rule_id": "adr_edits",
-                "path_patterns": ["docs/adr/*.md", "catalogs/adrs.json"],
-                "check_ids": ["adr_presence_check", "catalog_integrity_check"],
-                "test_patterns": ["test_milestone5_slice_5_7.py"],
                 "escalate_to_profile": null
               },
               {
