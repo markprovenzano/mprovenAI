@@ -129,39 +129,25 @@ def _sanitize_value(
     truncation_policy: str,
 ) -> Any:
     """Deep-copy and apply pure list bounding and text sanitization to one field value."""
-    copied = deepcopy(value)
-    if isinstance(copied, str):
-        return _clean_text(copied, redactor=redactor, strip_comments=strip_comments)
-    if isinstance(copied, list):
-        bounded = copied
-        if max_list_items is not None and len(bounded) > max_list_items:
-            bounded = (
-                bounded[-max_list_items:]
-                if truncation_policy == "drop_oldest"
-                else bounded[:max_list_items]
-            )
-        return [
-            _sanitize_value(
-                item,
-                redactor=redactor,
-                strip_comments=strip_comments,
-                max_list_items=None,
-                truncation_policy=truncation_policy,
-            )
-            for item in bounded
-        ]
-    if isinstance(copied, dict):
-        return {
-            key: _sanitize_value(
-                val,
-                redactor=redactor,
-                strip_comments=strip_comments,
-                max_list_items=None,
-                truncation_policy=truncation_policy,
-            )
-            for key, val in copied.items()
-        }
-    return copied
+
+    def _walk(node: Any, *, list_limit: int | None) -> Any:
+        copied = deepcopy(node)
+        if isinstance(copied, str):
+            return _clean_text(copied, redactor=redactor, strip_comments=strip_comments)
+        if isinstance(copied, list):
+            bounded = copied
+            if list_limit is not None and len(bounded) > list_limit:
+                bounded = (
+                    bounded[-list_limit:]
+                    if truncation_policy == "drop_oldest"
+                    else bounded[:list_limit]
+                )
+            return [_walk(item, list_limit=None) for item in bounded]
+        if isinstance(copied, dict):
+            return {key: _walk(val, list_limit=None) for key, val in copied.items()}
+        return copied
+
+    return _walk(value, list_limit=max_list_items)
 
 
 def _project_retry_context(
