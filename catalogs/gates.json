@@ -513,9 +513,7 @@
         "adapters/model_check.py": 720,
         "adapters/onboarding.py": 782,
         "adapters/secrets.py": 485,
-        "adapters/transport.py": 1273,
-        "src/mprovenAI/harness/onboarding.py": 911,
-        "src/mprovenAI/harness/skills.py": 963
+        "adapters/transport.py": 1273
       }
     },
     {
