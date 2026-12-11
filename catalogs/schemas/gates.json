@@ -168,20 +168,7 @@
               "active_collection_key": { "type": "string", "minLength": 1 },
               "completed_collection_key": { "type": "string", "minLength": 1 },
               "entry_id_field": { "type": "string", "minLength": 1 },
-              "completed_status_value": { "type": "string", "minLength": 1 },
-              "required_completed_entries": {
-                "type": "array",
-                "description": "Optional list of completed entries verified by ID and merged PR reference in the completed archive.",
-                "items": {
-                  "type": "object",
-                  "additionalProperties": false,
-                  "required": ["entry_id", "pr_ref"],
-                  "properties": {
-                    "entry_id": { "type": "string", "minLength": 1 },
-                    "pr_ref": { "type": "string", "minLength": 1 }
-                  }
-                }
-              }
+              "completed_status_value": { "type": "string", "minLength": 1 }
             }
           },
           "normalization_policy": {

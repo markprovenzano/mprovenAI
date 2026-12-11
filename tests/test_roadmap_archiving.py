@@ -32,6 +32,8 @@ from mprovenAI.harness.run_gates import (
     run_gates_from_catalog,
 )
 
+_OMIT_MERGED_COMMIT = object()
+
 
 def _sample_slice(
     slice_id: str,
@@ -39,6 +41,7 @@ def _sample_slice(
     status: str = "planned",
     pr_ref: str | None = None,
     dependencies: list[str] | None = None,
+    merged_commit: Any = _OMIT_MERGED_COMMIT,
 ) -> dict[str, Any]:
     """Build a schema-valid roadmap slice entry for isolated archiving tests."""
     entry: dict[str, Any] = {
@@ -57,139 +60,128 @@ def _sample_slice(
         "adr_required": False,
         "live_models_active": False,
     }
+    if merged_commit is not _OMIT_MERGED_COMMIT:
+        entry["merged_commit"] = merged_commit
     return entry
+
+
+def _archive_errors(active_doc: dict[str, Any], completed_doc: dict[str, Any]) -> list[str]:
+    """Validate two synthetic roadmap documents against the live Draft 2020-12 schemas."""
+    with tempfile.TemporaryDirectory() as tmp_dir:
+        root = Path(tmp_dir)
+        active_path = root / "roadmap.json"
+        completed_path = root / "roadmap_completed.json"
+        active_path.write_text(json.dumps(active_doc), encoding="utf-8")
+        completed_path.write_text(json.dumps(completed_doc), encoding="utf-8")
+        return validate_roadmap_archiving(
+            Path("."),
+            roadmap_path=active_path,
+            completed_roadmap_path=completed_path,
+            roadmap_schema_path=ROADMAP_SCHEMA_PATH,
+            completed_schema_path=ROADMAP_COMPLETED_SCHEMA_PATH,
+        )
+
+
+def _unused_slice_id(known: set[str]) -> str:
+    """Return a slice id absent from the supplied live or synthetic id set."""
+    candidate = 90
+    while f"9.{candidate}" in known:
+        candidate += 1
+    return f"9.{candidate}"
 
 
 class TestRoadmapArchivingGate(unittest.TestCase):
     """Verify deterministic active-vs-completed roadmap separation and provenance enforcement."""
 
-    def test_live_repository_roadmap_archiving_passes_with_declarative_gate_policy(self) -> None:
-        """Live roadmap.json and roadmap_completed.json satisfy roadmap_archiving_gate policy."""
+    def test_live_repository_roadmap_archiving_passes_structural_invariants(self) -> None:
+        """Live stores pass the gate with unique ids, separation, and provenance shape."""
         gates, gate_errors = load_gates_catalog()
         self.assertEqual(gate_errors, [])
         archive_gate = next(
             gate for gate in gates if gate.get("check_id") == "roadmap_archiving_gate"
         )
         policy = archive_gate["archive_policy"]
-        self.assertEqual(
-            policy["required_completed_entries"],
-            [
-                {"entry_id": "5.8", "pr_ref": "#64"},
-                {"entry_id": "5.8.1", "pr_ref": "#65"},
-                {"entry_id": "5.8.2", "pr_ref": "#66"},
-                {"entry_id": "5.8.3", "pr_ref": "#67"},
-                {"entry_id": "5.8.4", "pr_ref": "#68"},
-                {"entry_id": "5.8.5", "pr_ref": "#69"},
-                {"entry_id": "5.8.6", "pr_ref": "#70"},
-                {"entry_id": "5.8.7", "pr_ref": "#71"},
-                {"entry_id": "5.8.8", "pr_ref": "#72"},
-                {"entry_id": "5.8.9", "pr_ref": "#73"},
-                {"entry_id": "5.8.10", "pr_ref": "#74"},
-            ],
-        )
+        self.assertNotIn("required_completed_entries", policy)
+        self.assertEqual(policy["active_catalog_path"], "catalogs/roadmap.json")
+        self.assertEqual(policy["completed_catalog_path"], "catalogs/roadmap_completed.json")
+        self.assertEqual(policy["completed_status_value"], "completed")
 
         self.assertEqual(validate_roadmap_archiving(Path("."), archive_policy=policy), [])
 
         active, completed, load_errors = load_roadmap_slices(Path("."))
         self.assertEqual(load_errors, [])
-        self.assertEqual(
-            [item["slice_id"] for item in active],
-            ["5.9", "5.10", "5.11"],
+        self.assertTrue(active)
+        self.assertTrue(completed)
+        active_ids = [item["slice_id"] for item in active]
+        completed_ids = [item["slice_id"] for item in completed]
+        self.assertEqual(len(active_ids), len(set(active_ids)))
+        self.assertEqual(len(completed_ids), len(set(completed_ids)))
+        self.assertTrue(set(active_ids).isdisjoint(completed_ids))
+        self.assertTrue(all(item["status"] != "completed" for item in active))
+        self.assertTrue(all(item["status"] == "completed" for item in completed))
+        for item in completed:
+            self.assertRegex(str(item["pr_ref"]), r"^#\d+$")
+
+    def test_synthetic_archive_passes_when_stores_stay_separated(self) -> None:
+        """A temporary pair of catalogs with valid provenance passes the archiving gate."""
+        errors = _archive_errors(
+            {
+                "slices": [
+                    _sample_slice("9.2", status="planned", dependencies=["9.1"]),
+                    _sample_slice("9.3", status="deferred"),
+                ]
+            },
+            {
+                "completed_slices": [
+                    _sample_slice("9.1", status="completed", pr_ref="#11", merged_commit="abc1234"),
+                    _sample_slice("9.0", status="completed", pr_ref="#10", merged_commit=None),
+                ]
+            },
         )
-        self.assertEqual(
-            [item["slice_id"] for item in completed],
-            [
-                "5.1",
-                "5.2",
-                "5.3",
-                "5.4",
-                "5.5",
-                "5.6",
-                "5.7",
-                "5.8",
-                "5.8.1",
-                "5.8.2",
-                "5.8.3",
-                "5.8.4",
-                "5.8.5",
-                "5.8.6",
-                "5.8.7",
-                "5.8.8",
-                "5.8.9",
-                "5.8.10",
-            ],
+        self.assertEqual(errors, [])
+
+    def test_synthetic_archive_blocks_status_overlap_dependencies_and_provenance(self) -> None:
+        """Structural violations on temporary catalogs fail closed without a fixed slice list."""
+        overlap = _archive_errors(
+            {
+                "slices": [
+                    _sample_slice("9.1", status="completed", pr_ref="#1"),
+                    _sample_slice("9.2", status="planned", dependencies=["9.99"]),
+                    _sample_slice("9.4", status="planned", dependencies=["9.4"]),
+                    _sample_slice("9.2", status="planned"),
+                ]
+            },
+            {
+                "completed_slices": [
+                    _sample_slice("9.1", status="completed", pr_ref="#1"),
+                    _sample_slice("9.0", status="planned", pr_ref=None),
+                    _sample_slice("9.0", status="completed", pr_ref="12"),
+                ]
+            },
         )
+        joined = " | ".join(overlap)
+        self.assertIn("completed slice belongs in completed-roadmap archive", joined)
+        self.assertIn("duplicate slice_id '9.1'", joined)
+        self.assertIn("duplicate slice_id '9.2'", joined)
+        self.assertIn("duplicate slice_id '9.0'", joined)
+        self.assertIn("archived entry status 'planned'", joined)
+        self.assertIn("pr_ref must match '#<digits>'", joined)
+        self.assertIn("dependency '9.99' absent", joined)
+        self.assertIn("self-dependency", joined)
 
-    def test_validate_roadmap_archiving_blocks_completed_in_forward_and_duplicates(self) -> None:
-        """Completed slices in forward store, duplicates, missing deps, and wrong PR ref fail."""
-        with tempfile.TemporaryDirectory() as tmp_dir:
-            root = Path(tmp_dir)
-            active_path = root / "roadmap.json"
-            completed_path = root / "roadmap_completed.json"
-
-            # 1. Completed slice placed in forward roadmap + duplicate ID across stores.
-            active_path.write_text(
-                json.dumps(
-                    {
-                        "slices": [
-                            _sample_slice("5.8", status="completed", pr_ref="#64"),
-                            _sample_slice("5.9", status="planned", dependencies=["5.99"]),
-                            _sample_slice("5.10", status="planned", dependencies=["5.10"]),
-                        ]
-                    }
-                ),
-                encoding="utf-8",
-            )
-            completed_path.write_text(
-                json.dumps(
-                    {
-                        "completed_slices": [
-                            _sample_slice("5.8", status="completed", pr_ref="#64"),
-                            _sample_slice("5.7", status="planned", pr_ref=None),
-                        ]
-                    }
-                ),
-                encoding="utf-8",
-            )
-
-            errors = validate_roadmap_archiving(
-                Path("."),
-                roadmap_path=active_path,
-                completed_roadmap_path=completed_path,
-                roadmap_schema_path=ROADMAP_SCHEMA_PATH,
-                completed_schema_path=ROADMAP_COMPLETED_SCHEMA_PATH,
-                required_completed_entries=[{"entry_id": "5.8", "pr_ref": "#65"}],
-            )
-            joined = " | ".join(errors)
-            self.assertIn("completed slice belongs in completed-roadmap archive", joined)
-            self.assertIn("duplicate slice_id '5.8'", joined)
-            self.assertIn("archived entry status 'planned'", joined)
-            self.assertIn("requires non-blank pr_ref", joined)
-            self.assertIn("dependency '5.99' absent", joined)
-            self.assertIn("self-dependency", joined)
-            self.assertIn("pr_ref='#65'", joined)
-
-            # 2. Missing required completed entry blocks deterministically.
-            active_path.write_text(
-                json.dumps({"slices": [_sample_slice("5.9", status="planned")]}),
-                encoding="utf-8",
-            )
-            completed_path.write_text(
-                json.dumps({"completed_slices": []}),
-                encoding="utf-8",
-            )
-            missing_errs = validate_roadmap_archiving(
-                Path("."),
-                roadmap_path=active_path,
-                completed_roadmap_path=completed_path,
-                roadmap_schema_path=ROADMAP_SCHEMA_PATH,
-                completed_schema_path=ROADMAP_COMPLETED_SCHEMA_PATH,
-                required_completed_entries=[{"entry_id": "5.8", "pr_ref": "#64"}],
-            )
-            self.assertTrue(
-                any("required completed slice '5.8'" in err for err in missing_errs),
-                missing_errs,
-            )
+        bad_commit = _archive_errors(
+            {"slices": [_sample_slice("9.2", status="planned", dependencies=["9.1"])]},
+            {
+                "completed_slices": [
+                    _sample_slice("9.1", status="completed", pr_ref="#11", merged_commit="notasha")
+                ]
+            },
+        )
+        self.assertTrue(
+            any("merged_commit must be a hexadecimal SHA" in err for err in bad_commit),
+            bad_commit,
+        )
+        self.assertFalse(any("schema errors=" in err for err in bad_commit), bad_commit)
 
     def test_load_roadmap_slices_fails_closed_on_missing_or_invalid_files(self) -> None:
         """Missing files or malformed collection keys return structured loader errors."""
@@ -253,13 +245,22 @@ class TestRoadmapOnboardingRetentionAndAdrSync(unittest.TestCase):
 
     def test_entry_onboarding_enforces_active_vs_completed_roadmap_placement(self) -> None:
         """Entry onboarding accepts clean slices and blocks misplaced or cross-store duplicates."""
+        active, completed, load_errors = load_roadmap_slices(Path("."))
+        self.assertEqual(load_errors, [])
+        self.assertTrue(active)
+        self.assertTrue(completed)
+        known = {item["slice_id"] for item in active} | {item["slice_id"] for item in completed}
+        fresh_id = _unused_slice_id(known)
+        archived_id = completed[0]["slice_id"]
+        forward_id = active[0]["slice_id"]
+
         # Clean planned slice for roadmap.json validates cleanly.
         clean_forward = validate_catalog_entry_onboarding(
             {
                 "target_catalog": "roadmap.json",
-                "entry_id": "5.20",
+                "entry_id": fresh_id,
                 "target_status": "planned",
-                "entry_payload": _sample_slice("5.20", status="planned", dependencies=["5.10"]),
+                "entry_payload": _sample_slice(fresh_id, status="planned"),
                 "provenance": {"submitted_by": "developer", "source": "manual_pr"},
                 "onboarding_stage": "candidate",
                 "schema_maturity": "provisional",
@@ -271,9 +272,9 @@ class TestRoadmapOnboardingRetentionAndAdrSync(unittest.TestCase):
         completed_into_forward = validate_catalog_entry_onboarding(
             {
                 "target_catalog": "roadmap.json",
-                "entry_id": "5.20",
+                "entry_id": fresh_id,
                 "target_status": "completed",
-                "entry_payload": _sample_slice("5.20", status="completed", pr_ref="#99"),
+                "entry_payload": _sample_slice(fresh_id, status="completed", pr_ref="#99"),
                 "provenance": {"submitted_by": "developer", "source": "manual_pr"},
                 "onboarding_stage": "candidate",
                 "schema_maturity": "provisional",
@@ -289,9 +290,9 @@ class TestRoadmapOnboardingRetentionAndAdrSync(unittest.TestCase):
         dup_archived_in_forward = validate_catalog_entry_onboarding(
             {
                 "target_catalog": "roadmap.json",
-                "entry_id": "5.8",
+                "entry_id": archived_id,
                 "target_status": "planned",
-                "entry_payload": _sample_slice("5.8", status="planned"),
+                "entry_payload": _sample_slice(archived_id, status="planned"),
                 "provenance": {"submitted_by": "developer", "source": "manual_pr"},
                 "onboarding_stage": "candidate",
                 "schema_maturity": "provisional",
@@ -307,9 +308,9 @@ class TestRoadmapOnboardingRetentionAndAdrSync(unittest.TestCase):
         clean_archived = validate_catalog_entry_onboarding(
             {
                 "target_catalog": "roadmap_completed.json",
-                "entry_id": "5.12",
+                "entry_id": fresh_id,
                 "target_status": "completed",
-                "entry_payload": _sample_slice("5.12", status="completed", pr_ref="#100"),
+                "entry_payload": _sample_slice(fresh_id, status="completed", pr_ref="#100"),
                 "provenance": {"submitted_by": "developer", "source": "manual_pr"},
                 "onboarding_stage": "candidate",
                 "schema_maturity": "provisional",
@@ -321,9 +322,9 @@ class TestRoadmapOnboardingRetentionAndAdrSync(unittest.TestCase):
         planned_into_archive = validate_catalog_entry_onboarding(
             {
                 "target_catalog": "roadmap_completed.json",
-                "entry_id": "5.9",
+                "entry_id": forward_id,
                 "target_status": "planned",
-                "entry_payload": _sample_slice("5.9", status="planned"),
+                "entry_payload": _sample_slice(forward_id, status="planned"),
                 "provenance": {"submitted_by": "developer", "source": "manual_pr"},
                 "onboarding_stage": "candidate",
                 "schema_maturity": "provisional",
