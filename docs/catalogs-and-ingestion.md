@@ -1,0 +1,44 @@
+# Catalog Guide and Entry Ingestion Procedure
+
+This guide documents the **Catalog registry** layout in `catalogs/` and the repeatable `"planned"`-first workflow for ingesting new entries into `markprovenzano/mprovenAI` while keeping schemas, **Deterministic gates**, and source-of-truth files synchronized.
+
+---
+
+## Grouped Catalog Map
+
+`mprovenAI` organizes its strict Draft 2020-12 JSON catalogs under `catalogs/` into five functional groups, governed by `catalogs/meta.json` and protected by **Catalog retention class** tiers (`protected_core`, `long_term_foundation`, `curated_operational`, `ephemeral_staging`):
+
+| Group | Catalogs | Primary Role |
+| :--- | :--- | :--- |
+| **Models, Capabilities & Routing** | `models.json`, `model_capabilities.json`, `routers.json` | Defines provider-agnostic model slots, normalized **Capability labels** (`runtime_class`, `provider_family`, `workflow_roles`, `strengths`, `speed_tier`, `cost_profile`), and routing/fallback/delegation policies. |
+| **Onboarding, Secrets & Profiles** | `onboarding_presets.json`, `onboarding_profiles.json`, `secrets.json` | Provides plain-English onboarding presets, centralized per-entity onboarding profiles keyed by `(entity_catalog, entity_id)`, and external credential-store adapters (`secret://` URIs with zero raw secrets in Git). |
+| **Skills, Tools, Roles & Formats** | `skills.json`, `tools.json`, `roles.json`, `principles.json`, `input_formats.json`, `output_formats.json` | Defines **Core skills** and scoped **Skills** (including **Check selection policy**), deterministic/security tools, agent roles, system principles, projection slice profiles, and structured output schemas. |
+| **Gates, Resilience & Failures** | `gates.json`, `resilience.json`, `failures.json` | Configures active and planned **Deterministic gates** (including `catalog_normalization_gate`, `catalog_onboarding_and_retention_gate`, `roadmap_archiving_gate`, `model_activation_gate`, and `runtime_secret_redaction_gate`), fallback/pacing rules, and failure safeguards. |
+| **State, Telemetry, Roadmap & Meta** | `memory.json`, `telemetry.json`, `roadmap.json`, `roadmap_completed.json`, `adrs.json`, `templates.json`, `file_relationships.json`, `meta.json` | Tracks external **Ledger** and roadblock queue backends, telemetry exporters, active/planned/deferred roadmap slices, archived completed slices, catalog-backed **ADR** entries, templates, file relationships, and catalog metadata. |
+
+---
+
+## Core Catalog Rules
+
+*   **Declarative single source of truth:** Keep model choices, router rules, loop topologies, gate definitions, and onboarding presets in `catalogs/*.json` rather than hardcoding selections in core Python modules (`src/mprovenAI/`).
+*   **Stage new entries as `"planned"` first:** Introduce candidate entries in `"planned"` status and validate them before promoting to `"active"` or changing live runtime defaults.
+*   **Normalized companion records:** Keep inline onboarding and capability fields out of `catalogs/models.json` and `catalogs/secrets.json`; place **Capability labels** in `catalogs/model_capabilities.json` and per-entity setup metadata in `catalogs/onboarding_profiles.json` so `catalog_normalization_gate` passes.
+*   **External secret isolation:** Reference credentials strictly via `secret://<adapter_id>/<scope>/<key_name>` and keep raw API keys, tokens, and personal data outside Git, catalogs, logs, and telemetry.
+*   **Affirmative positive framing:** Write catalog descriptions, notes, and documentation using clear, affirmative guidance that satisfies `negative_framing_detector`, `stateful_drift_detector`, and `domain_term_check`.
+
+---
+
+## Catalog Entry Ingestion Procedure
+
+1.  **Select the target catalog and check overlap:** Match the candidate entry to its primary catalog in `catalogs/meta.json` (and companion catalogs such as `model_capabilities.json` or `onboarding_profiles.json` when applicable) and confirm no duplicate ID or overlapping entry already covers the need.
+2.  **Draft a schema-valid `"planned"` candidate:** Use `draft_planned_candidate_batch` or `render_onboarding_record_from_preset` / `validate_guided_onboarding_submission` (or a matching `catalogs/schemas/*.json` payload) with `"status": "planned"`, strict `additionalProperties: false` field compliance, and zero embedded secrets or negative framing.
+3.  **Verify foreign keys and normalization:** Confirm every foreign key (such as `model_id` in `model_capabilities.json` or `(entity_catalog, entity_id)` and `secret://<adapter>/` prefixes in `onboarding_profiles.json`) resolves cleanly and no disallowed inline fields remain in entity catalogs.
+4.  **Run deterministic gates and unit tests:** Run `PYTHONPATH=src PYTHONUTF8=1 python -m mprovenAI.harness.run_gates`, `PYTHONPATH=src PYTHONUTF8=1 python -m unittest discover -s tests -v`, and `pre-commit run --all-files` inside `.venv` before opening or merging a PR.
+5.  **Synchronize source-of-truth docs when needed:** Add any new bolded domain term to `GLOSSARY.md` in the same change, and update `docs/architecture.md`, `catalogs/roadmap.json`, `catalogs/roadmap_completed.json`, and `HANDOFF.md` whenever slice status, architecture behavior, or handoff state changes.
+
+---
+
+## Harness Handoff Split (Grok & Antigravity)
+
+*   **Repo PR & roadmap scope:** Capture catalog maps, ingestion rules, roadmap slice sequencing, and explicit delegation notes in Git/catalogs/docs so every session starts from a single source of truth.
+*   **Grok & Antigravity follow-up scope:** Delegate multi-file code edits, local `.venv` gate/test/coverage runs, live endpoint checks (`Ollama`, `NVIDIA NIM`, `Groq`), and interactive UI/workflow execution to your local Grok or Antigravity harness runs when quota and runtime environments are available.

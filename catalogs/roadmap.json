@@ -22,7 +22,7 @@
       "title": "Catalog Normalization, Centralized Onboarding Split, and Normalization Gate",
       "status": "in_progress",
       "branch_name": "feat/catalog-normalization-and-onboarding-split",
-      "pr_ref": null,
+      "pr_ref": "#73",
       "objective": "Keep catalogs/models.json lean and ML-prepared for core slot identity, routing, and transport attributes by extracting capability_labels into catalogs/model_capabilities.json and centralizing per-entity onboarding profiles across models.json and secrets.json into catalogs/onboarding_profiles.json, updating cloud_nvidia_nim_default to nvidia/nemotron-3.5-super-vl-120b-a12b, and enforcing normalization and onboarding separation via an active deterministic catalog_normalization_gate.",
       "deliverables": [
         "Archived Slice 5.8.8 (#72, 5b5f4735a0ff8ae9083ab8a8372dbe91ec7556f7) in catalogs/roadmap_completed.json with updated roadmap_archiving_gate provenance.",
@@ -30,7 +30,9 @@
         "Normalized lean catalogs/models.json (updating cloud_nvidia_nim_default to nvidia/nemotron-3.5-super-vl-120b-a12b with supports_vision=true), catalogs/secrets.json, and catalogs/onboarding_presets.json plus backward-compatible lookups across adapters/contracts.py, adapters/secrets.py, adapters/onboarding.py, adapters/model_check.py, and src/mprovenAI/harness/onboarding.py.",
         "Active declarative catalog_normalization_gate in catalogs/gates.json, catalogs/schemas/gates.json, catalogs/skills.json, src/mprovenAI/harness/catalog_hygiene.py, and src/mprovenAI/harness/run_gates.py verifying onboarding separation, retired inline fields, preset template hygiene, and cross-catalog foreign-key referential integrity."
       ],
-      "dependencies": ["5.8.8"],
+      "dependencies": [
+        "5.8.8"
+      ],
       "exit_criteria": [
         "catalogs/models.json, catalogs/secrets.json, and other domain catalogs omit embedded onboarding workflow definitions and retired inline capability_labels while preserving full caller compatibility via centralized companion catalogs.",
         "catalog_normalization_gate passes deterministically across all 25 registered catalogs and blocks reintroducing inline onboarding fields, orphan foreign keys, or stale preset templates.",
@@ -60,8 +62,8 @@
       "adr_required": false,
       "live_models_active": true,
       "target_model_slots": [
-        "local_cpu_fast",
         "local_gpu_default",
+        "local_cpu_fast",
         "local_gpu_reasoning",
         "cloud_nvidia_nim_default",
         "cloud_groq_fast",
@@ -74,97 +76,151 @@
         "readiness": 1.0,
         "effort_inverse": 0.9,
         "priority_tier": "immediate",
-        "rationale": "In-progress normalization slice decoupling capability labels and onboarding workflows from core entity catalogs and enforcing separation with a zero-token deterministic gate."
+        "rationale": "Completed catalog normalization and centralized onboarding split under PR #73, keeping core catalogs lean and enforced by catalog_normalization_gate."
       },
-      "notes": "In progress on feat/catalog-normalization-and-onboarding-split."
+      "notes": "Merged into main via PR #73 (commit 933c7c1ecf711cc60a28142c05805008913a4e82); ready to archive into catalogs/roadmap_completed.json on the next archiving pass."
+    },
+    {
+      "slice_id": "5.8.10",
+      "milestone": 5,
+      "title": "Catalog Guide, Ingestion Procedure, and Roadmap Fine-Tuning",
+      "status": "in_progress",
+      "branch_name": "feat/catalog-guide-ingestion-and-roadmap-tuning",
+      "pr_ref": null,
+      "objective": "Consolidate a grouped catalog reference and repeatable planned-first entry ingestion procedure in docs/catalogs-and-ingestion.md, fine-tune roadmap sequencing to prioritize real live execution validation ahead of new structural layers, and record explicit follow-up delegation hooks for Grok and Antigravity local multi-file editing and .venv gate runs.",
+      "deliverables": [
+        "Concise grouped catalog map and repeatable planned-first catalog entry ingestion procedure documented in docs/catalogs-and-ingestion.md.",
+        "Roadmap sequencing and notes in catalogs/roadmap.json tuned for live end-to-end execution validation and clear Grok / Antigravity follow-up handoffs.",
+        "Synchronized source-of-truth references across docs/architecture.md, GLOSSARY.md, and HANDOFF.md."
+      ],
+      "dependencies": [
+        "5.8.9"
+      ],
+      "exit_criteria": [
+        "Grouped catalog map and planned-first ingestion workflow are documented clearly with affirmative framing and zero raw credentials.",
+        "Roadmap slices reflect live-run validation priorities and Grok / Antigravity follow-up boundaries cleanly.",
+        "All local .venv gates, unit tests, coverage thresholds, and pre-commit checks pass on the branch."
+      ],
+      "catalog_impacts": [
+        "catalogs/roadmap.json"
+      ],
+      "adaptation_hooks": [
+        "Use docs/catalogs-and-ingestion.md as the standard intake checklist before drafting new planned catalog candidates.",
+        "Route multi-file code edits, local .venv gate runs, and live provider endpoint verification through Grok or Antigravity sessions."
+      ],
+      "adr_required": false,
+      "live_models_active": true,
+      "target_model_slots": [
+        "local_gpu_default",
+        "local_gpu_reasoning",
+        "cloud_nvidia_nim_default",
+        "cloud_groq_fast"
+      ],
+      "priority_signals": {
+        "compounding_leverage": 0.89,
+        "unblocks_count": 0.85,
+        "risk_reduction": 0.88,
+        "readiness": 0.95,
+        "effort_inverse": 0.85,
+        "priority_tier": "immediate",
+        "rationale": "Improves operator clarity for catalog onboarding and roadmap execution while handing heavy multi-file edits and local .venv verification cleanly to Grok or Antigravity."
+      },
+      "notes": "In progress on feat/catalog-guide-ingestion-and-roadmap-tuning; hand multi-file edits and local .venv verification to Grok or Antigravity."
     },
     {
       "slice_id": "5.9",
       "milestone": 5,
       "title": "Deeper Claim-vs.-Execution and Hallucination Verification Gates",
       "status": "planned",
-      "branch_name": "feat/milestone5-slice-5-9-claim-execution-verification",
+      "branch_name": "feat/milestone5-slice-5-9-claim-verification-gates",
       "pr_ref": null,
-      "objective": "Verify candidate model claims against concrete workspace execution evidence, file-system artifacts, symbol existence, and command exit receipts to catch fabricated paths, unverified test claims, and hallucinations ahead of Ledger commit.",
+      "objective": "Add deterministic and model-assisted verification checks comparing model claims and tool or command receipts against actual workspace artifacts and live execution outputs before committing state or reporting completion.",
       "deliverables": [
-        "Deterministic claim-vs.-execution verification gate cross-checking claimed file paths, code symbols, artifact additions, and test/gate outcomes in step decisions and handoffs against real workspace and execution receipts.",
-        "Activation of the hallucination failure rule in catalogs/failures.json wired into post_call_gates, automated roadblock capture, RL penalty weighting, and adversarial_disagreement_escalation routing.",
-        "Provisional execution-evidence receipt fields in step_decision, roadblock_record, and rl_trajectory_record schemas linking verified checks to deterministic hashes and exit codes."
+        "Claim-vs.-execution verification rules and receipts schema or catalog bindings cross-checking reported artifacts, file paths, and command outcomes against observed results.",
+        "Integration with harness verification stages and read-only checker workflows without introducing new architecture layers.",
+        "Unit tests covering verified claims, mismatched claims, and blocked or unverified outputs."
       ],
-      "dependencies": ["5.7"],
+      "dependencies": [
+        "5.8.9"
+      ],
       "exit_criteria": [
-        "Deterministic claim-vs.-execution checks block fabricated file paths, nonexistent symbols, and unverified test claims at zero token cost ahead of commit.",
-        "Active hallucination failure rule emits redacted, schema-valid roadblock_record and rl_trajectory_record events while preserving the disk Ledger intact.",
-        "All local .venv pre-commit hooks, deterministic gates, and >= 80% coverage checks pass."
+        "Claim-vs.-execution verification flags unsupported or mismatched output claims deterministically across test and live run scenarios.",
+        "All local .venv pre-commit hooks, deterministic gates, module_boundary_check, pure projection isolation, and >= 80% coverage checks pass."
       ],
       "catalog_impacts": [
         "catalogs/gates.json",
-        "catalogs/failures.json",
-        "catalogs/resilience.json",
-        "catalogs/schemas/step_decision.json",
-        "catalogs/schemas/roadblock_record.json",
-        "catalogs/schemas/rl_trajectory_record.json"
+        "catalogs/skills.json",
+        "catalogs/roadmap.json"
       ],
       "adaptation_hooks": [
-        "Promote recurring claim-vs.-execution failure signatures captured in roadblocks into zero-token deterministic gates via gate_ratchet_review.",
-        "Connect open-source semantic faithfulness evaluators (deepeval, ragas) strictly behind adapters/ for open-ended claims beyond deterministic file and command receipts."
+        "Capture real failure patterns from local Ollama, NVIDIA NIM, and Groq live runs first so verification rules target observed mismatches.",
+        "Use Grok or Antigravity for multi-file harness edits and local .venv test/gate verification."
       ],
       "adr_required": false,
       "live_models_active": true,
+      "target_model_slots": [
+        "local_gpu_reasoning",
+        "cloud_nvidia_nim_default",
+        "cloud_groq_fast"
+      ],
       "priority_signals": {
-        "compounding_leverage": 0.78,
-        "unblocks_count": 0.6,
-        "risk_reduction": 0.9,
-        "readiness": 0.75,
-        "effort_inverse": 0.65,
+        "compounding_leverage": 0.86,
+        "unblocks_count": 0.78,
+        "risk_reduction": 0.92,
+        "readiness": 0.8,
+        "effort_inverse": 0.68,
         "priority_tier": "near_term",
-        "rationale": "Hardens factual grounding by cross-checking model claims against real workspace artifacts and command receipts after catalog normalization and onboarding separation."
+        "rationale": "Highest-ranked planned slice after live-run and ingestion clarity: grounds reported outcomes in actual execution receipts before expanding RL or storage layers."
       },
-      "notes": "Highest-ranked near-term planned slice hardening factual grounding after Slice 5.8.9 normalization."
+      "notes": "Planned after live multi-tier execution checks; pause new catalog-splitting layers while grounding runtime claims in execution evidence."
     },
     {
       "slice_id": "5.10",
       "milestone": 5,
-      "title": "Normalized Catalog Storage Principles and SQLite, PostgreSQL, and DuckDB Evaluation",
+      "title": "Normalized Catalog Storage Evaluation Across SQLite, PostgreSQL, and DuckDB",
       "status": "deferred",
-      "branch_name": "feat/milestone5-slice-5-10-db-normalization-evaluation",
+      "branch_name": "feat/milestone5-slice-5-10-db-normalization-and-storage-eval",
       "pr_ref": null,
-      "objective": "Capture database normalization principles and systematically evaluate SQLite, PostgreSQL, and DuckDB as optional adapter-backed stores for large skill/tool/model catalogs and high-volume telemetry/RL trajectories once live catalog and trajectory scale warrants optional database indexing, preserving git-auditable JSON catalogs.",
+      "objective": "Evaluate normalized relational and analytical storage options (SQLite, PostgreSQL, and DuckDB) behind adapters/ once catalog entry counts or RL trajectory records cross empirical scale thresholds, preserving JSON catalogs as human-auditable source definitions.",
       "deliverables": [
-        "Database normalization specification (1NF-3NF entity separation for skills, tools, models, capability-tag join tables, foreign-key cross-catalog references, and append-only RL trajectory and roadblock fact tables) maintaining deterministic round-trip fidelity with Draft 2020-12 JSON catalogs.",
-        "Comparative evaluation report benchmarking SQLite (embedded local catalog index), PostgreSQL (transactional multi-user Prod harness catalog and Ledger checkpoint store), and DuckDB (columnar analytical store for offline RL trajectory aggregation and shadow-evaluation propensity scoring).",
-        "Empirical scale triggers specifying when optional database indexing activates strictly under adapters/ with zero core Python storage coupling, plus candidate catalog-backed ADR assessment."
+        "Normalized relational schema blueprint modeling catalog entities, capability tags, onboarding profiles, and append-only trajectory/roadblock records.",
+        "Comparative evaluation matrix across SQLite, PostgreSQL, and DuckDB for footprint, concurrency, schema evolution, determinism, and analytical throughput.",
+        "Adapter-isolated storage triggers and optional ADR review once empirical scale thresholds fire."
       ],
-      "dependencies": ["5.8", "5.8.1", "5.8.9"],
+      "dependencies": [
+        "5.8",
+        "5.8.1",
+        "5.8.9"
+      ],
       "exit_criteria": [
-        "Normalization blueprint models skills, tools, models, capability tags, cross-catalog integrity constraints, and append-only trajectory/roadblock analytics while keeping JSON catalogs git-auditable.",
-        "Comparative SQLite, PostgreSQL, and DuckDB matrix documents cold-start footprint, concurrent write isolation, schema migration discipline, JSON determinism, and analytical RL throughput.",
-        "Adapter boundary contract keeps all database drivers isolated strictly under adapters/ while src/mprovenAI/projection/ retains zero I/O or database imports."
+        "Storage evaluation completes cleanly behind adapters/ with zero coupling inside src/mprovenAI/projection/.",
+        "All local .venv pre-commit hooks, deterministic gates, and >= 80% coverage checks pass."
       ],
       "catalog_impacts": [
-        "catalogs/roadmap.json",
         "catalogs/memory.json",
-        "catalogs/telemetry.json",
-        "catalogs/adrs.json",
-        "catalogs/meta.json"
+        "catalogs/meta.json",
+        "catalogs/roadmap.json"
       ],
       "adaptation_hooks": [
-        "Keep declarative Draft 2020-12 JSON files under catalogs/ as authoritative configuration while enabling optional SQLite read-through indexing when large skill or tool catalogs cross declared curation thresholds.",
-        "Direct high-volume offline RL trajectory and shadow-evaluation analytics to DuckDB and multi-tenant Prod harness transactional state to PostgreSQL strictly through selectable adapters/ backends."
+        "Keep JSON catalogs as primary authoring files until live catalog and trajectory volume crosses scale triggers.",
+        "Delegate multi-file adapter benchmarking and .venv verification to Antigravity or Grok when unblocked."
       ],
       "adr_required": true,
       "live_models_active": false,
+      "target_model_slots": [
+        "local_gpu_default"
+      ],
       "priority_signals": {
-        "compounding_leverage": 0.45,
+        "compounding_leverage": 0.52,
         "unblocks_count": 0.3,
-        "risk_reduction": 0.35,
+        "risk_reduction": 0.48,
         "readiness": 0.5,
         "effort_inverse": 0.4,
         "priority_tier": "deferred",
-        "rationale": "Deferred behind claim verification and empirical telemetry accumulation until catalog entry counts or RL trajectory volume cross scale thresholds.",
+        "rationale": "Deferred behind live execution and Slice 5.9 claim verification until catalog entries exceed 100 items or verified RL trajectory records exceed 5000 rows.",
         "deferral_trigger": "Revisit when catalog entries exceed 100 items or verified RL trajectory records exceed 5000 rows across live execution runs."
       },
-      "notes": "Deferred storage design and evaluation slice comparing SQLite, PostgreSQL, and DuckDB for large skill/tool catalogs and RL trajectories once near-term verification slices complete."
+      "notes": "Deferred storage evaluation across SQLite, PostgreSQL, and DuckDB until empirical scale triggers fire."
     },
     {
       "slice_id": "5.11",
@@ -179,7 +235,10 @@
         "Structured live cross-checking workflow extending adapters/model_check.py to record redacted multi-provider drafter vs. mismatch-checker agreement scores outside catalogs/ for offline calibration.",
         "Offline bandit calibration harness evaluating contextual_bandit_router counterfactual propensities strictly inside locked deterministic gate safety invariants."
       ],
-      "dependencies": ["5.8.9", "5.9"],
+      "dependencies": [
+        "5.8.9",
+        "5.9"
+      ],
       "exit_criteria": [
         "Mutable RL/ML feature priors and empirical benchmark statistics stay cleanly decoupled from static transport/routing catalogs under catalog_normalization_gate.",
         "Live and mocked multi-provider cross-checks calibrate drafter vs. mismatch-checker agreement metrics with zero raw credential leakage and zero catalog mutation.",

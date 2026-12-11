@@ -48,7 +48,7 @@ class TestMilestone5RoadmapCatalog(unittest.TestCase):
         self.assertIn("prioritization_policy", roadmap)
         slices = roadmap["slices"]
         slice_ids = [entry["slice_id"] for entry in slices]
-        self.assertEqual(slice_ids, ["5.8.9", "5.9", "5.10", "5.11"])
+        self.assertEqual(slice_ids, ["5.8.9", "5.8.10", "5.9", "5.10", "5.11"])
 
         by_id = {entry["slice_id"]: entry for entry in slices}
         self.assertEqual(by_id["5.8.9"]["status"], "in_progress")
