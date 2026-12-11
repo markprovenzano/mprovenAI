@@ -752,6 +752,101 @@
         "cloud_openai_compatible_direct"
       ],
       "notes": "Merged to main via PR #72 (commit 5b5f4735a0ff8ae9083ab8a8372dbe91ec7556f7); delivered Groq/Cloudflare transport headers, declarative capability labels, provider defaults, and read-only model-check monitoring."
+    },
+    {
+      "slice_id": "5.8.9",
+      "milestone": 5,
+      "title": "Catalog Normalization, Centralized Onboarding Split, and Normalization Gate",
+      "status": "completed",
+      "branch_name": "feat/catalog-normalization-and-onboarding-split",
+      "pr_ref": "#73",
+      "merged_commit": "933c7c1ecf711cc60a28142c05805008913a4e82",
+      "objective": "Keep catalogs/models.json lean and ML-prepared for core slot identity, routing, and transport attributes by extracting capability_labels into catalogs/model_capabilities.json and centralizing per-entity onboarding profiles across models.json and secrets.json into catalogs/onboarding_profiles.json, updating cloud_nvidia_nim_default to nvidia/nemotron-3.5-super-vl-120b-a12b, and enforcing normalization and onboarding separation via an active deterministic catalog_normalization_gate.",
+      "deliverables": [
+        "Archived Slice 5.8.8 (#72, 5b5f4735a0ff8ae9083ab8a8372dbe91ec7556f7) in catalogs/roadmap_completed.json with updated roadmap_archiving_gate provenance.",
+        "Dedicated Model capabilities catalog (catalogs/model_capabilities.json + catalogs/schemas/model_capabilities.json) and centralized Onboarding profiles catalog (catalogs/onboarding_profiles.json + catalogs/schemas/onboarding_profiles.json) registered in catalogs/meta.json and catalogs/gates.json.",
+        "Normalized lean catalogs/models.json (updating cloud_nvidia_nim_default to nvidia/nemotron-3.5-super-vl-120b-a12b with supports_vision=true), catalogs/secrets.json, and catalogs/onboarding_presets.json plus backward-compatible lookups across adapters/contracts.py, adapters/secrets.py, adapters/onboarding.py, adapters/model_check.py, and src/mprovenAI/harness/onboarding.py.",
+        "Active declarative catalog_normalization_gate in catalogs/gates.json, catalogs/schemas/gates.json, catalogs/skills.json, src/mprovenAI/harness/catalog_hygiene.py, and src/mprovenAI/harness/run_gates.py verifying onboarding separation, retired inline fields, preset template hygiene, and cross-catalog foreign-key referential integrity."
+      ],
+      "dependencies": [
+        "5.8.8"
+      ],
+      "exit_criteria": [
+        "catalogs/models.json, catalogs/secrets.json, and other domain catalogs omit embedded onboarding workflow definitions and retired inline capability_labels while preserving full caller compatibility via centralized companion catalogs.",
+        "catalog_normalization_gate passes deterministically across all 25 registered catalogs and blocks reintroducing inline onboarding fields, orphan foreign keys, or stale preset templates.",
+        "All local .venv pre-commit hooks, deterministic gates, module_boundary_check, pure projection isolation, and >= 80% coverage checks pass."
+      ],
+      "catalog_impacts": [
+        "catalogs/models.json",
+        "catalogs/schemas/models.json",
+        "catalogs/model_capabilities.json",
+        "catalogs/schemas/model_capabilities.json",
+        "catalogs/onboarding_profiles.json",
+        "catalogs/schemas/onboarding_profiles.json",
+        "catalogs/onboarding_presets.json",
+        "catalogs/secrets.json",
+        "catalogs/schemas/secrets.json",
+        "catalogs/meta.json",
+        "catalogs/gates.json",
+        "catalogs/schemas/gates.json",
+        "catalogs/skills.json",
+        "catalogs/roadmap.json",
+        "catalogs/roadmap_completed.json"
+      ],
+      "adaptation_hooks": [
+        "Extend normalization_policy disallowed field lists and companion_foreign_keys purely in catalogs/gates.json as additional domain catalogs split out secondary metadata.",
+        "Onboard new model slots alongside companion model_capabilities and onboarding_profiles drafts via draft_planned_candidate_batch without inflating core catalogs/models.json."
+      ],
+      "adr_required": false,
+      "live_models_active": true,
+      "target_model_slots": [
+        "local_gpu_default",
+        "local_cpu_fast",
+        "local_gpu_reasoning",
+        "cloud_nvidia_nim_default",
+        "cloud_groq_fast",
+        "cloud_openai_compatible_direct"
+      ],
+      "notes": "Merged to main via PR #73 (commit 933c7c1ecf711cc60a28142c05805008913a4e82); delivered catalog normalization, centralized onboarding split, and the active catalog_normalization_gate."
+    },
+    {
+      "slice_id": "5.8.10",
+      "milestone": 5,
+      "title": "Catalog Guide, Ingestion Procedure, and Roadmap Fine-Tuning",
+      "status": "completed",
+      "branch_name": "feat/catalog-guide-ingestion-and-roadmap-tuning",
+      "pr_ref": "#74",
+      "merged_commit": "48d5c75832f79773f017005e5772236e80d49334",
+      "objective": "Consolidate a grouped catalog reference and repeatable planned-first entry ingestion procedure in docs/catalogs-and-ingestion.md, fine-tune roadmap sequencing to prioritize real live execution validation ahead of new structural layers, and record explicit follow-up delegation hooks for Grok and Antigravity local multi-file editing and .venv gate runs.",
+      "deliverables": [
+        "Concise grouped catalog map and repeatable planned-first catalog entry ingestion procedure documented in docs/catalogs-and-ingestion.md.",
+        "Roadmap sequencing and notes in catalogs/roadmap.json tuned for live end-to-end execution validation and clear Grok / Antigravity follow-up handoffs.",
+        "Synchronized source-of-truth references across docs/architecture.md, GLOSSARY.md, and HANDOFF.md."
+      ],
+      "dependencies": [
+        "5.8.9"
+      ],
+      "exit_criteria": [
+        "Grouped catalog map and planned-first ingestion workflow are documented clearly with affirmative framing and zero raw credentials.",
+        "Roadmap slices reflect live-run validation priorities and Grok / Antigravity follow-up boundaries cleanly.",
+        "All local .venv gates, unit tests, coverage thresholds, and pre-commit checks pass on the branch."
+      ],
+      "catalog_impacts": [
+        "catalogs/roadmap.json"
+      ],
+      "adaptation_hooks": [
+        "Use docs/catalogs-and-ingestion.md as the standard intake checklist before drafting new planned catalog candidates.",
+        "Route multi-file code edits, local .venv gate runs, and live provider endpoint verification through Grok or Antigravity sessions."
+      ],
+      "adr_required": false,
+      "live_models_active": true,
+      "target_model_slots": [
+        "local_gpu_default",
+        "local_gpu_reasoning",
+        "cloud_nvidia_nim_default",
+        "cloud_groq_fast"
+      ],
+      "notes": "Merged to main via PR #74 (commit 48d5c75832f79773f017005e5772236e80d49334); delivered the grouped catalog guide, planned-first entry ingestion procedure, and roadmap sequencing for live execution validation."
     }
   ]
 }
