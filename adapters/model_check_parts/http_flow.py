@@ -1,0 +1,132 @@
+"""HTTP chat execution and optional endpoint probes for one model check."""
+
+from __future__ import annotations
+
+from collections.abc import Mapping
+from pathlib import Path
+from typing import Any
+
+from adapters.contracts import ModelInvocationRequest, SecretResolver
+from adapters.transport import GenericCatalogModelAdapter, HttpProbeCallable, HttpTransportCallable
+
+from .namespace import live_model_check
+from .reports import (
+    _base_report,
+    _finalize_error_report,
+    _redact_model_text,
+    _try_parse_json_object,
+    _write_json_report,
+)
+
+
+def _decode_check_response(
+    raw_body: str,
+    *,
+    expect_json: bool,
+) -> tuple[str, dict[str, Any] | None, int, int, str | None]:
+    """Extract redacted output text, optional parsed JSON, and token usage from HTTP JSON."""
+    json_mod = live_model_check("json")
+    try:
+        envelope = json_mod.loads(raw_body)
+    except json_mod.JSONDecodeError as exc:
+        return "", None, 0, 0, f"model response body is invalid JSON: {exc}"
+    if not isinstance(envelope, Mapping):
+        return "", None, 0, 0, "model response envelope must be a JSON object"
+    content, in_tokens, out_tokens = live_model_check("_extract_content_and_usage")(envelope)
+    text = (
+        json_mod.dumps(content, sort_keys=True)
+        if isinstance(content, Mapping | list)
+        else str(content)
+    )
+    redacted_text = _redact_model_text(text)
+    parsed_json = _try_parse_json_object(redacted_text)
+    if expect_json and parsed_json is None:
+        return (
+            redacted_text,
+            None,
+            in_tokens,
+            out_tokens,
+            "expected a JSON object in model output when expect_json=True",
+        )
+    return redacted_text, parsed_json, in_tokens, out_tokens, None
+
+
+def _execute_http_check(
+    adapter: GenericCatalogModelAdapter,
+    request: ModelInvocationRequest,
+    *,
+    payload: Mapping[str, Any],
+    secret_resolver: SecretResolver,
+    http_transport: HttpTransportCallable | None,
+) -> tuple[str, int, str | None, str | None, int | None]:
+    """Send the OpenAI-compatible chat POST request and return body, latency, or error."""
+    transport_fn = (
+        live_model_check("urllib_http_transport") if http_transport is None else http_transport
+    )
+    try:
+        url = adapter.build_request_url(request)
+        headers = adapter.build_request_headers(request, secret_resolver=secret_resolver)
+        encoded = live_model_check("json").dumps(dict(payload), sort_keys=True).encode("utf-8")
+        http_resp = transport_fn(url, headers, encoded, request.timeout_seconds)
+    except live_model_check("AdapterTransportError") as exc:
+        return "", 0, str(exc), exc.plain_english_guidance or str(exc), exc.status_code
+    except (TimeoutError, ConnectionError, OSError, PermissionError, KeyError, ValueError) as exc:
+        return (
+            "",
+            0,
+            str(exc),
+            (
+                f"Model check failed for slot {request.model_id!r}. Verify endpoint_url, "
+                "user_agent/default_headers, and external secret:// setup in catalogs/secrets.json."
+            ),
+            None,
+        )
+    ok_min = live_model_check("HTTP_OK_MIN")
+    ok_max = live_model_check("HTTP_OK_MAX")
+    if not (ok_min <= http_resp.status_code <= ok_max):
+        err = live_model_check("classify_http_status_error")(
+            http_resp.status_code,
+            model_id=request.model_id,
+            safe_detail=live_model_check("_redact_raw_excerpt")(http_resp.body),
+        )
+        return "", http_resp.latency_ms, str(err), err.plain_english_guidance, err.status_code
+    return http_resp.body, http_resp.latency_ms, None, None, None
+
+
+def _run_optional_probe(  # noqa: PLR0913
+    adapter: GenericCatalogModelAdapter,
+    slot: Mapping[str, Any],
+    *,
+    role: str,
+    secret_resolver: SecretResolver,
+    environment: str,
+    extra_headers: Mapping[str, str] | None,
+    user_agent: str | None,
+    probe_transport: HttpProbeCallable | None,
+    probe_only: bool,
+    output_path: Path | str | None,
+) -> tuple[dict[str, Any], dict[str, Any] | None]:
+    """Run an opt-in GET probe and return ``(probe_result, early_return_report_or_none)``."""
+    probe_result = adapter.probe_endpoint_reachability(
+        slot,
+        secret_resolver=secret_resolver,
+        environment=environment,
+        extra_headers=extra_headers,
+        user_agent=user_agent,
+        probe_transport=probe_transport,
+    )
+    if not probe_only and probe_result["reachable"]:
+        return probe_result, None
+    report = _base_report(slot, role=role, probe=probe_result, request_url=None)
+    if not probe_result["reachable"]:
+        err_report = _finalize_error_report(
+            report,
+            message=str(probe_result.get("error") or "endpoint probe failed"),
+            guidance=str(probe_result.get("guidance") or "Verify endpoint configuration."),
+            status_code=probe_result.get("status_code"),
+            output_path=output_path,
+        )
+        return probe_result, err_report
+    report["guidance"] = str(probe_result.get("guidance", ""))
+    report["saved_output_path"] = _write_json_report(report, output_path)
+    return probe_result, report

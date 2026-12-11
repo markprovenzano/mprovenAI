@@ -1,0 +1,204 @@
+"""Model-slot filtering and effective profile resolution for guided onboarding."""
+
+from __future__ import annotations
+
+from collections.abc import Mapping, Sequence
+from typing import Any
+
+from .namespace import live_onboarding
+
+
+def _normalize_model_entries(
+    models_catalog: Sequence[Mapping[str, Any]] | Mapping[str, Any],
+) -> list[Mapping[str, Any]]:
+    """Normalize a models catalog root dict or sequence into a list of slot mappings."""
+    raw = (
+        models_catalog.get("models", [])
+        if isinstance(models_catalog, Mapping)
+        else list(models_catalog)
+    )
+    if not isinstance(raw, list):
+        return []
+    return [entry for entry in raw if isinstance(entry, Mapping) and entry.get("model_id")]
+
+
+def _slot_capability_labels(
+    entry: Mapping[str, Any],
+    capabilities_map: Mapping[str, Mapping[str, Any]] | None = None,
+) -> dict[str, Any]:
+    """Resolve declarative capability labels from inline entry or ``model_capabilities.json``."""
+    inline = entry.get("capability_labels")
+    if isinstance(inline, Mapping):
+        return dict(inline)
+    model_id = str(entry.get("model_id", "")).strip()
+    if capabilities_map and model_id in capabilities_map:
+        return dict(capabilities_map[model_id])
+    return {}
+
+
+def _slot_onboarding_profile(
+    entry: Mapping[str, Any],
+    profiles_map: Mapping[tuple[str, str], Mapping[str, Any]] | None = None,
+) -> Mapping[str, Any]:
+    """Resolve centralized onboarding profile for ``entry`` with legacy inline fallback."""
+    inline = entry.get("onboarding_profile")
+    if isinstance(inline, Mapping):
+        return inline
+    model_id = str(entry.get("model_id", "")).strip()
+    if profiles_map and ("models.json", model_id) in profiles_map:
+        return profiles_map[("models.json", model_id)]
+    return {}
+
+
+def _slot_default_upstream_model(
+    entry: Mapping[str, Any],
+    profiles_map: Mapping[tuple[str, str], Mapping[str, Any]] | None = None,
+) -> str | None:
+    """Resolve the default upstream model identifier from the slot or centralized profile."""
+    direct = entry.get("upstream_model")
+    if isinstance(direct, str) and direct.strip():
+        return direct.strip()
+    profile = _slot_onboarding_profile(entry, profiles_map)
+    hint = profile.get("default_upstream_model")
+    if isinstance(hint, str) and hint.strip():
+        return hint.strip()
+    return None
+
+
+def _matches_slot_capability_filters(  # noqa: PLR0913
+    entry: Mapping[str, Any],
+    *,
+    label_map: Mapping[str, Any],
+    workflow_role: str | None,
+    runtime_class: str | None,
+    provider_family: str | None,
+    capability: str | None,
+    delegation_tier: str | None,
+) -> bool:
+    """Return True when ``entry`` satisfies all non-None declarative capability filters."""
+    if workflow_role is not None:
+        roles = label_map.get("workflow_roles", [])
+        if not isinstance(roles, list) or workflow_role not in roles:
+            return False
+    if runtime_class is not None and label_map.get("runtime_class") != runtime_class:
+        return False
+    if provider_family is not None and label_map.get("provider_family") != provider_family:
+        return False
+    if capability is not None:
+        caps = entry.get("capabilities", [])
+        if not isinstance(caps, list) or capability not in caps:
+            return False
+    return delegation_tier is None or entry.get("delegation_tier") == delegation_tier
+
+
+def list_model_slots_by_capability(  # noqa: PLR0913
+    models_catalog: Sequence[Mapping[str, Any]] | Mapping[str, Any],
+    *,
+    workflow_role: str | None = None,
+    runtime_class: str | None = None,
+    provider_family: str | None = None,
+    capability: str | None = None,
+    delegation_tier: str | None = None,
+    model_capabilities: Mapping[str, Any] | Sequence[Mapping[str, Any]] | None = None,
+    onboarding_profiles: Mapping[str, Any] | Sequence[Mapping[str, Any]] | None = None,
+) -> list[dict[str, Any]]:
+    """Filter and summarize model slots using normalized ``model_capabilities.json`` and tags."""
+    capabilities_map = live_onboarding("load_model_capabilities_map")(model_capabilities)
+    profiles_map = live_onboarding("load_onboarding_profiles_map")(onboarding_profiles)
+    matches: list[dict[str, Any]] = []
+    for entry in _normalize_model_entries(models_catalog):
+        labels = _slot_capability_labels(entry, capabilities_map)
+        if not _matches_slot_capability_filters(
+            entry,
+            label_map=labels,
+            workflow_role=workflow_role,
+            runtime_class=runtime_class,
+            provider_family=provider_family,
+            capability=capability,
+            delegation_tier=delegation_tier,
+        ):
+            continue
+        matches.append(
+            {
+                "model_id": str(entry["model_id"]),
+                "provider": str(entry.get("provider", "")),
+                "adapter_type": str(entry.get("adapter_type", "")),
+                "endpoint_url": entry.get("endpoint_url"),
+                "default_upstream_model": _slot_default_upstream_model(entry, profiles_map),
+                "secret_ref": entry.get("secret_ref"),
+                "delegation_tier": entry.get("delegation_tier"),
+                "capabilities": list(entry.get("capabilities", [])),
+                "capability_labels": labels,
+                "status": str(entry.get("status", "planned")),
+                "description": str(entry.get("description", "")),
+            }
+        )
+    return matches
+
+
+def _merge_slot_headers(
+    target: Mapping[str, Any],
+    extra_headers: Mapping[str, str] | None,
+) -> dict[str, str] | None:
+    """Merge optional caller headers onto a slot's declared ``default_headers``."""
+    if not isinstance(extra_headers, Mapping) or not extra_headers:
+        return None
+    raw_defaults = target.get("default_headers")
+    merged = dict(raw_defaults) if isinstance(raw_defaults, Mapping) else {}
+    for key, value in extra_headers.items():
+        merged[str(key).strip()] = str(value).strip()
+    return merged
+
+
+def _apply_optional_slot_string(
+    effective: dict[str, Any],
+    key: str,
+    value: str | None,
+) -> None:
+    """Assign a trimmed non-blank string override onto ``effective[key]``."""
+    if isinstance(value, str) and value.strip():
+        effective[key] = value.strip()
+
+
+def resolve_model_slot_profile(  # noqa: PLR0913
+    models_catalog: Sequence[Mapping[str, Any]] | Mapping[str, Any],
+    model_id: str,
+    *,
+    endpoint_url_override: str | None = None,
+    upstream_model_override: str | None = None,
+    secret_ref_override: str | None = None,
+    extra_headers: Mapping[str, str] | None = None,
+    user_agent: str | None = None,
+    model_capabilities: Mapping[str, Any] | Sequence[Mapping[str, Any]] | None = None,
+    onboarding_profiles: Mapping[str, Any] | Sequence[Mapping[str, Any]] | None = None,
+) -> dict[str, Any]:
+    """Return an effective copy of one catalog slot applying normalized defaults and overrides."""
+    cleaned_id = model_id.strip()
+    target = next(
+        (
+            entry
+            for entry in _normalize_model_entries(models_catalog)
+            if str(entry.get("model_id", "")).strip() == cleaned_id
+        ),
+        None,
+    )
+    if target is None:
+        raise KeyError(f"model slot {cleaned_id!r} absent from models catalog")
+    capabilities_map = live_onboarding("load_model_capabilities_map")(model_capabilities)
+    profiles_map = live_onboarding("load_onboarding_profiles_map")(onboarding_profiles)
+    effective = dict(target)
+    _apply_optional_slot_string(effective, "endpoint_url", endpoint_url_override)
+    _apply_optional_slot_string(
+        effective,
+        "upstream_model",
+        upstream_model_override or _slot_default_upstream_model(target, profiles_map),
+    )
+    _apply_optional_slot_string(effective, "secret_ref", secret_ref_override)
+    _apply_optional_slot_string(effective, "user_agent", user_agent)
+    merged_headers = _merge_slot_headers(target, extra_headers)
+    if merged_headers is not None:
+        effective["default_headers"] = merged_headers
+    labels = _slot_capability_labels(target, capabilities_map)
+    if labels:
+        effective["capability_labels"] = labels
+    return effective

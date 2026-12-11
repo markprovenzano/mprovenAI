@@ -1,0 +1,199 @@
+"""Single-slot model-check execution over cataloged endpoints."""
+
+from __future__ import annotations
+
+from collections.abc import Mapping, Sequence
+from pathlib import Path
+from typing import Any
+
+from adapters.contracts import SecretResolver
+from adapters.transport import HttpProbeCallable, HttpTransportCallable
+
+from .http_flow import _decode_check_response, _execute_http_check, _run_optional_probe
+from .namespace import live_model_check
+from .reports import (
+    _base_report,
+    _build_check_payload,
+    _compose_user_message,
+    _estimate_cost,
+    _finalize_error_report,
+    _load_json_catalog,
+    _write_json_report,
+)
+
+
+def _resolve_check_dependencies(
+    models_catalog: Mapping[str, Any] | Sequence[Mapping[str, Any]] | None,
+    secrets_catalog: Mapping[str, Any] | None,
+    secret_resolver: SecretResolver | None,
+) -> tuple[Mapping[str, Any] | Sequence[Mapping[str, Any]], Mapping[str, Any], SecretResolver]:
+    """Load default catalogs read-only and initialize the default secret resolver registry."""
+    loaded_models = (
+        models_catalog
+        if models_catalog is not None
+        else _load_json_catalog(live_model_check("DEFAULT_MODELS_CATALOG_PATH"))
+    )
+    loaded_secrets = (
+        secrets_catalog
+        if secrets_catalog is not None
+        else _load_json_catalog(live_model_check("DEFAULT_SECRETS_CATALOG_PATH"))
+    )
+    active_resolver: SecretResolver = (
+        secret_resolver
+        if secret_resolver is not None
+        else live_model_check("build_default_secret_resolver_registry")(
+            secrets_catalog=loaded_secrets
+        )
+    )
+    return loaded_models, loaded_secrets, active_resolver
+
+
+def _resolve_system_text(role: str, system_instruction: str | None) -> str:
+    """Resolve explicit system instruction or affirmative default for ``role``."""
+    if isinstance(system_instruction, str) and system_instruction.strip():
+        return system_instruction.strip()
+    instructions = live_model_check("DEFAULT_ROLE_SYSTEM_INSTRUCTIONS")
+    return instructions.get(role, instructions["drafter"])
+
+
+def run_model_check(  # noqa: PLR0913
+    slot_id: str,
+    prompt: str,
+    input_text: str = "",
+    *,
+    role: str = "drafter",
+    models_catalog: Mapping[str, Any] | Sequence[Mapping[str, Any]] | None = None,
+    secrets_catalog: Mapping[str, Any] | None = None,
+    model_capabilities: Mapping[str, Any] | Sequence[Mapping[str, Any]] | None = None,
+    onboarding_profiles: Mapping[str, Any] | Sequence[Mapping[str, Any]] | None = None,
+    secret_resolver: SecretResolver | None = None,
+    endpoint_url_override: str | None = None,
+    upstream_model_override: str | None = None,
+    secret_ref_override: str | None = None,
+    extra_headers: Mapping[str, str] | None = None,
+    user_agent: str | None = None,
+    system_instruction: str | None = None,
+    expect_json: bool = False,
+    probe_first: bool = False,
+    probe_only: bool = False,
+    output_path: Path | str | None = None,
+    http_transport: HttpTransportCallable | None = None,
+    probe_transport: HttpProbeCallable | None = None,
+    environment: str = "local",
+) -> dict[str, Any]:
+    """Send a prompt + input text to one cataloged model slot and return a redacted report."""
+    loaded_models, _loaded_secrets, active_resolver = _resolve_check_dependencies(
+        models_catalog, secrets_catalog, secret_resolver
+    )
+    slot = live_model_check("resolve_model_slot_profile")(
+        loaded_models,
+        slot_id,
+        endpoint_url_override=endpoint_url_override,
+        upstream_model_override=upstream_model_override,
+        secret_ref_override=secret_ref_override,
+        extra_headers=extra_headers,
+        user_agent=user_agent,
+        model_capabilities=model_capabilities,
+        onboarding_profiles=onboarding_profiles,
+    )
+    adapter = live_model_check("GenericCatalogModelAdapter").for_catalog_models(
+        loaded_models,
+        http_transport=http_transport,
+        http_probe=probe_transport,
+    )
+
+    probe_result: dict[str, Any] | None = None
+    if probe_first or probe_only:
+        probe_result, early_report = _run_optional_probe(
+            adapter,
+            slot,
+            role=role,
+            secret_resolver=active_resolver,
+            environment=environment,
+            extra_headers=extra_headers,
+            user_agent=user_agent,
+            probe_transport=probe_transport,
+            probe_only=probe_only,
+            output_path=output_path,
+        )
+        if early_report is not None:
+            return early_report
+
+    user_message = _compose_user_message(prompt, input_text)
+    if not user_message:
+        report = _base_report(slot, role=role, probe=probe_result, request_url=None)
+        return _finalize_error_report(
+            report,
+            message="prompt or input_text is required for model check execution",
+            guidance="Provide --prompt or --input-text when invoking a model slot.",
+            failure_id="invalid_input",
+            output_path=output_path,
+        )
+
+    system_text = _resolve_system_text(role, system_instruction)
+    try:
+        request = live_model_check("build_model_request_from_catalog")(
+            slot,
+            {"role": role, "prompt": prompt},
+            environment=environment,
+            system_instruction=system_text,
+            extra_headers=extra_headers,
+        )
+        request_url = adapter.build_request_url(request)
+    except (ValueError, PermissionError) as exc:
+        report = _base_report(slot, role=role, probe=probe_result, request_url=None)
+        return _finalize_error_report(
+            report,
+            message=str(exc),
+            guidance="Verify endpoint_url, secret_ref, and catalog slot configuration.",
+            output_path=output_path,
+        )
+
+    report = _base_report(slot, role=role, probe=probe_result, request_url=request_url)
+    payload = _build_check_payload(
+        request,
+        system_text=system_text,
+        user_message=user_message,
+        expect_json=expect_json,
+    )
+    raw_body, latency_ms, err_msg, err_guidance, status_code = _execute_http_check(
+        adapter,
+        request,
+        payload=payload,
+        secret_resolver=active_resolver,
+        http_transport=http_transport,
+    )
+    report["latency_ms"] = latency_ms
+    if err_msg is not None:
+        return _finalize_error_report(
+            report,
+            message=err_msg,
+            guidance=err_guidance or err_msg,
+            status_code=status_code,
+            output_path=output_path,
+        )
+
+    output_text, parsed_json, in_tokens, out_tokens, parse_err = _decode_check_response(
+        raw_body,
+        expect_json=expect_json,
+    )
+    report["output_text"] = output_text
+    report["parsed_json"] = parsed_json
+    report["input_tokens"] = in_tokens
+    report["output_tokens"] = out_tokens
+    report["estimated_cost_usd"] = _estimate_cost(request, in_tokens, out_tokens)
+    if parse_err is not None:
+        return _finalize_error_report(
+            report,
+            message=parse_err,
+            guidance="Review output_text or run without --expect-json for free-form inspection.",
+            failure_id="invalid_response",
+            output_path=output_path,
+        )
+
+    report["guidance"] = (
+        f"Role {role!r} completed cleanly on slot {slot_id!r} "
+        f"({request.effective_model_name}) in {latency_ms}ms."
+    )
+    report["saved_output_path"] = _write_json_report(report, output_path)
+    return report
