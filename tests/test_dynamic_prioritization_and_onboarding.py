@@ -154,15 +154,25 @@ class TestDynamicRoadmapPrioritization(unittest.TestCase):
         if selection["status"] == "selected":
             self.assertEqual(selection["selected_slice"]["slice_id"], ranked_ids[0])
             self.assertTrue(selection["selected_slice"]["slice_id"])
+        self.assertEqual(selection["selected_slice"]["slice_id"], "split-adapter-transport")
+        self.assertEqual(ranked_ids[0], "split-adapter-transport")
+        self.assertTrue(selection["selected_slice"]["dependencies_satisfied"])
+        self.assertEqual(selection["selected_slice"]["epic"], "adapter-modularization")
 
         with_deferred = select_next_roadmap_slice(Path("."), include_deferred=True)
         self.assertEqual(with_deferred["errors"], [])
+        self.assertEqual(with_deferred["ranked_slices"][0]["slice_id"], "split-adapter-transport")
         saw_deferred = False
         for item in with_deferred["ranked_slices"]:
             if item["deferred"]:
                 saw_deferred = True
+                self.assertTrue(item["activation_triggers"])
+                for trigger in item["activation_triggers"]:
+                    self.assertIn(trigger["operator"], {">=", ">", "<=", "<", "=="})
+                    self.assertIsInstance(trigger["threshold"], int | float)
             else:
                 self.assertFalse(saw_deferred)
+        self.assertTrue(saw_deferred)
 
     def test_synthetic_ranking_ignores_static_order_and_changes_top_slice_on_weight_shift(
         self,

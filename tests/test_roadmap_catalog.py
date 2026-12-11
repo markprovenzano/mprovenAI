@@ -1,12 +1,18 @@
 """Unit tests validating the forward Roadmap catalog and archived Completed Roadmap catalog."""
 
 import json
+import re
 import unittest
 from pathlib import Path
 
 from mprovenAI.harness.gates import negative_framing_detector, stateful_drift_detector
 from mprovenAI.harness.run_gates import check_catalog_integrity
+from mprovenAI.harness.runtime_policy import validate_roadmap_slice_contracts
 from mprovenAI.harness.validate import load_schema, validate_payload
+
+_SLUG_ID = re.compile(r"^[a-z][a-z0-9]*(?:-[a-z0-9]+)*$")
+_LEGACY_SLICE_ID = re.compile(r"^\d+(?:\.\d+)+$")
+_SLICE_REF = re.compile(r"^(?:[a-z][a-z0-9]*(?:-[a-z0-9]+)*|\d+(?:\.\d+)+)$")
 
 ROADMAP_CATALOG_PATH = Path("catalogs/roadmap.json")
 ROADMAP_SCHEMA_PATH = Path("catalogs/schemas/roadmap.json")
@@ -92,6 +98,80 @@ class TestMilestone5RoadmapCatalog(unittest.TestCase):
         self.assertIs(gates_by_id["model_activation_gate"]["blocking"], True)
         self.assertEqual(gates_by_id["catalog_normalization_gate"]["status"], "active")
         self.assertIs(gates_by_id["catalog_normalization_gate"]["blocking"], True)
+
+    def test_open_work_graph_uses_slugs_epics_and_deferred_triggers(self) -> None:
+        """Open slices are slug-keyed, grouped by epic, and deferred items carry triggers."""
+        roadmap = json.loads(ROADMAP_CATALOG_PATH.read_text(encoding="utf-8"))
+        completed = json.loads(ROADMAP_COMPLETED_CATALOG_PATH.read_text(encoding="utf-8"))
+        active = roadmap["slices"]
+        archived = completed["completed_slices"]
+        line_count = len(ROADMAP_CATALOG_PATH.read_text(encoding="utf-8").splitlines())
+        self.assertLessEqual(line_count, 350)
+        self.assertLessEqual(len(active), 12)
+
+        known = {entry["slice_id"] for entry in active} | {entry["slice_id"] for entry in archived}
+        self.assertIn("5.8.10", known)
+        by_epic: dict[str, list[str]] = {}
+        for entry in active:
+            self.assertRegex(entry["slice_id"], _SLUG_ID)
+            self.assertRegex(entry["epic"], _SLUG_ID)
+            self.assertNotIn("milestone", entry)
+            self.assertNotIn("branch_name", entry)
+            by_epic.setdefault(entry["epic"], []).append(entry["slice_id"])
+            for dep in entry["dependencies"]:
+                self.assertRegex(dep, _SLICE_REF)
+                self.assertIn(dep, known)
+        self.assertEqual(validate_roadmap_slice_contracts(active, label="roadmap.json"), [])
+        self.assertEqual(
+            by_epic["adapter-modularization"],
+            [
+                "split-adapter-transport",
+                "split-adapter-onboarding",
+                "split-adapter-model-check",
+                "split-adapter-secrets",
+            ],
+        )
+        for entry in active:
+            if entry["slice_id"].startswith("split-adapter-"):
+                self.assertEqual(entry["dependencies"], ["5.8.10"])
+                self.assertEqual(entry["target_model_slots"], ["local_cpu_fast"])
+
+        deferred = [entry for entry in active if entry["status"] == "deferred"]
+        self.assertEqual(
+            [entry["slice_id"] for entry in deferred],
+            [
+                "storage-graduation-sqlite-postgres-duckdb",
+                "offline-rl-policy-tuning",
+            ],
+        )
+        storage, rl_slice = deferred
+        self.assertIs(storage["adr_required"], True)
+        storage_triggers = [
+            (item["metric"], item["operator"], item["threshold"])
+            for item in storage["activation_triggers"]
+        ]
+        self.assertEqual(
+            storage_triggers,
+            [
+                ("catalog_total_entries", ">=", 500),
+                ("grandfathered_catalog_caps", "==", 0),
+            ],
+        )
+        rl_triggers = [
+            (item["metric"], item["operator"], item["threshold"])
+            for item in rl_slice["activation_triggers"]
+        ]
+        self.assertEqual(rl_triggers, [("verified_live_trajectories", ">=", 50)])
+        self.assertIn("SQLite", storage["objective"])
+        self.assertIn("PostgreSQL", storage["objective"])
+        self.assertIn("DuckDB", storage["objective"])
+        self.assertIn("RL", rl_slice["objective"])
+        for entry in archived:
+            self.assertRegex(entry["slice_id"], _LEGACY_SLICE_ID)
+            self.assertEqual(
+                validate_roadmap_slice_contracts([entry], label="roadmap_completed.json"),
+                [],
+            )
 
 
 if __name__ == "__main__":

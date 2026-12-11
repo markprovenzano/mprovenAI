@@ -15,6 +15,7 @@ from mprovenAI.harness.catalog_hygiene_checks.loaders import (
     _read_json_dict,
     _validate_strict_schema_file,
 )
+from mprovenAI.harness.policy.roadmap_validation import validate_roadmap_slice_contracts
 from mprovenAI.harness.runtime_policy import validate_roadmap_prioritization_policy
 from mprovenAI.harness.validate import load_schema, validate_payload
 
@@ -263,6 +264,10 @@ def validate_roadmap_archiving(  # noqa: PLR0913
         )
 
     errors.extend(_check_cross_store_dependencies(active_by_id, completed_by_id))
+    errors.extend(validate_roadmap_slice_contracts(active_entries, label="roadmap.json"))
+    errors.extend(
+        validate_roadmap_slice_contracts(completed_entries, label="roadmap_completed.json")
+    )
     active_raw, _ = _read_json_dict(cfg["active_path"])
     if isinstance(active_raw, Mapping) and "prioritization_policy" in active_raw:
         raw_policy = active_raw.get("prioritization_policy")

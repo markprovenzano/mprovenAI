@@ -484,7 +484,7 @@ class TestSkillsRemovalAndDocumentationAlignment(unittest.TestCase):
         self.assertNotIn("skills/init-microstep.md", agents_text)
 
     def test_roadmap_catalog_gates_and_boundary_checks_pass_for_slice_5_6(self) -> None:
-        """Completed archive holds 5.5-5.8 while forward roadmap holds 5.8.1, 5.9, and 5.10."""
+        """Completed archive holds 5.5-5.8 and claim verification stays planned."""
         roadmap = json.loads(Path("catalogs/roadmap.json").read_text(encoding="utf-8"))
         schema = load_schema(Path("catalogs/schemas/roadmap.json"))
         self.assertEqual(validate_payload(roadmap, schema), [])
@@ -506,9 +506,10 @@ class TestSkillsRemovalAndDocumentationAlignment(unittest.TestCase):
         self.assertEqual(completed_by_id["5.8"]["pr_ref"], "#64")
         self.assertIn("Onboarding", completed_by_id["5.8"]["title"])
         self.assertIn("Labeling", completed_by_id["5.8"]["title"])
-        self.assertEqual(forward_by_id["5.9"]["status"], "planned")
-        self.assertIn("Claim-vs.-Execution", forward_by_id["5.9"]["title"])
-        self.assertIn("Hallucination", forward_by_id["5.9"]["title"])
+        claim = forward_by_id["claim-vs-execution-verification"]
+        self.assertEqual(claim["status"], "planned")
+        self.assertIn("Claim-vs.-Execution", claim["title"])
+        self.assertIn("Hallucination", claim["title"])
 
         self.assertFalse(check_catalog_integrity())
         self.assertEqual(model_activation_check(Path(".")), [])
