@@ -17,6 +17,175 @@
   },
   "slices": [
     {
+      "slice_id": "5.8.11",
+      "milestone": 5,
+      "title": "Complete Remaining Adapter Monolith Splits",
+      "status": "planned",
+      "branch_name": "feat/milestone5-slice-5-8-11-adapter-monolith-splits",
+      "pr_ref": null,
+      "objective": "Split the remaining adapters/ monoliths transport.py, onboarding.py, model_check.py, and secrets.py into focused submodules so every Python module sits within the max_file_lines ratchet and grandfathered_line_caps holds zero Python paths.",
+      "deliverables": [
+        "Thin facades plus focused submodules for adapters/transport.py, adapters/onboarding.py, adapters/model_check.py, and adapters/secrets.py, preserving every public symbol.",
+        "complexity_cap.grandfathered_line_caps lists zero Python modules once those four splits land."
+      ],
+      "dependencies": [
+        "5.8.10"
+      ],
+      "exit_criteria": [
+        "Each remaining adapters/ Python module is within max_file_lines and grandfathered_line_caps lists zero Python paths.",
+        "Local deterministic gates, unit tests, coverage threshold, and pre-commit checks pass."
+      ],
+      "catalog_impacts": [
+        "catalogs/gates.json",
+        "catalogs/roadmap.json"
+      ],
+      "adaptation_hooks": [
+        "Land each remaining adapter split as one small, reviewable change sized for local_cpu_fast."
+      ],
+      "live_models_active": false,
+      "target_model_slots": [
+        "local_cpu_fast"
+      ],
+      "priority_signals": {
+        "compounding_leverage": 0.94,
+        "unblocks_count": 0.96,
+        "risk_reduction": 0.88,
+        "readiness": 0.92,
+        "effort_inverse": 0.84,
+        "priority_tier": "immediate",
+        "rationale": "Finishing the remaining adapter splits unblocks catalog sharding and live multi-model verification, and each split stays small enough for a local CPU slot."
+      },
+      "notes": "Next forward slice after the contracts.py decomposition: transport.py, onboarding.py, model_check.py, and secrets.py."
+    },
+    {
+      "slice_id": "5.8.12",
+      "milestone": 5,
+      "title": "Shard Oversized JSON Catalogs Into Domain Folders",
+      "status": "planned",
+      "branch_name": "feat/milestone5-slice-5-8-12-catalog-folder-shards",
+      "pr_ref": null,
+      "objective": "Shard gates.json and tools.json into domain folders behind a folder-capable catalog loader so grandfathered_catalog_line_caps reaches zero catalogs.",
+      "deliverables": [
+        "Domain-folder shards for catalogs/gates.json and catalogs/tools.json with a folder-capable loader preserving current catalog reads.",
+        "grandfathered_catalog_line_caps lists zero catalogs once both shards sit within max_recommended_lines."
+      ],
+      "dependencies": [
+        "5.8.11"
+      ],
+      "exit_criteria": [
+        "gates.json and tools.json shards load through the folder-capable loader and grandfathered_catalog_line_caps is empty.",
+        "Local deterministic gates, unit tests, coverage threshold, and pre-commit checks pass."
+      ],
+      "catalog_impacts": [
+        "catalogs/gates.json",
+        "catalogs/tools.json",
+        "catalogs/meta.json",
+        "catalogs/roadmap.json"
+      ],
+      "adaptation_hooks": [
+        "Add further domain shards through the same folder-capable loader as additional catalogs grow past max_recommended_lines."
+      ],
+      "live_models_active": false,
+      "target_model_slots": [
+        "local_cpu_fast"
+      ],
+      "priority_signals": {
+        "compounding_leverage": 0.82,
+        "unblocks_count": 0.7,
+        "risk_reduction": 0.74,
+        "readiness": 0.7,
+        "effort_inverse": 0.72,
+        "priority_tier": "near_term",
+        "rationale": "Catalog sharding follows the adapter splits so the loader lands on modules that already sit within the line ratchet."
+      },
+      "notes": "Depends on slice 5.8.11 so folder loading builds on finished adapter module boundaries."
+    },
+    {
+      "slice_id": "5.8.13",
+      "milestone": 5,
+      "title": "Live Multi-Model Verification and Unified Self-Improvement Loop",
+      "status": "planned",
+      "branch_name": "feat/milestone5-slice-5-8-13-live-drafter-checker-gate",
+      "pr_ref": null,
+      "objective": "Verify live runs across Ollama, NVIDIA NIM, and Groq and expose one Drafter-Checker-Gate self-improvement loop entrypoint.",
+      "deliverables": [
+        "Live verification coverage for the Ollama, NVIDIA NIM, and Groq slots declared in catalogs/models.json.",
+        "One unified Drafter-Checker-Gate self-improvement loop entrypoint composed from existing harness and adapter helpers."
+      ],
+      "dependencies": [
+        "5.8.11"
+      ],
+      "exit_criteria": [
+        "Live Ollama, NVIDIA NIM, and Groq checks run through the unified Drafter-Checker-Gate entrypoint with redacted secret handling.",
+        "Local deterministic gates, unit tests, coverage threshold, and pre-commit checks pass."
+      ],
+      "catalog_impacts": [
+        "catalogs/models.json",
+        "catalogs/loop_topologies.json",
+        "catalogs/roadmap.json"
+      ],
+      "adaptation_hooks": [
+        "Feed verified live drafter and checker outcomes into later claim-verification rules."
+      ],
+      "live_models_active": true,
+      "target_model_slots": [
+        "local_gpu_default",
+        "cloud_nvidia_nim_default",
+        "cloud_groq_fast"
+      ],
+      "priority_signals": {
+        "compounding_leverage": 0.9,
+        "unblocks_count": 0.8,
+        "risk_reduction": 0.86,
+        "readiness": 0.78,
+        "effort_inverse": 0.6,
+        "priority_tier": "near_term",
+        "rationale": "A single live Drafter-Checker-Gate entrypoint turns the finished adapter boundary into multi-model evidence for later claim checks."
+      },
+      "notes": "Depends on slice 5.8.11 and targets local_gpu_default (Ollama), cloud_nvidia_nim_default, and cloud_groq_fast."
+    },
+    {
+      "slice_id": "5.8.14",
+      "milestone": 5,
+      "title": "NotebookLM Planned-Catalog Candidate Ingestion Bridge",
+      "status": "planned",
+      "branch_name": "feat/milestone5-slice-5-8-14-notebooklm-candidate-bridge",
+      "pr_ref": null,
+      "objective": "Bridge NotebookLM output into planned catalog candidates by validating strict Draft 2020-12 batches directly through validate_catalog_entry_onboarding_batch.",
+      "deliverables": [
+        "A NotebookLM-to-planned-catalog ingestion bridge that submits candidate batches to validate_catalog_entry_onboarding_batch.",
+        "Strict Draft 2020-12 validation of those batches ahead of catalog activation."
+      ],
+      "dependencies": [
+        "5.8.12"
+      ],
+      "exit_criteria": [
+        "Candidate batches from the NotebookLM bridge validate through validate_catalog_entry_onboarding_batch against strict Draft 2020-12 schemas.",
+        "Local deterministic gates, unit tests, coverage threshold, and pre-commit checks pass."
+      ],
+      "catalog_impacts": [
+        "catalogs/meta.json",
+        "catalogs/roadmap.json"
+      ],
+      "adaptation_hooks": [
+        "Extend the bridge to additional domain catalogs once folder shards are the loader's native layout."
+      ],
+      "live_models_active": false,
+      "target_model_slots": [
+        "local_cpu_fast"
+      ],
+      "priority_signals": {
+        "compounding_leverage": 0.7,
+        "unblocks_count": 0.55,
+        "risk_reduction": 0.6,
+        "readiness": 0.66,
+        "effort_inverse": 0.7,
+        "priority_tier": "near_term",
+        "rationale": "Candidate ingestion follows catalog sharding so NotebookLM batches validate against the folder-capable catalog layout."
+      },
+      "notes": "Depends on slice 5.8.12 and keeps candidate batches in planned status until onboarding validation passes."
+    },
+    {
       "slice_id": "5.9",
       "milestone": 5,
       "title": "Deeper Claim-vs.-Execution and Hallucination Verification Gates",
@@ -30,7 +199,7 @@
         "Unit tests covering verified claims, mismatched claims, and blocked or unverified outputs."
       ],
       "dependencies": [
-        "5.8.9"
+        "5.8.13"
       ],
       "exit_criteria": [
         "Claim-vs.-execution verification flags unsupported or mismatched output claims deterministically across test and live run scenarios.",
@@ -58,9 +227,9 @@
         "readiness": 0.8,
         "effort_inverse": 0.68,
         "priority_tier": "near_term",
-        "rationale": "Highest-ranked planned slice after live-run and ingestion clarity: grounds reported outcomes in actual execution receipts before expanding RL or storage layers."
+        "rationale": "Follows the unified live Drafter-Checker-Gate loop so claim checks ground reported outcomes in execution receipts."
       },
-      "notes": "Planned after live multi-tier execution checks; pause new catalog-splitting layers while grounding runtime claims in execution evidence."
+      "notes": "Planned once slice 5.8.13 lands live multi-model verification, grounding runtime claims in execution evidence."
     },
     {
       "slice_id": "5.10",
