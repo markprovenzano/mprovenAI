@@ -14,35 +14,10 @@
   },
   "slices": [
     {
-      "slice_id": "split-adapter-transport",
-      "epic": "adapter-modularization",
-      "title": "Split Adapter Transport Into Focused Modules",
-      "status": "in_progress",
-      "objective": "Decompose adapters/transport.py (1,273 lines) into adapters/transport_parts/ plus a thin facade and remove it from grandfathered_line_caps.",
-      "deliverables": [
-        "Focused modules under adapters/transport_parts/ with a thin adapters/transport.py facade preserving every public symbol.",
-        "adapters/transport.py removed from complexity_cap.grandfathered_line_caps."
-      ],
-      "dependencies": ["5.8.10"],
-      "exit_criteria": [
-        "adapters/transport.py sits within max_file_lines and is absent from grandfathered_line_caps.",
-        "Local deterministic gates, unit tests, coverage threshold, and pre-commit checks pass."
-      ],
-      "catalog_impacts": ["catalogs/gates.json", "catalogs/roadmap.json"],
-      "adaptation_hooks": ["Land the transport split as one small reviewable change sized for local_cpu_fast."],
-      "live_models_active": false,
-      "target_model_slots": ["local_cpu_fast"],
-      "priority_signals": {
-        "compounding_leverage": 0.98, "unblocks_count": 0.99, "risk_reduction": 0.96,
-        "readiness": 0.97, "effort_inverse": 0.94, "priority_tier": "immediate",
-        "rationale": "Splitting the largest remaining adapter unblocks catalog sharding and live multi-model verification for a local CPU slot."
-      }
-    },
-    {
       "slice_id": "split-adapter-onboarding",
       "epic": "adapter-modularization",
       "title": "Split Adapter Onboarding Into Focused Modules",
-      "status": "planned",
+      "status": "in_progress",
       "objective": "Decompose adapters/onboarding.py (782 lines) into focused submodules plus a thin facade and remove it from grandfathered_line_caps.",
       "deliverables": [
         "Focused onboarding submodules with a thin adapters/onboarding.py facade preserving every public symbol.",
@@ -67,7 +42,7 @@
       "slice_id": "split-adapter-model-check",
       "epic": "adapter-modularization",
       "title": "Split Adapter Model Check Into Focused Modules",
-      "status": "planned",
+      "status": "in_progress",
       "objective": "Decompose adapters/model_check.py (720 lines) into focused submodules plus a thin facade and remove it from grandfathered_line_caps.",
       "deliverables": [
         "Focused model-check submodules with a thin adapters/model_check.py facade preserving every public symbol.",
@@ -86,31 +61,6 @@
         "compounding_leverage": 0.88, "unblocks_count": 0.84, "risk_reduction": 0.82,
         "readiness": 0.86, "effort_inverse": 0.84, "priority_tier": "immediate",
         "rationale": "The model-check split follows the transport and secrets splits so drafter and mismatch-checker helpers stay inside the line ratchet for a local CPU slot."
-      }
-    },
-    {
-      "slice_id": "split-adapter-secrets",
-      "epic": "adapter-modularization",
-      "title": "Split Adapter Secrets Into Focused Modules",
-      "status": "in_progress",
-      "objective": "Decompose adapters/secrets.py (485 lines) into focused submodules plus a thin facade and remove it from grandfathered_line_caps.",
-      "deliverables": [
-        "Focused secret-store submodules with a thin adapters/secrets.py facade preserving every public symbol.",
-        "adapters/secrets.py removed from complexity_cap.grandfathered_line_caps."
-      ],
-      "dependencies": ["5.8.10"],
-      "exit_criteria": [
-        "adapters/secrets.py sits within max_file_lines and is absent from grandfathered_line_caps.",
-        "Local deterministic gates, unit tests, coverage threshold, and pre-commit checks pass."
-      ],
-      "catalog_impacts": ["catalogs/gates.json", "catalogs/roadmap.json"],
-      "adaptation_hooks": ["Land the secrets split as one small reviewable change sized for local_cpu_fast."],
-      "live_models_active": false,
-      "target_model_slots": ["local_cpu_fast"],
-      "priority_signals": {
-        "compounding_leverage": 0.86, "unblocks_count": 0.82, "risk_reduction": 0.8,
-        "readiness": 0.84, "effort_inverse": 0.9, "priority_tier": "near_term",
-        "rationale": "The secrets split keeps SecretValue resolution inside the line ratchet for a local CPU slot."
       }
     },
     {
@@ -187,7 +137,7 @@
       ],
       "dependencies": ["shard-oversized-catalogs"],
       "exit_criteria": [
-        "Candidate batches from the NotebookLM bridge validate through validate_catalog_entry_onboarding_batch against strict Draft 2020-12 schemas.",
+        "Candidate batches from any pluggable source (including NotebookLM) validate through validate_catalog_entry_onboarding_batch against strict Draft 2020-12 schemas.",
         "Local deterministic gates, unit tests, coverage threshold, and pre-commit checks pass."
       ],
       "catalog_impacts": ["catalogs/meta.json", "catalogs/roadmap.json"],

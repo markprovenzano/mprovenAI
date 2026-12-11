@@ -508,10 +508,7 @@
       "status": "active",
       "description": "Enforces McCabe cyclomatic complexity limits (<= 10) and a max_file_lines ratchet across core and adapter Python modules.",
       "max_file_lines": 400,
-      "grandfathered_line_caps": {
-        "adapters/model_check.py": 720,
-        "adapters/onboarding.py": 782
-      }
+      "grandfathered_line_caps": {}
     },
     {
       "check_id": "module_boundary_check",
