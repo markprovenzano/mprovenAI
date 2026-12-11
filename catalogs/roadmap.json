@@ -1,25 +1,26 @@
 {
-  "schema_version": "1.0.0",
-  "title": "mprovenAI Forward Roadmap Catalog",
-  "description": "Strict Draft 2020-12 schema-validated forward roadmap catalog tracking active, planned, and deferred Milestone 5 slices ranked dynamically by compounding value via prioritization_policy.",
   "prioritization_policy": {
-    "scoring_weights": {
-      "compounding_leverage": 0.3,
-      "unblocks_count": 0.25,
-      "risk_reduction": 0.25,
-      "readiness": 0.1,
+    "policy_version": "0.1.0",
+    "eligible_statuses": ["planned", "in_progress"],
+    "deferred_statuses": ["deferred"],
+    "enforce_dependency_readiness": true,
+    "dependency_blocked_penalty": 0.5,
+    "weights": {
+      "compounding_leverage": 0.35,
+      "unblocks_count": 0.2,
+      "risk_reduction": 0.2,
+      "readiness": 0.15,
       "effort_inverse": 0.1
     },
     "tie_breaker": "slice_id_asc",
-    "include_in_progress_by_default": false,
-    "allow_deferred_selection": false
+    "schema_maturity": "provisional"
   },
   "slices": [
     {
       "slice_id": "5.8.9",
       "milestone": 5,
       "title": "Catalog Normalization, Centralized Onboarding Split, and Normalization Gate",
-      "status": "completed",
+      "status": "in_progress",
       "branch_name": "feat/catalog-normalization-and-onboarding-split",
       "pr_ref": "#73",
       "objective": "Keep catalogs/models.json lean and ML-prepared for core slot identity, routing, and transport attributes by extracting capability_labels into catalogs/model_capabilities.json and centralizing per-entity onboarding profiles across models.json and secrets.json into catalogs/onboarding_profiles.json, updating cloud_nvidia_nim_default to nvidia/nemotron-3.5-super-vl-120b-a12b, and enforcing normalization and onboarding separation via an active deterministic catalog_normalization_gate.",

@@ -92,7 +92,7 @@ class TestRoadmapArchivingGate(unittest.TestCase):
         self.assertEqual(load_errors, [])
         self.assertEqual(
             [item["slice_id"] for item in active],
-            ["5.8.9", "5.9", "5.10", "5.11"],
+            ["5.8.9", "5.8.10", "5.9", "5.10", "5.11"],
         )
         self.assertEqual(
             [item["slice_id"] for item in completed],

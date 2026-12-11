@@ -100,8 +100,11 @@ class TestDynamicRoadmapPrioritization(unittest.TestCase):
             [item["slice_id"] for item in reversed_rank],
         )
 
-        # Slice 5.8.9 is unlocked now that 5.8.8 is archived, ranking #1 ahead of 5.9 and deferred.
-        self.assertEqual([item["slice_id"] for item in forward_rank][:2], ["5.8.9", "5.9"])
+        # Slice 5.8.9 ranks first, then in-progress 5.8.10, then planned 5.9.
+        self.assertEqual(
+            [item["slice_id"] for item in forward_rank][:3],
+            ["5.8.9", "5.8.10", "5.9"],
+        )
         self.assertTrue(forward_rank[0]["dependencies_satisfied"])
 
         # Changing catalog weights shifts ranking declaratively without modifying Python code.
