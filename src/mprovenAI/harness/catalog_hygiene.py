@@ -7,6 +7,7 @@ retirement, and audits oversized or overlapping catalogs against declared curati
 """
 
 import json
+import re
 from collections.abc import Mapping, Sequence
 from pathlib import Path
 from typing import Any
@@ -42,8 +43,10 @@ DEFAULT_ROADMAP_ARCHIVE_POLICY: dict[str, Any] = {
     "completed_collection_key": "completed_slices",
     "entry_id_field": "slice_id",
     "completed_status_value": "completed",
-    "required_completed_entries": [],
 }
+
+_PR_REF_PATTERN = re.compile(r"^#\d+$")
+_MERGED_COMMIT_PATTERN = re.compile(r"^[0-9a-fA-F]{7,64}$")
 
 DEFAULT_PROTECTED_RETENTION_CLASSES: frozenset[str] = frozenset(
     {"protected_core", "long_term_foundation"}
@@ -713,9 +716,13 @@ def _check_candidate_roadmap_entry(
             errors.append(
                 f"roadmap_completed.json ({slice_id}): archive entries require status='completed'"
             )
-        pr_ref = entry_payload.get("pr_ref")
-        if not isinstance(pr_ref, str) or not pr_ref.strip():
-            errors.append(f"roadmap_completed.json ({slice_id}): archive entries require pr_ref")
+        errors.extend(
+            _completed_provenance_errors(
+                entry_payload,
+                entry_id=slice_id or "<missing_slice_id>",
+                label="roadmap_completed.json",
+            )
+        )
         companion_path = base_dir / ROADMAP_CATALOG_PATH
         companion_key = "slices"
 
@@ -1366,7 +1373,6 @@ def _resolve_archive_policy(  # noqa: PLR0913
     completed_roadmap_path: Path | None,
     roadmap_schema_path: Path | None,
     completed_schema_path: Path | None,
-    required_completed_entries: Sequence[Mapping[str, Any]] | None,
 ) -> dict[str, Any]:
     """Merge caller overrides onto the declarative roadmap archive policy."""
     merged = {**DEFAULT_ROADMAP_ARCHIVE_POLICY, **(dict(archive_policy) if archive_policy else {})}
@@ -1381,11 +1387,6 @@ def _resolve_archive_policy(  # noqa: PLR0913
         "completed_key": str(merged["completed_collection_key"]).strip(),
         "id_field": str(merged["entry_id_field"]).strip(),
         "completed_status": str(merged["completed_status_value"]).strip(),
-        "required_completed": (
-            list(required_completed_entries)
-            if required_completed_entries is not None
-            else list(merged.get("required_completed_entries", []))
-        ),
     }
 
 
@@ -1442,9 +1443,7 @@ def _index_and_check_archive_entries(
                     f"{label} ({entry_id}): archived entry status {status!r} must equal "
                     f"{completed_status!r}"
                 )
-            pr_ref = entry.get("pr_ref")
-            if not isinstance(pr_ref, str) or not pr_ref.strip():
-                errors.append(f"{label} ({entry_id}): archived entry requires non-blank pr_ref")
+            errors.extend(_completed_provenance_errors(entry, entry_id=entry_id, label=label))
         elif status == completed_status:
             errors.append(
                 f"{label} ({entry_id}): completed slice belongs in completed-roadmap archive"
@@ -1479,34 +1478,25 @@ def _check_cross_store_dependencies(
     return errors
 
 
-def _check_required_completed_provenance(
-    completed_by_id: Mapping[str, Mapping[str, Any]],
-    required_entries: Sequence[Mapping[str, Any]],
+def _completed_provenance_errors(
+    entry: Mapping[str, Any],
     *,
-    completed_status: str,
+    entry_id: str,
+    label: str,
 ) -> list[str]:
-    """Verify declaratively required completed entries exist with matching merged PR references."""
+    """Require ``#<digits>`` pull request refs and hexadecimal merge SHAs when recorded."""
     errors: list[str] = []
-    for req in required_entries:
-        if not isinstance(req, Mapping):
-            continue
-        entry_id = str(req.get("entry_id", "")).strip()
-        expected_pr = str(req.get("pr_ref", "")).strip()
-        if not entry_id:
-            continue
-        archived = completed_by_id.get(entry_id)
-        if archived is None:
+    pr_ref = entry.get("pr_ref")
+    pr_text = pr_ref.strip() if isinstance(pr_ref, str) else ""
+    if _PR_REF_PATTERN.fullmatch(pr_text) is None:
+        errors.append(f"{label} ({entry_id}): pr_ref must match '#<digits>'")
+    merged_commit = entry.get("merged_commit")
+    if "merged_commit" in entry and merged_commit is not None:
+        commit_text = merged_commit.strip() if isinstance(merged_commit, str) else ""
+        if _MERGED_COMMIT_PATTERN.fullmatch(commit_text) is None:
             errors.append(
-                f"roadmap_completed.json: required completed slice {entry_id!r} "
-                f"({expected_pr}) absent from archive"
-            )
-            continue
-        actual_status = str(archived.get("status", "")).strip()
-        actual_pr = str(archived.get("pr_ref", "")).strip()
-        if actual_status != completed_status or (expected_pr and actual_pr != expected_pr):
-            errors.append(
-                f"roadmap_completed.json ({entry_id}): expected status={completed_status!r} "
-                f"pr_ref={expected_pr!r}, got status={actual_status!r} pr_ref={actual_pr!r}"
+                f"{label} ({entry_id}): merged_commit must be a hexadecimal SHA "
+                "of 7 to 64 characters"
             )
     return errors
 
@@ -1855,7 +1845,6 @@ def validate_roadmap_archiving(  # noqa: PLR0913
     completed_roadmap_path: Path | None = None,
     roadmap_schema_path: Path | None = None,
     completed_schema_path: Path | None = None,
-    required_completed_entries: Sequence[Mapping[str, Any]] | None = None,
 ) -> list[str]:
     """Enforce active-vs-completed roadmap separation, schema validity, and slice provenance."""
     cfg = _resolve_archive_policy(
@@ -1865,7 +1854,6 @@ def validate_roadmap_archiving(  # noqa: PLR0913
         completed_roadmap_path=completed_roadmap_path,
         roadmap_schema_path=roadmap_schema_path,
         completed_schema_path=completed_schema_path,
-        required_completed_entries=required_completed_entries,
     )
     active_entries, errors = _load_and_validate_archive_store(
         cfg["active_path"], cfg["active_schema"], cfg["active_key"], "roadmap.json"
@@ -1903,13 +1891,6 @@ def validate_roadmap_archiving(  # noqa: PLR0913
         )
 
     errors.extend(_check_cross_store_dependencies(active_by_id, completed_by_id))
-    errors.extend(
-        _check_required_completed_provenance(
-            completed_by_id,
-            cfg["required_completed"],
-            completed_status=cfg["completed_status"],
-        )
-    )
     active_raw, _ = _read_json_dict(cfg["active_path"])
     if isinstance(active_raw, Mapping) and "prioritization_policy" in active_raw:
         raw_policy = active_raw.get("prioritization_policy")

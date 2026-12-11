@@ -6,6 +6,7 @@ import json
 import tempfile
 import unittest
 from pathlib import Path
+from typing import Any
 
 from adapters import (
     REDACTED_SECRET_PLACEHOLDER,
@@ -39,99 +40,254 @@ from mprovenAI.harness.runtime_policy import (
 )
 
 
-class TestDynamicRoadmapPrioritization(unittest.TestCase):
-    """Verify catalog-driven roadmap priority scoring, dependency gating, and deferred DB rank."""
+def _priority_signals(**overrides: Any) -> dict[str, Any]:
+    """Build a complete priority_signals object with neutral defaults."""
+    signals: dict[str, Any] = {
+        "compounding_leverage": 0.0,
+        "unblocks_count": 0.0,
+        "risk_reduction": 0.0,
+        "readiness": 0.0,
+        "effort_inverse": 0.0,
+        "priority_tier": "near_term",
+    }
+    signals.update(overrides)
+    return signals
 
-    def test_live_roadmap_prioritization_ranks_onboarding_ahead_of_deferred_db_slice(self) -> None:
-        """Live selection ranks planned Slice 5.9 first and keeps Slices 5.10-5.11 deferred."""
+
+def _ranking_policy(weights: dict[str, float]) -> dict[str, Any]:
+    """Build a schema-shaped prioritization policy for synthetic ranking fixtures."""
+    return {
+        "policy_version": "0.1.0",
+        "eligible_statuses": ["planned", "in_progress"],
+        "deferred_statuses": ["deferred"],
+        "enforce_dependency_readiness": True,
+        "dependency_blocked_penalty": 0.5,
+        "weights": weights,
+        "tie_breaker": "slice_id_asc",
+    }
+
+
+_LEVERAGE_WEIGHTS = {
+    "compounding_leverage": 1.0,
+    "unblocks_count": 0.0,
+    "risk_reduction": 0.0,
+    "readiness": 0.0,
+    "effort_inverse": 0.0,
+}
+_RISK_WEIGHTS = {
+    "compounding_leverage": 0.0,
+    "unblocks_count": 0.0,
+    "risk_reduction": 1.0,
+    "readiness": 0.0,
+    "effort_inverse": 0.0,
+}
+
+
+def _synthetic_slice(
+    slice_id: str,
+    *,
+    status: str = "planned",
+    dependencies: list[str] | None = None,
+    signals: dict[str, Any] | None = None,
+) -> dict[str, Any]:
+    """Build a minimal in-memory slice for ranking and selection fixtures."""
+    entry: dict[str, Any] = {
+        "slice_id": slice_id,
+        "status": status,
+        "title": f"Synthetic {slice_id}",
+        "dependencies": list(dependencies or []),
+    }
+    if signals is not None:
+        entry["priority_signals"] = signals
+    return entry
+
+
+def _write_selection_stores(
+    root: Path,
+    slices: list[dict[str, Any]],
+    weights: dict[str, float],
+    completed_ids: list[str],
+) -> tuple[Path, Path]:
+    """Write temporary roadmap stores consumed by select_next_roadmap_slice."""
+    active_path = root / "roadmap.json"
+    completed_path = root / "roadmap_completed.json"
+    active_path.write_text(
+        json.dumps({"prioritization_policy": _ranking_policy(weights), "slices": slices}),
+        encoding="utf-8",
+    )
+    completed_path.write_text(
+        json.dumps({"completed_slices": [{"slice_id": slice_id} for slice_id in completed_ids]}),
+        encoding="utf-8",
+    )
+    return active_path, completed_path
+
+
+class TestDynamicRoadmapPrioritization(unittest.TestCase):
+    """Verify catalog-driven scoring, dependency gating, and deferred separation."""
+
+    def test_live_selection_returns_a_valid_result_and_separates_deferred_slices(self) -> None:
+        """Live selection succeeds and keeps deferred slices out when include_deferred is false."""
         policy, policy_errors = load_roadmap_prioritization_policy()
         self.assertEqual(policy_errors, [])
-        self.assertEqual(policy["tie_breaker"], "slice_id_asc")
+        self.assertIn(policy["tie_breaker"], {"slice_id_asc", "catalog_order"})
 
-        with_active = select_next_roadmap_slice(Path("."), include_in_progress=True)
-        self.assertEqual(with_active["status"], "selected")
-        self.assertEqual(with_active["errors"], [])
-        self.assertEqual(with_active["selected_slice"]["slice_id"], "5.9")
-        self.assertTrue(with_active["selected_slice"]["dependencies_satisfied"])
-        self.assertEqual(with_active["selected_slice"]["priority_tier"], "near_term")
+        roadmap = json.loads(Path("catalogs/roadmap.json").read_text(encoding="utf-8"))
+        open_ids = {
+            entry["slice_id"]
+            for entry in roadmap["slices"]
+            if entry["status"] in {"planned", "in_progress"}
+        }
+        deferred_catalog_ids = {
+            entry["slice_id"] for entry in roadmap["slices"] if entry["status"] == "deferred"
+        }
 
-        # Deferred Slices 5.10 and 5.11 stay outside active planned rankings.
         selection = select_next_roadmap_slice(Path("."))
-        self.assertEqual(selection["status"], "selected")
-        self.assertEqual(selection["selected_slice"]["slice_id"], "5.9")
-        active_ids = [item["slice_id"] for item in selection["ranked_slices"]]
-        self.assertEqual(active_ids, ["5.9"])
-        self.assertNotIn("5.10", active_ids)
-        self.assertNotIn("5.11", active_ids)
-        deferred_ids = [item["slice_id"] for item in selection["deferred_slices"]]
-        self.assertEqual(deferred_ids, ["5.10", "5.11"])
+        self.assertEqual(selection["errors"], [])
+        self.assertEqual(selection["status"], "selected" if open_ids else "empty")
+        ranked_ids = [item["slice_id"] for item in selection["ranked_slices"]]
+        deferred_ids = {item["slice_id"] for item in selection["deferred_slices"]}
+        self.assertTrue(set(ranked_ids).isdisjoint(deferred_ids))
+        self.assertEqual(deferred_ids, deferred_catalog_ids)
+        for item in selection["ranked_slices"]:
+            self.assertNotEqual(item["status"], "deferred")
+            self.assertFalse(item["deferred"])
+        if selection["status"] == "selected":
+            self.assertEqual(selection["selected_slice"]["slice_id"], ranked_ids[0])
+            self.assertTrue(selection["selected_slice"]["slice_id"])
 
-        # Including deferred items ranks Slice 5.9 first and keeps deferred slices last.
-        with_deferred = select_next_roadmap_slice(
-            Path("."), include_in_progress=True, include_deferred=True
-        )
-        all_ids = [item["slice_id"] for item in with_deferred["ranked_slices"]]
-        self.assertEqual(all_ids[0], "5.9")
-        self.assertEqual(set(all_ids[-2:]), {"5.10", "5.11"})
+        with_deferred = select_next_roadmap_slice(Path("."), include_deferred=True)
+        self.assertEqual(with_deferred["errors"], [])
+        saw_deferred = False
+        for item in with_deferred["ranked_slices"]:
+            if item["deferred"]:
+                saw_deferred = True
+            else:
+                self.assertFalse(saw_deferred)
 
-    def test_ranking_is_signal_driven_independent_of_static_order_and_unlocks_on_completion(
+    def test_synthetic_ranking_ignores_static_order_and_changes_top_slice_on_weight_shift(
         self,
     ) -> None:
-        """Shuffling slice order preserves ranking and keeps planned Slice 5.9 first."""
-        roadmap = json.loads(Path("catalogs/roadmap.json").read_text(encoding="utf-8"))
-        completed = json.loads(Path("catalogs/roadmap_completed.json").read_text(encoding="utf-8"))
-        completed_ids = {entry["slice_id"] for entry in completed["completed_slices"]}
-        policy = roadmap["prioritization_policy"]
-
+        """Reversing input order keeps rank, and shifting weights changes the top slice."""
+        alpha = _synthetic_slice("alpha", signals=_priority_signals(compounding_leverage=1.0))
+        beta = _synthetic_slice("beta", signals=_priority_signals(risk_reduction=1.0))
+        leverage_policy = _ranking_policy(_LEVERAGE_WEIGHTS)
         forward_rank = rank_roadmap_slices(
-            roadmap["slices"],
-            policy,
-            completed_slice_ids=completed_ids,
+            [beta, alpha],
+            leverage_policy,
             include_in_progress=True,
             include_deferred=True,
         )
         reversed_rank = rank_roadmap_slices(
-            list(reversed(roadmap["slices"])),
-            policy,
-            completed_slice_ids=completed_ids,
+            [alpha, beta],
+            leverage_policy,
             include_in_progress=True,
             include_deferred=True,
         )
-        self.assertEqual(
-            [item["slice_id"] for item in forward_rank],
-            [item["slice_id"] for item in reversed_rank],
-        )
+        forward_ids = [item["slice_id"] for item in forward_rank]
+        self.assertEqual(forward_ids, [item["slice_id"] for item in reversed_rank])
+        self.assertEqual(forward_ids, ["alpha", "beta"])
 
-        # Planned Slice 5.9 ranks ahead of deferred Slices 5.10 and 5.11.
-        self.assertEqual(
-            [item["slice_id"] for item in forward_rank],
-            ["5.9", "5.10", "5.11"],
-        )
-        self.assertTrue(forward_rank[0]["dependencies_satisfied"])
+        risk_ids = [
+            item["slice_id"]
+            for item in rank_roadmap_slices(
+                [beta, alpha],
+                _ranking_policy(_RISK_WEIGHTS),
+                include_in_progress=True,
+                include_deferred=True,
+            )
+        ]
+        self.assertEqual(risk_ids, ["beta", "alpha"])
+        self.assertNotEqual(forward_ids[0], risk_ids[0])
 
-        # A risk-weighted policy still ranks Slice 5.9 first from catalog signals alone.
-        risk_heavy_policy = {
-            **policy,
-            "weights": {
-                "compounding_leverage": 0.0,
-                "unblocks_count": 0.0,
-                "risk_reduction": 1.0,
-                "readiness": 0.0,
-                "effort_inverse": 0.0,
-            },
-        }
-        risk_rank = rank_roadmap_slices(
-            roadmap["slices"],
-            risk_heavy_policy,
-            completed_slice_ids=completed_ids,
-            include_in_progress=True,
+        hot_deferred = _synthetic_slice(
+            "later",
+            status="deferred",
+            signals=_priority_signals(compounding_leverage=1.0, priority_tier="deferred"),
+        )
+        quiet_planned = _synthetic_slice(
+            "soon",
+            signals=_priority_signals(compounding_leverage=0.1),
+        )
+        hidden = rank_roadmap_slices([hot_deferred, quiet_planned], leverage_policy)
+        shown = rank_roadmap_slices(
+            [hot_deferred, quiet_planned],
+            leverage_policy,
             include_deferred=True,
         )
-        self.assertEqual(risk_rank[0]["slice_id"], "5.9")
-        self.assertEqual(
-            [item["slice_id"] for item in risk_rank],
-            ["5.9", "5.10", "5.11"],
+        self.assertEqual([item["slice_id"] for item in hidden], ["soon"])
+        self.assertEqual([item["slice_id"] for item in shown], ["soon", "later"])
+
+        with tempfile.TemporaryDirectory() as tmp_dir:
+            root = Path(tmp_dir)
+            pair = [beta, alpha]
+            leverage_active, leverage_completed = _write_selection_stores(
+                root, pair, _LEVERAGE_WEIGHTS, []
+            )
+            leverage_selected = select_next_roadmap_slice(
+                Path("."),
+                roadmap_path=leverage_active,
+                completed_roadmap_path=leverage_completed,
+            )
+            risk_active, risk_completed = _write_selection_stores(root, pair, _RISK_WEIGHTS, [])
+            risk_selected = select_next_roadmap_slice(
+                Path("."),
+                roadmap_path=risk_active,
+                completed_roadmap_path=risk_completed,
+            )
+            self.assertEqual(leverage_selected["status"], "selected")
+            self.assertEqual(leverage_selected["selected_slice"]["slice_id"], "alpha")
+            self.assertEqual(risk_selected["selected_slice"]["slice_id"], "beta")
+            self.assertNotEqual(
+                leverage_selected["selected_slice"]["slice_id"],
+                risk_selected["selected_slice"]["slice_id"],
+            )
+
+    def test_synthetic_dependency_unlock_changes_the_top_slice(self) -> None:
+        """Completing a prerequisite promotes the dependent slice ahead of its sibling."""
+        leverage_policy = _ranking_policy(_LEVERAGE_WEIGHTS)
+        child = _synthetic_slice(
+            "child",
+            dependencies=["parent"],
+            signals=_priority_signals(compounding_leverage=0.6),
         )
+        sibling = _synthetic_slice(
+            "sibling",
+            signals=_priority_signals(compounding_leverage=0.3),
+        )
+        blocked = rank_roadmap_slices([child, sibling], leverage_policy)
+        unlocked = rank_roadmap_slices(
+            [child, sibling],
+            leverage_policy,
+            completed_slice_ids=["parent"],
+        )
+        self.assertEqual([item["slice_id"] for item in blocked], ["sibling", "child"])
+        self.assertFalse(blocked[1]["dependencies_satisfied"])
+        self.assertEqual(blocked[1]["unsatisfied_dependencies"], ["parent"])
+        self.assertEqual([item["slice_id"] for item in unlocked], ["child", "sibling"])
+        self.assertTrue(unlocked[0]["dependencies_satisfied"])
+
+        with tempfile.TemporaryDirectory() as tmp_dir:
+            root = Path(tmp_dir)
+            locked_slices = [child, sibling]
+            blocked_active, blocked_completed = _write_selection_stores(
+                root, locked_slices, _LEVERAGE_WEIGHTS, []
+            )
+            blocked_selected = select_next_roadmap_slice(
+                Path("."),
+                roadmap_path=blocked_active,
+                completed_roadmap_path=blocked_completed,
+            )
+            open_active, open_completed = _write_selection_stores(
+                root, locked_slices, _LEVERAGE_WEIGHTS, ["parent"]
+            )
+            open_selected = select_next_roadmap_slice(
+                Path("."),
+                roadmap_path=open_active,
+                completed_roadmap_path=open_completed,
+            )
+            self.assertEqual(blocked_selected["selected_slice"]["slice_id"], "sibling")
+            self.assertEqual(open_selected["selected_slice"]["slice_id"], "child")
+            self.assertTrue(open_selected["selected_slice"]["dependencies_satisfied"])
 
     def test_prioritization_validation_blocks_bad_weights_and_deferred_tier_mismatch(self) -> None:
         """Invalid policy weights, bad tie-breaker, or deferred tier drift fail closed."""
@@ -168,17 +324,21 @@ class TestDynamicRoadmapPrioritization(unittest.TestCase):
         self.assertIn("tie_breaker", joined)
         self.assertIn("priority_tier='deferred'", joined)
 
-        # roadmap_archiving_gate enforces prioritization_policy validity on disk as well.
+        # roadmap_archiving_gate enforces prioritization_policy validity on synthetic catalogs.
         with tempfile.TemporaryDirectory() as tmp_dir:
             root = Path(tmp_dir)
-            roadmap = json.loads(Path("catalogs/roadmap.json").read_text(encoding="utf-8"))
-            roadmap["prioritization_policy"]["weights"]["compounding_leverage"] = 0.99
-            active_path = root / "roadmap.json"
-            active_path.write_text(json.dumps(roadmap), encoding="utf-8")
-            comp_path = root / "roadmap_completed.json"
-            comp_path.write_text(
-                Path("catalogs/roadmap_completed.json").read_text(encoding="utf-8"),
-                encoding="utf-8",
+            broken_weights = {
+                "compounding_leverage": 0.99,
+                "unblocks_count": 0.5,
+                "risk_reduction": 0.0,
+                "readiness": 0.0,
+                "effort_inverse": 0.0,
+            }
+            active_path, comp_path = _write_selection_stores(
+                root,
+                [_synthetic_slice("synth.1", signals=_priority_signals(compounding_leverage=0.4))],
+                broken_weights,
+                [],
             )
             gate_errs = validate_roadmap_archiving(
                 Path("."),

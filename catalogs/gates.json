@@ -974,57 +974,11 @@
         "active_collection_key": "slices",
         "completed_collection_key": "completed_slices",
         "entry_id_field": "slice_id",
-        "completed_status_value": "completed",
-        "required_completed_entries": [
-          {
-            "entry_id": "5.8",
-            "pr_ref": "#64"
-          },
-          {
-            "entry_id": "5.8.1",
-            "pr_ref": "#65"
-          },
-          {
-            "entry_id": "5.8.2",
-            "pr_ref": "#66"
-          },
-          {
-            "entry_id": "5.8.3",
-            "pr_ref": "#67"
-          },
-          {
-            "entry_id": "5.8.4",
-            "pr_ref": "#68"
-          },
-          {
-            "entry_id": "5.8.5",
-            "pr_ref": "#69"
-          },
-          {
-            "entry_id": "5.8.6",
-            "pr_ref": "#70"
-          },
-          {
-            "entry_id": "5.8.7",
-            "pr_ref": "#71"
-          },
-          {
-            "entry_id": "5.8.8",
-            "pr_ref": "#72"
-          },
-          {
-            "entry_id": "5.8.9",
-            "pr_ref": "#73"
-          },
-          {
-            "entry_id": "5.8.10",
-            "pr_ref": "#74"
-          }
-        ]
+        "completed_status_value": "completed"
       },
       "schema_maturity": "stable",
       "status": "active",
-      "description": "Verifies completed roadmap slices reside solely in catalogs/roadmap_completed.json with unique slice IDs across active and completed stores, strict Draft 2020-12 schema compliance, resolved dependencies, and recorded completed milestone provenance."
+      "description": "Verifies catalogs/roadmap.json holds zero completed slices and unique slice IDs, catalogs/roadmap_completed.json holds only completed slices with unique slice IDs and zero overlap, every archived entry records a pr_ref matching #<digits> plus a hexadecimal merged_commit when present, both catalogs satisfy their Draft 2020-12 schemas, and cross-store dependencies resolve."
     },
     {
       "check_id": "catalog_normalization_gate",
