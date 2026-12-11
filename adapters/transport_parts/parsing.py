@@ -1,0 +1,122 @@
+"""Response-body parsing, token accounting, and redacted excerpts."""
+
+from __future__ import annotations
+
+import json
+from collections.abc import Mapping
+from typing import Any
+
+from adapters.contracts import REDACTED_SECRET_PLACEHOLDER, ModelInvocationRequest
+
+from .constants import _CODE_FENCE_RE, _SECRET_LIKE_RE, MAX_RAW_TEXT_CHARS, TOKENS_PER_MILLION
+
+
+def _redact_raw_excerpt(text: str) -> str:
+    """Redact secret-like tokens and bound length for safe diagnostic storage."""
+    redacted = _SECRET_LIKE_RE.sub(REDACTED_SECRET_PLACEHOLDER, text)
+    if len(redacted) <= MAX_RAW_TEXT_CHARS:
+        return redacted
+    return f"{redacted[:MAX_RAW_TEXT_CHARS]}..."
+
+
+def _strip_json_fence(content: str) -> str:
+    """Remove optional surrounding markdown JSON code fences from model text."""
+    stripped = content.strip()
+    match = _CODE_FENCE_RE.match(stripped)
+    return match.group(1).strip() if match is not None else stripped
+
+
+def _non_negative_int(value: Any) -> int:
+    """Return a non-negative integer excluding booleans, defaulting to zero."""
+    if isinstance(value, int) and not isinstance(value, bool) and value >= 0:
+        return value
+    return 0
+
+
+def _extract_content_and_usage(envelope: Mapping[str, Any]) -> tuple[Any, int, int]:
+    """Extract completion content and token counts from OpenAI-compatible or native JSON."""
+    usage = envelope.get("usage")
+    in_tokens = 0
+    out_tokens = 0
+    if isinstance(usage, Mapping):
+        in_tokens = _non_negative_int(usage.get("prompt_tokens"))
+        out_tokens = _non_negative_int(usage.get("completion_tokens"))
+    else:
+        in_tokens = _non_negative_int(envelope.get("prompt_eval_count"))
+        out_tokens = _non_negative_int(envelope.get("eval_count"))
+
+    choices = envelope.get("choices")
+    if isinstance(choices, list) and choices and isinstance(choices[0], Mapping):
+        message = choices[0].get("message")
+        if isinstance(message, Mapping) and "content" in message:
+            return message["content"], in_tokens, out_tokens
+        if "text" in choices[0]:
+            return choices[0]["text"], in_tokens, out_tokens
+
+    message = envelope.get("message")
+    if isinstance(message, Mapping) and "content" in message:
+        return message["content"], in_tokens, out_tokens
+
+    return envelope, in_tokens, out_tokens
+
+
+def _parse_delta_payload(content: Any) -> dict[str, Any]:
+    """Parse completion content (mapping or JSON string) into a step-decision dict."""
+    if isinstance(content, Mapping):
+        return dict(content)
+    if not isinstance(content, str) or not content.strip():
+        raise ValueError("model response content is empty or unsupported")
+    cleaned = _strip_json_fence(content)
+    try:
+        parsed = json.loads(cleaned)
+    except json.JSONDecodeError as exc:
+        raise ValueError(f"model response content is invalid JSON: {exc}") from exc
+    if not isinstance(parsed, dict):
+        raise ValueError("model response JSON must decode to an object")
+    return parsed
+
+
+def _estimate_response_cost(
+    request: ModelInvocationRequest,
+    input_tokens: int,
+    output_tokens: int,
+) -> float:
+    """Compute estimated USD cost from catalog pricing rates on ``request``."""
+    cost = (
+        input_tokens * max(0.0, request.cost_per_1m_input)
+        + output_tokens * max(0.0, request.cost_per_1m_output)
+    ) / TOKENS_PER_MILLION
+    return round(cost, 8)
+
+
+def _parse_retry_after_seconds(headers: Mapping[str, str] | None) -> int | None:
+    """Extract an optional non-negative integer ``Retry-After`` header duration in seconds."""
+    if not isinstance(headers, Mapping):
+        return None
+    for key, value in headers.items():
+        if str(key).strip().lower() == "retry-after":
+            cleaned = str(value).strip()
+            if cleaned.isdigit():
+                return int(cleaned)
+    return None
+
+
+def _extract_discovered_model_ids(raw_body: str) -> list[str]:
+    """Extract discovered model IDs from OpenAI ``/models`` or Ollama ``/tags`` responses."""
+    try:
+        parsed = json.loads(raw_body)
+    except json.JSONDecodeError:
+        return []
+    if not isinstance(parsed, Mapping):
+        return []
+    items = parsed.get("data") if isinstance(parsed.get("data"), list) else parsed.get("models")
+    if not isinstance(items, list):
+        return []
+    discovered: list[str] = []
+    for entry in items:
+        if not isinstance(entry, Mapping):
+            continue
+        ident = entry.get("id") or entry.get("name") or entry.get("model")
+        if isinstance(ident, str) and ident.strip():
+            discovered.append(ident.strip())
+    return discovered

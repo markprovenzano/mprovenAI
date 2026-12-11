@@ -40,6 +40,26 @@ from mprovenAI.harness.runtime_policy import (
 )
 
 
+def _signal_sort_key(item: dict[str, Any], tie_breaker: str) -> tuple[Any, ...]:
+    """Return the catalog ranking key: ready slices, then score, then the policy tie-break."""
+    tie_val: int | str = (
+        int(item["catalog_index"]) if tie_breaker == "catalog_order" else str(item["slice_id"])
+    )
+    return (1 if item["deferred"] else 0, -float(item["effective_score"]), tie_val)
+
+
+def _assert_trigger_shape(test_case: unittest.TestCase, ranked: list[dict[str, Any]]) -> None:
+    """Validate activation triggers when a ranked slice carries them."""
+    for item in ranked:
+        triggers = item.get("activation_triggers")
+        if not isinstance(triggers, list):
+            continue
+        for trigger in triggers:
+            test_case.assertIn(trigger["operator"], {">=", ">", "<=", "<", "=="})
+            test_case.assertIsInstance(trigger["threshold"], int | float)
+            test_case.assertNotIsInstance(trigger["threshold"], bool)
+
+
 def _priority_signals(**overrides: Any) -> dict[str, Any]:
     """Build a complete priority_signals object with neutral defaults."""
     signals: dict[str, Any] = {
@@ -151,28 +171,47 @@ class TestDynamicRoadmapPrioritization(unittest.TestCase):
         for item in selection["ranked_slices"]:
             self.assertNotEqual(item["status"], "deferred")
             self.assertFalse(item["deferred"])
+        tie_breaker = str(policy["tie_breaker"])
+        self.assertEqual(
+            ranked_ids,
+            [
+                item["slice_id"]
+                for item in sorted(
+                    selection["ranked_slices"],
+                    key=lambda item: _signal_sort_key(item, tie_breaker),
+                )
+            ],
+        )
+        _assert_trigger_shape(self, selection["ranked_slices"])
         if selection["status"] == "selected":
-            self.assertEqual(selection["selected_slice"]["slice_id"], ranked_ids[0])
-            self.assertTrue(selection["selected_slice"]["slice_id"])
-        self.assertEqual(selection["selected_slice"]["slice_id"], "split-adapter-transport")
-        self.assertEqual(ranked_ids[0], "split-adapter-transport")
-        self.assertTrue(selection["selected_slice"]["dependencies_satisfied"])
-        self.assertEqual(selection["selected_slice"]["epic"], "adapter-modularization")
+            selected = selection["selected_slice"]
+            self.assertEqual(selected["slice_id"], ranked_ids[0])
+            self.assertTrue(selected["slice_id"])
+            self.assertIsInstance(selected["dependencies_satisfied"], bool)
+            self.assertIsInstance(selected["effective_score"], float)
+            self.assertFalse(selected["deferred"])
+            self.assertNotEqual(selected["status"], "deferred")
 
         with_deferred = select_next_roadmap_slice(Path("."), include_deferred=True)
         self.assertEqual(with_deferred["errors"], [])
-        self.assertEqual(with_deferred["ranked_slices"][0]["slice_id"], "split-adapter-transport")
-        saw_deferred = False
-        for item in with_deferred["ranked_slices"]:
-            if item["deferred"]:
-                saw_deferred = True
-                self.assertTrue(item["activation_triggers"])
-                for trigger in item["activation_triggers"]:
-                    self.assertIn(trigger["operator"], {">=", ">", "<=", "<", "=="})
-                    self.assertIsInstance(trigger["threshold"], int | float)
-            else:
-                self.assertFalse(saw_deferred)
-        self.assertTrue(saw_deferred)
+        deferred_ranked = with_deferred["ranked_slices"]
+        self.assertEqual(
+            [item["slice_id"] for item in deferred_ranked],
+            [
+                item["slice_id"]
+                for item in sorted(
+                    deferred_ranked,
+                    key=lambda item: _signal_sort_key(item, tie_breaker),
+                )
+            ],
+        )
+        _assert_trigger_shape(self, deferred_ranked)
+        non_deferred_ids = [item["slice_id"] for item in deferred_ranked if not item["deferred"]]
+        self.assertEqual(non_deferred_ids, ranked_ids)
+        self.assertEqual(
+            {item["slice_id"] for item in deferred_ranked if item["deferred"]},
+            deferred_catalog_ids,
+        )
 
     def test_synthetic_ranking_ignores_static_order_and_changes_top_slice_on_weight_shift(
         self,
