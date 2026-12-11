@@ -18,12 +18,12 @@ Full step-by-step instructions live in `docs/architecture.md` ("End-User Setup W
 2. Explicitly check Ollama readiness via `adapters.assess_ollama_readiness(models_catalog, secrets_catalog=secrets_catalog)` (or `ollama list`) rather than assuming Ollama is running:
    - Local Ollama running: use `local_cpu_fast`, `local_gpu_default`, or `local_gpu_reasoning` with zero API keys (both `http://localhost:11434` and `http://localhost:11434/v1` probe cleanly across `/v1/models`, `/api/tags`, `/models`, and `/`).
    - Alternate local server running (LM Studio, vLLM, llama.cpp): use `local_openai_compatible_workstation` or `local_vllm_high_throughput`.
-   - Cloud or fallback path: pick a cataloged cloud slot (`cloud_openai_compatible_direct`, `cloud_fast_routine_routed`, `cloud_reasoning_high_stakes`, `coordination_routed_default`) with `endpoint_url_overrides`, `upstream_model_overrides`, and `secret_ref_overrides` backed by `catalogs/secrets.json`.
+   - Cloud or fallback path: pick a provider-ready catalog slot (`cloud_nvidia_nim_default` defaulting to `nvidia/nemotron-3.5-super-vl-120b-a12b`, `cloud_groq_fast`, `cloud_openai_compatible_direct`, `cloud_fast_routine_routed`, `cloud_reasoning_high_stakes`, or `coordination_routed_default`) with minimal overrides backed by `catalogs/secrets.json` and centralized setup instructions in `catalogs/onboarding_profiles.json`.
 3. Choose an external secret store outside Git, catalogs, logs, and telemetry (all raw credentials stay behind `SecretValue` and `secret://`):
    - Bitwarden (preferred, `secret://bitwarden/<scope>/<key_name>`): `bw login`, `bw unlock` (export `BW_SESSION`), store item `mprovenAI/<scope>/<key_name>`.
    - OS Keyring (desktop fast path, `secret://os_keyring/<scope>/<key_name>`): `pip install keyring`, `python -m keyring set mprovenAI:<scope> <key_name>`.
    - Ephemeral shell environment (`local_env`, zero-install fast path, `secret://local_env/<scope>/<key_name>`): export `MPROVENAI_SECRET_<SCOPE>_<KEY_NAME>` strictly in your current shell session.
-4. Run redacted checks (`verify_guided_secret_onboarding`, `verify_guided_model_onboarding`) and execute a first microstep via `build_live_execution_handler`.
+4. Run redacted checks (`verify_guided_secret_onboarding`, `verify_guided_model_onboarding`), inspect drafter vs. mismatch-checker runs read-only via `python -m adapters.model_check --list-slots` / `--slot <slot_id> --checker-slot <slot_id>`, and execute microsteps via `build_live_execution_handler`.
 
 ## Key design decisions for fresh sessions
 - Normalized core vs. companion catalogs: `catalogs/models.json` stays lean and ML-prepared for core slot identity, routing, and transport attributes, while declarative **Capability labels** live in `catalogs/model_capabilities.json` and per-entity onboarding profiles for both `models.json` and `secrets.json` live centrally in `catalogs/onboarding_profiles.json`.
@@ -34,7 +34,7 @@ Full step-by-step instructions live in `docs/architecture.md` ("End-User Setup W
 
 ## Local virtual environment setup
 Create or refresh the project-local virtual environment ahead of running local checks:
-- Windows PowerShell: `python -m venv .venv`, `.venv\Scripts\python.exe -m pip install -e . --group dev`, then prepend `$env:PATH = "$PWD\.venv\Scripts;$env:PATH"` with `$env:PYTHONUTF8 = "1"` and `$env:PYTHONPATH = "src"`.
+- Windows PowerShell: `python -m venv .venv`, `.venv\Scripts\python.exe -m pip install -e . --group dev`, then set `$env:PYTHONUTF8 = "1"` and `$env:PYTHONPATH = "src"`.
 - POSIX shells: `python3 -m venv .venv && .venv/bin/pip install -e . --group dev`, then activate `.venv/bin/activate` with `PYTHONUTF8=1 PYTHONPATH=src`.
 
 ## Pre-commit symptom-response rule
