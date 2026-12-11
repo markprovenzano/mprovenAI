@@ -26,8 +26,14 @@ def _registry_entry(
     return {"catalog_file": catalog_file, "curation_policy": policy}
 
 
-def _workspace(entries: list[dict[str, Any]], files: dict[str, str]) -> Path:
-    root = Path(tempfile.mkdtemp())
+def _workspace(
+    test: unittest.TestCase,
+    entries: list[dict[str, Any]],
+    files: dict[str, str],
+) -> Path:
+    temporary = tempfile.TemporaryDirectory()
+    test.addCleanup(temporary.cleanup)
+    root = Path(temporary.name)
     catalogs = root / "catalogs"
     catalogs.mkdir()
     meta = {
@@ -46,6 +52,7 @@ class TestCatalogLineRatchet(unittest.TestCase):
     def test_catalog_within_recommended_lines_passes(self) -> None:
         """A catalog at or under max_recommended_lines passes with an empty cap map."""
         root = _workspace(
+            self,
             [_registry_entry("demo.json", 4)],
             {"demo.json": "one\ntwo\n"},
         )
@@ -54,6 +61,7 @@ class TestCatalogLineRatchet(unittest.TestCase):
     def test_ungrandfathered_oversized_catalog_fails_with_split_note(self) -> None:
         """A catalog above its recommended line count fails even when a split note is present."""
         root = _workspace(
+            self,
             [_registry_entry("wide.json", 2, note="Split this catalog by domain when it grows.")],
             {"wide.json": "one\ntwo\nthree\nfour\n"},
         )
@@ -64,7 +72,7 @@ class TestCatalogLineRatchet(unittest.TestCase):
     def test_grandfathered_catalog_that_grows_fails(self) -> None:
         """A recorded catalog fails when its line count grows by one past the cap."""
         entry = _registry_entry("wide.json", 2)
-        root = _workspace([entry], {"wide.json": "one\ntwo\nthree\nfour\n"})
+        root = _workspace(self, [entry], {"wide.json": "one\ntwo\nthree\nfour\n"})
         caps = {"wide.json": 4}
         self.assertEqual(catalog_line_cap_check(root, caps), [])
         (root / "catalogs" / "wide.json").write_text(
@@ -77,13 +85,14 @@ class TestCatalogLineRatchet(unittest.TestCase):
 
     def test_stale_grandfathered_catalog_fails(self) -> None:
         """An absent recorded catalog, or one now within its recommended size, asks for removal."""
-        missing = _workspace([], {})
+        missing = _workspace(self, [], {})
         absent = catalog_line_cap_check(missing, {"gone.json": 20})
         self.assertEqual(len(absent), 1)
         self.assertIn("grandfathered catalog is absent", absent[0])
         self.assertIn("grandfathered_catalog_line_caps", absent[0])
 
         shrunk = _workspace(
+            self,
             [_registry_entry("demo.json", 10)],
             {"demo.json": "one\ntwo\n"},
         )
