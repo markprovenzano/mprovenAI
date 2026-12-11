@@ -22,7 +22,6 @@ from mprovenAI.harness.catalog_hygiene import (
 )
 from mprovenAI.harness.code_checks import (
     complexity_cap_check,
-    evaluate_adr_revisit_triggers,
     module_boundary_check,
     static_security_scan,
 )
@@ -57,7 +56,6 @@ def _sample_slice(
         "exit_criteria": ["All deterministic gates pass."],
         "catalog_impacts": ["catalogs/roadmap.json"],
         "adaptation_hooks": ["Refine catalog parameters from telemetry."],
-        "adr_required": False,
         "live_models_active": False,
     }
     if merged_commit is not _OMIT_MERGED_COMMIT:
@@ -208,8 +206,8 @@ class TestRoadmapArchivingGate(unittest.TestCase):
             self.assertEqual(len(missing_errs), 2)
 
 
-class TestRoadmapOnboardingRetentionAndAdrSync(unittest.TestCase):
-    """Verify catalog registry, onboarding guards, retention protection, and ADR triggers."""
+class TestRoadmapOnboardingAndRetention(unittest.TestCase):
+    """Verify catalog registry, onboarding guards, and retention protection."""
 
     def test_meta_registry_hygiene_and_retention_protection_cover_roadmap_archive(self) -> None:
         """roadmap_completed.json is registered and retention-protected; roadmap.json is slim."""
@@ -334,61 +332,6 @@ class TestRoadmapOnboardingRetentionAndAdrSync(unittest.TestCase):
         joined = " | ".join(planned_into_archive["errors"])
         self.assertIn("status='completed'", joined)
         self.assertIn("duplicate slice_id", joined)
-
-    def test_adr_revisit_triggers_read_completed_roadmap_archive(self) -> None:
-        """evaluate_adr_revisit_triggers resolves Slice 5.8 status from roadmap_completed.json."""
-        due_live = evaluate_adr_revisit_triggers(Path("."))
-        self.assertEqual([item["adr_id"] for item in due_live], ["0001", "0002", "0003"])
-        for item in due_live:
-            self.assertTrue(
-                any("slice_5_8_completed" in trig for trig in item["matched_triggers"]),
-                item,
-            )
-
-        with tempfile.TemporaryDirectory() as tmp_dir:
-            root = Path(tmp_dir)
-            active_tmp = root / "roadmap.json"
-            completed_tmp = root / "roadmap_completed.json"
-            active_tmp.write_text(
-                json.dumps({"slices": [_sample_slice("5.8", status="in_progress")]}),
-                encoding="utf-8",
-            )
-            completed_tmp.write_text(
-                json.dumps(
-                    {"completed_slices": [_sample_slice("5.7", status="completed", pr_ref="#63")]}
-                ),
-                encoding="utf-8",
-            )
-            self.assertEqual(
-                evaluate_adr_revisit_triggers(
-                    Path("."),
-                    roadmap_catalog_path=active_tmp,
-                    completed_roadmap_path=completed_tmp,
-                ),
-                [],
-            )
-
-            # Moving Slice 5.8 into completed archive activates all three ADR revisit triggers.
-            active_tmp.write_text(
-                json.dumps({"slices": [_sample_slice("5.9", status="planned")]}),
-                encoding="utf-8",
-            )
-            completed_tmp.write_text(
-                json.dumps(
-                    {
-                        "completed_slices": [
-                            _sample_slice("5.8", status="completed", pr_ref="#64"),
-                        ]
-                    }
-                ),
-                encoding="utf-8",
-            )
-            due_archived = evaluate_adr_revisit_triggers(
-                Path("."),
-                roadmap_catalog_path=active_tmp,
-                completed_roadmap_path=completed_tmp,
-            )
-            self.assertEqual([item["adr_id"] for item in due_archived], ["0001", "0002", "0003"])
 
     def test_boundaries_complexity_and_all_active_gates_pass(self) -> None:
         """Projection purity, adapter isolation, complexity cap, security scan, and gates pass."""

@@ -23,7 +23,6 @@
         "trigger_conditions": [
           "schema_change",
           "catalog_mutation",
-          "adr_acceptance",
           "high_stakes"
         ],
         "approver_role": "developer"

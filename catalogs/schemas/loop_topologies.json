@@ -15,7 +15,6 @@
         "required": [
           "topology_id",
           "label",
-          "adr_ref",
           "execution_stages",
           "control_plane_mode",
           "commits_state",
@@ -36,11 +35,6 @@
             "type": "string",
             "minLength": 1,
             "description": "Human-readable name for the loop topology."
-          },
-          "adr_ref": {
-            "type": "string",
-            "minLength": 4,
-            "description": "Linked ADR identifier in catalogs/adrs.json documenting this loop option."
           },
           "execution_stages": {
             "type": "array",

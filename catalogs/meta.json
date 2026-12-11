@@ -28,31 +28,6 @@
   ],
   "catalog_registry": [
     {
-      "catalog_file": "adrs.json",
-      "schema_path": "catalogs/schemas/adrs.json",
-      "collection_key": "adrs",
-      "entry_id_field": "adr_id",
-      "retention_class": "protected_core",
-      "allow_retirement": false,
-      "onboarding_status": "active",
-      "curation_policy": {
-        "max_recommended_lines": 500,
-        "max_recommended_entries": 30,
-        "split_strategy": "keep_unified",
-        "overlap_watch_targets": ["roadmap.json", "roadmap_completed.json"],
-        "split_plan_note": null
-      },
-      "entry_onboarding_requirements": {
-        "require_schema_validation": true,
-        "require_unique_id": true,
-        "require_positive_framing": true,
-        "require_secret_scan": true,
-        "required_fields": ["adr_id", "title", "file_path", "document_status", "review_disposition"],
-        "cross_catalog_checks": ["adr_option_sync"]
-      },
-      "description": "Tracks Architecture Decision Records, dynamic catalog-backed option bindings, and machine-evaluable revisit triggers."
-    },
-    {
       "catalog_file": "failures.json",
       "schema_path": "catalogs/schemas/failures.json",
       "collection_key": "failures",
@@ -197,7 +172,7 @@
         "require_unique_id": true,
         "require_positive_framing": true,
         "require_secret_scan": true,
-        "required_fields": ["topology_id", "label", "adr_ref", "execution_stages", "commits_state"],
+        "required_fields": ["topology_id", "label", "execution_stages", "commits_state"],
         "cross_catalog_checks": ["harness_topology_parity"]
       },
       "description": "Authoritative single source of truth for selectable microstep loop stage sequences, control-plane modes, and adaptive defaults."
@@ -439,7 +414,7 @@
         "max_recommended_lines": 350,
         "max_recommended_entries": 12,
         "split_strategy": "archive_completed_slices",
-        "overlap_watch_targets": ["roadmap_completed.json", "adrs.json"],
+        "overlap_watch_targets": ["roadmap_completed.json"],
         "split_plan_note": "Archive completed milestone slices into catalogs/roadmap_completed.json upon merge so catalogs/roadmap.json stays lean and forward-looking."
       },
       "entry_onboarding_requirements": {
@@ -464,7 +439,7 @@
         "max_recommended_lines": 1200,
         "max_recommended_entries": 30,
         "split_strategy": "archive_completed_slices",
-        "overlap_watch_targets": ["roadmap.json", "adrs.json"],
+        "overlap_watch_targets": ["roadmap.json"],
         "split_plan_note": "Partition archived milestone history into per-milestone archive catalogs when historical slice count exceeds curation bounds."
       },
       "entry_onboarding_requirements": {

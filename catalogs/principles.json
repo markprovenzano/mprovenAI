@@ -57,13 +57,6 @@
       "enforcement_gate": "catalog_integrity_check"
     },
     {
-      "principle_id": "adr_human_gate",
-      "statement": "Draft candidate ADRs whenever all three ADR trigger criteria hold and require explicit human approval ahead of acceptance.",
-      "context_tags": ["architecture", "adr", "governance"],
-      "status": "active",
-      "enforcement_gate": "adr_presence_check"
-    },
-    {
       "principle_id": "catalogs_as_data",
       "statement": "Store selectable options, tools, gates, harnesses, models, routers, and file relationships as strict schema-validated JSON catalogs.",
       "context_tags": ["catalogs", "schemas", "architecture"],

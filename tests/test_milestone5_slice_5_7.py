@@ -1,4 +1,4 @@
-"""Unit tests for Milestone 5 Slice 5.7: catalog-backed ADR options and selectable loops."""
+"""Unit tests for Milestone 5 Slice 5.7: selectable loop topologies and crash-safe replay."""
 
 from __future__ import annotations
 
@@ -10,15 +10,9 @@ from pathlib import Path
 from typing import Any
 
 from mprovenAI.harness.code_checks import (
-    ADRS_CATALOG_PATH,
     complexity_cap_check,
-    evaluate_adr_revisit_triggers,
-    load_adrs_catalog,
     module_boundary_check,
-    resolve_adr_option,
     static_security_scan,
-    validate_adr_file,
-    validate_adrs_catalog_sync,
 )
 from mprovenAI.harness.gates import negative_framing_detector, stateful_drift_detector
 from mprovenAI.harness.harness import (
@@ -234,143 +228,8 @@ class TestLoopTopologiesCatalogAndDynamicSelection(unittest.TestCase):
         self.assertIsNotNone(res_err)
 
 
-class TestCatalogBackedAdrOptionsAndGates(unittest.TestCase):
-    """Verify catalog-backed ADR options mechanism, dynamic resolution, and gate sync."""
-
-    def test_adrs_0001_to_0003_are_catalog_backed_and_resolve_options_dynamically(self) -> None:
-        """ADRs 0001-0003 map to strict schemas and resolve selectable options dynamically."""
-        schema_path = Path("catalogs/schemas/adrs.json")
-        adrs_data = json.loads(ADRS_CATALOG_PATH.read_text(encoding="utf-8"))
-        self.assertEqual(validate_payload(adrs_data, load_schema(schema_path)), [])
-        self.assertEqual(validate_adrs_catalog_sync(Path(".")), [])
-
-        entries, load_errs = load_adrs_catalog()
-        self.assertEqual(load_errs, [])
-        self.assertEqual([item["adr_id"] for item in entries], ["0001", "0002", "0003"])
-        for entry in entries:
-            self.assertEqual(entry["review_disposition"], "catalog_backed")
-            self.assertTrue(entry["option_catalogs"])
-            self.assertEqual(validate_adr_file(Path(entry["file_path"])), [])
-            text = Path(entry["file_path"]).read_text(encoding="utf-8")
-            self.assertEqual(negative_framing_detector(text), [])
-            self.assertEqual(stateful_drift_detector(text), [])
-
-        # Dynamic option resolution across ADR 0001 (loop, memory, projection), 0002, and 0003.
-        default_loop, err = resolve_adr_option("0001", "loop_topology")
-        self.assertIsNone(err)
-        assert default_loop is not None
-        self.assertEqual(default_loop["topology_id"], "deterministic_six_step")
-
-        alt_loop, err = resolve_adr_option(
-            "0001",
-            "loop_topology",
-            requested_option_id="adversarial_eight_step",
-        )
-        self.assertIsNone(err)
-        assert alt_loop is not None
-        self.assertEqual(alt_loop["topology_id"], "adversarial_eight_step")
-
-        secret_opt, err = resolve_adr_option(
-            "0003",
-            "secret_resolution_backend",
-            requested_option_id="openbao",
-        )
-        self.assertIsNone(err)
-        assert secret_opt is not None
-        self.assertEqual(secret_opt["id"], "openbao")
-
-        # Unknown option, topic, or ADR fails closed cleanly.
-        missing_opt, err_opt = resolve_adr_option(
-            "0001", "loop_topology", requested_option_id="unknown_loop"
-        )
-        self.assertIsNone(missing_opt)
-        self.assertIsNotNone(err_opt)
-        missing_topic, err_topic = resolve_adr_option("0001", "nonexistent_topic")
-        self.assertIsNone(missing_topic)
-        self.assertIsNotNone(err_topic)
-
-        # Revisit triggers remain live and evaluable for catalog-backed ADRs.
-        due = evaluate_adr_revisit_triggers(Path("."), metrics={"live_microstep_runs": 25})
-        due_by_id = {item["adr_id"]: item["matched_triggers"] for item in due}
-        self.assertIn("0001", due_by_id)
-        self.assertIn("adr0001_live_microstep_volume", due_by_id["0001"])
-
-    def test_validate_adrs_catalog_sync_flags_broken_option_catalog_bindings(self) -> None:
-        """Missing catalogs, invalid schemas, unknown option IDs, and missing doc refs fail."""
-        with tempfile.TemporaryDirectory() as tmp_dir:
-            root = Path(tmp_dir)
-            adr_dir = root / "docs" / "adr"
-            adr_dir.mkdir(parents=True)
-            (root / "catalogs" / "schemas").mkdir(parents=True)
-            (adr_dir / "0001-demo.md").write_text(
-                "# ADR 0001\n\n- Status: Proposed\n\n## Context\nC\n\n"
-                "## Alternatives Considered\nA\n\n## Consequences\nQ\n",
-                encoding="utf-8",
-            )
-            (root / "catalogs" / "demo.json").write_text(
-                json.dumps({"items": [{"id": "opt_a"}]}),
-                encoding="utf-8",
-            )
-            (root / "catalogs" / "schemas" / "demo.json").write_text(
-                json.dumps(
-                    {
-                        "$schema": "https://json-schema.org/draft/2020-12/schema",
-                        "type": "object",
-                        "additionalProperties": False,
-                        "required": ["items"],
-                        "properties": {
-                            "items": {
-                                "type": "array",
-                                "items": {
-                                    "type": "object",
-                                    "additionalProperties": False,
-                                    "required": ["id"],
-                                    "properties": {"id": {"type": "string", "minLength": 1}},
-                                },
-                            }
-                        },
-                    }
-                ),
-                encoding="utf-8",
-            )
-            bad_adrs = root / "catalogs" / "adrs.json"
-            bad_adrs.write_text(
-                json.dumps(
-                    {
-                        "adrs": [
-                            {
-                                "adr_id": "0001",
-                                "title": "Demo",
-                                "file_path": "docs/adr/0001-demo.md",
-                                "document_status": "proposed",
-                                "review_disposition": "catalog_backed",
-                                "revisit_triggers": [],
-                                "revisit_owner_role": "developer",
-                                "schema_maturity": "provisional",
-                                "option_catalogs": [
-                                    {
-                                        "topic_id": "demo_topic",
-                                        "catalog_path": "catalogs/demo.json",
-                                        "schema_path": "catalogs/schemas/demo.json",
-                                        "collection_key": "items",
-                                        "option_id_field": "id",
-                                        "default_option_id": "missing_default",
-                                        "selectable_option_ids": ["opt_a", "ghost_opt"],
-                                        "selection_mode": "catalog_default",
-                                        "description": "Demo binding.",
-                                    }
-                                ],
-                            }
-                        ]
-                    }
-                ),
-                encoding="utf-8",
-            )
-            sync_errors = validate_adrs_catalog_sync(root, adrs_catalog_path=bad_adrs)
-            joined = " | ".join(sync_errors)
-            self.assertIn("ghost_opt", joined)
-            self.assertIn("missing_default", joined)
-            self.assertIn("omits reference to catalogs/demo.json", joined)
+class TestTopologyBoundaryAndActiveGates(unittest.TestCase):
+    """Verify projection purity, adapter isolation, and active gate execution."""
 
     def test_purity_boundaries_complexity_and_full_gates_remain_clean(self) -> None:
         """Projection purity, adapter isolation, complexity cap, and active gates stay green."""

@@ -58,7 +58,7 @@
         "source_ref": {
           "type": ["string", "null"],
           "minLength": 1,
-          "description": "Optional issue, ADR, or benchmark reference supporting this entry."
+          "description": "Optional issue or benchmark reference supporting this entry."
         }
       }
     },

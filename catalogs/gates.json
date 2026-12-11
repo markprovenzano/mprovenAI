@@ -11,7 +11,6 @@
         "HANDOFF.md",
         "README.md",
         "docs/architecture.md",
-        "docs/adr/*.md",
         "projected_context",
         "step_decision"
       ],
@@ -67,7 +66,6 @@
         "HANDOFF.md",
         "README.md",
         "docs/architecture.md",
-        "docs/adr/*.md",
         "projected_context",
         "step_decision"
       ],
@@ -136,8 +134,7 @@
         "PLAN.md",
         "GLOSSARY.md",
         "HANDOFF.md",
-        "docs/architecture.md",
-        "docs/adr/*.md"
+        "docs/architecture.md"
       ],
       "command_template": "python -m mprovenAI.harness.run_gates",
       "on_fail_action": "block_commit",
@@ -285,7 +282,6 @@
       "rl_penalty_weight": -1.0,
       "status": "active",
       "schema_map": {
-        "adrs.json": "catalogs/schemas/adrs.json",
         "failures.json": "catalogs/schemas/failures.json",
         "file_relationships.json": "catalogs/schemas/file_relationships.json",
         "gates.json": "catalogs/schemas/gates.json",
@@ -578,25 +574,6 @@
       "rl_penalty_weight": -1.0,
       "status": "active",
       "description": "Verifies all src/mprovenAI, adapters, and test Python modules compile cleanly with complete syntax."
-    },
-    {
-      "check_id": "adr_presence_check",
-      "gate_type": "python_check",
-      "execution_phase": "ci_merge",
-      "blocking": true,
-      "target_scope": [
-        "docs/adr/*.md",
-        "docs/architecture.md",
-        "catalogs/adrs.json"
-      ],
-      "command_template": "python -m mprovenAI.harness.run_gates",
-      "on_fail_action": "block_merge",
-      "max_gate_retries": 0,
-      "catalog_ref": "catalogs/adrs.json",
-      "failure_id": "adr_missing",
-      "rl_penalty_weight": -0.75,
-      "status": "active",
-      "description": "Validates ADR documents under docs/adr/, verifies synchronization and deferred revisit triggers in catalogs/adrs.json, and confirms ADR-triggering changes carry an adr_ref."
     },
     {
       "check_id": "unit_and_integration_test_suite",

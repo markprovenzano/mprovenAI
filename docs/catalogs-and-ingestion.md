@@ -6,7 +6,7 @@ This guide documents the **Catalog registry** layout in `catalogs/` and the repe
 
 ## Grouped Catalog Map
 
-`mprovenAI` organizes all 25 strict Draft 2020-12 JSON catalogs under `catalogs/` into six functional groups, governed by `catalogs/meta.json` and protected by **Catalog retention class** tiers (`protected_core`, `long_term_foundation`, `curated_operational`, `ephemeral_staging`):
+`mprovenAI` organizes all 24 strict Draft 2020-12 JSON catalogs under `catalogs/` into six functional groups, governed by `catalogs/meta.json` and protected by **Catalog retention class** tiers (`protected_core`, `long_term_foundation`, `curated_operational`, `ephemeral_staging`):
 
 | Group | Catalogs | Primary Role |
 | :--- | :--- | :--- |
@@ -15,7 +15,7 @@ This guide documents the **Catalog registry** layout in `catalogs/` and the repe
 | **Onboarding, Secrets & Profiles** | `onboarding_presets.json`, `onboarding_profiles.json`, `secrets.json` | Provides plain-English onboarding presets, centralized per-entity onboarding profiles keyed by `(entity_catalog, entity_id)`, and external credential-store adapters (`secret://` URIs with zero raw secrets in Git). |
 | **Skills, Tools, Roles & Formats** | `skills.json`, `tools.json`, `roles.json`, `principles.json`, `input_formats.json`, `output_formats.json` | Defines **Core skills** and scoped **Skills** (including **Check selection policy**), deterministic/security tools, agent roles, system principles, projection slice profiles, and structured output schemas. |
 | **Gates, Resilience & Failures** | `gates.json`, `resilience.json`, `failures.json` | Configures active and planned **Deterministic gates** (including `catalog_normalization_gate`, `catalog_onboarding_and_retention_gate`, `roadmap_archiving_gate`, `model_activation_gate`, and `runtime_secret_redaction_gate`), fallback/pacing rules, and failure safeguards. |
-| **State, Telemetry, Roadmap & Meta** | `memory.json`, `telemetry.json`, `roadmap.json`, `roadmap_completed.json`, `adrs.json`, `templates.json`, `file_relationships.json`, `meta.json` | Tracks external **Ledger** and roadblock queue backends, telemetry exporters, active/planned/deferred roadmap slices, archived completed slices, catalog-backed **ADR** entries, templates, file relationships, and catalog metadata. |
+| **State, Telemetry, Roadmap & Meta** | `memory.json`, `telemetry.json`, `roadmap.json`, `roadmap_completed.json`, `templates.json`, `file_relationships.json`, `meta.json` | Tracks external **Ledger** and roadblock queue backends, telemetry exporters, active/planned/deferred roadmap slices, archived completed slices, templates, file relationships, and catalog metadata. |
 
 ---
 

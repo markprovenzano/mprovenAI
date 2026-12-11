@@ -1,4 +1,4 @@
-"""Unit tests for Milestone 5 Slice 5.8: catalog hygiene, dynamic ADR options, and onboarding."""
+"""Unit tests for Milestone 5 Slice 5.8: catalog hygiene, topology parity, and onboarding."""
 
 from __future__ import annotations
 
@@ -20,14 +20,9 @@ from mprovenAI.harness.catalog_hygiene import (
     validate_harness_topology_parity,
 )
 from mprovenAI.harness.code_checks import (
-    ADRS_CATALOG_PATH,
     complexity_cap_check,
-    list_adr_selectable_options,
     module_boundary_check,
-    resolve_adr_option,
-    resolve_adr_selectable_options,
     static_security_scan,
-    validate_adrs_catalog_sync,
 )
 from mprovenAI.harness.gates import negative_framing_detector, stateful_drift_detector
 from mprovenAI.harness.harness import (
@@ -201,188 +196,6 @@ class TestHarnessTopologySingleSourceOfTruth(unittest.TestCase):
             self.assertIn("ghost_topology", joined)
 
 
-class TestDynamicAdrOptionCatalogResolution(unittest.TestCase):
-    """Verify dynamic catalog-derived ADR option resolution scales without manual list edits."""
-
-    def test_live_adrs_use_dynamic_catalog_resolution_without_hardcoded_lists(self) -> None:
-        """ADRs 0001-0003 omit hardcoded selectable_option_ids and resolve all options live."""
-        adrs_data = json.loads(ADRS_CATALOG_PATH.read_text(encoding="utf-8"))
-        adrs_schema = load_schema(Path("catalogs/schemas/adrs.json"))
-        self.assertEqual(validate_payload(adrs_data, adrs_schema), [])
-        self.assertEqual(validate_adrs_catalog_sync(Path(".")), [])
-
-        for adr in adrs_data["adrs"]:
-            for binding in adr["option_catalogs"]:
-                self.assertEqual(binding["option_resolution_mode"], "catalog_eligible")
-                self.assertNotIn("selectable_option_ids", binding)
-                options, err = list_adr_selectable_options(adr["adr_id"], binding["topic_id"])
-                self.assertIsNone(err)
-                self.assertIn(binding["default_option_id"], options)
-                self.assertGreaterEqual(len(options), 3)
-
-    def test_new_catalog_entry_becomes_selectable_without_editing_adrs_json(self) -> None:
-        """Adding an entry to a backing catalog immediately exposes it to resolve_adr_option."""
-        with tempfile.TemporaryDirectory() as tmp_dir:
-            root = Path(tmp_dir)
-            (root / "docs" / "adr").mkdir(parents=True)
-            (root / "catalogs" / "schemas").mkdir(parents=True)
-            (root / "docs" / "adr" / "0001-demo.md").write_text(
-                "# ADR 0001\n\n- Status: Proposed\n\n"
-                "## ADR Trigger Criteria Assessment\nOk\n\n"
-                "## Context\nUses catalogs/items.json\n\n"
-                "## Alternatives Considered\nA\n\n## Consequences\nC\n",
-                encoding="utf-8",
-            )
-            schema_obj = {
-                "$schema": "https://json-schema.org/draft/2020-12/schema",
-                "type": "object",
-                "additionalProperties": False,
-                "required": ["items"],
-                "properties": {
-                    "items": {
-                        "type": "array",
-                        "items": {
-                            "type": "object",
-                            "additionalProperties": False,
-                            "required": ["id", "status"],
-                            "properties": {
-                                "id": {"type": "string", "minLength": 1},
-                                "status": {"type": "string", "enum": ["active", "planned"]},
-                                "onboarding_status": {"type": "string"},
-                            },
-                        },
-                    }
-                },
-            }
-            (root / "catalogs" / "schemas" / "items.json").write_text(
-                json.dumps(schema_obj), encoding="utf-8"
-            )
-            items_path = root / "catalogs" / "items.json"
-            items_path.write_text(
-                json.dumps(
-                    {
-                        "items": [
-                            {"id": "base_opt", "status": "active"},
-                            {"id": "planned_opt", "status": "planned"},
-                            {"id": "draft_opt", "status": "planned", "onboarding_status": "draft"},
-                        ]
-                    }
-                ),
-                encoding="utf-8",
-            )
-            adrs_path = root / "catalogs" / "adrs.json"
-            adrs_path.write_text(
-                json.dumps(
-                    {
-                        "adrs": [
-                            {
-                                "adr_id": "0001",
-                                "title": "Dynamic Option Resolution",
-                                "file_path": "docs/adr/0001-demo.md",
-                                "document_status": "proposed",
-                                "review_disposition": "catalog_backed",
-                                "revisit_triggers": [],
-                                "revisit_owner_role": "developer",
-                                "schema_maturity": "provisional",
-                                "option_catalogs": [
-                                    {
-                                        "topic_id": "dynamic_items",
-                                        "catalog_path": "catalogs/items.json",
-                                        "schema_path": "catalogs/schemas/items.json",
-                                        "collection_key": "items",
-                                        "option_id_field": "id",
-                                        "default_option_id": "base_opt",
-                                        "option_resolution_mode": "catalog_eligible",
-                                        "allowed_statuses": ["active", "planned"],
-                                        "selection_mode": "rl_tunable",
-                                        "description": "Dynamic eligible option set.",
-                                    },
-                                    {
-                                        "topic_id": "active_only_items",
-                                        "catalog_path": "catalogs/items.json",
-                                        "schema_path": "catalogs/schemas/items.json",
-                                        "collection_key": "items",
-                                        "option_id_field": "id",
-                                        "default_option_id": "base_opt",
-                                        "option_resolution_mode": "catalog_active",
-                                        "selection_mode": "profile_override",
-                                        "description": "Active-only dynamic option set.",
-                                    },
-                                ],
-                            }
-                        ]
-                    }
-                ),
-                encoding="utf-8",
-            )
-
-            self.assertEqual(validate_adrs_catalog_sync(root, adrs_catalog_path=adrs_path), [])
-            eligible, err = list_adr_selectable_options(
-                "0001", "dynamic_items", base_dir=root, adrs_catalog_path=adrs_path
-            )
-            self.assertIsNone(err)
-            self.assertEqual(eligible, ["base_opt", "planned_opt"])
-
-            active_only, active_err = list_adr_selectable_options(
-                "0001", "active_only_items", base_dir=root, adrs_catalog_path=adrs_path
-            )
-            self.assertIsNone(active_err)
-            self.assertEqual(active_only, ["base_opt"])
-
-            # Add a new catalog entry with zero edits to adrs.json -> immediately selectable!
-            items_path.write_text(
-                json.dumps(
-                    {
-                        "items": [
-                            {"id": "base_opt", "status": "active"},
-                            {"id": "planned_opt", "status": "planned"},
-                            {"id": "new_scaled_opt", "status": "active"},
-                        ]
-                    }
-                ),
-                encoding="utf-8",
-            )
-            resolved_new, new_err = resolve_adr_option(
-                "0001",
-                "dynamic_items",
-                requested_option_id="new_scaled_opt",
-                base_dir=root,
-                adrs_catalog_path=adrs_path,
-            )
-            self.assertIsNone(new_err)
-            assert resolved_new is not None
-            self.assertEqual(resolved_new["id"], "new_scaled_opt")
-
-            # Verify mode guardrails directly.
-            _, dup_errors = resolve_adr_selectable_options(
-                {
-                    "collection_key": "items",
-                    "option_id_field": "id",
-                    "option_resolution_mode": "catalog_all",
-                    "selectable_option_ids": ["base_opt"],
-                },
-                {"items": [{"id": "base_opt", "status": "active"}]},
-            )
-            self.assertTrue(any("omits hardcoded" in msg for msg in dup_errors))
-
-            all_opts, all_errs = resolve_adr_selectable_options(
-                {
-                    "collection_key": "items",
-                    "option_id_field": "id",
-                    "option_resolution_mode": "catalog_all",
-                    "excluded_option_ids": ["planned_opt"],
-                },
-                {
-                    "items": [
-                        {"id": "base_opt", "status": "active"},
-                        {"id": "planned_opt", "status": "planned"},
-                    ]
-                },
-            )
-            self.assertEqual(all_errs, [])
-            self.assertEqual(all_opts, ["base_opt"])
-
-
 class TestCatalogOnboardingAndRetentionProtection(unittest.TestCase):
     """Verify catalog/entry onboarding gates, retention protection, and split metadata audits."""
 
@@ -407,7 +220,7 @@ class TestCatalogOnboardingAndRetentionProtection(unittest.TestCase):
         registry, protected_classes, reg_errors = load_catalog_registry()
         self.assertEqual(reg_errors, [])
         self.assertEqual(protected_classes, {"protected_core", "long_term_foundation"})
-        self.assertEqual(len(registry), 25)
+        self.assertEqual(len(registry), 24)
 
         report = audit_catalog_hygiene(Path("."))
         self.assertEqual(report["errors"], [])

@@ -7,7 +7,7 @@ Every layer — deterministic checks, models, and humans — is treated as falli
 ## Current Status
 
 <!-- BEGIN_REFLECT_STATUS -->
-Derived from `catalogs/gates.json`: catalogs/gates.json (gates): 40 active, 11 planned (51 total).
+Derived from `catalogs/gates.json`: catalogs/gates.json (gates): 39 active, 11 planned (50 total).
 <!-- END_REFLECT_STATUS -->
 
 Refresh this derived status block anytime via `PYTHONPATH=src PYTHONUTF8=1 .venv/Scripts/python.exe -m mprovenAI.harness.reflect_readme` (configured by `catalogs/file_relationships.json`).
@@ -24,7 +24,7 @@ All runtime choices, guardrails, skills, models, routers, and roadmap slices liv
 - `catalogs/models.json` & `catalogs/routers.json` — selectable provider-agnostic model capability profiles (local `ollama`, `vllm`, routed `litellm`, `openai_compatible`), transport and reachability parameters (`endpoint_url`, `upstream_model`, `api_path`, `health_paths`, `auth_header`, `auth_scheme`), quota policies, eval priors, deterministic rules, and counterfactual shadow-evaluation routers.
 - `catalogs/harnesses.json`, `catalogs/input_formats.json`, `catalogs/output_formats.json`, `catalogs/resilience.json`, `catalogs/memory.json`, `catalogs/telemetry.json` — adaptive stage expansion/contraction policies, declarative `approval_policy`, pure projection profiles, bounded retry/circuit-breaker rules, selectable roadblock persistence modes, and RL trajectory export pipelines.
 - `catalogs/gates.json`, `catalogs/failures.json`, `catalogs/tools.json`, `catalogs/secrets.json`, `catalogs/principles.json`, `catalogs/roles.json`, `catalogs/templates.json` — active and planned zero-token deterministic gates, failure safeguards, open-source tooling contracts, and abstract secret-store references.
-- `catalogs/roadmap.json`, `catalogs/roadmap_completed.json`, & `catalogs/adrs.json` — lean forward-looking milestone roadmap, archived completed slice history, and catalog-backed ADR option/revisit registry synchronized with `docs/adr/`.
+- `catalogs/roadmap.json` & `catalogs/roadmap_completed.json` — lean forward-looking milestone roadmap and archived completed slice history.
 
 ### 3. Adaptive Harness Loop & RL Readiness (`src/mprovenAI/`)
 - **Pure Context Projection (`src/mprovenAI/projection/`)**: Accepts Ledger state, skill summaries, caller-supplied `catalogs/input_formats.json` profiles, bounded retry diagnostics, and text redactors solely through explicit interfaces with zero imports from `mprovenAI.harness`, `adapters`, or I/O and network stdlib modules (enforced by `module_boundary_check`).
@@ -74,8 +74,8 @@ export PYTHONPATH=src
 
 - `src/mprovenAI/` — installable core Python package (`harness/` loop, policy, routing, validation, gates; pure `projection/`).
 - `adapters/` — isolated transport, secret-store, and telemetry adapter boundary outside `src/mprovenAI/`.
-- `catalogs/` & `catalogs/schemas/` — strict Draft 2020-12 JSON catalogs and centralized schemas (including `catalogs/roadmap.json`, `catalogs/skills.json`, `catalogs/models.json`, `catalogs/routers.json`, and `catalogs/adrs.json`).
-- `docs/architecture.md` & `docs/adr/` — enduring architecture specification and numbered Architecture Decision Records.
+- `catalogs/` & `catalogs/schemas/` — strict Draft 2020-12 JSON catalogs and centralized schemas (including `catalogs/roadmap.json`, `catalogs/skills.json`, `catalogs/models.json`, and `catalogs/routers.json`).
+- `docs/architecture.md` — enduring architecture specification.
 - `GLOSSARY.md` — authoritative repository domain language enforced by `domain_term_check`.
 - `HANDOFF.md` — compact cold-start handoff for fresh stateless sessions enforced by `handoff_check`.
 - `AGENTS.md` — workspace invariants and balanced skill-scoping guidance for human and AI contributors.

@@ -100,7 +100,6 @@
           "exit_criteria",
           "catalog_impacts",
           "adaptation_hooks",
-          "adr_required",
           "live_models_active"
         ],
         "properties": {
@@ -178,10 +177,6 @@
               "type": "string",
               "minLength": 1
             }
-          },
-          "adr_required": {
-            "type": "boolean",
-            "description": "Indicates whether the slice triggers a candidate ADR requiring human approval under the ADR human gate."
           },
           "live_models_active": {
             "type": "boolean",
