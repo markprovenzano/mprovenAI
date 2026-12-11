@@ -66,3 +66,19 @@ class TestModuleSizeRatchet(unittest.TestCase):
             self.assertEqual(len(findings), 1)
             self.assertIn("grandfathered path is absent", findings[0])
             self.assertIn("grandfathered_line_caps", findings[0])
+
+    def test_grandfathered_file_now_within_max_lines_fails(self) -> None:
+        """A recorded module that shrinks to 400 lines or fewer asks for cap removal."""
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            target = root / "legacy.py"
+            _write_lines(target, 400)
+            findings = module_size_cap_check(
+                [target],
+                400,
+                {"legacy.py": 500},
+                base_dir=root,
+            )
+            self.assertEqual(len(findings), 1)
+            self.assertIn("within max_file_lines 400", findings[0])
+            self.assertIn("grandfathered_line_caps", findings[0])

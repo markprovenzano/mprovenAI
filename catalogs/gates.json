@@ -524,7 +524,6 @@
         "adapters/onboarding.py": 782,
         "adapters/secrets.py": 485,
         "adapters/transport.py": 1273,
-        "src/mprovenAI/harness/code_checks.py": 942,
         "src/mprovenAI/harness/harness.py": 2231,
         "src/mprovenAI/harness/onboarding.py": 911,
         "src/mprovenAI/harness/routing.py": 1444,
@@ -934,7 +933,11 @@
       },
       "schema_maturity": "stable",
       "status": "active",
-      "description": "Validates catalog registry completeness, deterministic catalog and entry onboarding contracts, long-term retention protection for core and foundational catalogs, and curation split metadata for oversized catalogs."
+      "description": "Validates catalog registry completeness, deterministic catalog and entry onboarding contracts, long-term retention protection for core and foundational catalogs, curation split metadata for oversized catalogs, and a recorded line-cap ratchet for catalogs above max_recommended_lines.",
+      "grandfathered_catalog_line_caps": {
+        "gates.json": 1052,
+        "tools.json": 1025
+      }
     },
     {
       "check_id": "roadmap_archiving_gate",
