@@ -1,7 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "title": "Completed Roadmap Catalog Schema",
-  "description": "Strict Draft 2020-12 catalog schema governing archived completed milestone slices, merged pull request provenance, deliverables, exit criteria, and adaptation hooks.",
+  "description": "Strict Draft 2020-12 catalog schema governing archived completed slices keyed by kebab-case slugs or legacy dotted milestone ids, with optional epic grouping, merged pull request provenance, deliverables, exit criteria, and adaptation hooks.",
   "type": "object",
   "additionalProperties": false,
   "required": ["completed_slices"],
@@ -31,7 +31,14 @@
           "slice_id": {
             "type": "string",
             "minLength": 1,
-            "description": "Unique stable slice identifier such as 5.1 or 5.8."
+            "pattern": "^(?:[a-z][a-z0-9]*(?:-[a-z0-9]+)*|\\d+(?:\\.\\d+)+)$",
+            "description": "Unique stable slice identifier: a lowercase kebab-case slug, or a legacy dotted milestone id such as 5.1 or 5.8.10."
+          },
+          "epic": {
+            "type": "string",
+            "minLength": 1,
+            "pattern": "^[a-z][a-z0-9]*(?:-[a-z0-9]+)*$",
+            "description": "Optional lowercase kebab-case slug grouping related slices. Ordering lives in dependencies."
           },
           "milestone": {
             "type": "integer",
@@ -81,7 +88,8 @@
             "description": "Upstream slice_id prerequisites satisfied ahead of this slice.",
             "items": {
               "type": "string",
-              "minLength": 1
+              "minLength": 1,
+              "pattern": "^(?:[a-z][a-z0-9]*(?:-[a-z0-9]+)*|\\d+(?:\\.\\d+)+)$"
             }
           },
           "exit_criteria": {
@@ -111,6 +119,37 @@
           "live_models_active": {
             "type": "boolean",
             "description": "Indicates whether live model execution slots were active during this slice."
+          },
+          "activation_triggers": {
+            "type": "array",
+            "minItems": 1,
+            "description": "Optional machine-readable promotion criteria preserved when a deferred slice is archived. Each object names a metric, a comparison operator, a numeric threshold, and an affirmative rationale.",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["metric", "operator", "threshold", "rationale"],
+              "properties": {
+                "metric": {
+                  "type": "string",
+                  "minLength": 1,
+                  "description": "Catalog or telemetry metric name such as catalog_total_entries or verified_live_trajectories."
+                },
+                "operator": {
+                  "type": "string",
+                  "enum": [">=", ">", "<=", "<", "=="],
+                  "description": "Comparison operator applied to the metric and threshold."
+                },
+                "threshold": {
+                  "type": "number",
+                  "description": "Numeric threshold the metric is compared against."
+                },
+                "rationale": {
+                  "type": "string",
+                  "minLength": 1,
+                  "description": "Affirmative rationale for this promotion criterion."
+                }
+              }
+            }
           },
           "target_model_slots": {
             "type": "array",

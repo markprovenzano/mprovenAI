@@ -1,7 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "title": "Roadmap Catalog Schema",
-  "description": "Strict Draft 2020-12 catalog schema defining lean forward-looking active, planned, and deferred milestone slices, declarative priority scoring policy, dependencies, exit criteria, catalog impacts, and empirical adaptation hooks.",
+  "description": "Strict Draft 2020-12 catalog schema defining a lean forward-looking work-graph of active, planned, and deferred slices keyed by kebab-case slugs or legacy dotted milestone ids, with optional epic grouping, declarative priority scoring, dependencies, exit criteria, catalog impacts, and activation triggers for deferred slices.",
   "type": "object",
   "additionalProperties": false,
   "required": ["slices"],
@@ -90,10 +90,8 @@
         "additionalProperties": false,
         "required": [
           "slice_id",
-          "milestone",
           "title",
           "status",
-          "branch_name",
           "objective",
           "deliverables",
           "dependencies",
@@ -106,12 +104,19 @@
           "slice_id": {
             "type": "string",
             "minLength": 1,
-            "description": "Unique stable slice identifier such as 5.1 or 5.2."
+            "pattern": "^(?:[a-z][a-z0-9]*(?:-[a-z0-9]+)*|\\d+(?:\\.\\d+)+)$",
+            "description": "Unique stable slice identifier: a lowercase kebab-case slug, or a legacy dotted milestone id such as 5.8.10."
+          },
+          "epic": {
+            "type": "string",
+            "minLength": 1,
+            "pattern": "^[a-z][a-z0-9]*(?:-[a-z0-9]+)*$",
+            "description": "Optional lowercase kebab-case slug grouping related slices. Ordering lives in dependencies."
           },
           "milestone": {
-            "type": "integer",
+            "type": ["integer", "null"],
             "minimum": 1,
-            "description": "Milestone number grouping related slices."
+            "description": "Optional milestone number grouping related slices. Slug slices may omit it and group work with epic."
           },
           "title": {
             "type": "string",
@@ -124,9 +129,9 @@
             "description": "Current forward-looking execution lifecycle status of the slice; completed slices move into catalogs/roadmap_completed.json."
           },
           "branch_name": {
-            "type": "string",
+            "type": ["string", "null"],
             "minLength": 1,
-            "description": "Target or merged git branch name for this slice."
+            "description": "Optional git branch name. Kickoff may derive feat/<slice_id> when this field is omitted."
           },
           "pr_ref": {
             "type": ["string", "null"],
@@ -151,7 +156,8 @@
             "description": "Upstream slice_id prerequisites completed ahead of this slice.",
             "items": {
               "type": "string",
-              "minLength": 1
+              "minLength": 1,
+              "pattern": "^(?:[a-z][a-z0-9]*(?:-[a-z0-9]+)*|\\d+(?:\\.\\d+)+)$"
             }
           },
           "exit_criteria": {
@@ -181,6 +187,41 @@
           "live_models_active": {
             "type": "boolean",
             "description": "Indicates whether live model entries in catalogs/models.json activate during this slice."
+          },
+          "adr_required": {
+            "type": "boolean",
+            "description": "Indicates the slice records an architecture decision before storage or schema changes land."
+          },
+          "activation_triggers": {
+            "type": "array",
+            "minItems": 1,
+            "description": "Machine-readable promotion criteria for a deferred slice. Each object names a metric, a comparison operator, a numeric threshold, and an affirmative rationale.",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["metric", "operator", "threshold", "rationale"],
+              "properties": {
+                "metric": {
+                  "type": "string",
+                  "minLength": 1,
+                  "description": "Catalog or telemetry metric name such as catalog_total_entries or verified_live_trajectories."
+                },
+                "operator": {
+                  "type": "string",
+                  "enum": [">=", ">", "<=", "<", "=="],
+                  "description": "Comparison operator applied to the metric and threshold."
+                },
+                "threshold": {
+                  "type": "number",
+                  "description": "Numeric threshold the metric is compared against."
+                },
+                "rationale": {
+                  "type": "string",
+                  "minLength": 1,
+                  "description": "Affirmative rationale for this promotion criterion."
+                }
+              }
+            }
           },
           "target_model_slots": {
             "type": "array",

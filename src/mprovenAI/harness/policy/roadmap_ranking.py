@@ -33,6 +33,18 @@ def _slice_dependency_state(
     return (not unsatisfied), unsatisfied
 
 
+def _rank_context_fields(slice_entry: Mapping[str, Any]) -> dict[str, Any]:
+    """Copy optional epic and activation triggers onto a scored slice."""
+    extra: dict[str, Any] = {}
+    epic = slice_entry.get("epic")
+    if isinstance(epic, str) and epic.strip():
+        extra["epic"] = epic.strip()
+    triggers = slice_entry.get("activation_triggers")
+    if isinstance(triggers, list):
+        extra["activation_triggers"] = list(triggers)
+    return extra
+
+
 def _compute_signal_breakdown(
     signals: Mapping[str, Any],
     weights: Mapping[str, Any],
@@ -82,7 +94,7 @@ def score_roadmap_slice(
     }
     raw_tier = str(signals.get("priority_tier", "")).strip()
     is_deferred = status in deferred_statuses or raw_tier == "deferred"
-    return {
+    scored = {
         "slice_id": str(slice_entry.get("slice_id", "")).strip(),
         "title": str(slice_entry.get("title", "")).strip(),
         "status": status,
@@ -95,6 +107,8 @@ def score_roadmap_slice(
         "catalog_index": catalog_index,
         "signal_breakdown": breakdown,
     }
+    scored.update(_rank_context_fields(slice_entry))
+    return scored
 
 
 def _slice_sort_key(scored: Mapping[str, Any], tie_breaker: str) -> tuple[int, float, int | str]:

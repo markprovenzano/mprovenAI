@@ -205,6 +205,61 @@ class TestRoadmapArchivingGate(unittest.TestCase):
             )
             self.assertEqual(len(missing_errs), 2)
 
+    def test_slug_ids_optional_branch_and_legacy_cross_store_dependencies(self) -> None:
+        """Slug slices may omit milestone and branch_name and depend on dotted archive ids."""
+        slug = _sample_slice("split-adapter-demo", dependencies=["9.1"])
+        slug.pop("milestone")
+        slug.pop("branch_name")
+        slug["epic"] = "adapter-modularization"
+        archived = _sample_slice(
+            "9.1",
+            status="completed",
+            pr_ref="#74",
+            merged_commit="abc1234",
+        )
+        self.assertEqual(_archive_errors({"slices": [slug]}, {"completed_slices": [archived]}), [])
+
+        bad_id = _sample_slice("NOT_VALID", dependencies=["9.1"])
+        bad_id_errors = _archive_errors(
+            {"slices": [bad_id]},
+            {"completed_slices": [archived]},
+        )
+        self.assertTrue(
+            any("kebab-case slug or dotted milestone id" in err for err in bad_id_errors),
+            bad_id_errors,
+        )
+
+        bad_trigger = _sample_slice("hold-storage", status="deferred")
+        bad_trigger["epic"] = "storage-scale"
+        bad_trigger["activation_triggers"] = [
+            {
+                "metric": "catalog_total_entries",
+                "operator": "!=",
+                "threshold": 500,
+                "rationale": "Promote storage graduation once the metric reaches 500.",
+            }
+        ]
+        trigger_errors = _archive_errors(
+            {"slices": [bad_trigger]},
+            {"completed_slices": [archived]},
+        )
+        self.assertTrue(any("operator" in err for err in trigger_errors), trigger_errors)
+
+        valid_trigger = _sample_slice("hold-storage", status="deferred")
+        valid_trigger["epic"] = "storage-scale"
+        valid_trigger["activation_triggers"] = [
+            {
+                "metric": "catalog_total_entries",
+                "operator": ">=",
+                "threshold": 500,
+                "rationale": "Promote storage graduation once the metric reaches 500.",
+            }
+        ]
+        self.assertEqual(
+            _archive_errors({"slices": [valid_trigger]}, {"completed_slices": [archived]}),
+            [],
+        )
+
 
 class TestRoadmapOnboardingAndRetention(unittest.TestCase):
     """Verify catalog registry, onboarding guards, and retention protection."""

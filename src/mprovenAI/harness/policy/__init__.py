@@ -91,6 +91,7 @@ from mprovenAI.harness.policy.roadmap_ranking import (
 from mprovenAI.harness.policy.roadmap_validation import (
     load_roadmap_prioritization_policy,
     validate_roadmap_prioritization_policy,
+    validate_roadmap_slice_contracts,
 )
 from mprovenAI.harness.policy.telemetry import (
     build_trajectory_record,
@@ -171,5 +172,6 @@ __all__ = [
     "should_retry_failure",
     "to_ledger_roadblock_summary",
     "validate_roadmap_prioritization_policy",
+    "validate_roadmap_slice_contracts",
     "verify_telemetry_redaction",
 ]
