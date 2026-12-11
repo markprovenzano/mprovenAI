@@ -14,6 +14,7 @@ from mprovenAI.harness.catalog_hygiene import (
     validate_harness_topology_parity,
     validate_roadmap_archiving,
 )
+from mprovenAI.harness.catalog_hygiene_checks.curation import catalog_line_cap_check
 from mprovenAI.harness.code_checks import (
     complexity_cap_check,
     dev_preflight_check,
@@ -282,14 +283,17 @@ def _sample_onboarding_checks(base_dir: Path) -> bool:
 
 
 def _run_catalog_onboarding_and_retention_gate(
-    _gate: Mapping[str, Any],
+    gate: Mapping[str, Any],
     base_dir: Path,
     _failures_path: Path,
 ) -> bool:
-    """Verify catalog registry hygiene, long-term retention protection, and onboarding guards."""
+    """Verify catalog registry hygiene, retention protection, and the catalog line ratchet."""
     report = audit_catalog_hygiene(base_dir)
-    if report["errors"]:
-        print(f"HIT catalog_onboarding_and_retention_gate: {report['errors']}")
+    raw_caps = gate.get("grandfathered_catalog_line_caps")
+    caps = raw_caps if isinstance(raw_caps, Mapping) else None
+    errors = [*report["errors"], *catalog_line_cap_check(base_dir, caps)]
+    if errors:
+        print(f"HIT catalog_onboarding_and_retention_gate: {errors}")
         return True
     protected_count = len(report["protected_catalogs"])
     oversized_names = [item["catalog_file"] for item in report["oversized_catalogs"]]
