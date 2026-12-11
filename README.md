@@ -76,6 +76,7 @@ export PYTHONPATH=src
 - `adapters/` — isolated transport, secret-store, and telemetry adapter boundary outside `src/mprovenAI/`.
 - `catalogs/` & `catalogs/schemas/` — strict Draft 2020-12 JSON catalogs and centralized schemas (including `catalogs/roadmap.json`, `catalogs/skills.json`, `catalogs/models.json`, and `catalogs/routers.json`).
 - `docs/architecture.md` — enduring architecture specification.
+- `docs/catalogs-and-ingestion.md` — catalog map and entry ingestion guide.
 - `GLOSSARY.md` — authoritative repository domain language enforced by `domain_term_check`.
 - `HANDOFF.md` — compact cold-start handoff for fresh stateless sessions enforced by `handoff_check`.
 - `AGENTS.md` — workspace invariants and balanced skill-scoping guidance for human and AI contributors.

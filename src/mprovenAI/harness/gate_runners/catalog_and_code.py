@@ -20,6 +20,7 @@ from mprovenAI.harness.code_checks import (
     lockfile_and_dependency_check,
     model_activation_check,
     module_boundary_check,
+    module_size_cap_check,
     secret_scan_repository,
     static_security_scan,
 )
@@ -105,14 +106,36 @@ def _run_module_boundary_gate(
     return False
 
 
+def _positive_line_count(value: Any) -> bool:
+    """Return True when ``value`` is a positive line-count integer."""
+    return isinstance(value, int) and not isinstance(value, bool) and value > 0
+
+
+def _line_cap_settings(gate: Mapping[str, Any]) -> tuple[int, dict[str, int] | None]:
+    """Read max_file_lines and grandfathered_line_caps from a complexity_cap gate entry."""
+    raw_max = gate.get("max_file_lines", 400)
+    max_lines = raw_max if _positive_line_count(raw_max) else 400
+    raw_caps = gate.get("grandfathered_line_caps")
+    if not isinstance(raw_caps, Mapping):
+        return max_lines, None
+    caps = {
+        key: value
+        for key, value in raw_caps.items()
+        if isinstance(key, str) and _positive_line_count(value)
+    }
+    return max_lines, caps
+
+
 def _run_complexity_cap_gate(
     gate: Mapping[str, Any],
     base_dir: Path,
     _failures_path: Path,
 ) -> bool:
-    """Verify McCabe cyclomatic complexity stays within cap across scoped Python files."""
+    """Verify McCabe complexity and the max_file_lines ratchet across scoped Python files."""
     paths = resolve_scope_paths(gate.get("target_scope", []), base_dir=base_dir)
     violations = complexity_cap_check(paths, max_complexity=10)
+    max_lines, caps = _line_cap_settings(gate)
+    violations.extend(module_size_cap_check(paths, max_lines, caps, base_dir=base_dir))
     if violations:
         print(f"HIT complexity_cap: {violations}")
         return True

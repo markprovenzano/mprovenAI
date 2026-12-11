@@ -516,7 +516,22 @@
       "failure_id": "complexity_cap_exceeded",
       "rl_penalty_weight": -0.5,
       "status": "active",
-      "description": "Enforces McCabe cyclomatic complexity limits (<= 10) across all core and adapter Python modules."
+      "description": "Enforces McCabe cyclomatic complexity limits (<= 10) and a max_file_lines ratchet across core and adapter Python modules.",
+      "max_file_lines": 400,
+      "grandfathered_line_caps": {
+        "adapters/contracts.py": 1623,
+        "adapters/model_check.py": 720,
+        "adapters/onboarding.py": 782,
+        "adapters/secrets.py": 485,
+        "adapters/transport.py": 1273,
+        "src/mprovenAI/harness/code_checks.py": 942,
+        "src/mprovenAI/harness/harness.py": 2231,
+        "src/mprovenAI/harness/onboarding.py": 911,
+        "src/mprovenAI/harness/routing.py": 1444,
+        "src/mprovenAI/harness/runtime_policy.py": 2187,
+        "src/mprovenAI/harness/skills.py": 963,
+        "src/mprovenAI/projection/project.py": 408
+      }
     },
     {
       "check_id": "module_boundary_check",
