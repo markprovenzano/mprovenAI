@@ -418,6 +418,106 @@ def complexity_cap_check(
     return violations
 
 
+def _count_source_lines(path: Path) -> int:
+    """Count source lines, treating a trailing newline as the end of the last line."""
+    data = path.read_bytes()
+    if not data:
+        return 0
+    newlines = data.count(b"\n")
+    if data.endswith(b"\n"):
+        return newlines
+    return newlines + 1
+
+
+def _relative_posix(path: Path, base_dir: Path) -> str:
+    """Return a POSIX path relative to ``base_dir`` when the file lives under it."""
+    try:
+        return path.resolve().relative_to(base_dir.resolve()).as_posix()
+    except ValueError:
+        return path.as_posix()
+
+
+def _line_cap_issue(
+    rel: str,
+    line_count: int,
+    max_lines: int,
+    recorded_cap: int | None,
+) -> str | None:
+    """Return a size-ratchet finding for one module, or None when the file is within cap."""
+    if recorded_cap is None:
+        if line_count > max_lines:
+            return f"{rel}: {line_count} lines exceeds max_file_lines {max_lines}"
+        return None
+    if line_count <= max_lines:
+        return (
+            f"{rel}: {line_count} lines is within max_file_lines {max_lines}; "
+            "remove this path from grandfathered_line_caps so the ratchet only tightens"
+        )
+    if line_count > recorded_cap:
+        return f"{rel}: {line_count} lines exceeds grandfathered cap {recorded_cap}"
+    return None
+
+
+def _missing_grandfather_issue(
+    rel: str,
+    recorded_cap: int,
+    *,
+    seen: set[str],
+    base_dir: Path,
+    max_lines: int,
+) -> str | None:
+    """Return a finding when a grandfathered path is absent or now within the line cap."""
+    if rel in seen:
+        return None
+    target = base_dir / rel
+    if not target.is_file():
+        return (
+            f"{rel}: grandfathered path is absent; "
+            "remove it from grandfathered_line_caps so the ratchet only tightens"
+        )
+    return _line_cap_issue(rel, _count_source_lines(target), max_lines, recorded_cap)
+
+
+def module_size_cap_check(
+    paths: Sequence[Path],
+    max_lines: int = 400,
+    grandfathered_caps: Mapping[str, int] | None = None,
+    *,
+    base_dir: Path | None = None,
+) -> list[str]:
+    """Return size-ratchet findings for scoped Python modules.
+
+    A file above ``max_lines`` passes only when ``grandfathered_caps`` records a cap
+    at least as large as its current line count. Recorded paths that are absent or
+    now within ``max_lines`` surface a finding so the recorded map only tightens.
+    """
+    root = (base_dir or Path(".")).resolve()
+    caps = dict(grandfathered_caps or {})
+    seen: set[str] = set()
+    findings: list[str] = []
+    for path in paths:
+        if not path.is_file():
+            continue
+        if path.suffix != ".py":
+            continue
+        rel = _relative_posix(path, root)
+        seen.add(rel)
+        issue = _line_cap_issue(rel, _count_source_lines(path), max_lines, caps.get(rel))
+        if issue is not None:
+            findings.append(issue)
+    for rel in sorted(caps):
+        issue = _missing_grandfather_issue(
+            rel,
+            caps[rel],
+            seen=seen,
+            base_dir=root,
+            max_lines=max_lines,
+        )
+        if issue is not None:
+            findings.append(issue)
+    return findings
+
+
 def _is_unsafe_call(node: ast.Call) -> str | None:
     """Return an issue label if an AST Call node uses an unsafe execution primitive."""
     if isinstance(node.func, ast.Name) and node.func.id in UNSAFE_CALL_NAMES:
