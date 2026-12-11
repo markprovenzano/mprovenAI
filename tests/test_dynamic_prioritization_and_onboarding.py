@@ -43,7 +43,7 @@ class TestDynamicRoadmapPrioritization(unittest.TestCase):
     """Verify catalog-driven roadmap priority scoring, dependency gating, and deferred DB rank."""
 
     def test_live_roadmap_prioritization_ranks_onboarding_ahead_of_deferred_db_slice(self) -> None:
-        """Live selection ranks active Slice 5.8.9 first and keeps Slices 5.10-5.11 deferred."""
+        """Live selection ranks planned Slice 5.9 first and keeps Slices 5.10-5.11 deferred."""
         policy, policy_errors = load_roadmap_prioritization_policy()
         self.assertEqual(policy_errors, [])
         self.assertEqual(policy["tie_breaker"], "slice_id_asc")
@@ -51,31 +51,33 @@ class TestDynamicRoadmapPrioritization(unittest.TestCase):
         with_active = select_next_roadmap_slice(Path("."), include_in_progress=True)
         self.assertEqual(with_active["status"], "selected")
         self.assertEqual(with_active["errors"], [])
-        self.assertEqual(with_active["selected_slice"]["slice_id"], "5.8.9")
+        self.assertEqual(with_active["selected_slice"]["slice_id"], "5.9")
         self.assertTrue(with_active["selected_slice"]["dependencies_satisfied"])
-        self.assertEqual(with_active["selected_slice"]["priority_tier"], "immediate")
+        self.assertEqual(with_active["selected_slice"]["priority_tier"], "near_term")
 
         # Deferred Slices 5.10 and 5.11 stay outside active planned rankings.
         selection = select_next_roadmap_slice(Path("."))
         self.assertEqual(selection["status"], "selected")
+        self.assertEqual(selection["selected_slice"]["slice_id"], "5.9")
         active_ids = [item["slice_id"] for item in selection["ranked_slices"]]
+        self.assertEqual(active_ids, ["5.9"])
         self.assertNotIn("5.10", active_ids)
         self.assertNotIn("5.11", active_ids)
         deferred_ids = [item["slice_id"] for item in selection["deferred_slices"]]
         self.assertEqual(deferred_ids, ["5.10", "5.11"])
 
-        # Including deferred items ranks Slice 5.8.9 first and keeps deferred slices behind 5.9.
+        # Including deferred items ranks Slice 5.9 first and keeps deferred slices last.
         with_deferred = select_next_roadmap_slice(
             Path("."), include_in_progress=True, include_deferred=True
         )
         all_ids = [item["slice_id"] for item in with_deferred["ranked_slices"]]
-        self.assertEqual(all_ids[0], "5.8.9")
+        self.assertEqual(all_ids[0], "5.9")
         self.assertEqual(set(all_ids[-2:]), {"5.10", "5.11"})
 
     def test_ranking_is_signal_driven_independent_of_static_order_and_unlocks_on_completion(
         self,
     ) -> None:
-        """Shuffling slice order preserves ranking; completing 5.8.9 advances 5.9 first."""
+        """Shuffling slice order preserves ranking and keeps planned Slice 5.9 first."""
         roadmap = json.loads(Path("catalogs/roadmap.json").read_text(encoding="utf-8"))
         completed = json.loads(Path("catalogs/roadmap_completed.json").read_text(encoding="utf-8"))
         completed_ids = {entry["slice_id"] for entry in completed["completed_slices"]}
@@ -100,14 +102,14 @@ class TestDynamicRoadmapPrioritization(unittest.TestCase):
             [item["slice_id"] for item in reversed_rank],
         )
 
-        # Slice 5.8.9 ranks first, then in-progress 5.8.10, then planned 5.9.
+        # Planned Slice 5.9 ranks ahead of deferred Slices 5.10 and 5.11.
         self.assertEqual(
-            [item["slice_id"] for item in forward_rank][:3],
-            ["5.8.9", "5.8.10", "5.9"],
+            [item["slice_id"] for item in forward_rank],
+            ["5.9", "5.10", "5.11"],
         )
         self.assertTrue(forward_rank[0]["dependencies_satisfied"])
 
-        # Changing catalog weights shifts ranking declaratively without modifying Python code.
+        # A risk-weighted policy still ranks Slice 5.9 first from catalog signals alone.
         risk_heavy_policy = {
             **policy,
             "weights": {
@@ -118,14 +120,18 @@ class TestDynamicRoadmapPrioritization(unittest.TestCase):
                 "effort_inverse": 0.0,
             },
         }
-        after_5_8_9 = [s for s in roadmap["slices"] if s["slice_id"] != "5.8.9"]
         risk_rank = rank_roadmap_slices(
-            after_5_8_9,
+            roadmap["slices"],
             risk_heavy_policy,
-            completed_slice_ids={*completed_ids, "5.8.9"},
-            include_deferred=False,
+            completed_slice_ids=completed_ids,
+            include_in_progress=True,
+            include_deferred=True,
         )
         self.assertEqual(risk_rank[0]["slice_id"], "5.9")
+        self.assertEqual(
+            [item["slice_id"] for item in risk_rank],
+            ["5.9", "5.10", "5.11"],
+        )
 
     def test_prioritization_validation_blocks_bad_weights_and_deferred_tier_mismatch(self) -> None:
         """Invalid policy weights, bad tie-breaker, or deferred tier drift fail closed."""
