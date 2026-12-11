@@ -1,0 +1,181 @@
+"""Catalog-driven HTTP invocation for ``GenericCatalogModelAdapter``."""
+
+from __future__ import annotations
+
+import json
+from collections.abc import Mapping
+from typing import Any
+
+from adapters.contracts import (
+    AdapterTransportError,
+    ModelInvocationRequest,
+    ModelInvocationResponse,
+    SecretResolver,
+)
+
+from .constants import HTTP_OK_MAX, HTTP_OK_MIN
+from .namespace import live_transport
+from .parsing import (
+    _estimate_response_cost,
+    _extract_content_and_usage,
+    _parse_delta_payload,
+    _parse_retry_after_seconds,
+    _redact_raw_excerpt,
+)
+
+
+def build_request_payload(adapter: Any, request: ModelInvocationRequest) -> dict[str, Any]:
+    """Construct a provider-agnostic JSON completion body purely from ``request``."""
+    system_text = request.system_instruction or adapter._default_system_instruction
+    payload: dict[str, Any] = {
+        "model": request.effective_model_name,
+        "messages": [
+            {"role": "system", "content": system_text},
+            {"role": "user", "content": request.projected_prompt},
+        ],
+        "temperature": request.temperature,
+        "top_p": request.top_p,
+        "max_tokens": request.max_output_tokens,
+    }
+    if request.stop_sequences:
+        payload["stop"] = list(request.stop_sequences)
+    if isinstance(request.output_schema, Mapping):
+        payload["response_format"] = {
+            "type": "json_schema",
+            "json_schema": {
+                "name": "step_decision",
+                "strict": True,
+                "schema": dict(request.output_schema),
+            },
+        }
+    else:
+        payload["response_format"] = {"type": "json_object"}
+    return payload
+
+
+def build_request_headers(
+    adapter: Any,
+    request: ModelInvocationRequest,
+    *,
+    secret_resolver: SecretResolver | None = None,
+) -> dict[str, str]:
+    """Build outbound HTTP headers resolving ``secret://`` strictly at the transport edge."""
+    headers = live_transport("merge_http_headers")(
+        {"Content-Type": "application/json", "Accept": "application/json"},
+        adapter._default_headers,
+        request.extra_headers,
+        default_user_agent=adapter._default_user_agent,
+    )
+
+    if request.secret_ref is not None:
+        readiness_errors = adapter._check_secret_readiness(
+            request.secret_ref,
+            secret_resolver,
+            request.environment,
+        )
+        if readiness_errors or secret_resolver is None:
+            raise PermissionError("; ".join(readiness_errors or ["missing secret_resolver"]))
+        secret_value = secret_resolver.resolve(
+            request.secret_ref,
+            environment=request.environment,
+        )
+        header_name = request.auth_header or adapter._default_auth_header
+        scheme = (
+            request.auth_scheme if request.auth_scheme is not None else adapter._default_auth_scheme
+        )
+        raw_token = secret_value.reveal()
+        headers[header_name] = f"{scheme} {raw_token}" if scheme else raw_token
+    return headers
+
+
+def parse_response_body(raw_body: str) -> tuple[dict[str, Any], int, int, str]:
+    """Decode an HTTP response body into ``(delta, input_tokens, output_tokens, excerpt)``."""
+    try:
+        envelope = json.loads(raw_body)
+    except json.JSONDecodeError as exc:
+        raise ValueError(f"transport response body is invalid JSON: {exc}") from exc
+    if not isinstance(envelope, Mapping):
+        raise ValueError("transport response JSON must be an object")
+    content, in_tokens, out_tokens = _extract_content_and_usage(envelope)
+    delta = _parse_delta_payload(content)
+    excerpt = _redact_raw_excerpt(str(content))
+    return delta, in_tokens, out_tokens, excerpt
+
+
+def invoke(
+    adapter: Any,
+    request: ModelInvocationRequest,
+    *,
+    secret_resolver: SecretResolver | None = None,
+) -> ModelInvocationResponse:
+    """Execute one stateless catalog-driven HTTP model invocation."""
+    if request.adapter_type and request.adapter_type not in adapter._supported_adapter_types:
+        raise ValueError(
+            f"request adapter_type {request.adapter_type!r} outside supported "
+            f"{sorted(adapter._supported_adapter_types)}"
+        )
+    url = adapter.build_request_url(request)
+    headers = adapter.build_request_headers(request, secret_resolver=secret_resolver)
+    payload = adapter.build_request_payload(request)
+    encoded = json.dumps(payload, sort_keys=True).encode("utf-8")
+
+    try:
+        http_resp = adapter._http_transport(url, headers, encoded, request.timeout_seconds)
+    except AdapterTransportError as exc:
+        if exc.model_id:
+            raise
+        raise AdapterTransportError(
+            str(exc),
+            failure_id=exc.failure_id,
+            model_id=request.model_id,
+            retryable=exc.retryable,
+            status_code=exc.status_code,
+            attempted_models=(request.model_id,),
+            plain_english_guidance=exc.plain_english_guidance,
+        ) from exc
+    except TimeoutError as exc:
+        raise AdapterTransportError(
+            f"model slot {request.model_id!r} timed out after {request.timeout_seconds}s",
+            failure_id="provider_timeout",
+            model_id=request.model_id,
+            retryable=True,
+            attempted_models=(request.model_id,),
+            plain_english_guidance=(
+                f"Model slot '{request.model_id}' timed out. Verify endpoint availability "
+                "or switch to another selectable slot in catalogs/models.json."
+            ),
+        ) from exc
+    except (ConnectionError, OSError) as exc:
+        safe_detail = _redact_raw_excerpt(str(exc))
+        raise AdapterTransportError(
+            f"model slot {request.model_id!r} unreachable: {safe_detail}",
+            failure_id="model_unavailable",
+            model_id=request.model_id,
+            retryable=True,
+            attempted_models=(request.model_id,),
+            plain_english_guidance=(
+                f"Model slot '{request.model_id}' is offline or unreachable. "
+                "Start the configured local runtime or use a fallback slot in "
+                "catalogs/models.json."
+            ),
+        ) from exc
+    if not (HTTP_OK_MIN <= http_resp.status_code <= HTTP_OK_MAX):
+        safe_detail = _redact_raw_excerpt(http_resp.body)
+        retry_after = _parse_retry_after_seconds(http_resp.headers)
+        raise live_transport("classify_http_status_error")(
+            http_resp.status_code,
+            model_id=request.model_id,
+            safe_detail=safe_detail,
+            retry_after_seconds=retry_after,
+        )
+
+    delta, in_tokens, out_tokens, excerpt = adapter.parse_response_body(http_resp.body)
+    return ModelInvocationResponse(
+        model_id=request.model_id,
+        delta=delta,
+        input_tokens=in_tokens,
+        output_tokens=out_tokens,
+        latency_ms=http_resp.latency_ms,
+        estimated_cost_usd=_estimate_response_cost(request, in_tokens, out_tokens),
+        raw_text_redacted=excerpt,
+    )

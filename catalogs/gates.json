@@ -510,9 +510,7 @@
       "max_file_lines": 400,
       "grandfathered_line_caps": {
         "adapters/model_check.py": 720,
-        "adapters/onboarding.py": 782,
-        "adapters/secrets.py": 485,
-        "adapters/transport.py": 1273
+        "adapters/onboarding.py": 782
       }
     },
     {

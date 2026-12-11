@@ -17,7 +17,7 @@
       "slice_id": "split-adapter-transport",
       "epic": "adapter-modularization",
       "title": "Split Adapter Transport Into Focused Modules",
-      "status": "planned",
+      "status": "in_progress",
       "objective": "Decompose adapters/transport.py (1,273 lines) into adapters/transport_parts/ plus a thin facade and remove it from grandfathered_line_caps.",
       "deliverables": [
         "Focused modules under adapters/transport_parts/ with a thin adapters/transport.py facade preserving every public symbol.",
@@ -59,8 +59,8 @@
       "target_model_slots": ["local_cpu_fast"],
       "priority_signals": {
         "compounding_leverage": 0.9, "unblocks_count": 0.86, "risk_reduction": 0.84,
-        "readiness": 0.88, "effort_inverse": 0.86, "priority_tier": "near_term",
-        "rationale": "The onboarding split follows transport so guided setup stays inside the line ratchet for a local CPU slot."
+        "readiness": 0.88, "effort_inverse": 0.86, "priority_tier": "immediate",
+        "rationale": "The onboarding split follows the transport and secrets splits so guided setup stays inside the line ratchet for a local CPU slot."
       }
     },
     {
@@ -84,15 +84,15 @@
       "target_model_slots": ["local_cpu_fast"],
       "priority_signals": {
         "compounding_leverage": 0.88, "unblocks_count": 0.84, "risk_reduction": 0.82,
-        "readiness": 0.86, "effort_inverse": 0.84, "priority_tier": "near_term",
-        "rationale": "The model-check split keeps drafter and mismatch-checker helpers inside the line ratchet for a local CPU slot."
+        "readiness": 0.86, "effort_inverse": 0.84, "priority_tier": "immediate",
+        "rationale": "The model-check split follows the transport and secrets splits so drafter and mismatch-checker helpers stay inside the line ratchet for a local CPU slot."
       }
     },
     {
       "slice_id": "split-adapter-secrets",
       "epic": "adapter-modularization",
       "title": "Split Adapter Secrets Into Focused Modules",
-      "status": "planned",
+      "status": "in_progress",
       "objective": "Decompose adapters/secrets.py (485 lines) into focused submodules plus a thin facade and remove it from grandfathered_line_caps.",
       "deliverables": [
         "Focused secret-store submodules with a thin adapters/secrets.py facade preserving every public symbol.",
@@ -176,14 +176,14 @@
       }
     },
     {
-      "slice_id": "notebooklm-planned-catalog-bridge",
+      "slice_id": "modular-catalog-ingestion-pipeline",
       "epic": "catalog-ingestion",
-      "title": "NotebookLM Planned-Catalog Candidate Ingestion Bridge",
+      "title": "Modular Catalog Ingestion Pipeline",
       "status": "planned",
-      "objective": "Bridge NotebookLM output into planned catalog candidates by validating strict Draft 2020-12 batches directly through validate_catalog_entry_onboarding_batch.",
+      "objective": "Harden strict Draft 2020-12 schema-validated candidate onboarding for any catalog entity type (models, skills, tools, gates, roles, and further catalog entities) through validate_catalog_entry_onboarding_batch, with NotebookLM as one pluggable input source.",
       "deliverables": [
-        "A NotebookLM-to-planned-catalog ingestion bridge that submits candidate batches to validate_catalog_entry_onboarding_batch.",
-        "Strict Draft 2020-12 validation of those batches ahead of catalog activation."
+        "A modular catalog ingestion pipeline that submits candidate batches for any catalog entity type to validate_catalog_entry_onboarding_batch.",
+        "Strict Draft 2020-12 validation of those batches ahead of catalog activation, with NotebookLM as one pluggable input source."
       ],
       "dependencies": ["shard-oversized-catalogs"],
       "exit_criteria": [
@@ -191,13 +191,13 @@
         "Local deterministic gates, unit tests, coverage threshold, and pre-commit checks pass."
       ],
       "catalog_impacts": ["catalogs/meta.json", "catalogs/roadmap.json"],
-      "adaptation_hooks": ["Extend the bridge to additional domain catalogs once folder shards are the loader's native layout."],
+      "adaptation_hooks": ["Add further pluggable input sources through the same schema-validated onboarding batch path."],
       "live_models_active": false,
       "target_model_slots": ["local_cpu_fast"],
       "priority_signals": {
         "compounding_leverage": 0.7, "unblocks_count": 0.55, "risk_reduction": 0.6,
         "readiness": 0.66, "effort_inverse": 0.7, "priority_tier": "near_term",
-        "rationale": "Candidate ingestion follows catalog sharding so NotebookLM batches validate against the folder-capable catalog layout."
+        "rationale": "Candidate ingestion follows catalog sharding so batches for any catalog entity type validate against the folder-capable catalog layout, with NotebookLM as one pluggable input source."
       }
     },
     {
@@ -232,7 +232,7 @@
       "slice_id": "storage-graduation-sqlite-postgres-duckdb",
       "epic": "storage-scale",
       "title": "Normalized Catalog Storage Evaluation Across SQLite, PostgreSQL, and DuckDB",
-      "status": "deferred",
+      "status": "planned",
       "adr_required": true,
       "objective": "Evaluate normalized relational and analytical storage options (SQLite, PostgreSQL, and DuckDB) behind adapters/ once catalog entry counts or RL trajectory records cross declared activation triggers, preserving JSON catalogs as human-auditable source definitions.",
       "deliverables": [
@@ -266,17 +266,17 @@
         }
       ],
       "priority_signals": {
-        "compounding_leverage": 0.52, "unblocks_count": 0.3, "risk_reduction": 0.48,
-        "readiness": 0.5, "effort_inverse": 0.4, "priority_tier": "deferred",
-        "rationale": "Deferred until catalog_total_entries reaches 500 or grandfathered_catalog_caps reaches 0, after the adapter splits and live claim checks.",
-        "deferral_trigger": "Revisit when catalog_total_entries >= 500 or grandfathered_catalog_caps == 0."
+        "compounding_leverage": 0.42, "unblocks_count": 0.28, "risk_reduction": 0.34,
+        "readiness": 0.3, "effort_inverse": 0.36, "priority_tier": "later",
+        "rationale": "Activation triggers stay advisory metadata while dependencies and priority signals place normalized storage evaluation behind immediate adapter splits and live verification.",
+        "deferral_trigger": "Advisory scale markers remain catalog_total_entries >= 500 or grandfathered_catalog_caps == 0."
       }
     },
     {
       "slice_id": "offline-rl-policy-tuning",
       "epic": "rl-policy-tuning",
       "title": "Offline RL Policy Tuning and Live Model Cross-Checking",
-      "status": "deferred",
+      "status": "planned",
       "objective": "Separate mutable RL and ML feature priors and empirical evaluation metrics from static model slot transport definitions and calibrate offline bandit routing from verified multi-provider drafter and mismatch-checker cross-checks across local Ollama, NVIDIA NIM (nvidia/nemotron-3.5-super-vl-120b-a12b), and Groq inside catalog safety bounds.",
       "deliverables": [
         "Normalized companion RL and ML feature catalog separating mutable eval priors, shadow-evaluation propensity baselines, and latency and cost observations from static slot definitions in catalogs/models.json.",
@@ -311,10 +311,10 @@
         }
       ],
       "priority_signals": {
-        "compounding_leverage": 0.55, "unblocks_count": 0.35, "risk_reduction": 0.5,
-        "readiness": 0.45, "effort_inverse": 0.45, "priority_tier": "deferred",
-        "rationale": "Deferred until verified_live_trajectories reaches 50 so RL feature separation builds on grounded execution receipts.",
-        "deferral_trigger": "Revisit once verified_live_trajectories >= 50."
+        "compounding_leverage": 0.38, "unblocks_count": 0.24, "risk_reduction": 0.3,
+        "readiness": 0.22, "effort_inverse": 0.28, "priority_tier": "later",
+        "rationale": "Activation triggers stay advisory metadata while dependencies and priority signals place offline RL calibration behind claim verification and immediate adapter work.",
+        "deferral_trigger": "Advisory scale marker remains verified_live_trajectories >= 50."
       }
     }
   ]
