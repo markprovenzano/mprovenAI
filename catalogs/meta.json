@@ -411,11 +411,11 @@
       "allow_retirement": false,
       "onboarding_status": "active",
       "curation_policy": {
-        "max_recommended_lines": 350,
-        "max_recommended_entries": 12,
+        "max_recommended_lines": 600,
+        "max_recommended_entries": 30,
         "split_strategy": "archive_completed_slices",
         "overlap_watch_targets": ["roadmap_completed.json"],
-        "split_plan_note": "Archive completed milestone slices into catalogs/roadmap_completed.json upon merge so catalogs/roadmap.json stays lean and forward-looking."
+        "split_plan_note": "Archive completed milestone slices into catalogs/roadmap_completed.json upon merge so catalogs/roadmap.json stays lean and forward-looking until domain-folder sharding lands."
       },
       "entry_onboarding_requirements": {
         "require_schema_validation": true,

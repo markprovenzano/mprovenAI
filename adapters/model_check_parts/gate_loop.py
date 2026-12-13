@@ -8,7 +8,6 @@ from typing import Any
 
 from adapters.contracts import SecretResolver
 from adapters.transport import HttpProbeCallable, HttpTransportCallable
-
 from mprovenAI.harness.runtime_policy import (
     RL_TRAJECTORY_SCHEMA_PATH,
     build_trajectory_record,

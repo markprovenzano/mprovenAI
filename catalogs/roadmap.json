@@ -39,6 +39,31 @@
       }
     },
     {
+      "slice_id": "zero-prereq-onboarding-and-runtime-discovery",
+      "epic": "product-separation",
+      "title": "Zero-Prerequisite Onboarding and Runtime Discovery",
+      "status": "planned",
+      "objective": "Deliver a zero-prerequisite end-user setup and --doctor workflow under adapters/ that defaults desktop secret storage to OS Keyring, auto-discovers local runtimes and installed model tags when present, and feeds live reachability probes into usage_snapshot for seamless cloud-first fallback when local runtimes are absent.",
+      "deliverables": [
+        "Interactive guided setup and --doctor CLI workflow under adapters/onboarding_parts/ and adapters/model_check_parts/ defaulting desktop secret storage to os_keyring alongside optional bitwarden and local_env backends.",
+        "Live runtime probe-to-usage_snapshot bridge that discovers local endpoints and installed tags when running and routes cleanly to configured cloud slots when local runtimes are absent."
+      ],
+      "dependencies": ["live-multimodel-drafter-checker-loop"],
+      "exit_criteria": [
+        "Guided setup and --doctor workflows verify os_keyring, bitwarden, and local_env readiness with redacted diagnostics and feed live runtime reachability and installed tags into usage_snapshot for seamless local or cloud-first execution.",
+        "Local deterministic gates, unit tests, coverage threshold, and pre-commit checks pass."
+      ],
+      "catalog_impacts": ["catalogs/secrets.json", "catalogs/onboarding_profiles.json", "catalogs/onboarding_presets.json", "catalogs/models.json", "catalogs/roadmap.json"],
+      "adaptation_hooks": ["Feed live --doctor reachability probes and installed-tag discoveries into usage_snapshot routing updates and downstream Open WebUI onboarding flows."],
+      "live_models_active": true,
+      "target_model_slots": ["local_gpu_default", "cloud_nvidia_nim_default", "cloud_groq_fast"],
+      "priority_signals": {
+        "compounding_leverage": 0.92, "unblocks_count": 0.86, "risk_reduction": 0.82,
+        "readiness": 0.88, "effort_inverse": 0.8, "priority_tier": "immediate",
+        "rationale": "Zero-prerequisite onboarding with OS Keyring defaults, --doctor diagnostics, and live probe-to-usage_snapshot cloud fallback unlocks smooth first-run setup right alongside catalog sharding."
+      }
+    },
+    {
       "slice_id": "shard-oversized-catalogs",
       "epic": "catalog-modularization",
       "title": "Shard Oversized JSON Catalogs Into Domain Folders",
