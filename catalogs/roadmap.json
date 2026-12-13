@@ -42,13 +42,13 @@
       "slice_id": "zero-prereq-onboarding-and-runtime-discovery",
       "epic": "product-separation",
       "title": "Zero-Prerequisite Onboarding and Runtime Discovery",
-      "status": "planned",
+      "status": "in_progress",
       "objective": "Deliver a zero-prerequisite end-user setup and --doctor workflow under adapters/ that defaults desktop secret storage to OS Keyring, auto-discovers local runtimes and installed model tags when present, and feeds live reachability probes into usage_snapshot for seamless cloud-first fallback when local runtimes are absent.",
       "deliverables": [
         "Interactive guided setup and --doctor CLI workflow under adapters/onboarding_parts/ and adapters/model_check_parts/ defaulting desktop secret storage to os_keyring alongside optional bitwarden and local_env backends.",
         "Live runtime probe-to-usage_snapshot bridge that discovers local endpoints and installed tags when running and routes cleanly to configured cloud slots when local runtimes are absent."
       ],
-      "dependencies": ["live-multimodel-drafter-checker-loop"],
+      "dependencies": ["split-adapter-onboarding", "split-adapter-model-check"],
       "exit_criteria": [
         "Guided setup and --doctor workflows verify os_keyring, bitwarden, and local_env readiness with redacted diagnostics and feed live runtime reachability and installed tags into usage_snapshot for seamless local or cloud-first execution.",
         "Local deterministic gates, unit tests, coverage threshold, and pre-commit checks pass."
@@ -61,31 +61,6 @@
         "compounding_leverage": 0.92, "unblocks_count": 0.86, "risk_reduction": 0.82,
         "readiness": 0.88, "effort_inverse": 0.8, "priority_tier": "immediate",
         "rationale": "Zero-prerequisite onboarding with OS Keyring defaults, --doctor diagnostics, and live probe-to-usage_snapshot cloud fallback unlocks smooth first-run setup right alongside catalog sharding."
-      }
-    },
-    {
-      "slice_id": "shard-oversized-catalogs",
-      "epic": "catalog-modularization",
-      "title": "Shard Oversized JSON Catalogs Into Domain Folders",
-      "status": "in_progress",
-      "objective": "Shard gates.json and tools.json into domain folders behind a generic folder-capable catalog loader so grandfathered_catalog_line_caps reaches zero catalogs and models.json and skills.json are ready for future domain sharding.",
-      "deliverables": [
-        "Generic folder-capable catalog loader and domain-folder shards for catalogs/gates.json and catalogs/tools.json preserving current reads and preparing models.json (668/700 lines) and skills.json (565/600 lines) for future sharding.",
-        "grandfathered_catalog_line_caps lists zero catalogs once both shards sit within max_recommended_lines."
-      ],
-      "dependencies": ["split-adapter-transport", "split-adapter-onboarding", "split-adapter-model-check", "split-adapter-secrets"],
-      "exit_criteria": [
-        "gates.json and tools.json shards load through the generic folder-capable loader and grandfathered_catalog_line_caps is empty.",
-        "Local deterministic gates, unit tests, coverage threshold, and pre-commit checks pass."
-      ],
-      "catalog_impacts": ["catalogs/gates.json", "catalogs/tools.json", "catalogs/meta.json", "catalogs/roadmap.json"],
-      "adaptation_hooks": ["Shard models.json and skills.json through the same generic folder-capable loader as additional entries approach max_recommended_lines."],
-      "live_models_active": false,
-      "target_model_slots": ["local_cpu_fast"],
-      "priority_signals": {
-        "compounding_leverage": 0.82, "unblocks_count": 0.7, "risk_reduction": 0.74,
-        "readiness": 0.7, "effort_inverse": 0.72, "priority_tier": "near_term",
-        "rationale": "A generic folder-capable loader clears grandfathered caps on gates.json and tools.json while preparing tight headroom on models.json (668/700 lines) and skills.json (565/600 lines) for future domain sharding."
       }
     },
     {

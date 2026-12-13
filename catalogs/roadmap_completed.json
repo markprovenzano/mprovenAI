@@ -969,6 +969,39 @@
         "rationale": "The model-check split follows the transport and secrets splits so drafter and mismatch-checker helpers stay inside the line ratchet for a local CPU slot."
       },
       "notes": "Merged to main via PR #88 (commit 0c67978d13dd6301cdea8a22798326d3e7e40f1b); delivered focused model-check modules under adapters/model_check_parts/ with a thin adapters/model_check.py facade. Slug provenance lives in pr_ref and merged_commit."
+    },
+    {
+      "slice_id": "shard-oversized-catalogs",
+      "epic": "catalog-modularization",
+      "title": "Shard Oversized JSON Catalogs Into Domain Folders",
+      "status": "completed",
+      "branch_name": "feat/shard-gates-and-tools-catalogs",
+      "pr_ref": "#95",
+      "merged_commit": "ab57d5c88f907e377fe799cd94ba39832960c3f1",
+      "objective": "Shard gates.json and tools.json into domain folders behind a generic folder-capable catalog loader so grandfathered_catalog_line_caps reaches zero catalogs and models.json and skills.json are ready for future domain sharding.",
+      "deliverables": [
+        "Generic folder-capable catalog loader and domain-folder shards for catalogs/gates.json and catalogs/tools.json preserving current reads and preparing models.json (668/700 lines) and skills.json (565/600 lines) for future sharding.",
+        "grandfathered_catalog_line_caps lists zero catalogs once both shards sit within max_recommended_lines."
+      ],
+      "dependencies": ["split-adapter-transport", "split-adapter-onboarding", "split-adapter-model-check", "split-adapter-secrets"],
+      "exit_criteria": [
+        "gates.json and tools.json shards load through the generic folder-capable loader and grandfathered_catalog_line_caps is empty.",
+        "Local deterministic gates, unit tests, coverage threshold, and pre-commit checks pass."
+      ],
+      "catalog_impacts": ["catalogs/gates.json", "catalogs/tools.json", "catalogs/meta.json", "catalogs/roadmap.json", "catalogs/roadmap_completed.json"],
+      "adaptation_hooks": ["Shard models.json and skills.json through the same generic folder-capable loader as additional entries approach max_recommended_lines."],
+      "live_models_active": false,
+      "target_model_slots": ["local_cpu_fast"],
+      "priority_signals": {
+        "compounding_leverage": 0.82,
+        "unblocks_count": 0.7,
+        "risk_reduction": 0.74,
+        "readiness": 0.7,
+        "effort_inverse": 0.72,
+        "priority_tier": "near_term",
+        "rationale": "A generic folder-capable loader clears grandfathered caps on gates.json and tools.json while preparing tight headroom on models.json (668/700 lines) and skills.json (565/600 lines) for future domain sharding."
+      },
+      "notes": "Merged to main via PR #94 (generic folder-capable catalog loader) and PR #95 (commit ab57d5c88f907e377fe799cd94ba39832960c3f1); sharded catalogs/gates/ (4 files) and catalogs/tools/ (5 files) and cleared grandfathered_catalog_line_caps to {}."
     }
   ]
 }

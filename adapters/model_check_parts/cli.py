@@ -6,8 +6,10 @@ import argparse
 from collections.abc import Mapping, Sequence
 from typing import Any
 
+from adapters import onboarding as _onboarding_mod
+
 from .namespace import live_model_check
-from .reports import _load_json_catalog
+from .reports import _load_json_catalog, _write_json_report
 
 
 def _parse_header_pairs(raw_headers: Sequence[str]) -> dict[str, str]:
@@ -112,6 +114,11 @@ def _build_arg_parser() -> argparse.ArgumentParser:
         )
     )
     parser.add_argument("--list-slots", action="store_true", help="List catalog slots and labels.")
+    parser.add_argument(
+        "--doctor",
+        action="store_true",
+        help="Run redacted runtime discovery, secret-backend diagnostics, and live usage snapshot.",
+    )
     parser.add_argument("--slot", help="Primary model_id from catalogs/models.json.")
     parser.add_argument("--checker-slot", help="Optional second slot_id for mismatch checking.")
     parser.add_argument("--role", default=None, help="Role label or workflow_role filter.")
@@ -217,7 +224,7 @@ def _dispatch_cli_execution(  # noqa: PLR0913
             )
         )
     if not args.slot:
-        raise SystemExit("--slot is required unless --list-slots or --gate-loop is set")
+        raise SystemExit("--slot is required unless --list-slots, --doctor, or --gate-loop is set")
     if args.checker_slot:
         return dict(
             live_model_check("run_drafter_and_checker")(
@@ -260,6 +267,28 @@ def _dispatch_cli_execution(  # noqa: PLR0913
     )
 
 
+def _run_doctor_cli(
+    args: argparse.Namespace,
+    *,
+    models_catalog: Mapping[str, Any],
+    secrets_catalog: Mapping[str, Any],
+    onboarding_profiles: Mapping[str, Any] | None,
+) -> int:
+    """Invoke ``run_runtime_doctor``, print redacted JSON, and return 0 when any slot is ready."""
+    json_mod = live_model_check("json")
+    report = dict(
+        _onboarding_mod.run_runtime_doctor(
+            models_catalog,
+            secrets_catalog=secrets_catalog,
+            onboarding_profiles=onboarding_profiles,
+        )
+    )
+    if args.output:
+        report["saved_output_path"] = _write_json_report(report, args.output)
+    print(json_mod.dumps(report, indent=2, sort_keys=True))
+    return 0 if report.get("ready") or bool(report.get("ready_slots")) else 1
+
+
 def main(argv: Sequence[str] | None = None) -> int:
     """CLI entrypoint printing structured redacted JSON output without mutating catalogs."""
     args = _build_arg_parser().parse_args(list(argv) if argv is not None else None)
@@ -282,9 +311,17 @@ def main(argv: Sequence[str] | None = None) -> int:
         print(json_mod.dumps({"status": "ok", "slots": slots, "catalogs_mutated": False}, indent=2))
         return 0
 
+    secrets_catalog = _load_json_catalog(path_cls(args.secrets_catalog))
+    if args.doctor:
+        return _run_doctor_cli(
+            args,
+            models_catalog=models_catalog,
+            secrets_catalog=secrets_catalog,
+            onboarding_profiles=onboarding_profiles,
+        )
+
     routers_path = path_cls(args.routers_catalog)
     routers_catalog = _load_json_catalog(routers_path) if routers_path.is_file() else None
-    secrets_catalog = _load_json_catalog(path_cls(args.secrets_catalog))
     report = _dispatch_cli_execution(
         args,
         models_catalog=models_catalog,
