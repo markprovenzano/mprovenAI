@@ -1,10 +1,10 @@
 """Declarative check-selection policy loading and cross-catalog gate validation."""
 
-import json
 from collections.abc import Collection, Mapping, Sequence
 from pathlib import Path
 from typing import Any
 
+from mprovenAI.harness.catalog_hygiene_checks.shard_loader import load_catalog_payload
 from mprovenAI.harness.skill_engine.catalog import (
     SKILLS_CATALOG_PATH,
     load_skills_catalog_with_errors,
@@ -13,13 +13,10 @@ from mprovenAI.harness.skill_engine.catalog import (
 
 def _load_gate_ids_for_validation(gates_path: Path) -> set[str] | None:
     """Return known gate check_id strings from ``gates_path`` when present on disk."""
-    if not gates_path.is_file():
+    data, err = load_catalog_payload(gates_path)
+    if err is not None or data is None:
         return None
-    try:
-        data = json.loads(gates_path.read_text(encoding="utf-8"))
-    except (OSError, json.JSONDecodeError):
-        return None
-    raw_gates = data.get("gates") if isinstance(data, Mapping) else None
+    raw_gates = data.get("gates")
     if not isinstance(raw_gates, list):
         return None
     return {

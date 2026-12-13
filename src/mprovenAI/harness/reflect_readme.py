@@ -5,9 +5,13 @@ The target stays a derived summary; catalogs and docs/architecture.md remain aut
 File relationships are read dynamically from catalogs/file_relationships.json.
 """
 
-import json
 from pathlib import Path
 from typing import Any
+
+from mprovenAI.harness.catalog_hygiene_checks.shard_loader import (
+    iter_catalog_source_files,
+    load_catalog_payload,
+)
 
 CATALOG = Path("catalogs/file_relationships.json")
 STATUS_START_MARKER = "<!-- BEGIN_REFLECT_STATUS -->"
@@ -16,18 +20,18 @@ STATUS_END_MARKER = "<!-- END_REFLECT_STATUS -->"
 
 def load_relationships(catalog_path: Path = CATALOG) -> list[dict[str, Any]]:
     """Load the file-relationship catalog."""
-    if not catalog_path.exists():
+    data, err = load_catalog_payload(catalog_path)
+    if err is not None or data is None:
         return []
-    data = json.loads(catalog_path.read_text(encoding="utf-8")) or {}
     relationships = data.get("relationships", [])
     return relationships if isinstance(relationships, list) else []
 
 
 def summarize_catalog_status(source_path: Path) -> str:
     """Build a concise status summary from a JSON catalog or architecture source file."""
-    if source_path.suffix == ".json":
-        data = json.loads(source_path.read_text(encoding="utf-8"))
-        if isinstance(data, dict):
+    if source_path.suffix == ".json" or source_path.is_dir():
+        data, err = load_catalog_payload(source_path)
+        if err is None and isinstance(data, dict):
             for key, entries in data.items():
                 if isinstance(entries, list):
                     active = sum(
@@ -119,7 +123,7 @@ def apply_reflection(source: str, target: str, action: str) -> bool:
     if action != "reflect_status":
         return False
     source_path = Path(source)
-    if not source_path.exists():
+    if not source_path.exists() and not iter_catalog_source_files(source_path):
         raise SystemExit(f"{source} not found")
     summary = summarize_catalog_status(source_path)
     write_target(Path(target), source, summary)

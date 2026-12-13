@@ -1,11 +1,15 @@
 """Scope resolution plus regex, framing, history, and sample-case runners."""
 
-import json
 import re
 from collections.abc import Callable, Mapping, Sequence
 from pathlib import Path
 from typing import Any
 
+from mprovenAI.harness.catalog_hygiene_checks.shard_loader import (
+    discover_catalog_paths,
+    iter_catalog_source_files,
+    load_catalog_payload,
+)
 from mprovenAI.harness.gate_runners import GATES_CATALOG_PATH
 from mprovenAI.harness.gates import (
     conversation_history_hits,
@@ -24,16 +28,8 @@ TEXT_DETECTORS: dict[str, Callable[[str], list[str]]] = {
 
 
 def _load_json_object(path: Path) -> tuple[dict[str, Any] | None, str | None]:
-    """Defensively read a UTF-8 JSON object from disk without raising exceptions."""
-    if not path.is_file():
-        return None, f"catalog file missing: {path}"
-    try:
-        data = json.loads(path.read_text(encoding="utf-8"))
-    except (OSError, json.JSONDecodeError) as exc:
-        return None, f"malformed or unreadable JSON ({path}): {exc}"
-    if not isinstance(data, dict):
-        return None, f"expected JSON object at root ({path})"
-    return data, None
+    """Defensively read a UTF-8 JSON object from a single file or domain shard folder."""
+    return load_catalog_payload(path)
 
 
 def load_gates_catalog(
@@ -71,6 +67,23 @@ def _is_path_scope(target: str) -> bool:
     return any(marker in target for marker in ("/", "\\", "*", "."))
 
 
+def _expand_scope_token(cleaned: str, base_dir: Path) -> list[Path]:
+    """Expand one scope token into concrete files, including sharded JSON catalog files."""
+    if any(char in cleaned for char in ("*", "?", "[")):
+        matches = [path for path in sorted(base_dir.glob(cleaned)) if path.is_file()]
+        if cleaned.endswith("/*.json"):
+            prefix = cleaned[: -len("/*.json")]
+            if not any(char in prefix for char in ("*", "?", "[")):
+                parent = base_dir / prefix
+                for _name, target in discover_catalog_paths(parent):
+                    matches.extend(iter_catalog_source_files(target))
+        return matches
+    candidate = base_dir / cleaned
+    if candidate.is_file():
+        return [candidate]
+    return iter_catalog_source_files(candidate)
+
+
 def resolve_scope_paths(
     target_scope: Any,
     base_dir: Path = Path("."),
@@ -83,13 +96,7 @@ def resolve_scope_paths(
     for token in target_scope:
         if not isinstance(token, str) or not token.strip() or not _is_path_scope(token):
             continue
-        cleaned = token.strip()
-        matches = (
-            sorted(base_dir.glob(cleaned))
-            if any(char in cleaned for char in ("*", "?", "["))
-            else [base_dir / cleaned]
-        )
-        for match in matches:
+        for match in _expand_scope_token(token.strip(), base_dir):
             if match.is_file() and match not in seen:
                 seen.add(match)
                 resolved.append(match)

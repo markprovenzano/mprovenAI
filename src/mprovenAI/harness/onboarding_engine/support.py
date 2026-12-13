@@ -7,6 +7,7 @@ from collections.abc import Mapping
 from pathlib import Path
 from typing import Any
 
+from mprovenAI.harness.catalog_hygiene_checks.shard_loader import load_catalog_payload
 from mprovenAI.harness.code_checks import scan_text_for_secrets
 from mprovenAI.harness.gates import negative_framing_detector, stateful_drift_detector
 
@@ -26,16 +27,8 @@ SECRET_HELPER_FIELDS: frozenset[str] = frozenset(
 
 
 def _read_json_object(path: Path) -> tuple[dict[str, Any] | None, str | None]:
-    """Defensively read a UTF-8 JSON object from disk."""
-    if not path.is_file():
-        return None, f"catalog file missing: {path}"
-    try:
-        data = json.loads(path.read_text(encoding="utf-8"))
-    except (OSError, json.JSONDecodeError) as exc:
-        return None, f"malformed JSON ({path}): {exc}"
-    if not isinstance(data, dict):
-        return None, f"expected JSON object at root ({path})"
-    return data, None
+    """Defensively read a UTF-8 JSON object from a single file or domain shard folder."""
+    return load_catalog_payload(path)
 
 
 def _load_secrets_adapters(base_dir: Path) -> tuple[dict[str, Mapping[str, Any]], list[str]]:
