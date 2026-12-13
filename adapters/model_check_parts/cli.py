@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+import sys
 from collections.abc import Mapping, Sequence
 from typing import Any
 
@@ -64,6 +65,16 @@ def _add_catalog_and_gate_flags(parser: argparse.ArgumentParser) -> None:
         help="Run the unified Drafter-Checker-Gate loop emitting redacted metrics and trajectory.",
     )
     parser.add_argument(
+        "--auto-probe",
+        action="store_true",
+        help="Probe runtimes and secrets into a live usage_snapshot ahead of --gate-loop routing.",
+    )
+    parser.add_argument(
+        "--secret-backend",
+        default=None,
+        help="Optional active secret backend override from catalogs/secrets.json.",
+    )
+    parser.add_argument(
         "--expect-step-decision",
         action="store_true",
         help="Validate draft JSON output against step_decision.json in --gate-loop mode.",
@@ -118,6 +129,11 @@ def _build_arg_parser() -> argparse.ArgumentParser:
         "--doctor",
         action="store_true",
         help="Run redacted runtime discovery, secret-backend diagnostics, and live usage snapshot.",
+    )
+    parser.add_argument(
+        "--setup",
+        action="store_true",
+        help="Run interactive catalog-driven guided setup for local runtimes and secret backends.",
     )
     parser.add_argument("--slot", help="Primary model_id from catalogs/models.json.")
     parser.add_argument("--checker-slot", help="Optional second slot_id for mismatch checking.")
@@ -220,11 +236,15 @@ def _dispatch_cli_execution(  # noqa: PLR0913
                 checker_overrides=checker_overrides,
                 expect_step_decision=bool(args.expect_step_decision or args.expect_json),
                 probe_first=args.probe_first,
+                auto_probe=args.auto_probe,
+                preferred_secret_backend=args.secret_backend,
                 output_path=args.output,
             )
         )
     if not args.slot:
-        raise SystemExit("--slot is required unless --list-slots, --doctor, or --gate-loop is set")
+        raise SystemExit(
+            "--slot is required unless --list-slots, --doctor, --setup, or --gate-loop is set"
+        )
     if args.checker_slot:
         return dict(
             live_model_check("run_drafter_and_checker")(
@@ -281,12 +301,37 @@ def _run_doctor_cli(
             models_catalog,
             secrets_catalog=secrets_catalog,
             onboarding_profiles=onboarding_profiles,
+            preferred_secret_backend=args.secret_backend,
         )
     )
     if args.output:
         report["saved_output_path"] = _write_json_report(report, args.output)
     print(json_mod.dumps(report, indent=2, sort_keys=True))
     return 0 if report.get("ready") or bool(report.get("ready_slots")) else 1
+
+
+def _run_setup_cli(
+    args: argparse.Namespace,
+    *,
+    models_catalog: Mapping[str, Any],
+    secrets_catalog: Mapping[str, Any],
+    onboarding_profiles: Mapping[str, Any] | None,
+) -> int:
+    """Invoke ``run_guided_setup``, stream prompts to stderr, and print redacted JSON to stdout."""
+    json_mod = live_model_check("json")
+    report = dict(
+        _onboarding_mod.run_guided_setup(
+            models_catalog,
+            secrets_catalog=secrets_catalog,
+            onboarding_profiles=onboarding_profiles,
+            preferred_secret_backend=args.secret_backend,
+            output_fn=lambda line: print(line, file=sys.stderr),
+        )
+    )
+    if args.output:
+        report["saved_output_path"] = _write_json_report(report, args.output)
+    print(json_mod.dumps(report, indent=2, sort_keys=True))
+    return 0 if report.get("ready") else 1
 
 
 def main(argv: Sequence[str] | None = None) -> int:
@@ -314,6 +359,13 @@ def main(argv: Sequence[str] | None = None) -> int:
     secrets_catalog = _load_json_catalog(path_cls(args.secrets_catalog))
     if args.doctor:
         return _run_doctor_cli(
+            args,
+            models_catalog=models_catalog,
+            secrets_catalog=secrets_catalog,
+            onboarding_profiles=onboarding_profiles,
+        )
+    if args.setup:
+        return _run_setup_cli(
             args,
             models_catalog=models_catalog,
             secrets_catalog=secrets_catalog,

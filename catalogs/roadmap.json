@@ -43,24 +43,24 @@
       "epic": "product-separation",
       "title": "Zero-Prerequisite Onboarding and Runtime Discovery",
       "status": "in_progress",
-      "objective": "Deliver a zero-prerequisite end-user setup and --doctor workflow under adapters/ that defaults desktop secret storage to OS Keyring, auto-discovers local runtimes and installed model tags when present, and feeds live reachability probes into usage_snapshot for seamless cloud-first fallback when local runtimes are absent.",
+      "objective": "Deliver a zero-prerequisite end-user --setup wizard and --doctor workflow under adapters/ that derives secret-backend defaults strictly from catalogs/secrets.json preference_rank (with user --secret-backend overrides across bitwarden, os_keyring, local_env, and future backends), auto-discovers local runtimes and installed model tags when present, and feeds live reachability probes into usage_snapshot and --gate-loop for seamless cloud-first fallback when local runtimes are absent.",
       "deliverables": [
-        "Interactive guided setup and --doctor CLI workflow under adapters/onboarding_parts/ and adapters/model_check_parts/ defaulting desktop secret storage to os_keyring alongside optional bitwarden and local_env backends.",
-        "Live runtime probe-to-usage_snapshot bridge that discovers local endpoints and installed tags when running and routes cleanly to configured cloud slots when local runtimes are absent."
+        "Catalog-ranked --doctor and interactive --setup guided wizard under adapters/onboarding_parts/ (discovery.py, setup_wizard.py) and adapters/model_check_parts/cli.py supporting bitwarden, os_keyring, local_env, and future cataloged backends via preference_rank and --secret-backend.",
+        "Live runtime probe-to-usage_snapshot bridge wired into --gate-loop (--auto-probe or unpinned --probe-first) so offline local runtimes mark unavailable and route cleanly to ready cloud slots."
       ],
       "dependencies": ["split-adapter-onboarding", "split-adapter-model-check"],
       "exit_criteria": [
-        "Guided setup and --doctor workflows verify os_keyring, bitwarden, and local_env readiness with redacted diagnostics and feed live runtime reachability and installed tags into usage_snapshot for seamless local or cloud-first execution.",
+        "Guided --setup and --doctor workflows verify bitwarden, os_keyring, local_env, and future cataloged backends with redacted diagnostics and feed live runtime reachability and installed tags into usage_snapshot and --gate-loop for seamless local or cloud-first execution.",
         "Local deterministic gates, unit tests, coverage threshold, and pre-commit checks pass."
       ],
       "catalog_impacts": ["catalogs/secrets.json", "catalogs/onboarding_profiles.json", "catalogs/onboarding_presets.json", "catalogs/models.json", "catalogs/roadmap.json"],
-      "adaptation_hooks": ["Feed live --doctor reachability probes and installed-tag discoveries into usage_snapshot routing updates and downstream Open WebUI onboarding flows."],
+      "adaptation_hooks": ["Feed live --doctor reachability probes, --setup selections, and installed-tag discoveries into usage_snapshot routing updates and downstream thin local UI or pluggable frontend onboarding flows."],
       "live_models_active": true,
       "target_model_slots": ["local_gpu_default", "cloud_nvidia_nim_default", "cloud_groq_fast"],
       "priority_signals": {
         "compounding_leverage": 0.92, "unblocks_count": 0.86, "risk_reduction": 0.82,
         "readiness": 0.88, "effort_inverse": 0.8, "priority_tier": "immediate",
-        "rationale": "Zero-prerequisite onboarding with OS Keyring defaults, --doctor diagnostics, and live probe-to-usage_snapshot cloud fallback unlocks smooth first-run setup right alongside catalog sharding."
+        "rationale": "Zero-prerequisite onboarding with catalog-ranked secret backends, interactive --setup, --doctor diagnostics, and live probe-to-usage_snapshot --gate-loop cloud fallback unlocks smooth first-run setup."
       }
     },
     {
@@ -249,28 +249,28 @@
       }
     },
     {
-      "slice_id": "open-webui-edge-bridge",
+      "slice_id": "thin-local-ui-and-edge-bridge",
       "epic": "product-separation",
-      "title": "Open WebUI Edge Bridge",
+      "title": "Thin Zero-Docker Local UI and Pluggable Frontend Edge Bridge",
       "status": "planned",
-      "objective": "Give non-technical users a Prod harness edge through Open WebUI that reaches the live drafter-checker loop with catalog-selected model slots and edge-only secret resolution.",
+      "objective": "Give non-technical users a thin, zero-Docker local web UI first (surfacing guided setup, --doctor readiness, user-selected secret backend and model slots, and the live Prod harness drafter-checker loop), while keeping frontend selection dynamic and user-configurable through a dedicated frontend catalog and pluggable edge adapters behind adapters/ (supporting Open WebUI and future frontends).",
       "deliverables": [
-        "An adapters/ bridge connecting Open WebUI to the Prod harness drafter-checker entrypoint.",
-        "Catalog tool entry and slot selection for local Ollama, NVIDIA NIM, and Groq with secret:// resolution at the edge."
+        "Thin zero-Docker local web UI adapter behind adapters/ connecting non-technical users directly to guided setup, --doctor diagnostics, and the live Prod harness drafter-checker loop with edge-only secret:// resolution.",
+        "Declarative frontend selection catalog (catalogs/frontends.json with strict Draft 2020-12 schema catalogs/schemas/frontends.json registered in catalogs/meta.json) and pluggable edge bridge contract so Open WebUI and future frontends remain dynamically user-selectable outside src/mprovenAI/."
       ],
-      "dependencies": ["live-multimodel-drafter-checker-loop"],
+      "dependencies": ["live-multimodel-drafter-checker-loop", "zero-prereq-onboarding-and-runtime-discovery"],
       "exit_criteria": [
-        "A non-technical session reaches the live drafter-checker loop through the Open WebUI edge with redacted secret handling.",
+        "A non-technical session runs zero-Docker locally through the thin local UI edge and switches dynamically to Open WebUI or another cataloged frontend adapter with redacted secret handling.",
         "Local deterministic gates, unit tests, coverage threshold, and pre-commit checks pass."
       ],
-      "catalog_impacts": ["catalogs/tools.json", "catalogs/harnesses.json", "catalogs/roadmap.json"],
-      "adaptation_hooks": ["Add further end-user edges through the same Prod harness bridge contract."],
+      "catalog_impacts": ["catalogs/frontends.json", "catalogs/schemas/frontends.json", "catalogs/meta.json", "catalogs/tools.json", "catalogs/harnesses.json", "catalogs/roadmap.json"],
+      "adaptation_hooks": ["Add Open WebUI and future desktop, browser, or chat frontends declaratively through catalogs/frontends.json and the same Prod harness edge bridge contract."],
       "live_models_active": true,
       "target_model_slots": ["local_gpu_default", "cloud_nvidia_nim_default", "cloud_groq_fast"],
       "priority_signals": {
-        "compounding_leverage": 0.66, "unblocks_count": 0.54, "risk_reduction": 0.5,
-        "readiness": 0.46, "effort_inverse": 0.48, "priority_tier": "near_term",
-        "rationale": "An Open WebUI edge follows the live drafter-checker loop so non-technical users reach the Prod harness through catalog-selected slots."
+        "compounding_leverage": 0.68, "unblocks_count": 0.56, "risk_reduction": 0.52,
+        "readiness": 0.48, "effort_inverse": 0.5, "priority_tier": "near_term",
+        "rationale": "Delivering a thin zero-Docker local UI first while keeping Open WebUI and future frontends catalog-selectable behind adapters/ gives non-technical users immediate browser access without container prerequisites."
       }
     },
     {

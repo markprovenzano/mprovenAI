@@ -6,7 +6,8 @@ from collections.abc import Callable, Collection, Mapping, Sequence
 from pathlib import Path
 from typing import Any
 
-from adapters.contracts import SecretResolver
+from adapters import onboarding as _onboarding_mod
+from adapters.contracts import SecretResolver, parse_secret_ref
 from adapters.transport import HttpProbeCallable, HttpTransportCallable
 from mprovenAI.harness.runtime_policy import (
     RL_TRAJECTORY_SCHEMA_PATH,
@@ -28,23 +29,18 @@ from .slot_resolution import resolve_drafter_and_checker_slots
 
 
 def _load_optional_catalog(
-    supplied: Mapping[str, Any] | Sequence[Mapping[str, Any]] | None,
-    default_path: Path,
+    supplied: Mapping[str, Any] | Sequence[Mapping[str, Any]] | None, default_path: Path
 ) -> Mapping[str, Any] | Sequence[Mapping[str, Any]] | None:
-    """Return ``supplied`` catalog or load ``default_path`` read-only when present."""
     if supplied is not None:
         return supplied
     return _load_json_catalog(default_path) if default_path.is_file() else None
 
 
 def _resolve_loop_harness_profile(
-    harness_id: str,
-    harnesses_catalog_path: Path = DEFAULT_HARNESSES_CATALOG_PATH,
+    harness_id: str, harnesses_catalog_path: Path = DEFAULT_HARNESSES_CATALOG_PATH
 ) -> dict[str, Any]:
-    """Load the requested harness profile from disk or synthesize a minimal safe fallback."""
     if harnesses_catalog_path.is_file():
-        data = _load_json_catalog(harnesses_catalog_path)
-        raw_harnesses = data.get("harnesses")
+        raw_harnesses = _load_json_catalog(harnesses_catalog_path).get("harnesses")
         if isinstance(raw_harnesses, list):
             for entry in raw_harnesses:
                 if isinstance(entry, Mapping) and str(entry.get("harness_id", "")) == harness_id:
@@ -66,50 +62,38 @@ def _resolve_loop_harness_profile(
 
 
 def _compute_loop_reward(
-    profile: Mapping[str, Any],
-    agreement_status: str,
-    metrics: Mapping[str, Any],
+    profile: Mapping[str, Any], agreement_status: str, metrics: Mapping[str, Any]
 ) -> float:
-    """Compute a catalog-weighted scalar reward signal from profile reward weights."""
     rl_tuning = profile.get("rl_tuning")
     raw_weights = rl_tuning.get("reward_weights") if isinstance(rl_tuning, Mapping) else None
-    weights: Mapping[str, Any] = raw_weights if isinstance(raw_weights, Mapping) else {}
-    pass_bonus = float(weights.get("gate_pass_bonus", 1.0))
-    escalation_penalty = float(weights.get("escalation_penalty", -0.5))
-    block_penalty = float(weights.get("block_penalty", -1.0))
-    cost_weight = float(weights.get("cost_penalty_weight", -0.1))
-    latency_weight = float(weights.get("latency_penalty_weight", -0.02))
-
+    w: Mapping[str, Any] = raw_weights if isinstance(raw_weights, Mapping) else {}
+    pass_b, esc_p = float(w.get("gate_pass_bonus", 1.0)), float(w.get("escalation_penalty", -0.5))
     if agreement_status == "agreed":
-        base = pass_bonus
+        base = pass_b
     elif agreement_status == "disagreement_flagged":
-        base = pass_bonus + escalation_penalty
+        base = pass_b + esc_p
     else:
-        base = block_penalty
-
-    cost_term = cost_weight * float(metrics.get("estimated_cost_usd", 0.0))
-    latency_seconds = float(metrics.get("total_latency_ms", 0)) / 1000.0
-    latency_term = latency_weight * min(latency_seconds, 60.0) / 60.0
-    return round(base + cost_term + latency_term, 6)
+        base = float(w.get("block_penalty", -1.0))
+    cost_term = float(w.get("cost_penalty_weight", -0.1)) * float(
+        metrics.get("estimated_cost_usd", 0.0)
+    )
+    lat_s = float(metrics.get("total_latency_ms", 0)) / 1000.0
+    lat_term = float(w.get("latency_penalty_weight", -0.02)) * min(lat_s, 60.0) / 60.0
+    return round(base + cost_term + lat_term, 6)
 
 
 def _collect_loop_failure_ids(
-    drafter: Mapping[str, Any],
-    checker: Mapping[str, Any] | None,
-    gate_summary: Mapping[str, Any],
+    drafter: Mapping[str, Any], checker: Mapping[str, Any] | None, gate_summary: Mapping[str, Any]
 ) -> list[str]:
-    """Collect deduplicated catalog failure IDs across transport and gate outcomes."""
     ids: list[str] = []
     for report in (drafter, checker):
-        if isinstance(report, Mapping):
-            err = report.get("error")
-            if isinstance(err, Mapping):
-                fid = err.get("failure_id")
-                if isinstance(fid, str) and fid.strip():
-                    ids.append(fid.strip())
-    for fid in gate_summary.get("failure_ids", []):
+        err = report.get("error") if isinstance(report, Mapping) else None
+        fid = err.get("failure_id") if isinstance(err, Mapping) else None
         if isinstance(fid, str) and fid.strip():
             ids.append(fid.strip())
+    ids.extend(
+        f.strip() for f in gate_summary.get("failure_ids", []) if isinstance(f, str) and f.strip()
+    )
     return list(dict.fromkeys(ids))
 
 
@@ -190,6 +174,70 @@ def _build_gate_loop_trajectory(  # noqa: PLR0913
     return redacted_record
 
 
+def _resolve_live_usage_snapshot(
+    usage_snapshot: Mapping[str, Any] | None,
+    loaded_models: Mapping[str, Any] | Sequence[Mapping[str, Any]],
+    opts: Mapping[str, Any],
+) -> tuple[Mapping[str, Any] | None, bool]:
+    """Build a live ``usage_snapshot`` when auto-probe or unpinned ``probe_first`` is active."""
+    if usage_snapshot is not None:
+        return usage_snapshot, False
+    unpinned = opts["drafter_slot_id"] is None and opts["checker_slot_id"] is None
+    if not (opts["auto_probe"] or (opts["probe_first"] and unpinned)):
+        return None, False
+    keys = (
+        "secrets_catalog",
+        "onboarding_profiles",
+        "preferred_secret_backend",
+        "probe_transport",
+        "secret_resolver",
+        "env_getter",
+        "environment",
+    )
+    snap = _onboarding_mod.build_live_usage_snapshot(loaded_models, **{k: opts[k] for k in keys})
+    return snap, True
+
+
+def _apply_secret_backend_override(
+    slot_id: str,
+    overrides: Mapping[str, Any] | None,
+    loaded_models: Mapping[str, Any] | Sequence[Mapping[str, Any]],
+    preferred_secret_backend: str | None,
+) -> Mapping[str, Any] | None:
+    """Rewrite an un-overridden slot secret reference to ``preferred_secret_backend`` when set."""
+    pref = preferred_secret_backend.strip() if isinstance(preferred_secret_backend, str) else ""
+    if not pref or (isinstance(overrides, Mapping) and overrides.get("secret_ref")):
+        return overrides
+    raw = loaded_models.get("models", []) if isinstance(loaded_models, Mapping) else loaded_models
+    for entry in raw if isinstance(raw, Sequence) else ():
+        if isinstance(entry, Mapping) and str(entry.get("model_id", "")).strip() == slot_id:
+            sref = str(entry.get("secret_ref") or "").strip()
+            if sref:
+                try:
+                    parsed = parse_secret_ref(sref)
+                except ValueError:
+                    return overrides
+                return {
+                    **(overrides or {}),
+                    "secret_ref": f"secret://{pref}/{parsed.scope}/{parsed.key_name}",
+                }
+            break
+    return overrides
+
+
+def _effective_distinct_checker(
+    prefer_distinct: bool, checker_slot_id: str | None, auto_probed: bool, usage: Any
+) -> bool:
+    """Permit single ready cloud slot reuse when live probing finds at most one healthy slot."""
+    if not (prefer_distinct and auto_probed and checker_slot_id is None):
+        return prefer_distinct
+    models = usage.get("models", []) if isinstance(usage, Mapping) else []
+    healthy = sum(
+        1 for m in models if isinstance(m, Mapping) and m.get("health_status") == "healthy"
+    )
+    return healthy > 1
+
+
 def run_drafter_checker_gate_loop(  # noqa: PLR0913
     prompt: str,
     input_text: str = "",
@@ -216,6 +264,9 @@ def run_drafter_checker_gate_loop(  # noqa: PLR0913
     enforce_positive_framing: bool = True,
     extra_gate_checker: Callable[[Mapping[str, Any]], Sequence[str]] | None = None,
     probe_first: bool = False,
+    auto_probe: bool = False,
+    preferred_secret_backend: str | None = None,
+    env_getter: Callable[[str], str | None] | None = None,
     allowed_model_statuses: Collection[str] = ("active", "planned"),
     prefer_distinct_checker: bool = True,
     telemetry_callback: Callable[[dict[str, Any]], None] | None = None,
@@ -226,18 +277,32 @@ def run_drafter_checker_gate_loop(  # noqa: PLR0913
 ) -> dict[str, Any]:
     """Execute one unified Drafter-Checker-Gate loop with redacted rollups and RL telemetry."""
     loaded_models = _load_optional_catalog(
-        models_catalog,
-        live_model_check("DEFAULT_MODELS_CATALOG_PATH"),
+        models_catalog, live_model_check("DEFAULT_MODELS_CATALOG_PATH")
     )
     if loaded_models is None:
         raise ValueError("models catalog is required for run_drafter_checker_gate_loop")
     loaded_routers = _load_optional_catalog(routers_catalog, DEFAULT_ROUTERS_CATALOG_PATH)
     loaded_secrets = _load_optional_catalog(
-        secrets_catalog,
-        live_model_check("DEFAULT_SECRETS_CATALOG_PATH"),
+        secrets_catalog, live_model_check("DEFAULT_SECRETS_CATALOG_PATH")
     )
     secrets_map = loaded_secrets if isinstance(loaded_secrets, Mapping) else None
-
+    probe_opts = {
+        "auto_probe": auto_probe,
+        "probe_first": probe_first,
+        "drafter_slot_id": drafter_slot_id,
+        "checker_slot_id": checker_slot_id,
+        "secrets_catalog": secrets_map,
+        "onboarding_profiles": onboarding_profiles,
+        "preferred_secret_backend": preferred_secret_backend,
+        "probe_transport": probe_transport,
+        "secret_resolver": secret_resolver,
+        "env_getter": env_getter,
+        "environment": environment,
+    }
+    eff_usage, auto_probed = _resolve_live_usage_snapshot(usage_snapshot, loaded_models, probe_opts)
+    eff_distinct = _effective_distinct_checker(
+        prefer_distinct_checker, checker_slot_id, auto_probed, eff_usage
+    )
     resolved_drafter, resolved_checker, routing_summary = resolve_drafter_and_checker_slots(
         drafter_slot_id=drafter_slot_id,
         checker_slot_id=checker_slot_id,
@@ -247,9 +312,16 @@ def run_drafter_checker_gate_loop(  # noqa: PLR0913
         onboarding_profiles=onboarding_profiles,
         goal=goal,
         checker_goal=checker_goal,
-        usage_snapshot=usage_snapshot,
+        usage_snapshot=eff_usage,
         allowed_model_statuses=allowed_model_statuses,
-        prefer_distinct_checker=prefer_distinct_checker,
+        prefer_distinct_checker=eff_distinct,
+    )
+    routing_summary["usage_snapshot_auto_probed"] = auto_probed
+    eff_d_ovr = _apply_secret_backend_override(
+        resolved_drafter, drafter_overrides, loaded_models, preferred_secret_backend
+    )
+    eff_c_ovr = _apply_secret_backend_override(
+        resolved_checker, checker_overrides, loaded_models, preferred_secret_backend
     )
 
     pair_report = live_model_check("run_drafter_and_checker")(
@@ -263,8 +335,8 @@ def run_drafter_checker_gate_loop(  # noqa: PLR0913
         model_capabilities=model_capabilities,
         onboarding_profiles=onboarding_profiles,
         secret_resolver=secret_resolver,
-        drafter_overrides=drafter_overrides,
-        checker_overrides=checker_overrides,
+        drafter_overrides=eff_d_ovr,
+        checker_overrides=eff_c_ovr,
         drafter_expect_json=expect_step_decision,
         probe_first=probe_first,
         output_path=None,
@@ -316,6 +388,8 @@ def run_drafter_checker_gate_loop(  # noqa: PLR0913
         "catalogs_mutated": False,
         "saved_output_path": None,
     }
+    if auto_probed and eff_usage is not None:
+        report["usage_snapshot"] = dict(eff_usage)
     redacted_report = dict(redact_payload_values(report, redact_pii=True))
     redacted_report["saved_output_path"] = _write_json_report(redacted_report, output_path)
     return redacted_report

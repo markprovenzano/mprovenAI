@@ -19,12 +19,7 @@ from .slots import _normalize_model_entries
 DEFAULT_LOCAL_PROBE_TIMEOUT_SECONDS = 3
 DEFAULT_PERIOD_BUDGET_USD = 25.0
 VALID_SNAPSHOT_SCOPES = frozenset({"user", "workspace", "organization"})
-_DESKTOP_DEFAULT = "os_keyring"
 EnvGetter = Callable[[str], str | None]
-
-
-def _pos_int(val: Any) -> int | None:
-    return val if isinstance(val, int) and not isinstance(val, bool) and val > 0 else None
 
 
 def _normalize_host_endpoint(raw: str | None) -> str | None:
@@ -39,8 +34,7 @@ def _normalize_host_endpoint(raw: str | None) -> str | None:
 
 
 def _candidate_local_endpoints(atype: str, configured: str, ollama_host: str | None) -> list[str]:
-    cfg = _normalize_host_endpoint(configured)
-    out: list[str] = []
+    cfg, out = _normalize_host_endpoint(configured), []
     for base in (x for x in (ollama_host if atype == "ollama" else None, cfg) if x):
         out.append(base)
         p = urllib_parse.urlsplit(base)
@@ -53,30 +47,24 @@ def _candidate_local_endpoints(atype: str, configured: str, ollama_host: str | N
 def _probe_group(
     adapter: Any, key: tuple[str, str], slots: Sequence[Mapping[str, Any]], opts: tuple[Any, ...]
 ) -> dict[str, Any]:
-    atype, configured = key
-    candidates = _candidate_local_endpoints(atype, configured, opts[0])
-    probe, chosen, reachable, tags = {}, (candidates[0] if candidates else None), False, []
-    for cand in candidates:
-        probe = adapter.probe_endpoint_reachability(
-            slots[0],
-            endpoint_url_override=cand,
-            timeout_seconds=max(1, int(opts[1])),
-            probe_transport=opts[2],
-        )
+    atype, cands = key[0], _candidate_local_endpoints(key[0], key[1], opts[0])
+    probe, chosen, ok, tags = {}, (cands[0] if cands else None), False, []
+    pkw = {"timeout_seconds": max(1, int(opts[1])), "probe_transport": opts[2]}
+    for cand in cands:
+        probe = adapter.probe_endpoint_reachability(slots[0], endpoint_url_override=cand, **pkw)
         chosen = cand
         if probe.get("reachable"):
-            reachable = True
-            tags = list(dict.fromkeys(map(str, probe.get("discovered_models", []))))
+            ok, tags = True, list(dict.fromkeys(map(str, probe.get("discovered_models", []))))
             break
     return {
         "adapter_type": atype,
         "slot_ids": [str(s["model_id"]) for s in slots],
         "endpoint_url": chosen,
-        "candidate_endpoints": candidates,
-        "reachable": reachable,
+        "candidate_endpoints": cands,
+        "reachable": ok,
         "installed_models": tags,
-        "error": None if reachable else (probe.get("error") or "local endpoint_url absent"),
-        "next_steps": [f"Local {atype} ready." if reachable else f"Start {atype} or use cloud."],
+        "error": None if ok else (probe.get("error") or "local endpoint_url absent"),
+        "next_steps": [f"Local {atype} ready." if ok else f"Start {atype} or use cloud."],
     }
 
 
@@ -96,47 +84,55 @@ def discover_local_runtime_models(  # noqa: PLR0913
     ov = endpoint_url_overrides or {}
     grouped: dict[tuple[str, str], list[Mapping[str, Any]]] = {}
     for s in (*ollama_slots, *alt_local):
-        k = (
-            str(s.get("adapter_type", "")).strip() or "local",
-            str(ov.get(str(s.get("model_id", "")).strip()) or s.get("endpoint_url") or "").strip(),
-        )
-        grouped.setdefault(k, []).append(s)
+        ep = str(ov.get(str(s.get("model_id", "")).strip()) or s.get("endpoint_url") or "").strip()
+        grouped.setdefault((str(s.get("adapter_type", "")).strip() or "local", ep), []).append(s)
     ollama_host = _normalize_host_endpoint((env_getter or os.environ.get)("OLLAMA_HOST"))
     adapter = live_onboarding("GenericCatalogModelAdapter").for_catalog_models(
         models_catalog, http_probe=probe_transport
     )
     opts = (ollama_host, timeout_seconds, probe_transport)
     runtimes = [_probe_group(adapter, k, sl, opts) for k, sl in grouped.items()]
-    reachable_ids: list[str] = []
-    tags: list[str] = []
-    for rt in runtimes:
-        if rt["reachable"]:
-            reachable_ids.extend(rt["slot_ids"])
-            tags.extend(rt["installed_models"])
+    r_ids = [sid for rt in runtimes if rt["reachable"] for sid in rt["slot_ids"]]
+    tags = [t for rt in runtimes if rt["reachable"] for t in rt["installed_models"]]
     return {
-        "any_reachable": bool(reachable_ids),
-        "reachable_slot_ids": reachable_ids,
+        "any_reachable": bool(r_ids),
+        "reachable_slot_ids": r_ids,
         "discovered_models": list(dict.fromkeys(tags)),
         "ollama_host_env": ollama_host,
         "runtimes": runtimes,
-        "next_steps": [
-            f"Local ready: {', '.join(reachable_ids)}." if reachable_ids else "Offline."
-        ],
+        "next_steps": [f"Local ready: {', '.join(r_ids)}." if r_ids else "Offline."],
     }
 
 
+def _resolve_default_backend(
+    options: Sequence[Mapping[str, Any]], preferred: str | None
+) -> str | None:
+    active_ids = [str(o["adapter_id"]) for o in options if str(o["status"]) == "active"]
+    pref = preferred.strip() if isinstance(preferred, str) else ""
+    if pref:
+        if active_ids and pref not in active_ids:
+            raise ValueError(f"preferred_secret_backend {pref!r} outside active: {active_ids}")
+        return pref
+    for o in options:
+        if str(o["status"]) == "active" and o.get("environment_allowed", True):
+            return str(o["adapter_id"])
+    return active_ids[0] if active_ids else None
+
+
 def _diagnose_secret_backends(
-    secrets_cat: Mapping[str, Any] | None, resolver: SecretResolver, profiles: Any, env: str
+    secrets_cat: Mapping[str, Any] | None,
+    resolver: SecretResolver,
+    profiles: Any,
+    opts: tuple[str, str | None],
 ) -> tuple[list[dict[str, Any]], dict[str, bool], str | None]:
+    env, preferred = opts
     options = live_onboarding("list_secret_backend_options")(
         secrets_cat, environment=env, secret_resolver=resolver, onboarding_profiles=profiles
     )
-    get_res = getattr(resolver, "get_resolver", None)
-    ranks: dict[str, int] = {}
-    diags: list[dict[str, Any]] = []
+    default_id = _resolve_default_backend(options, preferred)
+    get_res, diags = getattr(resolver, "get_resolver", None), []
     for opt in options:
         aid = str(opt["adapter_id"])
-        ranks[aid] = int(opt["preference_rank"])
         res = (
             get_res(aid)
             if callable(get_res)
@@ -144,9 +140,9 @@ def _diagnose_secret_backends(
         )
         avail, ready, guidance = False, False, str(opt["recommended_use_case"])
         if res is not None and bool(opt.get("environment_allowed", True)):
-            check_fn = getattr(res, "check_backend_readiness", None)
-            if callable(check_fn):
-                info = dict(check_fn())
+            chk = getattr(res, "check_backend_readiness", None)
+            if callable(chk):
+                info = dict(chk())
                 avail = bool(info.get("available", False))
                 ready = avail and bool(info.get("unlocked", True))
                 guidance = str(info.get("guidance") or guidance)
@@ -156,18 +152,15 @@ def _diagnose_secret_backends(
             {
                 "adapter_id": aid,
                 "status": str(opt["status"]),
-                "recommended_default": env == "local"
-                and (aid == _DESKTOP_DEFAULT or opt.get("storage_boundary") == "os_keychain"),
+                "preference_rank": int(opt["preference_rank"]),
+                "recommended_default": default_id is not None and aid == default_id,
                 "available": avail,
                 "ready": ready,
                 "guidance": guidance,
             }
         )
-    diags.sort(
-        key=lambda d: (not d["recommended_default"], ranks[d["adapter_id"]], d["adapter_id"])
-    )
-    ready_map = {str(d["adapter_id"]): bool(d["ready"]) for d in diags}
-    return diags, ready_map, (str(diags[0]["adapter_id"]) if diags else None)
+    diags.sort(key=lambda d: (not d["recommended_default"], d["preference_rank"], d["adapter_id"]))
+    return diags, {str(d["adapter_id"]): bool(d["ready"]) for d in diags}, default_id
 
 
 def _probe_cloud_secret(
@@ -177,26 +170,30 @@ def _probe_cloud_secret(
         parsed = parse_secret_ref(declared_ref)
     except ValueError:
         return False, None
-    cands = [(parsed.adapter_id, parsed.raw_ref)]
+    cands: list[tuple[str, str]] = []
+    pref = ctx.get("preferred_secret_backend")
+    if not explicit and isinstance(pref, str) and pref.strip():
+        cands.append((pref.strip(), f"secret://{pref.strip()}/{parsed.scope}/{parsed.key_name}"))
+    cands.append((parsed.adapter_id, parsed.raw_ref))
     if not explicit:
-        for b in ctx["secret_backends"]:
-            bid = str(b["adapter_id"])
-            if bid != parsed.adapter_id and b.get("status") == "active" and b.get("ready"):
-                cands.append((bid, f"secret://{bid}/{parsed.scope}/{parsed.key_name}"))
-    validate = live_onboarding("validate_secret_ref_setup")
-    for bid, ref in cands:
-        if bid in ctx["ready_map"] and not ctx["ready_map"][bid]:
-            continue
-        res = validate(
-            ref,
-            secrets_catalog=ctx.get("secrets_catalog"),
-            onboarding_profiles=ctx.get("onboarding_profiles"),
-            secret_resolver=ctx["resolver"],
-            environment=ctx["env"],
-            probe_resolve=True,
+        cands.extend(
+            (str(b["adapter_id"]), f"secret://{b['adapter_id']}/{parsed.scope}/{parsed.key_name}")
+            for b in ctx["secret_backends"]
+            if b.get("status") == "active" and b.get("ready")
         )
-        if res.ready and res.resolved:
-            return True, bid
+    validate = live_onboarding("validate_secret_ref_setup")
+    vkw = {
+        "secrets_catalog": ctx.get("secrets_catalog"),
+        "onboarding_profiles": ctx.get("onboarding_profiles"),
+        "secret_resolver": ctx["resolver"],
+        "environment": ctx["env"],
+        "probe_resolve": True,
+    }
+    for bid, ref in dict.fromkeys(cands):
+        if bid not in ctx["ready_map"] or ctx["ready_map"][bid]:
+            res = validate(ref, **vkw)
+            if res.ready and res.resolved:
+                return True, bid
     return False, None
 
 
@@ -233,6 +230,9 @@ def _evaluate_slot(
 def _assemble_snapshot(
     entries: Sequence[Mapping[str, Any]], diags: Sequence[Mapping[str, Any]], scope: str, now: Any
 ) -> dict[str, Any]:
+    def _pos(v: Any) -> int | None:
+        return v if isinstance(v, int) and not isinstance(v, bool) and v > 0 else None
+
     period, readings = DEFAULT_PERIOD_BUDGET_USD, []
     for e, d in zip(entries, diags, strict=True):
         raw_qp = e.get("quota_policy")
@@ -242,9 +242,9 @@ def _assemble_snapshot(
         readings.append(
             {
                 "model_id": str(d["model_id"]),
-                "remaining_rpm": _pos_int(e.get("rpm_limit")),
-                "remaining_tpm": _pos_int(e.get("tpm_limit")),
-                "remaining_daily_tokens": _pos_int(qp.get("daily_token_limit")),
+                "remaining_rpm": _pos(e.get("rpm_limit")),
+                "remaining_tpm": _pos(e.get("tpm_limit")),
+                "remaining_daily_tokens": _pos(qp.get("daily_token_limit")),
                 "cooldown_until_utc": None,
                 "health_status": str(d["health_status"]),
             }
@@ -268,22 +268,18 @@ def _build_readiness_bundle(
     secrets_cat, profiles = opts.get("secrets_catalog"), opts.get("onboarding_profiles")
     env, local_disc = str(opts.get("environment") or "local"), opts.get("local_discovery")
     if isinstance(local_disc, Mapping):
-        discovery = dict(local_disc)
+        disc = dict(local_disc)
     else:
-        discovery = discover_local_runtime_models(
-            models_catalog,
-            onboarding_profiles=profiles,
-            endpoint_url_overrides=opts.get("endpoint_url_overrides"),
-            probe_transport=opts.get("probe_transport"),
-            env_getter=opts.get("env_getter"),
-            timeout_seconds=int(opts.get("timeout_seconds", DEFAULT_LOCAL_PROBE_TIMEOUT_SECONDS)),
-        )
-    reg_fn = live_onboarding("build_default_secret_resolver_registry")
-    resolver = opts.get("secret_resolver") or reg_fn(
-        secrets_catalog=secrets_cat,
-        env_resolver=EnvSecretResolver(env_getter=opts.get("env_getter")),
+        keys = ("onboarding_profiles", "endpoint_url_overrides", "probe_transport", "env_getter")
+        dkw: dict[str, Any] = {k: opts.get(k) for k in keys}
+        t_sec = int(opts.get("timeout_seconds", DEFAULT_LOCAL_PROBE_TIMEOUT_SECONDS))
+        disc = discover_local_runtime_models(models_catalog, timeout_seconds=t_sec, **dkw)
+    reg = live_onboarding("build_default_secret_resolver_registry")
+    env_res = EnvSecretResolver(env_getter=opts.get("env_getter"))
+    res = opts.get("secret_resolver") or reg(secrets_catalog=secrets_cat, env_resolver=env_res)
+    backends, ready_map, default_b = _diagnose_secret_backends(
+        secrets_cat, res, profiles, (env, opts.get("preferred_secret_backend"))
     )
-    backends, ready_map, default_b = _diagnose_secret_backends(secrets_cat, resolver, profiles, env)
     parts = _partition_slots_by_runtime(
         models_catalog, live_onboarding("load_onboarding_profiles_map")(profiles)
     )
@@ -291,17 +287,31 @@ def _build_readiness_bundle(
         **opts,
         "secret_backends": backends,
         "ready_map": ready_map,
-        "resolver": resolver,
+        "resolver": res,
         "env": env,
-        "reachable_local": set(map(str, discovery.get("reachable_slot_ids", []))),
+        "reachable_local": set(map(str, disc.get("reachable_slot_ids", []))),
     }
     local_ids = {str(s["model_id"]) for s in (*parts[0], *parts[1])}
     entries = _normalize_model_entries(models_catalog)
     diags = [_evaluate_slot(e, str(e["model_id"]) in local_ids, ctx) for e in entries]
-    snap = _assemble_snapshot(
-        entries, diags, str(opts.get("scope") or "workspace"), opts.get("now_utc")
-    )
-    return discovery, backends, default_b, diags, snap
+    scope = str(opts.get("scope") or "workspace")
+    snap = _assemble_snapshot(entries, diags, scope, opts.get("now_utc"))
+    return disc, backends, default_b, diags, snap
+
+
+def _doctor_status(
+    rl: Sequence[str], rc: Sequence[str], backends: Sequence[Mapping[str, Any]], default_b: Any
+) -> tuple[str, str]:
+    active_ids = [str(b["adapter_id"]) for b in backends if b.get("status") == "active"]
+    b_def = str(default_b) if default_b else (active_ids[0] if active_ids else "catalog backend")
+    if rl and rc:
+        return "ready_local_and_cloud", f"Local and cloud ready: {', '.join([*rl, *rc])}."
+    if rl:
+        return "ready_local_only", f"Local ready: {', '.join(rl)}; cloud via {b_def}."
+    if rc:
+        return "ready_cloud_only", f"Cloud-first ready via {', '.join(rc)}."
+    b_list = ", ".join(active_ids) or b_def
+    return "needs_setup", f"Add key in {b_list} (default: {b_def}), or start local."
 
 
 def build_live_usage_snapshot(
@@ -316,24 +326,14 @@ def run_runtime_doctor(
 ) -> dict[str, Any]:
     """Combine local discovery, redacted secret diagnostics, and live ``usage_snapshot``."""
     disc, backends, default_b, diags, snap = _build_readiness_bundle(models_catalog, kwargs)
-    rl: list[str] = []
-    rc: list[str] = []
-    for d in diags:
-        if d["health_status"] == "healthy":
-            (rl if d["runtime_kind"] == "local" else rc).append(d["model_id"])
-    rs, b = [*rl, *rc], default_b or _DESKTOP_DEFAULT
-    if rl and rc:
-        status, step = "ready_local_and_cloud", f"Local and cloud ready: {', '.join(rs)}."
-    elif rl:
-        status, step = "ready_local_only", f"Local ready: {', '.join(rl)}; cloud via {b}."
-    elif rc:
-        status, step = "ready_cloud_only", f"Cloud-first ready via {', '.join(rc)}."
-    else:
-        status, step = "needs_setup", f"Add key in {b}, bitwarden, or local_env, or start local."
+    healthy = [d for d in diags if d["health_status"] == "healthy"]
+    rl = [str(d["model_id"]) for d in healthy if d["runtime_kind"] == "local"]
+    rc = [str(d["model_id"]) for d in healthy if d["runtime_kind"] != "local"]
+    status, step = _doctor_status(rl, rc, backends, default_b)
     report = {
         "status": status,
-        "ready": bool(rs),
-        "ready_slots": rs,
+        "ready": bool(healthy),
+        "ready_slots": [*rl, *rc],
         "ready_local_slots": rl,
         "ready_cloud_slots": rc,
         "local_runtimes": disc["runtimes"],
