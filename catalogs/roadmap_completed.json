@@ -1002,6 +1002,35 @@
         "rationale": "A generic folder-capable loader clears grandfathered caps on gates.json and tools.json while preparing tight headroom on models.json (668/700 lines) and skills.json (565/600 lines) for future domain sharding."
       },
       "notes": "Merged to main via PR #94 (generic folder-capable catalog loader) and PR #95 (commit ab57d5c88f907e377fe799cd94ba39832960c3f1); sharded catalogs/gates/ (4 files) and catalogs/tools/ (5 files) and cleared grandfathered_catalog_line_caps to {}."
+    },
+    {
+      "slice_id": "zero-prereq-onboarding-and-runtime-discovery",
+      "epic": "product-separation",
+      "title": "Zero-Prerequisite Onboarding and Runtime Discovery",
+      "status": "completed",
+      "branch_name": "feat/guided-setup-wizard-and-auto-fallback",
+      "pr_ref": "#97",
+      "merged_commit": "ff6e9d2e4e00e733c3fdeaa5fdefd565c725560b",
+      "objective": "Deliver a zero-prerequisite end-user --setup wizard and --doctor workflow under adapters/ that derives secret-backend defaults strictly from catalogs/secrets.json preference_rank (with user --secret-backend overrides across bitwarden, os_keyring, local_env, and future backends), auto-discovers local runtimes and installed model tags when present, and feeds live reachability probes into usage_snapshot and --gate-loop for seamless cloud-first fallback when local runtimes are absent.",
+      "deliverables": [
+        "Catalog-ranked --doctor and interactive --setup guided wizard under adapters/onboarding_parts/ (discovery.py, setup_wizard.py) and adapters/model_check_parts/cli.py supporting bitwarden, os_keyring, local_env, and future cataloged backends via preference_rank and --secret-backend.",
+        "Live runtime probe-to-usage_snapshot bridge wired into --gate-loop (--auto-probe or unpinned --probe-first) so offline local runtimes mark unavailable and route cleanly to ready cloud slots."
+      ],
+      "dependencies": ["split-adapter-onboarding", "split-adapter-model-check"],
+      "exit_criteria": [
+        "Guided --setup and --doctor workflows verify bitwarden, os_keyring, local_env, and future cataloged backends with redacted diagnostics and feed live runtime reachability and installed tags into usage_snapshot and --gate-loop for seamless local or cloud-first execution.",
+        "Local deterministic gates, unit tests, coverage threshold, and pre-commit checks pass."
+      ],
+      "catalog_impacts": ["catalogs/secrets.json", "catalogs/onboarding_profiles.json", "catalogs/onboarding_presets.json", "catalogs/models.json", "catalogs/roadmap.json", "catalogs/roadmap_completed.json"],
+      "adaptation_hooks": ["Feed live --doctor reachability probes, --setup selections, and installed-tag discoveries into usage_snapshot routing updates and downstream thin local UI or pluggable frontend onboarding flows."],
+      "live_models_active": true,
+      "target_model_slots": ["local_gpu_default", "cloud_nvidia_nim_default", "cloud_groq_fast"],
+      "priority_signals": {
+        "compounding_leverage": 0.92, "unblocks_count": 0.86, "risk_reduction": 0.82,
+        "readiness": 0.88, "effort_inverse": 0.8, "priority_tier": "immediate",
+        "rationale": "Zero-prerequisite onboarding with catalog-ranked secret backends, interactive --setup, --doctor diagnostics, and live probe-to-usage_snapshot --gate-loop cloud fallback unlocks smooth first-run setup."
+      },
+      "notes": "Merged to main via PR #96 (commit c26bf31c94e919a584319dd7b25f66874513e6af; runtime discovery, live usage_snapshot, --doctor) and PR #97 (commit ff6e9d2e4e00e733c3fdeaa5fdefd565c725560b; catalog-ranked secret backends, interactive --setup wizard, and --gate-loop auto-probe cloud-first fallback)."
     }
   ]
 }

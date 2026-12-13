@@ -785,18 +785,19 @@ class GuidedSetupAndAutoFallbackTests(unittest.TestCase):
         self.assertEqual(validate_payload(dict(roadmap), load_schema(ROADMAP_SCHEMA_PATH)), [])
 
         by_id = {s["slice_id"]: s for s in roadmap["slices"]}
+        done_by_id = {s["slice_id"]: s for s in completed["completed_slices"]}
         self.assertNotIn("open-webui-edge-bridge", by_id)
+        self.assertNotIn("zero-prereq-onboarding-and-runtime-discovery", by_id)
         self.assertIn("thin-local-ui-and-edge-bridge", by_id)
         self.assertEqual(
-            by_id["zero-prereq-onboarding-and-runtime-discovery"]["status"],
-            "in_progress",
+            done_by_id["zero-prereq-onboarding-and-runtime-discovery"]["status"],
+            "completed",
         )
         ui_slice = by_id["thin-local-ui-and-edge-bridge"]
         self.assertIn("catalogs/frontends.json", ui_slice["catalog_impacts"])
         self.assertIn("zero-Docker", ui_slice["objective"])
         self.assertIn("Open WebUI", ui_slice["objective"])
-        done_ids = {s["slice_id"] for s in completed["completed_slices"]}
-        self.assertEqual(set(by_id).intersection(done_ids), set())
+        self.assertEqual(set(by_id).intersection(set(done_by_id)), set())
 
 
 if __name__ == "__main__":

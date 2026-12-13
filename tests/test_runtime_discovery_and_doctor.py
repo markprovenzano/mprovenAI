@@ -706,8 +706,10 @@ class RuntimeDiscoveryAndDoctorTests(unittest.TestCase):
         self.assertEqual(archived["pr_ref"], "#95")
         self.assertEqual(archived["merged_commit"], "ab57d5c88f907e377fe799cd94ba39832960c3f1")
 
-        onboarding_slice = open_by_id["zero-prereq-onboarding-and-runtime-discovery"]
-        self.assertEqual(onboarding_slice["status"], "in_progress")
+        onboarding_slice = done_by_id["zero-prereq-onboarding-and-runtime-discovery"]
+        self.assertNotIn("zero-prereq-onboarding-and-runtime-discovery", open_by_id)
+        self.assertEqual(onboarding_slice["status"], "completed")
+        self.assertEqual(onboarding_slice["pr_ref"], "#97")
         self.assertEqual(
             onboarding_slice["dependencies"],
             ["split-adapter-onboarding", "split-adapter-model-check"],
