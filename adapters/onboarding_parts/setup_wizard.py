@@ -62,11 +62,7 @@ def _active_backend_options(
         if str(opt.get("status")) == "active"
     ]
     active.sort(
-        key=lambda b: (
-            not b["recommended_default"],
-            int(b["preference_rank"]),
-            str(b["adapter_id"]),
-        )
+        key=lambda b: (not b["recommended_default"], int(b["preference_rank"]), b["adapter_id"])
     )
     return active
 
@@ -90,7 +86,10 @@ def _discover_cloud_targets(
     models_catalog: Sequence[Mapping[str, Any]] | Mapping[str, Any],
     doctor: Mapping[str, Any],
     opts: tuple[Any, Mapping[str, str] | None, Mapping[str, str] | None],
+    *,
+    include_unconfigured_templates: bool = False,
 ) -> list[dict[str, Any]]:
+    """Return ready-endpoint cloud targets first unless template-only slots are requested."""
     profiles, ep_ov, ref_ov = opts
     _, _, cloud_slots = _partition_slots_by_runtime(
         models_catalog, live_onboarding("load_onboarding_profiles_map")(profiles)
@@ -118,7 +117,8 @@ def _discover_cloud_targets(
             }
         )
     targets.sort(key=lambda item: (item["ready"], not item["has_endpoint"], item["model_id"]))
-    return targets
+    configured = [item for item in targets if item["has_endpoint"]]
+    return configured if (not include_unconfigured_templates and configured) else targets
 
 
 def _setup_keyring_backend(
@@ -126,11 +126,8 @@ def _setup_keyring_backend(
 ) -> dict[str, Any]:
     parsed = parse_secret_ref(target_ref)
     kr_fn = getattr(sub, "expected_service_and_account", None)
-    service, account = (
-        kr_fn(target_ref)
-        if callable(kr_fn)
-        else (f"{DEFAULT_KEYRING_SERVICE_PREFIX}:{parsed.scope}", parsed.key_name)
-    )
+    default_pair = (f"{DEFAULT_KEYRING_SERVICE_PREFIX}:{parsed.scope}", parsed.key_name)
+    service, account = kr_fn(target_ref) if callable(kr_fn) else default_pair
     raw_val = str(io_ctx["secret_in"](f"Enter API key for {target_ref} (Enter to skip): ")).strip()
     stored, err = False, None
     if raw_val:
@@ -234,9 +231,9 @@ def _prompt_selections(
     loc = ", ".join(initial.get("ready_local_slots", [])) or "offline"
     cld = ", ".join(initial.get("ready_cloud_slots", [])) or "pending"
     _emit(out, f"Runtime status: {initial['status']} | local: {loc} | cloud: {cld}.")
-    _emit(out, "Active secret backends (ordered by preference_rank / override):")
+    _emit(out, "Active secret backends (ordered by catalog preference_rank / override):")
     for idx, b in enumerate(backends, start=1):
-        tag = ", default" if b["recommended_default"] else ""
+        tag = ", top-ranked" if b["recommended_default"] else ""
         st = "ready" if b["ready"] else "setup needed"
         _emit(out, f"  {idx}. {b['adapter_id']} (rank {b['preference_rank']}{tag}, {st})")
     b_prompt = f"Select backend [1-{len(backends)} or id, Enter={backends[0]['adapter_id']}]: "
@@ -245,10 +242,15 @@ def _prompt_selections(
     if not targets:
         _emit(out, "Zero cloud slots require external credentials in this catalog.")
         return chosen, None
-    _emit(out, "Configurable cloud slots:")
+    slot_kind = (
+        "Ready-endpoint" if all(item.get("has_endpoint") for item in targets) else "Configurable"
+    )
+    _emit(out, f"{slot_kind} cloud slots (ordered dynamically from catalogs/):")
     for idx, s in enumerate(targets, start=1):
         ref = f"secret://{chosen['adapter_id']}/{s['scope']}/{s['key_name']}"
-        _emit(out, f"  {idx}. {s['model_id']} ({ref}, {'ready' if s['ready'] else 'pending'})")
+        rank_label = "top-ranked" if idx == 1 else f"rank {idx}"
+        st = "ready" if s["ready"] else "pending"
+        _emit(out, f"  {idx}. {s['model_id']} ({rank_label}, {ref}, {st})")
     s_prompt = f"Select slot [1-{len(targets)}, id, 'skip', Enter={targets[0]['model_id']}]: "
     return chosen, _select_from_menu(targets, "model_id", str(io_ctx["read_in"](s_prompt)), True)
 
@@ -269,8 +271,7 @@ def run_guided_setup(  # noqa: PLR0913
     **kwargs: Any,
 ) -> dict[str, Any]:
     """Run an interactive catalog-driven setup wizard with post-setup redacted verification."""
-    get_env = env_getter or os.environ.get
-    env = str(kwargs.get("environment") or "local")
+    get_env, env = env_getter or os.environ.get, str(kwargs.get("environment") or "local")
     io_ctx: dict[str, Any] = {
         "emit": output_fn or print,
         "read_in": input_fn or input,
@@ -278,9 +279,10 @@ def run_guided_setup(  # noqa: PLR0913
         "set_kr": keyring_setter or _default_keyring_setter,
         "get_env": get_env,
     }
-    resolver: SecretResolver = secret_resolver or live_onboarding(
-        "build_default_secret_resolver_registry"
-    )(secrets_catalog=secrets_catalog, env_resolver=EnvSecretResolver(env_getter=get_env))
+    build_reg = live_onboarding("build_default_secret_resolver_registry")
+    resolver: SecretResolver = secret_resolver or build_reg(
+        secrets_catalog=secrets_catalog, env_resolver=EnvSecretResolver(env_getter=get_env)
+    )
     doctor_kw: dict[str, Any] = {
         **kwargs,
         "secrets_catalog": secrets_catalog,
@@ -291,7 +293,8 @@ def run_guided_setup(  # noqa: PLR0913
         "env_getter": get_env,
         "timeout_seconds": int(kwargs.get("timeout_seconds", DEFAULT_LOCAL_PROBE_TIMEOUT_SECONDS)),
     }
-    initial = live_onboarding("run_runtime_doctor")(
+    run_doc = live_onboarding("run_runtime_doctor")
+    initial = run_doc(
         models_catalog, preferred_secret_backend=preferred_secret_backend, **doctor_kw
     )
     backends = _active_backend_options(
@@ -300,7 +303,12 @@ def run_guided_setup(  # noqa: PLR0913
     if not backends:
         raise ValueError("secrets catalog contains zero active secret backends for guided setup")
     ep_ov, ref_ov = kwargs.get("endpoint_url_overrides"), kwargs.get("secret_ref_overrides")
-    targets = _discover_cloud_targets(models_catalog, initial, (onboarding_profiles, ep_ov, ref_ov))
+    targets = _discover_cloud_targets(
+        models_catalog,
+        initial,
+        (onboarding_profiles, ep_ov, ref_ov),
+        include_unconfigured_templates=bool(kwargs.get("include_unconfigured_templates", False)),
+    )
     chosen, slot = _prompt_selections(initial, backends, targets, io_ctx)
     selected_id = str(chosen["adapter_id"])
     target_slot_id, target_ref, setup_res, verify_res = None, None, None, None
@@ -309,24 +317,19 @@ def run_guided_setup(  # noqa: PLR0913
         target_ref = f"secret://{selected_id}/{slot['scope']}/{slot['key_name']}"
         setup_res = _configure_selected_backend(chosen, target_ref, resolver, io_ctx)
         if secrets_catalog is not None:
-            verify_fn = live_onboarding("verify_guided_secret_onboarding")
-            verify_res = verify_fn(
-                adapter_id=selected_id,
-                scope=str(slot["scope"]),
-                key_name=str(slot["key_name"]),
-                secrets_catalog=secrets_catalog,
-                secret_resolver=resolver,
-                environment=env,
-                probe_resolve=True,
-            )
-
-    post = live_onboarding("run_runtime_doctor")(
-        models_catalog, preferred_secret_backend=selected_id, **doctor_kw
-    )
-    _emit(
-        io_ctx["emit"],
-        f"Post-setup: {post['status']} | ready: {', '.join(post['ready_slots']) or 'pending'}.",
-    )
+            v_kw = {
+                "adapter_id": selected_id,
+                "scope": str(slot["scope"]),
+                "key_name": str(slot["key_name"]),
+                "secrets_catalog": secrets_catalog,
+                "secret_resolver": resolver,
+                "environment": env,
+                "probe_resolve": True,
+            }
+            verify_res = live_onboarding("verify_guided_secret_onboarding")(**v_kw)
+    post = run_doc(models_catalog, preferred_secret_backend=selected_id, **doctor_kw)
+    ready_str = ", ".join(post["ready_slots"]) or "pending"
+    _emit(io_ctx["emit"], f"Post-setup: {post['status']} | ready: {ready_str}.")
     keys = ("adapter_id", "preference_rank", "recommended_default", "ready")
     summary = {
         "status": post["status"],
