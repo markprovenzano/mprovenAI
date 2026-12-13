@@ -1,0 +1,263 @@
+{
+  "gates": [
+    {
+      "check_id": "pr_metadata_check",
+      "gate_type": "python_check",
+      "execution_phase": "ci_merge",
+      "blocking": true,
+      "target_scope": [
+        ".github/pull_request_template.md",
+        "pull_request_metadata"
+      ],
+      "command_template": "python -m mprovenAI.harness.run_gates",
+      "on_fail_action": "block_merge",
+      "max_gate_retries": 0,
+      "rl_penalty_weight": -0.25,
+      "status": "active",
+      "description": "Confirms pull request titles are descriptive and pull request bodies include all required template sections."
+    },
+    {
+      "check_id": "ci_workflow_guardrail_check",
+      "gate_type": "regex_exclusion",
+      "execution_phase": "ci_merge",
+      "blocking": true,
+      "target_scope": [
+        ".github/workflows/*.yml"
+      ],
+      "command_template": "python -m mprovenAI.harness.run_gates",
+      "on_fail_action": "block_merge",
+      "max_gate_retries": 0,
+      "rl_penalty_weight": -0.5,
+      "status": "active",
+      "patterns": [
+        "negative-framing",
+        "stateful-drift",
+        "domain-term"
+      ],
+      "description": "Confirms GitHub workflow files stay thin runners delegating business-logic checks to mprovenAI.harness.run_gates and JSON catalogs."
+    },
+    {
+      "check_id": "unit_and_integration_test_suite",
+      "gate_type": "ci_policy",
+      "execution_phase": "ci_merge",
+      "blocking": true,
+      "target_scope": [
+        "tests/**/*.py"
+      ],
+      "command_template": "python -m unittest discover -s tests -v",
+      "on_fail_action": "block_merge",
+      "max_gate_retries": 0,
+      "required_workflow_markers": [
+        "unittest discover -s tests -v"
+      ],
+      "rl_penalty_weight": -1.0,
+      "status": "active",
+      "description": "Confirms GitHub Actions executes the full deterministic unit test suite on every push and pull request."
+    },
+    {
+      "check_id": "test_coverage_threshold",
+      "gate_type": "ci_policy",
+      "execution_phase": "ci_merge",
+      "blocking": true,
+      "target_scope": [
+        "src/mprovenAI/**/*.py"
+      ],
+      "command_template": "coverage run -m unittest discover -s tests -v && coverage report --fail-under=80",
+      "on_fail_action": "block_merge",
+      "max_gate_retries": 0,
+      "tool_id": "coverage",
+      "required_workflow_markers": [
+        "coverage run",
+        "--fail-under=80"
+      ],
+      "rl_penalty_weight": -0.75,
+      "status": "active",
+      "description": "Confirms CI enforces an 80 percent minimum test coverage threshold across src/mprovenAI."
+    },
+    {
+      "check_id": "codecov_coverage_upload",
+      "gate_type": "ci_policy",
+      "execution_phase": "ci_merge",
+      "blocking": true,
+      "target_scope": [
+        "src/mprovenAI/**/*.py",
+        "tests/**/*.py"
+      ],
+      "command_template": "codecov/codecov-action@v5",
+      "on_fail_action": "block_merge",
+      "max_gate_retries": 1,
+      "tool_id": "codecov",
+      "required_workflow_markers": [
+        "gitleaks/gitleaks-action",
+        "codecov/codecov-action"
+      ],
+      "rl_penalty_weight": -0.25,
+      "status": "active",
+      "description": "Confirms CI wires Gitleaks secret scanning and Codecov XML coverage report publishing."
+    },
+    {
+      "check_id": "vulnerability_and_license_check",
+      "gate_type": "cli_tool",
+      "execution_phase": "ci_merge",
+      "blocking": false,
+      "target_scope": [
+        "pyproject.toml"
+      ],
+      "command_template": "pip-audit",
+      "on_fail_action": "report_warning",
+      "max_gate_retries": 1,
+      "tool_id": "pip-audit",
+      "status": "planned",
+      "description": "Verifies project dependencies comply with approved open-source licenses and security advisories."
+    },
+    {
+      "check_id": "strict_type_check",
+      "gate_type": "cli_tool",
+      "execution_phase": "ci_merge",
+      "blocking": false,
+      "target_scope": [
+        "src/mprovenAI/**/*.py",
+        "tests/**/*.py"
+      ],
+      "command_template": "pyright",
+      "on_fail_action": "report_warning",
+      "max_gate_retries": 0,
+      "tool_id": "pyright",
+      "status": "planned",
+      "description": "Runs strict static type verification across all Python source and test modules."
+    },
+    {
+      "check_id": "secret_validity_and_metadata_check",
+      "gate_type": "ci_policy",
+      "execution_phase": "ci_merge",
+      "blocking": false,
+      "target_scope": [
+        "**/*"
+      ],
+      "command_template": "gitleaks detect --verbose",
+      "on_fail_action": "report_warning",
+      "max_gate_retries": 0,
+      "tool_id": "gitleaks",
+      "status": "planned",
+      "description": "Checks credential liveness and surfaces leak metadata to prioritize remediation."
+    },
+    {
+      "check_id": "software_composition_analysis",
+      "gate_type": "ci_policy",
+      "execution_phase": "ci_merge",
+      "blocking": false,
+      "target_scope": [
+        "pyproject.toml"
+      ],
+      "command_template": "gh api repos/{owner}/{repo}/dependency-graph/sbom",
+      "on_fail_action": "report_warning",
+      "max_gate_retries": 1,
+      "status": "planned",
+      "description": "Audits open-source dependency trees for known vulnerabilities and restrictive licenses."
+    },
+    {
+      "check_id": "container_and_iac_scan",
+      "gate_type": "cli_tool",
+      "execution_phase": "ci_merge",
+      "blocking": false,
+      "target_scope": [
+        "Dockerfile*",
+        "**/*.tf",
+        "k8s/**/*.yaml"
+      ],
+      "command_template": "trivy config .",
+      "on_fail_action": "report_warning",
+      "max_gate_retries": 0,
+      "tool_id": "trivy",
+      "status": "planned",
+      "description": "Inspects container images and infrastructure-as-code manifests for security misconfigurations."
+    },
+    {
+      "check_id": "end_to_end_and_smoke_test",
+      "gate_type": "ci_policy",
+      "execution_phase": "ci_merge",
+      "blocking": false,
+      "target_scope": [
+        "src/mprovenAI/**/*.py",
+        "tests/**/*.py"
+      ],
+      "command_template": "python -m unittest discover -s tests -p test_e2e_*.py -v",
+      "on_fail_action": "report_warning",
+      "max_gate_retries": 1,
+      "status": "planned",
+      "description": "Validates end-to-end harness workflows in an isolated ephemeral environment ahead of merge."
+    },
+    {
+      "check_id": "protected_path_review_rule",
+      "gate_type": "ci_policy",
+      "execution_phase": "ci_merge",
+      "blocking": false,
+      "target_scope": [
+        ".github/workflows/*.yml",
+        "catalogs/schemas/*.json"
+      ],
+      "command_template": "gh pr view --json reviewDecision",
+      "on_fail_action": "block_merge",
+      "max_gate_retries": 0,
+      "status": "planned",
+      "description": "Requires designated code-owner approval for modifications to workflows, configurations, and schemas."
+    },
+    {
+      "check_id": "signed_commit_check",
+      "gate_type": "ci_policy",
+      "execution_phase": "ci_merge",
+      "blocking": false,
+      "target_scope": [
+        "git_commits"
+      ],
+      "command_template": "git verify-commit HEAD",
+      "on_fail_action": "report_warning",
+      "max_gate_retries": 0,
+      "status": "planned",
+      "description": "Confirms commits carry valid cryptographic signatures on an up-to-date branch."
+    },
+    {
+      "check_id": "linear_history_and_pr_metadata_check",
+      "gate_type": "ci_policy",
+      "execution_phase": "ci_merge",
+      "blocking": false,
+      "target_scope": [
+        "git_history",
+        "pull_request_metadata"
+      ],
+      "command_template": "gh pr view --json title,body,commits",
+      "on_fail_action": "report_warning",
+      "max_gate_retries": 0,
+      "status": "planned",
+      "description": "Enforces linear merge history, conventional titles, and linked issue references."
+    },
+    {
+      "check_id": "deployment_environment_gate",
+      "gate_type": "ci_policy",
+      "execution_phase": "deploy",
+      "blocking": false,
+      "target_scope": [
+        "deployment_environment"
+      ],
+      "command_template": "gh api repos/{owner}/{repo}/environments",
+      "on_fail_action": "block_merge",
+      "max_gate_retries": 0,
+      "status": "planned",
+      "description": "Requires explicit human approval and passing post-deploy health checks ahead of production promotion."
+    },
+    {
+      "check_id": "secondary_automated_review",
+      "gate_type": "ci_policy",
+      "execution_phase": "ci_merge",
+      "blocking": false,
+      "target_scope": [
+        "pull_request_diff"
+      ],
+      "command_template": "gh pr checks",
+      "on_fail_action": "report_warning",
+      "max_gate_retries": 0,
+      "status": "planned",
+      "description": "Runs secondary automated review verifying logical alignment and test completeness alongside deterministic gates."
+    }
+  ]
+}

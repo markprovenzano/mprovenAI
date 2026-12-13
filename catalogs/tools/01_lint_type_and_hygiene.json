@@ -1,0 +1,295 @@
+{
+  "tools": [
+    {
+      "tool_id": "ruff",
+      "category": "lint",
+      "adapter_type": "cli",
+      "mcp_server": null,
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "paths": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "fix": {
+            "type": "boolean"
+          }
+        }
+      },
+      "output_schema": {
+        "type": "object",
+        "properties": {
+          "exit_code": {
+            "type": "integer"
+          },
+          "diagnostics": {
+            "type": "array"
+          }
+        }
+      },
+      "return_truncation_limit": 8192,
+      "mutability": "read_only",
+      "reversible": true,
+      "requires_confirmation": false,
+      "timeout_ms": 30000,
+      "retry_policy": {
+        "max_retries": 0,
+        "backoff_strategy": "none",
+        "base_delay_ms": 0
+      },
+      "cacheable": true,
+      "supports_offline": true,
+      "license": "MIT",
+      "install_hint": "pip install ruff",
+      "rate_limit": {
+        "requests_per_minute": 0,
+        "burst_limit": 0
+      },
+      "status": "active",
+      "description": "Fast Python linter and formatter enforcing style, import sorting, and complexity limits."
+    },
+    {
+      "tool_id": "mypy",
+      "category": "type_check",
+      "adapter_type": "cli",
+      "mcp_server": null,
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "paths": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        }
+      },
+      "output_schema": {
+        "type": "object",
+        "properties": {
+          "exit_code": {
+            "type": "integer"
+          },
+          "errors": {
+            "type": "array"
+          }
+        }
+      },
+      "return_truncation_limit": 8192,
+      "mutability": "read_only",
+      "reversible": true,
+      "requires_confirmation": false,
+      "timeout_ms": 60000,
+      "retry_policy": {
+        "max_retries": 0,
+        "backoff_strategy": "none",
+        "base_delay_ms": 0
+      },
+      "cacheable": true,
+      "supports_offline": true,
+      "license": "MIT",
+      "install_hint": "pip install mypy",
+      "rate_limit": {
+        "requests_per_minute": 0,
+        "burst_limit": 0
+      },
+      "status": "active",
+      "description": "Static type checker verifying Python type annotations across repository modules."
+    },
+    {
+      "tool_id": "vulture",
+      "category": "dead_code",
+      "adapter_type": "cli",
+      "mcp_server": null,
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "paths": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "min_confidence": {
+            "type": "integer"
+          }
+        }
+      },
+      "output_schema": {
+        "type": "object",
+        "properties": {
+          "exit_code": {
+            "type": "integer"
+          },
+          "unused_symbols": {
+            "type": "array"
+          }
+        }
+      },
+      "return_truncation_limit": 8192,
+      "mutability": "read_only",
+      "reversible": true,
+      "requires_confirmation": false,
+      "timeout_ms": 30000,
+      "retry_policy": {
+        "max_retries": 0,
+        "backoff_strategy": "none",
+        "base_delay_ms": 0
+      },
+      "cacheable": true,
+      "supports_offline": true,
+      "license": "MIT",
+      "install_hint": "pip install vulture",
+      "rate_limit": {
+        "requests_per_minute": 0,
+        "burst_limit": 0
+      },
+      "status": "active",
+      "description": "Static analyzer detecting unused functions, variables, imports, and dead code."
+    },
+    {
+      "tool_id": "deptry",
+      "category": "dependencies",
+      "adapter_type": "cli",
+      "mcp_server": null,
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "root_path": {
+            "type": "string"
+          }
+        }
+      },
+      "output_schema": {
+        "type": "object",
+        "properties": {
+          "exit_code": {
+            "type": "integer"
+          },
+          "issues": {
+            "type": "array"
+          }
+        }
+      },
+      "return_truncation_limit": 8192,
+      "mutability": "read_only",
+      "reversible": true,
+      "requires_confirmation": false,
+      "timeout_ms": 30000,
+      "retry_policy": {
+        "max_retries": 0,
+        "backoff_strategy": "none",
+        "base_delay_ms": 0
+      },
+      "cacheable": true,
+      "supports_offline": true,
+      "license": "MIT",
+      "install_hint": "pip install deptry",
+      "rate_limit": {
+        "requests_per_minute": 0,
+        "burst_limit": 0
+      },
+      "status": "active",
+      "description": "Dependency hygiene checker detecting unused, missing, or transitive Python dependencies."
+    },
+    {
+      "tool_id": "pre-commit",
+      "category": "hooks",
+      "adapter_type": "cli",
+      "mcp_server": null,
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "all_files": {
+            "type": "boolean"
+          },
+          "hook_id": {
+            "type": "string"
+          }
+        }
+      },
+      "output_schema": {
+        "type": "object",
+        "properties": {
+          "exit_code": {
+            "type": "integer"
+          },
+          "hook_results": {
+            "type": "array"
+          }
+        }
+      },
+      "return_truncation_limit": 16384,
+      "mutability": "write",
+      "reversible": true,
+      "requires_confirmation": false,
+      "timeout_ms": 120000,
+      "retry_policy": {
+        "max_retries": 0,
+        "backoff_strategy": "none",
+        "base_delay_ms": 0
+      },
+      "cacheable": false,
+      "supports_offline": true,
+      "license": "MIT",
+      "install_hint": "pip install pre-commit",
+      "rate_limit": {
+        "requests_per_minute": 0,
+        "burst_limit": 0
+      },
+      "status": "active",
+      "description": "Local and CI hook orchestrator running formatting, linting, type, hygiene, and deterministic gate hooks."
+    },
+    {
+      "tool_id": "pyright",
+      "category": "type_check",
+      "adapter_type": "cli",
+      "mcp_server": null,
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "paths": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        }
+      },
+      "output_schema": {
+        "type": "object",
+        "properties": {
+          "exit_code": {
+            "type": "integer"
+          },
+          "diagnostics": {
+            "type": "array"
+          }
+        }
+      },
+      "return_truncation_limit": 8192,
+      "mutability": "read_only",
+      "reversible": true,
+      "requires_confirmation": false,
+      "timeout_ms": 60000,
+      "retry_policy": {
+        "max_retries": 0,
+        "backoff_strategy": "none",
+        "base_delay_ms": 0
+      },
+      "cacheable": true,
+      "supports_offline": true,
+      "license": "MIT",
+      "install_hint": "pip install pyright",
+      "rate_limit": {
+        "requests_per_minute": 0,
+        "burst_limit": 0
+      },
+      "status": "planned",
+      "description": "Strict static type checker enforcing complete Python type coverage."
+    }
+  ]
+}

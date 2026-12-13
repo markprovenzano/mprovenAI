@@ -5,7 +5,11 @@ import re
 import unittest
 from pathlib import Path
 
-from mprovenAI.harness.catalog_hygiene import load_catalog_registry, validate_roadmap_archiving
+from mprovenAI.harness.catalog_hygiene import (
+    load_catalog_payload,
+    load_catalog_registry,
+    validate_roadmap_archiving,
+)
 from mprovenAI.harness.gates import negative_framing_detector, stateful_drift_detector
 from mprovenAI.harness.run_gates import check_catalog_integrity
 from mprovenAI.harness.runtime_policy import validate_roadmap_slice_contracts
@@ -84,7 +88,9 @@ class TestMilestone5RoadmapCatalog(unittest.TestCase):
             self.assertTrue(entry["catalog_impacts"], entry["slice_id"])
             self.assertTrue(entry["adaptation_hooks"], entry["slice_id"])
 
-        gates_data = json.loads(GATES_CATALOG_PATH.read_text(encoding="utf-8"))
+        gates_data, gates_err = load_catalog_payload(GATES_CATALOG_PATH)
+        self.assertIsNone(gates_err)
+        assert gates_data is not None
         gates_by_id = {entry["check_id"]: entry for entry in gates_data["gates"]}
         archive_gate = gates_by_id["roadmap_archiving_gate"]
         self.assertEqual(archive_gate["status"], "active")

@@ -8,6 +8,11 @@ import unittest
 from pathlib import Path
 from typing import Any
 
+from mprovenAI.harness.catalog_hygiene import (
+    audit_catalog_hygiene,
+    iter_catalog_source_files,
+    load_catalog_payload,
+)
 from mprovenAI.harness.catalog_hygiene_checks.curation import catalog_line_cap_check
 
 
@@ -100,3 +105,27 @@ class TestCatalogLineRatchet(unittest.TestCase):
         self.assertEqual(len(findings), 1)
         self.assertIn("within max_recommended_lines 10", findings[0])
         self.assertIn("grandfathered_catalog_line_caps", findings[0])
+
+    def test_live_grandfathered_catalog_line_caps_is_empty(self) -> None:
+        """Live repo keeps grandfathered_catalog_line_caps empty with sharded gates and tools."""
+        gates_path = Path("catalogs/gates.json")
+        tools_path = Path("catalogs/tools.json")
+        self.assertFalse(gates_path.exists())
+        self.assertFalse(tools_path.exists())
+        self.assertGreater(len(iter_catalog_source_files(gates_path)), 1)
+        self.assertGreater(len(iter_catalog_source_files(tools_path)), 1)
+
+        gates_data, err = load_catalog_payload(gates_path)
+        self.assertIsNone(err)
+        assert gates_data is not None
+        retention_gate = next(
+            gate
+            for gate in gates_data["gates"]
+            if gate.get("check_id") == "catalog_onboarding_and_retention_gate"
+        )
+        self.assertEqual(retention_gate.get("grandfathered_catalog_line_caps"), {})
+        self.assertEqual(catalog_line_cap_check(Path("."), {}), [])
+
+        report = audit_catalog_hygiene(Path("."))
+        self.assertEqual(report["errors"], [])
+        self.assertEqual(report["oversized_catalogs"], [])

@@ -1,0 +1,190 @@
+{
+  "gates": [
+    {
+      "check_id": "anti_hardcoding_gate",
+      "gate_type": "regex_exclusion",
+      "execution_phase": "pre_commit",
+      "blocking": true,
+      "target_scope": [
+        "src/mprovenAI/harness/**/*.py"
+      ],
+      "command_template": "python -m mprovenAI.harness.run_gates",
+      "on_fail_action": "block_commit",
+      "max_gate_retries": 0,
+      "rl_penalty_weight": -1.0,
+      "status": "active",
+      "patterns": [
+        "sample_delta\\s*=",
+        "handoff_summary\"\\s*,\\s*\"sample\"",
+        "Milestone\\s+0\\s+in\\s+progress"
+      ],
+      "failure_id": "hardcoded_literal",
+      "description": "Confirms harness modules remain free of hardcoded dummy delta literals and fixed milestone labels."
+    },
+    {
+      "check_id": "secret_scan",
+      "gate_type": "python_check",
+      "execution_phase": "pre_commit",
+      "blocking": true,
+      "target_scope": [
+        "**/*"
+      ],
+      "command_template": "python -m mprovenAI.harness.run_gates",
+      "on_fail_action": "block_commit",
+      "max_gate_retries": 0,
+      "tool_id": "gitleaks",
+      "failure_id": "secret_leak_detected",
+      "rl_penalty_weight": -2.0,
+      "applies_to_harnesses": [
+        "all"
+      ],
+      "provenance": {
+        "origin": "core"
+      },
+      "schema_maturity": "stable",
+      "status": "active",
+      "description": "Scans tracked files deterministically for credentials, LLM API keys, and private keys locally and executes gitleaks when available or in CI."
+    },
+    {
+      "check_id": "runtime_secret_redaction_gate",
+      "gate_type": "python_check",
+      "execution_phase": "pre_call",
+      "blocking": true,
+      "target_scope": [
+        "projected_context",
+        "step_decision",
+        "rl_trajectory_record"
+      ],
+      "command_template": "python -m mprovenAI.harness.run_gates",
+      "on_fail_action": "block_step",
+      "max_gate_retries": 0,
+      "failure_id": "secret_leak_detected",
+      "rl_penalty_weight": -2.0,
+      "applies_to_harnesses": [
+        "all"
+      ],
+      "provenance": {
+        "origin": "core"
+      },
+      "schema_maturity": "stable",
+      "status": "active",
+      "description": "Verifies projected prompts, candidate step decisions, roadblocks, and exported telemetry remain free of unredacted secrets and PII at runtime."
+    },
+    {
+      "check_id": "lockfile_check",
+      "gate_type": "python_check",
+      "execution_phase": "pre_commit",
+      "blocking": true,
+      "target_scope": [
+        "pyproject.toml",
+        "src/**/*.py"
+      ],
+      "command_template": "python -m mprovenAI.harness.run_gates",
+      "on_fail_action": "block_commit",
+      "max_gate_retries": 0,
+      "tool_id": "deptry",
+      "rl_penalty_weight": -0.75,
+      "status": "active",
+      "description": "Verifies pyproject.toml build metadata and confirms all core Python imports match stdlib or declared dependencies."
+    },
+    {
+      "check_id": "complexity_cap",
+      "gate_type": "python_check",
+      "execution_phase": "pre_commit",
+      "blocking": true,
+      "target_scope": [
+        "src/mprovenAI/**/*.py",
+        "adapters/**/*.py"
+      ],
+      "command_template": "python -m mprovenAI.harness.run_gates",
+      "on_fail_action": "block_commit",
+      "max_gate_retries": 0,
+      "tool_id": "ruff",
+      "failure_id": "complexity_cap_exceeded",
+      "rl_penalty_weight": -0.5,
+      "status": "active",
+      "description": "Enforces McCabe cyclomatic complexity limits (<= 10) and a max_file_lines ratchet across core and adapter Python modules.",
+      "max_file_lines": 400,
+      "grandfathered_line_caps": {}
+    },
+    {
+      "check_id": "module_boundary_check",
+      "gate_type": "python_check",
+      "execution_phase": "pre_commit",
+      "blocking": true,
+      "target_scope": [
+        "src/mprovenAI/**/*.py"
+      ],
+      "command_template": "python -m mprovenAI.harness.run_gates",
+      "on_fail_action": "block_commit",
+      "max_gate_retries": 0,
+      "failure_id": "module_boundary_violation",
+      "rl_penalty_weight": -1.0,
+      "applies_to_harnesses": [
+        "all"
+      ],
+      "provenance": {
+        "origin": "core"
+      },
+      "schema_maturity": "stable",
+      "status": "active",
+      "description": "Enforces layered package import boundaries (including relative imports and I/O or network stdlib isolation) keeping projection pure and external adapters outside core."
+    },
+    {
+      "check_id": "static_security_scan",
+      "gate_type": "python_check",
+      "execution_phase": "pre_commit",
+      "blocking": true,
+      "target_scope": [
+        "src/mprovenAI/**/*.py",
+        "adapters/**/*.py"
+      ],
+      "command_template": "python -m mprovenAI.harness.run_gates",
+      "on_fail_action": "block_commit",
+      "max_gate_retries": 0,
+      "rl_penalty_weight": -1.5,
+      "status": "active",
+      "description": "Performs deterministic AST security scanning across core and adapter Python modules to catch unsafe dynamic execution and shell calls."
+    },
+    {
+      "check_id": "build_and_artifact_verification",
+      "gate_type": "cli_tool",
+      "execution_phase": "pre_commit",
+      "blocking": true,
+      "target_scope": [
+        "pyproject.toml",
+        "src/mprovenAI/**/*.py",
+        "adapters/**/*.py",
+        "tests/**/*.py"
+      ],
+      "command_template": "python -m compileall -q src adapters tests",
+      "on_fail_action": "block_commit",
+      "max_gate_retries": 0,
+      "rl_penalty_weight": -1.0,
+      "status": "active",
+      "description": "Verifies all src/mprovenAI, adapters, and test Python modules compile cleanly with complete syntax."
+    },
+    {
+      "check_id": "dev_preflight_check",
+      "gate_type": "python_check",
+      "execution_phase": "pre_commit",
+      "blocking": false,
+      "target_scope": [
+        "pyproject.toml",
+        ".pre-commit-config.yaml"
+      ],
+      "command_template": "python -m mprovenAI.harness.run_gates",
+      "on_fail_action": "report_warning",
+      "max_gate_retries": 0,
+      "applies_to_harnesses": [
+        "dev"
+      ],
+      "provenance": {
+        "origin": "core"
+      },
+      "schema_maturity": "stable",
+      "status": "active",
+      "description": "Verifies local development environment prerequisites (.venv interpreter, pre-commit executable, and PYTHONUTF8/PYTHONPATH variables) as a non-blocking advisory check emitting actionable guidance."
+    }
+  ]
+}

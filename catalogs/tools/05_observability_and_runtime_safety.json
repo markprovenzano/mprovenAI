@@ -1,0 +1,289 @@
+{
+  "tools": [
+    {
+      "tool_id": "langfuse",
+      "category": "tracing",
+      "adapter_type": "http_api",
+      "mcp_server": null,
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "trace_id": {
+            "type": "string"
+          },
+          "spans": {
+            "type": "array"
+          }
+        }
+      },
+      "output_schema": {
+        "type": "object",
+        "properties": {
+          "ingested": {
+            "type": "boolean"
+          }
+        }
+      },
+      "return_truncation_limit": 4096,
+      "mutability": "write",
+      "reversible": false,
+      "requires_confirmation": false,
+      "timeout_ms": 15000,
+      "retry_policy": {
+        "max_retries": 3,
+        "backoff_strategy": "exponential",
+        "base_delay_ms": 500
+      },
+      "cacheable": false,
+      "supports_offline": true,
+      "license": "MIT",
+      "install_hint": "pip install langfuse",
+      "rate_limit": {
+        "requests_per_minute": 120,
+        "burst_limit": 20
+      },
+      "status": "planned",
+      "description": "Self-hostable LLM trace, cost, and prompt observability platform."
+    },
+    {
+      "tool_id": "arize-phoenix",
+      "category": "tracing",
+      "adapter_type": "http_api",
+      "mcp_server": null,
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "trace_id": {
+            "type": "string"
+          },
+          "spans": {
+            "type": "array"
+          }
+        }
+      },
+      "output_schema": {
+        "type": "object",
+        "properties": {
+          "ingested": {
+            "type": "boolean"
+          }
+        }
+      },
+      "return_truncation_limit": 4096,
+      "mutability": "write",
+      "reversible": false,
+      "requires_confirmation": false,
+      "timeout_ms": 15000,
+      "retry_policy": {
+        "max_retries": 3,
+        "backoff_strategy": "exponential",
+        "base_delay_ms": 500
+      },
+      "cacheable": false,
+      "supports_offline": true,
+      "license": "ELv2",
+      "install_hint": "pip install arize-phoenix",
+      "rate_limit": {
+        "requests_per_minute": 120,
+        "burst_limit": 20
+      },
+      "status": "planned",
+      "description": "Self-hostable open-source tracing and evaluation observability backend."
+    },
+    {
+      "tool_id": "opentelemetry",
+      "category": "tracing",
+      "adapter_type": "python_library",
+      "mcp_server": null,
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "span_name": {
+            "type": "string"
+          },
+          "attributes": {
+            "type": "object"
+          }
+        }
+      },
+      "output_schema": {
+        "type": "object",
+        "properties": {
+          "exported": {
+            "type": "boolean"
+          }
+        }
+      },
+      "return_truncation_limit": 4096,
+      "mutability": "write",
+      "reversible": false,
+      "requires_confirmation": false,
+      "timeout_ms": 10000,
+      "retry_policy": {
+        "max_retries": 3,
+        "backoff_strategy": "exponential",
+        "base_delay_ms": 250
+      },
+      "cacheable": false,
+      "supports_offline": true,
+      "license": "Apache-2.0",
+      "install_hint": "pip install opentelemetry-sdk",
+      "rate_limit": {
+        "requests_per_minute": 300,
+        "burst_limit": 50
+      },
+      "status": "planned",
+      "description": "Vendor-neutral distributed tracing, metrics, and telemetry instrumentation."
+    },
+    {
+      "tool_id": "keycloak",
+      "category": "identity_sso",
+      "adapter_type": "http_api",
+      "mcp_server": null,
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "realm": {
+            "type": "string"
+          },
+          "token": {
+            "type": "string"
+          }
+        }
+      },
+      "output_schema": {
+        "type": "object",
+        "properties": {
+          "subject": {
+            "type": "string"
+          },
+          "roles": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        }
+      },
+      "return_truncation_limit": 4096,
+      "mutability": "read_only",
+      "reversible": true,
+      "requires_confirmation": false,
+      "timeout_ms": 10000,
+      "retry_policy": {
+        "max_retries": 2,
+        "backoff_strategy": "exponential",
+        "base_delay_ms": 250
+      },
+      "cacheable": true,
+      "supports_offline": true,
+      "license": "Apache-2.0",
+      "install_hint": "quay.io/keycloak/keycloak",
+      "rate_limit": {
+        "requests_per_minute": 300,
+        "burst_limit": 50
+      },
+      "status": "planned",
+      "description": "Open-source SSO/OIDC and RBAC/ABAC identity provider enforcing multi-tenant access isolation."
+    },
+    {
+      "tool_id": "docker-sandbox",
+      "category": "sandbox_isolation",
+      "adapter_type": "container",
+      "mcp_server": null,
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "image": {
+            "type": "string"
+          },
+          "network_mode": {
+            "type": "string"
+          }
+        }
+      },
+      "output_schema": {
+        "type": "object",
+        "properties": {
+          "exit_code": {
+            "type": "integer"
+          },
+          "stdout": {
+            "type": "string"
+          }
+        }
+      },
+      "return_truncation_limit": 16384,
+      "mutability": "write",
+      "reversible": true,
+      "requires_confirmation": false,
+      "timeout_ms": 120000,
+      "retry_policy": {
+        "max_retries": 0,
+        "backoff_strategy": "none",
+        "base_delay_ms": 0
+      },
+      "cacheable": false,
+      "supports_offline": true,
+      "license": "Apache-2.0",
+      "install_hint": "docker / gvisor runtime",
+      "rate_limit": {
+        "requests_per_minute": 30,
+        "burst_limit": 5
+      },
+      "status": "planned",
+      "description": "Ephemeral container sandbox enforcing network egress and path-traversal isolation for untrusted code."
+    },
+    {
+      "tool_id": "presidio",
+      "category": "pii_filter",
+      "adapter_type": "python_library",
+      "mcp_server": null,
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "text": {
+            "type": "string"
+          }
+        }
+      },
+      "output_schema": {
+        "type": "object",
+        "properties": {
+          "redacted_text": {
+            "type": "string"
+          },
+          "entities": {
+            "type": "array"
+          }
+        }
+      },
+      "return_truncation_limit": 16384,
+      "mutability": "read_only",
+      "reversible": true,
+      "requires_confirmation": false,
+      "timeout_ms": 15000,
+      "retry_policy": {
+        "max_retries": 0,
+        "backoff_strategy": "none",
+        "base_delay_ms": 0
+      },
+      "cacheable": true,
+      "supports_offline": true,
+      "license": "MIT",
+      "install_hint": "pip install presidio-analyzer presidio-anonymizer",
+      "capability_tags": [
+        "pii_redaction",
+        "runtime_safety"
+      ],
+      "secret_ref": null,
+      "delegation_tier": "specialized_tool",
+      "rate_limit": {
+        "requests_per_minute": 0,
+        "burst_limit": 0
+      },
+      "status": "planned",
+      "description": "Open-source PII detection and redaction engine protecting projected prompts and exported traces."
+    }
+  ]
+}

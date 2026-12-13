@@ -7,6 +7,7 @@ from pathlib import Path
 from typing import Any
 from unittest.mock import patch
 
+from mprovenAI.harness.catalog_hygiene import iter_catalog_source_files, load_catalog_payload
 from mprovenAI.harness.gates import negative_framing_detector, stateful_drift_detector
 from mprovenAI.harness.harness import load_state, run_step
 from mprovenAI.harness.run_gates import load_agnostic_contracts, projected_prompt_history_check
@@ -343,15 +344,23 @@ class TestValidation(unittest.TestCase):
         """Migrated tools.json and gates.json pass strict schema, contract, and framing checks."""
         tools_path = Path("catalogs/tools.json")
         gates_path = Path("catalogs/gates.json")
-        tools_text = tools_path.read_text(encoding="utf-8")
-        gates_text = gates_path.read_text(encoding="utf-8")
+        tools_sources = iter_catalog_source_files(tools_path)
+        gates_sources = iter_catalog_source_files(gates_path)
+        self.assertTrue(tools_sources)
+        self.assertTrue(gates_sources)
+        tools_text = "\n".join(src.read_text(encoding="utf-8") for src in tools_sources)
+        gates_text = "\n".join(src.read_text(encoding="utf-8") for src in gates_sources)
         self.assertEqual(negative_framing_detector(tools_text), [])
         self.assertEqual(stateful_drift_detector(tools_text), [])
         self.assertEqual(negative_framing_detector(gates_text), [])
         self.assertEqual(stateful_drift_detector(gates_text), [])
 
-        tools_data = json.loads(tools_text)
-        gates_data = json.loads(gates_text)
+        tools_data, tools_err = load_catalog_payload(tools_path)
+        gates_data, gates_err = load_catalog_payload(gates_path)
+        self.assertIsNone(tools_err)
+        self.assertIsNone(gates_err)
+        assert tools_data is not None
+        assert gates_data is not None
         self.assertEqual(
             validate_payload(tools_data, load_schema(Path("catalogs/schemas/tools.json"))),
             [],

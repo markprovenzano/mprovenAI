@@ -1,0 +1,340 @@
+{
+  "tools": [
+    {
+      "tool_id": "coverage",
+      "category": "coverage",
+      "adapter_type": "cli",
+      "mcp_server": null,
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "source": {
+            "type": "string"
+          },
+          "fail_under": {
+            "type": "number"
+          }
+        }
+      },
+      "output_schema": {
+        "type": "object",
+        "properties": {
+          "exit_code": {
+            "type": "integer"
+          },
+          "coverage_percent": {
+            "type": "number"
+          }
+        }
+      },
+      "return_truncation_limit": 8192,
+      "mutability": "read_only",
+      "reversible": true,
+      "requires_confirmation": false,
+      "timeout_ms": 60000,
+      "retry_policy": {
+        "max_retries": 0,
+        "backoff_strategy": "none",
+        "base_delay_ms": 0
+      },
+      "cacheable": false,
+      "supports_offline": true,
+      "license": "Apache-2.0",
+      "install_hint": "pip install coverage",
+      "rate_limit": {
+        "requests_per_minute": 0,
+        "burst_limit": 0
+      },
+      "status": "active",
+      "description": "Active Python branch and line coverage measurement tool enforcing minimum test coverage thresholds."
+    },
+    {
+      "tool_id": "codecov",
+      "category": "coverage",
+      "adapter_type": "github_action",
+      "mcp_server": null,
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "coverage_file": {
+            "type": "string"
+          },
+          "fail_under": {
+            "type": "number"
+          }
+        }
+      },
+      "output_schema": {
+        "type": "object",
+        "properties": {
+          "exit_code": {
+            "type": "integer"
+          },
+          "coverage_percent": {
+            "type": "number"
+          }
+        }
+      },
+      "return_truncation_limit": 8192,
+      "mutability": "read_only",
+      "reversible": true,
+      "requires_confirmation": false,
+      "timeout_ms": 60000,
+      "retry_policy": {
+        "max_retries": 1,
+        "backoff_strategy": "fixed",
+        "base_delay_ms": 1000
+      },
+      "cacheable": false,
+      "supports_offline": false,
+      "license": "Apache-2.0",
+      "install_hint": "codecov/codecov-action@v5",
+      "rate_limit": {
+        "requests_per_minute": 30,
+        "burst_limit": 5
+      },
+      "status": "active",
+      "description": "Active coverage reporting integration uploading deterministic XML coverage reports on pull requests."
+    },
+    {
+      "tool_id": "pydantic",
+      "category": "contracts",
+      "adapter_type": "python_library",
+      "mcp_server": null,
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "model_name": {
+            "type": "string"
+          },
+          "payload": {
+            "type": "object"
+          }
+        }
+      },
+      "output_schema": {
+        "type": "object",
+        "properties": {
+          "valid": {
+            "type": "boolean"
+          },
+          "validated_data": {
+            "type": "object"
+          }
+        }
+      },
+      "return_truncation_limit": 8192,
+      "mutability": "read_only",
+      "reversible": true,
+      "requires_confirmation": false,
+      "timeout_ms": 10000,
+      "retry_policy": {
+        "max_retries": 0,
+        "backoff_strategy": "none",
+        "base_delay_ms": 0
+      },
+      "cacheable": true,
+      "supports_offline": true,
+      "license": "MIT",
+      "install_hint": "pip install pydantic",
+      "rate_limit": {
+        "requests_per_minute": 0,
+        "burst_limit": 0
+      },
+      "status": "planned",
+      "description": "Typed runtime validation models for structured handoffs and boundary contracts."
+    },
+    {
+      "tool_id": "instructor",
+      "category": "contracts",
+      "adapter_type": "python_library",
+      "mcp_server": null,
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "response_model": {
+            "type": "string"
+          },
+          "prompt": {
+            "type": "string"
+          }
+        }
+      },
+      "output_schema": {
+        "type": "object",
+        "properties": {
+          "structured_output": {
+            "type": "object"
+          }
+        }
+      },
+      "return_truncation_limit": 8192,
+      "mutability": "read_only",
+      "reversible": true,
+      "requires_confirmation": false,
+      "timeout_ms": 30000,
+      "retry_policy": {
+        "max_retries": 2,
+        "backoff_strategy": "exponential",
+        "base_delay_ms": 500
+      },
+      "cacheable": false,
+      "supports_offline": false,
+      "license": "MIT",
+      "install_hint": "pip install instructor",
+      "rate_limit": {
+        "requests_per_minute": 60,
+        "burst_limit": 10
+      },
+      "status": "planned",
+      "description": "Structured output wrapper enforcing validated typed responses from model calls."
+    },
+    {
+      "tool_id": "guardrails-ai",
+      "category": "evaluation",
+      "adapter_type": "python_library",
+      "mcp_server": null,
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "payload": {
+            "type": "string"
+          },
+          "validators": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        }
+      },
+      "output_schema": {
+        "type": "object",
+        "properties": {
+          "passed": {
+            "type": "boolean"
+          },
+          "findings": {
+            "type": "array"
+          }
+        }
+      },
+      "return_truncation_limit": 8192,
+      "mutability": "read_only",
+      "reversible": true,
+      "requires_confirmation": false,
+      "timeout_ms": 30000,
+      "retry_policy": {
+        "max_retries": 1,
+        "backoff_strategy": "fixed",
+        "base_delay_ms": 500
+      },
+      "cacheable": true,
+      "supports_offline": true,
+      "license": "Apache-2.0",
+      "install_hint": "pip install guardrails-ai",
+      "rate_limit": {
+        "requests_per_minute": 60,
+        "burst_limit": 10
+      },
+      "status": "planned",
+      "description": "Semantic policy and PII validation checks for model inputs and outputs."
+    },
+    {
+      "tool_id": "deepeval",
+      "category": "evaluation",
+      "adapter_type": "python_library",
+      "mcp_server": null,
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "test_cases": {
+            "type": "array"
+          },
+          "metrics": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        }
+      },
+      "output_schema": {
+        "type": "object",
+        "properties": {
+          "scores": {
+            "type": "object"
+          },
+          "passed": {
+            "type": "boolean"
+          }
+        }
+      },
+      "return_truncation_limit": 8192,
+      "mutability": "read_only",
+      "reversible": true,
+      "requires_confirmation": false,
+      "timeout_ms": 60000,
+      "retry_policy": {
+        "max_retries": 1,
+        "backoff_strategy": "exponential",
+        "base_delay_ms": 1000
+      },
+      "cacheable": true,
+      "supports_offline": false,
+      "license": "Apache-2.0",
+      "install_hint": "pip install deepeval",
+      "rate_limit": {
+        "requests_per_minute": 30,
+        "burst_limit": 5
+      },
+      "status": "planned",
+      "description": "Automated evaluation suite for faithfulness and hallucination scoring."
+    },
+    {
+      "tool_id": "ragas",
+      "category": "evaluation",
+      "adapter_type": "python_library",
+      "mcp_server": null,
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "dataset": {
+            "type": "array"
+          }
+        }
+      },
+      "output_schema": {
+        "type": "object",
+        "properties": {
+          "faithfulness": {
+            "type": "number"
+          },
+          "relevance": {
+            "type": "number"
+          }
+        }
+      },
+      "return_truncation_limit": 8192,
+      "mutability": "read_only",
+      "reversible": true,
+      "requires_confirmation": false,
+      "timeout_ms": 60000,
+      "retry_policy": {
+        "max_retries": 1,
+        "backoff_strategy": "exponential",
+        "base_delay_ms": 1000
+      },
+      "cacheable": true,
+      "supports_offline": false,
+      "license": "Apache-2.0",
+      "install_hint": "pip install ragas",
+      "rate_limit": {
+        "requests_per_minute": 30,
+        "burst_limit": 5
+      },
+      "status": "planned",
+      "description": "Retrieval faithfulness and groundedness evaluation metrics."
+    }
+  ]
+}
