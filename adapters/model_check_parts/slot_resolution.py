@@ -52,7 +52,9 @@ def _candidate_ids_for_role(
             model_capabilities=model_capabilities,
             onboarding_profiles=onboarding_profiles,
         )
-    return [str(item["model_id"]).strip() for item in slots if str(item.get("model_id", "")).strip()]
+    return [
+        str(item["model_id"]).strip() for item in slots if str(item.get("model_id", "")).strip()
+    ]
 
 
 def _filter_models_pool(

@@ -132,7 +132,8 @@ class TestDynamicAttributeRoutingWithoutStaticAllowlists(unittest.TestCase):
         self.assertEqual(active_decision["selected_model_id"], "synthetic_future_onboarded_slot")
         self.assertEqual(active_decision["selected_delegation_tier"], "standard_balanced")
 
-        # 2. When routine_local slots are unavailable, fallback discovers synthetic_future_onboarded_slot.
+        # 2. When routine_local slots are unavailable, fallback discovers
+        # synthetic_future_onboarded_slot.
         routine_offline = {
             "snapshot_at_utc": "2026-12-13T12:00:00Z",
             "scope": "workspace",

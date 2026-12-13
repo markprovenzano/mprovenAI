@@ -5,6 +5,7 @@ import re
 import unittest
 from pathlib import Path
 
+from mprovenAI.harness.catalog_hygiene import load_catalog_registry, validate_roadmap_archiving
 from mprovenAI.harness.gates import negative_framing_detector, stateful_drift_detector
 from mprovenAI.harness.run_gates import check_catalog_integrity
 from mprovenAI.harness.runtime_policy import validate_roadmap_slice_contracts
@@ -104,9 +105,12 @@ class TestMilestone5RoadmapCatalog(unittest.TestCase):
         completed = json.loads(ROADMAP_COMPLETED_CATALOG_PATH.read_text(encoding="utf-8"))
         active = roadmap["slices"]
         archived = completed["completed_slices"]
+        registry, _protected, reg_errors = load_catalog_registry()
+        self.assertEqual(reg_errors, [])
+        max_lines = int(registry["roadmap.json"]["curation_policy"]["max_recommended_lines"])
         line_count = len(ROADMAP_CATALOG_PATH.read_text(encoding="utf-8").splitlines())
-        self.assertLessEqual(line_count, 350)
-        self.assertLessEqual(len(active), 12)
+        self.assertLessEqual(line_count, max_lines)
+        self.assertEqual(validate_roadmap_archiving(Path(".")), [])
 
         known = {entry["slice_id"] for entry in active} | {entry["slice_id"] for entry in archived}
         for entry in active:

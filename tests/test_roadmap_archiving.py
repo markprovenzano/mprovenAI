@@ -284,6 +284,50 @@ class TestRoadmapArchivingGate(unittest.TestCase):
         )
         self.assertEqual(errors, [])
 
+    def test_synthetic_archive_scales_above_twelve_open_slices(self) -> None:
+        """Open planned and deferred slices scale cleanly above 12 while archiving stays strict."""
+        archived = _sample_slice(
+            "9.0",
+            status="completed",
+            pr_ref="#80",
+            merged_commit="abc1234",
+        )
+        legacy_slice_cap = 12
+        deferred_start_index = 14
+        open_slices = [
+            _sample_slice(
+                f"open-slice-{index:02d}",
+                status=(
+                    "in_progress"
+                    if index == 1
+                    else ("deferred" if index >= deferred_start_index else "planned")
+                ),
+                dependencies=["9.0"] if index == 1 else [f"open-slice-{index - 1:02d}"],
+            )
+            for index in range(1, 16)
+        ]
+        self.assertGreater(len(open_slices), legacy_slice_cap)
+        self.assertEqual(
+            _archive_errors({"slices": open_slices}, {"completed_slices": [archived]}),
+            [],
+        )
+
+        with_completed_in_active = [
+            *open_slices,
+            _sample_slice("stray-completed", status="completed", pr_ref="#99"),
+        ]
+        misplaced_errors = _archive_errors(
+            {"slices": with_completed_in_active},
+            {"completed_slices": [archived]},
+        )
+        self.assertTrue(
+            any(
+                "completed slice belongs in completed-roadmap archive" in err
+                for err in misplaced_errors
+            ),
+            misplaced_errors,
+        )
+
 
 class TestRoadmapOnboardingAndRetention(unittest.TestCase):
     """Verify catalog registry, onboarding guards, and retention protection."""
