@@ -1,12 +1,12 @@
 # Handoff
 
 ## Current repository state
-- Latest merged `main` commit: `8407bd0414abe702d22a9f18851037d25830139c` (`Archive adapter splits and expand the slug roadmap. (#89)`).
-- Active branch: `chore/add-housekeeping-notes-to-handoff` (adds `contract_parts/` to the adapter summary and records small housekeeping items for the next builder).
+- Latest merged `main` commit: `4c8d48db51cd026250679a5764a92b65566cba7c` (`Add housekeeping notes and contract_parts/ to HANDOFF.md (#90)`).
+- Active branch: `feat/refine-roadmap-evals-and-housekeeping` (refines roadmap evals and routing/sharding scope, clears legacy `milestone` drift in `catalogs/meta.json`, sets `require_serial: true` on `vulture`, and upgrades CI workflow actions).
 - `complexity_cap.grandfathered_line_caps` is empty. Zero Python modules under `src/` and `adapters/` are grandfathered. Every module sits at or under the 400-line cap (largest: `src/mprovenAI/projection/project.py`, 394 lines).
 - `catalog_onboarding_and_retention_gate.grandfathered_catalog_line_caps` holds 2 catalogs: `gates.json` (1030 lines, recorded cap 1052) and `tools.json` (1025 lines, recorded cap 1025).
 - The forward roadmap is a slug-keyed DAG (`catalogs/roadmap.json`: 12 active slices, 333 lines). `catalogs/roadmap_completed.json` holds 22 completed slices, keeping legacy dotted milestone ids together with archived slugs. Dependencies resolve across both catalogs.
-- `select_next_roadmap_slice(Path("."))` ranks `live-multimodel-drafter-checker-loop` (0.824) and `shard-oversized-catalogs` (0.752) first, then `sandboxed-tool-execution-boundary` (0.684).
+- `select_next_roadmap_slice(Path("."))` ranks `live-multimodel-drafter-checker-loop` (0.881) and `shard-oversized-catalogs` (0.752) first, then `sandboxed-tool-execution-boundary` (0.710).
 - `src/mprovenAI/harness/` public facades and focused subpackages: `harness.py` with `loop/`; `runtime_policy.py` with `policy/`; `routing.py` with `routing_engine/`; `gates.py`, `code_checks.py` with `code_check_rules/`, `catalog_hygiene.py` with `catalog_hygiene_checks/`, `run_gates.py` with `gate_runners/`; `skills.py` with `skill_engine/`; `onboarding.py` with `onboarding_engine/`; plus `validate.py`, `reflect_readme.py`, and `handlers/`.
 - Adapter facades `contracts.py`, `transport.py`, `secrets.py`, `onboarding.py`, and `model_check.py` stay thin. Focused helpers live in `contract_parts/`, `transport_parts/`, `secret_parts/`, `onboarding_parts/`, and `model_check_parts/`.
 - Live slice inventories live only in `catalogs/roadmap.json` and `catalogs/roadmap_completed.json`. Forward ranking and completed history stay in those catalogs. Call `select_next_roadmap_slice` to read the highest-ranked open slice.
@@ -41,19 +41,17 @@ Create or refresh the project-local virtual environment ahead of running local c
 Whenever pre-commit fails, capture the exact failing hook ID and rule output from `pre-commit run --all-files` and fix every reported hook issue ahead of pushing. Base fixes directly on the captured hook output rather than guessing from the workflow name alone.
 
 ## Checks
-- Baseline verified on `main` (`8407bd0414abe702d22a9f18851037d25830139c`): `PYTHONPATH=src PYTHONUTF8=1 python -m mprovenAI.harness.run_gates` passes (exit code 0, 211 PASS lines, 0 HIT lines, including `PASS complexity_cap (140 files)`, `PASS module_boundary_check`, `PASS catalog_onboarding_and_retention_gate (protected=21, split_candidates=['gates.json', 'tools.json'])`, `PASS roadmap_archiving_gate (active=12, completed=22)`, `PASS skill_contracts_check`, and `PASS dev_preflight_check`); `PYTHONPATH=src PYTHONUTF8=1 python -m unittest discover -s tests -v` passes (exit code 0, 212 tests, 211 passed, 1 skipped, 0 failed); `coverage run -m unittest discover -s tests -v && coverage report -m --fail-under=80` passes (exit code 0, 87% branch+line coverage).
-- Pending remote checks: remote GitHub Actions CI (`gates-and-tests`, including Gitleaks and Codecov) on `chore/add-housekeeping-notes-to-handoff` and PR review.
+- Local checks verified on `feat/refine-roadmap-evals-and-housekeeping` (branched from `main` `4c8d48db51cd026250679a5764a92b65566cba7c`): `PYTHONPATH=src PYTHONUTF8=1 python -m mprovenAI.harness.run_gates` passes (exit code 0, 211 PASS lines, 0 HIT lines, including `PASS complexity_cap (140 files)`, `PASS module_boundary_check`, `PASS catalog_onboarding_and_retention_gate (protected=21, split_candidates=['gates.json', 'tools.json'])`, `PASS roadmap_archiving_gate (active=12, completed=22)`, `PASS skill_contracts_check`, and `PASS dev_preflight_check`); `PYTHONPATH=src PYTHONUTF8=1 python -m unittest discover -s tests -v` passes (exit code 0, 212 tests, 211 passed, 1 skipped, 0 failed); `coverage run -m unittest discover -s tests -v && coverage report -m --fail-under=80` passes (exit code 0, 87% branch+line coverage); `pre-commit run --all-files` passes across all 6 hooks (`ruff`, `ruff-format`, `mypy`, `vulture` serial, `deptry`, `deterministic-gates`).
+- Pending remote checks: remote GitHub Actions CI (`gates-and-tests`, including Gitleaks and Codecov) on `feat/refine-roadmap-evals-and-housekeeping` and PR review.
 
 ## Housekeeping items for the next builder
-- Set `require_serial: true` on the `vulture` hook in `.pre-commit-config.yaml` so multi-core `pre-commit run --all-files` scans the full Python file set cleanly.
-- Upgrade `.github/workflows/gates.yml` actions (`actions/checkout`, `actions/setup-python`, `gitleaks/gitleaks-action`) to current Node-supported releases.
 - Reorganize chronological `tests/test_milestone5_slice_5_*.py` modules by domain so small models locate relevant tests in one hop.
 
 ## Transition note
-A fresh session builds from `main` after `chore/add-housekeeping-notes-to-handoff` merges. Read `docs/architecture.md`, `GLOSSARY.md`, `HANDOFF.md`, `docs/catalogs-and-ingestion.md`, `catalogs/roadmap.json`, `catalogs/roadmap_completed.json`, `catalogs/loop_topologies.json`, `catalogs/harnesses.json`, `catalogs/gates.json`, `catalogs/secrets.json`, `catalogs/principles.json`, and `PLAN.md` first. Activate `.venv` and run `PYTHONPATH=src PYTHONUTF8=1 python -m mprovenAI.harness.run_gates`, `PYTHONPATH=src PYTHONUTF8=1 python -m unittest discover -s tests -v`, and `pre-commit run --all-files` ahead of opening a PR.
+A fresh session builds from `main` after `feat/refine-roadmap-evals-and-housekeeping` merges. Read `docs/architecture.md`, `GLOSSARY.md`, `HANDOFF.md`, `docs/catalogs-and-ingestion.md`, `catalogs/roadmap.json`, `catalogs/roadmap_completed.json`, `catalogs/loop_topologies.json`, `catalogs/harnesses.json`, `catalogs/gates.json`, `catalogs/secrets.json`, `catalogs/principles.json`, and `PLAN.md` first. Activate `.venv` and run `PYTHONPATH=src PYTHONUTF8=1 python -m mprovenAI.harness.run_gates`, `PYTHONPATH=src PYTHONUTF8=1 python -m unittest discover -s tests -v`, and `pre-commit run --all-files` ahead of opening a PR.
 
 ## Fresh-session starter
-Start a new conversation with this block once `chore/add-housekeeping-notes-to-handoff` merges into `main`:
+Start a new conversation with this block once `feat/refine-roadmap-evals-and-housekeeping` merges into `main`:
 
 ```
 Repository: markprovenzano/mprovenAI

@@ -422,7 +422,7 @@
         "require_unique_id": true,
         "require_positive_framing": true,
         "require_secret_scan": true,
-        "required_fields": ["slice_id", "milestone", "title", "status", "deliverables", "exit_criteria"],
+        "required_fields": ["slice_id", "title", "status", "deliverables", "exit_criteria"],
         "cross_catalog_checks": ["roadmap_archiving_hygiene"]
       },
       "description": "Tracks lean forward-looking active, planned, and deferred milestone slices, deliverables, exit criteria, catalog impacts, and empirical adaptation hooks."
@@ -447,7 +447,7 @@
         "require_unique_id": true,
         "require_positive_framing": true,
         "require_secret_scan": true,
-        "required_fields": ["slice_id", "milestone", "title", "status", "pr_ref", "deliverables", "exit_criteria"],
+        "required_fields": ["slice_id", "title", "status", "pr_ref", "deliverables", "exit_criteria"],
         "cross_catalog_checks": ["roadmap_archiving_hygiene"]
       },
       "description": "Stores completed milestone slices archived from catalogs/roadmap.json with merged PR references and provenance metadata."
