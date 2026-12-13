@@ -1,5 +1,10 @@
 """Focused guided-onboarding helpers re-exported by ``adapters.onboarding``."""
 
+from .discovery import (
+    build_live_usage_snapshot,
+    discover_local_runtime_models,
+    run_runtime_doctor,
+)
 from .guide import build_non_technical_onboarding_guide
 from .ollama import assess_ollama_readiness, build_end_user_setup_walkthrough
 from .slots import list_model_slots_by_capability, resolve_model_slot_profile
@@ -13,9 +18,12 @@ __all__ = [
     "assess_ollama_readiness",
     "build_end_user_setup_walkthrough",
     "build_live_execution_handler",
+    "build_live_usage_snapshot",
     "build_non_technical_onboarding_guide",
+    "discover_local_runtime_models",
     "list_model_slots_by_capability",
     "resolve_model_slot_profile",
+    "run_runtime_doctor",
     "verify_guided_model_onboarding",
     "verify_guided_secret_onboarding",
 ]
