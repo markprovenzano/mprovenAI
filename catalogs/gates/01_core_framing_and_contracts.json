@@ -1,0 +1,299 @@
+{
+  "gates": [
+    {
+      "check_id": "negative_framing_detector",
+      "gate_type": "regex_exclusion",
+      "execution_phase": "pre_call",
+      "blocking": true,
+      "target_scope": [
+        "PLAN.md",
+        "GLOSSARY.md",
+        "HANDOFF.md",
+        "README.md",
+        "docs/architecture.md",
+        "projected_context",
+        "step_decision"
+      ],
+      "command_template": "python -m mprovenAI.harness.run_gates",
+      "on_fail_action": "block_step",
+      "max_gate_retries": 0,
+      "rl_penalty_weight": -0.5,
+      "applies_to_harnesses": [
+        "all"
+      ],
+      "provenance": {
+        "origin": "core"
+      },
+      "schema_maturity": "stable",
+      "status": "active",
+      "detector_ref": "negative_framing_detector",
+      "failure_id": "negative_framing",
+      "description": "Verifies that source-of-truth files, projected prompts, and outputs maintain positive framing."
+    },
+    {
+      "check_id": "structural_validator",
+      "gate_type": "schema_validation",
+      "execution_phase": "post_call",
+      "blocking": true,
+      "target_scope": [
+        "step_decision",
+        "ledger/current.json"
+      ],
+      "command_template": "python -m mprovenAI.harness.run_gates",
+      "on_fail_action": "block_step",
+      "max_gate_retries": 0,
+      "rl_penalty_weight": -0.75,
+      "applies_to_harnesses": [
+        "all"
+      ],
+      "provenance": {
+        "origin": "core"
+      },
+      "schema_maturity": "stable",
+      "status": "active",
+      "schema_ref": "catalogs/schemas/step_decision.json",
+      "failure_id": "schema_extra_field",
+      "description": "Validates candidate step decisions and Ledger snapshots against strict JSON schemas."
+    },
+    {
+      "check_id": "stateful_drift_detector",
+      "gate_type": "regex_exclusion",
+      "execution_phase": "pre_call",
+      "blocking": true,
+      "target_scope": [
+        "PLAN.md",
+        "GLOSSARY.md",
+        "HANDOFF.md",
+        "README.md",
+        "docs/architecture.md",
+        "projected_context",
+        "step_decision"
+      ],
+      "command_template": "python -m mprovenAI.harness.run_gates",
+      "on_fail_action": "block_step",
+      "max_gate_retries": 0,
+      "rl_penalty_weight": -1.0,
+      "status": "active",
+      "detector_ref": "stateful_drift_detector",
+      "failure_id": "drift",
+      "description": "Verifies stateless agent wording and keeps model identifiers strictly within selectable catalog entries."
+    },
+    {
+      "check_id": "handoff_presence_gate",
+      "gate_type": "python_check",
+      "execution_phase": "post_call",
+      "blocking": true,
+      "target_scope": [
+        "step_decision"
+      ],
+      "command_template": "python -m mprovenAI.harness.run_gates",
+      "on_fail_action": "block_commit",
+      "max_gate_retries": 0,
+      "rl_penalty_weight": -1.0,
+      "status": "active",
+      "failure_id": "missing_handoff",
+      "description": "Confirms every primary-output step delta carries a populated handoff_summary."
+    },
+    {
+      "check_id": "conversation_history_check",
+      "gate_type": "regex_exclusion",
+      "execution_phase": "pre_call",
+      "blocking": true,
+      "target_scope": [
+        "projected_context",
+        "step_decision"
+      ],
+      "command_template": "python -m mprovenAI.harness.run_gates",
+      "on_fail_action": "block_step",
+      "max_gate_retries": 0,
+      "rl_penalty_weight": -1.5,
+      "status": "active",
+      "patterns": [
+        "conversation history",
+        "previous turns",
+        "chat log",
+        "prior messages"
+      ],
+      "detector_ref": "conversation_history_hits",
+      "failure_id": "raw_conversation_history",
+      "description": "Confirms projected contexts and outputs remain free of raw conversation-history markers."
+    },
+    {
+      "check_id": "projected_prompt_history_check",
+      "gate_type": "python_check",
+      "execution_phase": "pre_call",
+      "blocking": true,
+      "target_scope": [
+        "projected_context"
+      ],
+      "command_template": "python -m mprovenAI.harness.run_gates",
+      "on_fail_action": "block_step",
+      "max_gate_retries": 0,
+      "rl_penalty_weight": -1.5,
+      "status": "active",
+      "failure_id": "raw_conversation_history",
+      "description": "Confirms projected prompt payloads exclude raw history keys and remain bound to minimal Ledger slices."
+    },
+    {
+      "check_id": "handoff_check",
+      "gate_type": "python_check",
+      "execution_phase": "pre_commit",
+      "blocking": true,
+      "target_scope": [
+        "HANDOFF.md"
+      ],
+      "command_template": "python -m mprovenAI.harness.run_gates",
+      "on_fail_action": "block_commit",
+      "max_gate_retries": 0,
+      "rl_penalty_weight": -1.0,
+      "status": "active",
+      "failure_id": "missing_handoff",
+      "description": "Confirms HANDOFF.md contains every required section and cold-start marker for fresh stateless resumption."
+    },
+    {
+      "check_id": "skill_contracts_check",
+      "gate_type": "python_check",
+      "execution_phase": "pre_commit",
+      "blocking": true,
+      "target_scope": [
+        "catalogs/skills.json"
+      ],
+      "command_template": "python -m mprovenAI.harness.run_gates",
+      "on_fail_action": "block_commit",
+      "max_gate_retries": 0,
+      "rl_penalty_weight": -0.75,
+      "status": "active",
+      "catalog_ref": "catalogs/skills.json",
+      "description": "Validates cataloged core and step skill contracts in catalogs/skills.json for required metadata, sections, output schemas, and policy compliance."
+    },
+    {
+      "check_id": "failure_mode_safeguard_check",
+      "gate_type": "python_check",
+      "execution_phase": "post_call",
+      "blocking": true,
+      "target_scope": [
+        "step_decision",
+        "catalogs/failures.json"
+      ],
+      "command_template": "python -m mprovenAI.harness.run_gates",
+      "on_fail_action": "block_step",
+      "max_gate_retries": 0,
+      "rl_penalty_weight": -1.0,
+      "status": "active",
+      "catalog_ref": "catalogs/failures.json",
+      "description": "Checks candidate payloads dynamically against active failure-mode rules loaded from catalogs/failures.json."
+    },
+    {
+      "check_id": "output_format_selection_check",
+      "gate_type": "python_check",
+      "execution_phase": "post_call",
+      "blocking": true,
+      "target_scope": [
+        "catalogs/output_formats.json",
+        "output_selection"
+      ],
+      "command_template": "python -m mprovenAI.harness.run_gates",
+      "on_fail_action": "block_step",
+      "max_gate_retries": 0,
+      "rl_penalty_weight": -0.75,
+      "status": "active",
+      "catalog_ref": "catalogs/output_formats.json",
+      "failure_id": "output_format_mismatch",
+      "description": "Validates recipient-to-format selections against hard-bound entries in catalogs/output_formats.json."
+    },
+    {
+      "check_id": "multi_user_agnostic_check",
+      "gate_type": "python_check",
+      "execution_phase": "pre_call",
+      "blocking": true,
+      "target_scope": [
+        "user_configuration"
+      ],
+      "command_template": "python -m mprovenAI.harness.run_gates",
+      "on_fail_action": "block_step",
+      "max_gate_retries": 0,
+      "rl_penalty_weight": -1.0,
+      "status": "active",
+      "description": "Confirms shared configuration payloads carry an owner identifier and isolate personal settings."
+    },
+    {
+      "check_id": "agnostic_tooling_check",
+      "gate_type": "python_check",
+      "execution_phase": "pre_call",
+      "blocking": true,
+      "target_scope": [
+        "catalogs/tools.json",
+        "tooling_selection"
+      ],
+      "command_template": "python -m mprovenAI.harness.run_gates",
+      "on_fail_action": "block_step",
+      "max_gate_retries": 0,
+      "rl_penalty_weight": -0.5,
+      "status": "active",
+      "catalog_ref": "catalogs/tools.json",
+      "description": "Confirms tooling selections reference a cataloged capability contract and listed implementation."
+    },
+    {
+      "check_id": "disagreeable_harness_check",
+      "gate_type": "python_check",
+      "execution_phase": "post_call",
+      "blocking": true,
+      "target_scope": [
+        "candidate_claim"
+      ],
+      "command_template": "python -m mprovenAI.harness.run_gates",
+      "on_fail_action": "block_step",
+      "max_gate_retries": 0,
+      "rl_penalty_weight": -0.5,
+      "status": "active",
+      "description": "Confirms candidate claims or outputs carry an explicit adversarial challenge marker."
+    },
+    {
+      "check_id": "disagreeable_crawl_check",
+      "gate_type": "python_check",
+      "execution_phase": "pre_call",
+      "blocking": true,
+      "target_scope": [
+        "external_source_payload"
+      ],
+      "command_template": "python -m mprovenAI.harness.run_gates",
+      "on_fail_action": "block_step",
+      "max_gate_retries": 0,
+      "rl_penalty_weight": -0.75,
+      "status": "active",
+      "description": "Confirms fetched or crawled source payloads carry source_url, fetched_at, and content_hash trust markers."
+    },
+    {
+      "check_id": "multi_source_pipeline_check",
+      "gate_type": "python_check",
+      "execution_phase": "pre_call",
+      "blocking": true,
+      "target_scope": [
+        "multi_source_payload",
+        "catalogs/routers.json"
+      ],
+      "command_template": "python -m mprovenAI.harness.run_gates",
+      "on_fail_action": "block_step",
+      "max_gate_retries": 0,
+      "rl_penalty_weight": -0.75,
+      "status": "active",
+      "catalog_ref": "catalogs/routers.json",
+      "description": "Confirms ordered multi-source inputs provide contiguous indices, populated fields, and cataloged routers from catalogs/routers.json."
+    },
+    {
+      "check_id": "gate_ratchet_check",
+      "gate_type": "python_check",
+      "execution_phase": "post_call",
+      "blocking": true,
+      "target_scope": [
+        "gate_ratchet_record"
+      ],
+      "command_template": "python -m mprovenAI.harness.run_gates",
+      "on_fail_action": "block_step",
+      "max_gate_retries": 0,
+      "rl_penalty_weight": -0.5,
+      "status": "active",
+      "description": "Validates gap-crossing review records deciding whether to promote a model-resolved rule into a deterministic gate."
+    }
+  ]
+}

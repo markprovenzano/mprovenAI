@@ -6,6 +6,7 @@ import unittest
 from pathlib import Path
 from typing import Any
 
+from mprovenAI.harness.catalog_hygiene import load_catalog_payload
 from mprovenAI.harness.harness import (
     HARNESSES_CATALOG_PATH,
     VALID_EXECUTION_STAGES,
@@ -446,8 +447,12 @@ class TestThinCIWorkflowAndCatalogGuardrails(unittest.TestCase):
 
     def test_ci_tools_and_harnesses_validate_strictly_against_schemas(self) -> None:
         """Gitleaks, Codecov, and default_loop_topology_id pass strict Draft 2020-12 schemas."""
-        tools_data = json.loads(Path("catalogs/tools.json").read_text(encoding="utf-8"))
-        gates_data = json.loads(Path("catalogs/gates.json").read_text(encoding="utf-8"))
+        tools_data, tools_err = load_catalog_payload(Path("catalogs/tools.json"))
+        gates_data, gates_err = load_catalog_payload(Path("catalogs/gates.json"))
+        self.assertIsNone(tools_err)
+        self.assertIsNone(gates_err)
+        assert tools_data is not None
+        assert gates_data is not None
         harnesses_data = json.loads(Path("catalogs/harnesses.json").read_text(encoding="utf-8"))
 
         self.assertEqual(

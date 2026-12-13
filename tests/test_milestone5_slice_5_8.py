@@ -19,6 +19,7 @@ from mprovenAI.harness.catalog_hygiene import (
     validate_catalog_onboarding_record,
     validate_harness_topology_parity,
 )
+from mprovenAI.harness.catalog_hygiene_checks.shard_loader import discover_catalog_paths
 from mprovenAI.harness.code_checks import (
     complexity_cap_check,
     module_boundary_check,
@@ -220,7 +221,7 @@ class TestCatalogOnboardingAndRetentionProtection(unittest.TestCase):
         registry, protected_classes, reg_errors = load_catalog_registry()
         self.assertEqual(reg_errors, [])
         self.assertEqual(protected_classes, {"protected_core", "long_term_foundation"})
-        on_disk = {path.name for path in Path("catalogs").glob("*.json")}
+        on_disk = {name for name, _ in discover_catalog_paths(Path("catalogs"))}
         self.assertEqual(set(registry), on_disk)
 
         report = audit_catalog_hygiene(Path("."))
@@ -235,7 +236,7 @@ class TestCatalogOnboardingAndRetentionProtection(unittest.TestCase):
         self.assertIn("roadmap_completed.json", report["protected_catalogs"])
 
         oversized_files = {item["catalog_file"] for item in report["oversized_catalogs"]}
-        self.assertTrue({"tools.json", "gates.json"}.issubset(oversized_files))
+        self.assertEqual(oversized_files, set())
         self.assertNotIn("roadmap.json", oversized_files)
 
     def test_long_term_retention_protection_blocks_retiring_protected_catalogs(self) -> None:

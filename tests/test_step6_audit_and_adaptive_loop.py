@@ -10,6 +10,7 @@ from pathlib import Path
 from typing import Any
 from unittest.mock import patch
 
+from mprovenAI.harness.catalog_hygiene_checks.shard_loader import discover_catalog_paths
 from mprovenAI.harness.code_checks import (
     complexity_cap_check,
     lockfile_and_dependency_check,
@@ -303,7 +304,7 @@ class TestSrcLayoutCatalogCompletenessAndPlanRetirement(unittest.TestCase):
             "templates.json",
             "tools.json",
         }
-        actual_catalogs = {path.name for path in Path("catalogs").glob("*.json")}
+        actual_catalogs = {name for name, _ in discover_catalog_paths(Path("catalogs"))}
         self.assertTrue(expected_catalogs.issubset(actual_catalogs))
         self.assertFalse(check_catalog_integrity())
 

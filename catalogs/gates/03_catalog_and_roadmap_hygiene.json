@@ -1,0 +1,287 @@
+{
+  "gates": [
+    {
+      "check_id": "domain_term_check",
+      "gate_type": "python_check",
+      "execution_phase": "pre_commit",
+      "blocking": true,
+      "target_scope": [
+        "PLAN.md",
+        "GLOSSARY.md",
+        "HANDOFF.md",
+        "docs/architecture.md"
+      ],
+      "command_template": "python -m mprovenAI.harness.run_gates",
+      "on_fail_action": "block_commit",
+      "max_gate_retries": 0,
+      "rl_penalty_weight": -0.5,
+      "status": "active",
+      "glossary_path": "GLOSSARY.md",
+      "failure_id": "glossary_term_missing",
+      "description": "Confirms every bolded domain term in source-of-truth documents has a matching definition in GLOSSARY.md."
+    },
+    {
+      "check_id": "source_of_truth_drift_check",
+      "gate_type": "python_check",
+      "execution_phase": "post_call",
+      "blocking": true,
+      "target_scope": [
+        "step_decision"
+      ],
+      "command_template": "python -m mprovenAI.harness.run_gates",
+      "on_fail_action": "block_commit",
+      "max_gate_retries": 0,
+      "rl_penalty_weight": -1.0,
+      "status": "active",
+      "failure_id": "source_of_truth_mismatch",
+      "description": "Confirms domain language or architecture updates include a matching source-of-truth update marker."
+    },
+    {
+      "check_id": "same_commit_source_of_truth_check",
+      "gate_type": "python_check",
+      "execution_phase": "pre_commit",
+      "blocking": true,
+      "target_scope": [
+        "docs/architecture.md",
+        "GLOSSARY.md",
+        "catalogs/*.json"
+      ],
+      "command_template": "python -m mprovenAI.harness.run_gates",
+      "on_fail_action": "block_commit",
+      "max_gate_retries": 0,
+      "rl_penalty_weight": -1.0,
+      "status": "active",
+      "failure_id": "source_of_truth_mismatch",
+      "description": "Confirms new workspace files or domain terms land with a same-commit source-of-truth update."
+    },
+    {
+      "check_id": "catalog_integrity_check",
+      "gate_type": "schema_validation",
+      "execution_phase": "pre_commit",
+      "blocking": true,
+      "target_scope": [
+        "catalogs/*.json",
+        "catalogs/schemas/*.json"
+      ],
+      "command_template": "python -m mprovenAI.harness.run_gates",
+      "on_fail_action": "block_commit",
+      "max_gate_retries": 0,
+      "rl_penalty_weight": -1.0,
+      "status": "active",
+      "schema_map": {
+        "failures.json": "catalogs/schemas/failures.json",
+        "file_relationships.json": "catalogs/schemas/file_relationships.json",
+        "gates.json": "catalogs/schemas/gates.json",
+        "harnesses.json": "catalogs/schemas/harnesses.json",
+        "input_formats.json": "catalogs/schemas/input_formats.json",
+        "loop_topologies.json": "catalogs/schemas/loop_topologies.json",
+        "memory.json": "catalogs/schemas/memory.json",
+        "meta.json": "catalogs/schemas/meta.json",
+        "model_capabilities.json": "catalogs/schemas/model_capabilities.json",
+        "models.json": "catalogs/schemas/models.json",
+        "onboarding_presets.json": "catalogs/schemas/onboarding_presets.json",
+        "onboarding_profiles.json": "catalogs/schemas/onboarding_profiles.json",
+        "output_formats.json": "catalogs/schemas/output_formats.json",
+        "principles.json": "catalogs/schemas/principles.json",
+        "resilience.json": "catalogs/schemas/resilience.json",
+        "roadmap.json": "catalogs/schemas/roadmap.json",
+        "roadmap_completed.json": "catalogs/schemas/roadmap_completed.json",
+        "roles.json": "catalogs/schemas/roles.json",
+        "routers.json": "catalogs/schemas/routers.json",
+        "secrets.json": "catalogs/schemas/secrets.json",
+        "skills.json": "catalogs/schemas/skills.json",
+        "telemetry.json": "catalogs/schemas/telemetry.json",
+        "templates.json": "catalogs/schemas/templates.json",
+        "tools.json": "catalogs/schemas/tools.json"
+      },
+      "failure_id": "schema_extra_field",
+      "description": "Validates catalog JSON syntax and strict Draft 2020-12 schema compliance across every catalog."
+    },
+    {
+      "check_id": "model_activation_gate",
+      "gate_type": "python_check",
+      "execution_phase": "pre_commit",
+      "blocking": true,
+      "target_scope": [
+        "catalogs/models.json",
+        "catalogs/secrets.json",
+        "catalogs/telemetry.json",
+        "catalogs/input_formats.json",
+        "catalogs/harnesses.json"
+      ],
+      "command_template": "python -m mprovenAI.harness.run_gates",
+      "on_fail_action": "block_commit",
+      "max_gate_retries": 0,
+      "catalog_ref": "catalogs/models.json",
+      "rl_penalty_weight": -1.5,
+      "applies_to_harnesses": [
+        "all"
+      ],
+      "provenance": {
+        "origin": "core"
+      },
+      "schema_maturity": "stable",
+      "status": "active",
+      "description": "Verifies model adapter readiness, acyclic fallback chains, secret:// references, privacy tiers, and active redaction compliance across catalogs/models.json."
+    },
+    {
+      "check_id": "harness_topology_parity_check",
+      "gate_type": "python_check",
+      "execution_phase": "pre_commit",
+      "blocking": true,
+      "target_scope": [
+        "catalogs/harnesses.json",
+        "catalogs/loop_topologies.json"
+      ],
+      "command_template": "python -m mprovenAI.harness.run_gates",
+      "on_fail_action": "block_commit",
+      "max_gate_retries": 0,
+      "catalog_ref": "catalogs/loop_topologies.json",
+      "rl_penalty_weight": -1.0,
+      "applies_to_harnesses": [
+        "all"
+      ],
+      "provenance": {
+        "origin": "core"
+      },
+      "schema_maturity": "stable",
+      "status": "active",
+      "description": "Enforces single-source-of-truth loop stage definitions in catalogs/loop_topologies.json and verifies default_loop_topology_id parity across catalogs/harnesses.json."
+    },
+    {
+      "check_id": "catalog_onboarding_and_retention_gate",
+      "gate_type": "python_check",
+      "execution_phase": "pre_commit",
+      "blocking": true,
+      "target_scope": [
+        "catalogs/meta.json",
+        "catalogs/*.json",
+        "catalogs/schemas/*.json"
+      ],
+      "command_template": "python -m mprovenAI.harness.run_gates",
+      "on_fail_action": "block_commit",
+      "max_gate_retries": 0,
+      "catalog_ref": "catalogs/meta.json",
+      "rl_penalty_weight": -1.0,
+      "applies_to_harnesses": [
+        "all"
+      ],
+      "provenance": {
+        "origin": "core"
+      },
+      "schema_maturity": "stable",
+      "status": "active",
+      "description": "Validates catalog registry completeness, deterministic catalog and entry onboarding contracts, long-term retention protection for core and foundational catalogs, curation split metadata for oversized catalogs, and a recorded line-cap ratchet for catalogs above max_recommended_lines.",
+      "grandfathered_catalog_line_caps": {}
+    },
+    {
+      "check_id": "roadmap_archiving_gate",
+      "gate_type": "python_check",
+      "execution_phase": "pre_commit",
+      "blocking": true,
+      "target_scope": [
+        "catalogs/roadmap.json",
+        "catalogs/roadmap_completed.json",
+        "catalogs/schemas/roadmap.json",
+        "catalogs/schemas/roadmap_completed.json"
+      ],
+      "command_template": "python -m mprovenAI.harness.run_gates",
+      "on_fail_action": "block_commit",
+      "max_gate_retries": 0,
+      "catalog_ref": "catalogs/roadmap.json",
+      "rl_penalty_weight": -1.0,
+      "applies_to_harnesses": [
+        "all"
+      ],
+      "provenance": {
+        "origin": "core"
+      },
+      "archive_policy": {
+        "active_catalog_path": "catalogs/roadmap.json",
+        "completed_catalog_path": "catalogs/roadmap_completed.json",
+        "active_schema_path": "catalogs/schemas/roadmap.json",
+        "completed_schema_path": "catalogs/schemas/roadmap_completed.json",
+        "active_collection_key": "slices",
+        "completed_collection_key": "completed_slices",
+        "entry_id_field": "slice_id",
+        "completed_status_value": "completed"
+      },
+      "schema_maturity": "stable",
+      "status": "active",
+      "description": "Verifies catalogs/roadmap.json holds zero completed slices and unique slice IDs, catalogs/roadmap_completed.json holds only completed slices with unique slice IDs and zero overlap, every archived entry records a pr_ref matching #<digits> plus a hexadecimal merged_commit when present, both catalogs satisfy their Draft 2020-12 schemas, and cross-store dependencies resolve."
+    },
+    {
+      "check_id": "catalog_normalization_gate",
+      "gate_type": "python_check",
+      "execution_phase": "pre_commit",
+      "blocking": true,
+      "target_scope": [
+        "catalogs/*.json",
+        "catalogs/schemas/*.json"
+      ],
+      "command_template": "python -m mprovenAI.harness.run_gates",
+      "on_fail_action": "block_commit",
+      "max_gate_retries": 0,
+      "catalog_ref": "catalogs/meta.json",
+      "rl_penalty_weight": -1.0,
+      "applies_to_harnesses": [
+        "all"
+      ],
+      "provenance": {
+        "origin": "core"
+      },
+      "normalization_policy": {
+        "centralized_onboarding_catalogs": [
+          "onboarding_presets.json",
+          "onboarding_profiles.json",
+          "meta.json"
+        ],
+        "disallowed_entity_onboarding_fields": [
+          "onboarding_profile",
+          "onboarding_guidance",
+          "onboarding_steps",
+          "onboarding_workflow",
+          "setup_steps",
+          "local_runtime_hint"
+        ],
+        "disallowed_inline_fields_by_catalog": {
+          "models.json": [
+            "capability_labels",
+            "onboarding_profile"
+          ],
+          "secrets.json": [
+            "onboarding_guidance"
+          ],
+          "harnesses.json": [
+            "execution_stages"
+          ]
+        },
+        "companion_foreign_keys": [
+          {
+            "companion_catalog": "model_capabilities.json",
+            "companion_collection_key": "model_capabilities",
+            "foreign_key_field": "model_id",
+            "parent_catalog": "models.json",
+            "parent_collection_key": "models",
+            "parent_id_field": "model_id",
+            "require_complete_coverage": true
+          },
+          {
+            "companion_catalog": "onboarding_profiles.json",
+            "companion_collection_key": "profiles",
+            "entity_catalog_field": "entity_catalog",
+            "foreign_key_field": "entity_id",
+            "require_complete_coverage_for_catalogs": [
+              "models.json",
+              "secrets.json"
+            ]
+          }
+        ],
+        "validate_preset_templates": true
+      },
+      "schema_maturity": "stable",
+      "status": "active",
+      "description": "Enforces catalog normalization, centralized onboarding separation across domain catalogs and schemas, clean preset templates, and cross-catalog foreign-key referential integrity."
+    }
+  ]
+}

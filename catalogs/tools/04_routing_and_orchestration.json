@@ -1,0 +1,300 @@
+{
+  "tools": [
+    {
+      "tool_id": "langgraph",
+      "category": "state",
+      "adapter_type": "python_library",
+      "mcp_server": null,
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "graph_id": {
+            "type": "string"
+          },
+          "state": {
+            "type": "object"
+          }
+        }
+      },
+      "output_schema": {
+        "type": "object",
+        "properties": {
+          "next_state": {
+            "type": "object"
+          }
+        }
+      },
+      "return_truncation_limit": 8192,
+      "mutability": "write",
+      "reversible": true,
+      "requires_confirmation": false,
+      "timeout_ms": 60000,
+      "retry_policy": {
+        "max_retries": 1,
+        "backoff_strategy": "fixed",
+        "base_delay_ms": 500
+      },
+      "cacheable": false,
+      "supports_offline": true,
+      "license": "MIT",
+      "install_hint": "pip install langgraph",
+      "rate_limit": {
+        "requests_per_minute": 60,
+        "burst_limit": 10
+      },
+      "status": "planned",
+      "description": "Optional graph-based state machine coordination layer."
+    },
+    {
+      "tool_id": "tenacity",
+      "category": "retry",
+      "adapter_type": "python_library",
+      "mcp_server": null,
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "max_attempts": {
+            "type": "integer"
+          },
+          "wait_seconds": {
+            "type": "number"
+          }
+        }
+      },
+      "output_schema": {
+        "type": "object",
+        "properties": {
+          "attempts": {
+            "type": "integer"
+          },
+          "succeeded": {
+            "type": "boolean"
+          }
+        }
+      },
+      "return_truncation_limit": 4096,
+      "mutability": "read_only",
+      "reversible": true,
+      "requires_confirmation": false,
+      "timeout_ms": 30000,
+      "retry_policy": {
+        "max_retries": 3,
+        "backoff_strategy": "exponential",
+        "base_delay_ms": 500
+      },
+      "cacheable": false,
+      "supports_offline": true,
+      "license": "Apache-2.0",
+      "install_hint": "pip install tenacity",
+      "rate_limit": {
+        "requests_per_minute": 0,
+        "burst_limit": 0
+      },
+      "status": "planned",
+      "description": "Deterministic retry and backoff execution helper for transient operations."
+    },
+    {
+      "tool_id": "litellm",
+      "category": "routing",
+      "adapter_type": "python_library",
+      "mcp_server": null,
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "model_id": {
+            "type": "string"
+          },
+          "prompt": {
+            "type": "string"
+          }
+        }
+      },
+      "output_schema": {
+        "type": "object",
+        "properties": {
+          "response": {
+            "type": "string"
+          },
+          "usage": {
+            "type": "object"
+          }
+        }
+      },
+      "return_truncation_limit": 16384,
+      "mutability": "read_only",
+      "reversible": true,
+      "requires_confirmation": false,
+      "timeout_ms": 60000,
+      "retry_policy": {
+        "max_retries": 2,
+        "backoff_strategy": "exponential",
+        "base_delay_ms": 1000
+      },
+      "cacheable": false,
+      "supports_offline": true,
+      "license": "MIT",
+      "install_hint": "pip install litellm",
+      "rate_limit": {
+        "requests_per_minute": 60,
+        "burst_limit": 10
+      },
+      "status": "planned",
+      "description": "Optional provider-agnostic model routing, fallback, and usage tracking layer."
+    },
+    {
+      "tool_id": "crewai",
+      "category": "orchestration",
+      "adapter_type": "python_library",
+      "mcp_server": null,
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "crew_id": {
+            "type": "string"
+          },
+          "inputs": {
+            "type": "object"
+          }
+        }
+      },
+      "output_schema": {
+        "type": "object",
+        "properties": {
+          "result": {
+            "type": "object"
+          }
+        }
+      },
+      "return_truncation_limit": 16384,
+      "mutability": "write",
+      "reversible": false,
+      "requires_confirmation": true,
+      "timeout_ms": 120000,
+      "retry_policy": {
+        "max_retries": 1,
+        "backoff_strategy": "fixed",
+        "base_delay_ms": 1000
+      },
+      "cacheable": false,
+      "supports_offline": false,
+      "license": "MIT",
+      "install_hint": "pip install crewai",
+      "rate_limit": {
+        "requests_per_minute": 30,
+        "burst_limit": 5
+      },
+      "status": "planned",
+      "description": "Optional multi-agent orchestration adapter selectable from catalogs."
+    },
+    {
+      "tool_id": "temporal",
+      "category": "workflow_queue",
+      "adapter_type": "http_api",
+      "mcp_server": null,
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "workflow_id": {
+            "type": "string"
+          },
+          "task_queue": {
+            "type": "string"
+          }
+        }
+      },
+      "output_schema": {
+        "type": "object",
+        "properties": {
+          "run_id": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string"
+          }
+        }
+      },
+      "return_truncation_limit": 4096,
+      "mutability": "write",
+      "reversible": true,
+      "requires_confirmation": false,
+      "timeout_ms": 30000,
+      "retry_policy": {
+        "max_retries": 3,
+        "backoff_strategy": "exponential",
+        "base_delay_ms": 500
+      },
+      "cacheable": false,
+      "supports_offline": true,
+      "license": "MIT",
+      "install_hint": "pip install temporalio",
+      "rate_limit": {
+        "requests_per_minute": 120,
+        "burst_limit": 20
+      },
+      "status": "planned",
+      "description": "Open-source durable execution queue enabling horizontal worker scaling and crash-safe resumption."
+    },
+    {
+      "tool_id": "mcp-workspace-reader",
+      "category": "workspace_inspection",
+      "adapter_type": "mcp_server",
+      "mcp_server": "local_workspace_mcp",
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "relative_path": {
+            "type": "string"
+          },
+          "max_bytes": {
+            "type": "integer",
+            "minimum": 1
+          }
+        },
+        "required": [
+          "relative_path"
+        ]
+      },
+      "output_schema": {
+        "type": "object",
+        "properties": {
+          "content": {
+            "type": "string"
+          },
+          "truncated": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "content",
+          "truncated"
+        ]
+      },
+      "return_truncation_limit": 16384,
+      "mutability": "read_only",
+      "reversible": true,
+      "requires_confirmation": false,
+      "timeout_ms": 10000,
+      "retry_policy": {
+        "max_retries": 1,
+        "backoff_strategy": "fixed",
+        "base_delay_ms": 250
+      },
+      "cacheable": true,
+      "supports_offline": true,
+      "license": "MIT",
+      "install_hint": "Configure local_workspace_mcp server in isolated user configuration",
+      "capability_tags": [
+        "mcp_tool",
+        "read_only_inspection"
+      ],
+      "secret_ref": null,
+      "delegation_tier": "routine_local",
+      "rate_limit": {
+        "requests_per_minute": 120,
+        "burst_limit": 20
+      },
+      "status": "planned",
+      "description": "Reusable read-only MCP workspace inspection tool contract enabling bounded offline file queries during onboarding and review steps."
+    }
+  ]
+}

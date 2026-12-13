@@ -33,6 +33,7 @@ from adapters import (
     urllib_http_transport,
 )
 
+from mprovenAI.harness.catalog_hygiene import iter_catalog_source_files, load_catalog_payload
 from mprovenAI.harness.code_checks import (
     complexity_cap_check,
     model_activation_check,
@@ -433,8 +434,10 @@ class TestSkillsRemovalAndDocumentationAlignment(unittest.TestCase):
             )
         )
 
-        # catalogs/gates.json omits retired skills/*.md scopes.
-        gates_text = Path("catalogs/gates.json").read_text(encoding="utf-8")
+        # catalogs/gates/ omits retired skills/*.md scopes.
+        gates_sources = iter_catalog_source_files(Path("catalogs/gates.json"))
+        self.assertTrue(gates_sources)
+        gates_text = "\n".join(src.read_text(encoding="utf-8") for src in gates_sources)
         self.assertNotIn("skills/*.md", gates_text)
 
     def test_readme_reflect_marker_preservation_and_agents_alignment(self) -> None:
@@ -455,7 +458,9 @@ class TestSkillsRemovalAndDocumentationAlignment(unittest.TestCase):
             self.assertIn(required_marker, readme_text)
 
         # Running reflect_readme against a copy of README.md updates status in-place cleanly.
-        gates_data = json.loads(Path("catalogs/gates.json").read_text(encoding="utf-8"))
+        gates_data, gates_err = load_catalog_payload(Path("catalogs/gates.json"))
+        self.assertIsNone(gates_err)
+        assert gates_data is not None
         active_gate_count = sum(
             1 for item in gates_data["gates"] if item.get("status", "active") == "active"
         )

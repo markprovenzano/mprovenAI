@@ -84,13 +84,13 @@
       "entry_id_field": "check_id",
       "retention_class": "protected_core",
       "allow_retirement": false,
-      "onboarding_status": "split_candidate",
+      "onboarding_status": "active",
       "curation_policy": {
         "max_recommended_lines": 600,
-        "max_recommended_entries": 30,
-        "split_strategy": "split_by_lifecycle_status",
+        "max_recommended_entries": 60,
+        "split_strategy": "split_by_domain_category",
         "overlap_watch_targets": ["tools.json", "failures.json"],
-        "split_plan_note": "Separate active runtime and pre-commit gates from planned enterprise CI gates as enterprise guardrails expand."
+        "split_plan_note": "Active domain-folder sharding under catalogs/gates/*.json (core framing and contracts, security and boundaries, catalog and roadmap hygiene, CI and deployment gates) loaded through the generic folder-capable catalog loader."
       },
       "entry_onboarding_requirements": {
         "require_schema_validation": true,
@@ -609,13 +609,13 @@
       "entry_id_field": "tool_id",
       "retention_class": "curated_operational",
       "allow_retirement": false,
-      "onboarding_status": "split_candidate",
+      "onboarding_status": "active",
       "curation_policy": {
         "max_recommended_lines": 600,
-        "max_recommended_entries": 25,
+        "max_recommended_entries": 60,
         "split_strategy": "split_by_domain_category",
         "overlap_watch_targets": ["gates.json"],
-        "split_plan_note": "Partition local quality and security tooling from enterprise runtime, sandbox, and observability tooling as tool onboarding scales."
+        "split_plan_note": "Active domain-folder sharding under catalogs/tools/*.json (lint/type/hygiene, security/boundaries, contracts/coverage/evals, routing/orchestration, observability/runtime safety) loaded through the generic folder-capable catalog loader."
       },
       "entry_onboarding_requirements": {
         "require_schema_validation": true,
