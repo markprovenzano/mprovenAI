@@ -17,7 +17,7 @@
       "slice_id": "live-multimodel-drafter-checker-loop",
       "epic": "live-multi-model",
       "title": "Live Multi-Model Drafter Checker Loop",
-      "status": "planned",
+      "status": "in_progress",
       "objective": "Verify live runs across Ollama, NVIDIA NIM, and Groq, wire cloud slots into catalog routing and fallback chains, add CLI checker overrides, and expose one Drafter-Checker-Gate entrypoint emitting redacted agreement, cost, latency, and trajectory metrics.",
       "deliverables": [
         "Live verification across Ollama, NVIDIA NIM, and Groq wired into catalogs/routers.json, active fallback chains, and CLI checker override flags.",

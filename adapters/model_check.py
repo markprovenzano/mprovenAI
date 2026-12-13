@@ -1,10 +1,11 @@
 """Lightweight inspectable model-check CLI and helper for drafter vs. mismatch-checker runs.
 
 Lives strictly under ``adapters/`` outside ``src/mprovenAI/`` and operates read-only over
-``catalogs/models.json`` and ``catalogs/secrets.json`` with zero mutations to active catalogs
-or external staging stores. Sends a prompt and optional input text to any cataloged model
-slot (local Ollama, NVIDIA NIM, Groq, or other OpenAI-compatible slots), prints or saves
-a redacted structured JSON report, and supports optional side-by-side drafter + checker runs.
+``catalogs/models.json``, ``catalogs/routers.json``, and ``catalogs/secrets.json`` with zero
+mutations to active catalogs or external staging stores. Sends prompts to any cataloged model
+slot, prints or saves a redacted structured JSON report, supports side-by-side drafter + checker
+runs, and exposes the unified Drafter-Checker-Gate loop emitting agreement, cost, latency, and
+RL trajectory telemetry.
 
 Focused helpers live under ``adapters/model_check_parts`` and stay re-exported here.
 """
@@ -27,12 +28,19 @@ from adapters.contracts import (
     build_model_request_from_catalog,
 )
 from adapters.model_check_parts import (
+    DEFAULT_HARNESSES_CATALOG_PATH,
     DEFAULT_MODELS_CATALOG_PATH,
     DEFAULT_ROLE_SYSTEM_INSTRUCTIONS,
+    DEFAULT_ROUTERS_CATALOG_PATH,
     DEFAULT_SECRETS_CATALOG_PATH,
     MAX_MODEL_CHECK_OUTPUT_CHARS,
+    build_metrics_rollup,
+    classify_checker_agreement,
+    evaluate_drafter_checker_gates,
     main,
+    resolve_drafter_and_checker_slots,
     run_drafter_and_checker,
+    run_drafter_checker_gate_loop,
     run_model_check,
 )
 from adapters.onboarding import (
@@ -56,10 +64,12 @@ from adapters.transport import (
 )
 
 __all__ = [
+    "DEFAULT_HARNESSES_CATALOG_PATH",
     "DEFAULT_MODEL_CAPABILITIES_CATALOG_PATH",
     "DEFAULT_MODELS_CATALOG_PATH",
     "DEFAULT_ONBOARDING_PROFILES_CATALOG_PATH",
     "DEFAULT_ROLE_SYSTEM_INSTRUCTIONS",
+    "DEFAULT_ROUTERS_CATALOG_PATH",
     "DEFAULT_SECRETS_CATALOG_PATH",
     "HTTP_OK_MAX",
     "HTTP_OK_MIN",
@@ -82,13 +92,18 @@ __all__ = [
     "_strip_json_fence",
     "argparse",
     "build_default_secret_resolver_registry",
+    "build_metrics_rollup",
     "build_model_request_from_catalog",
+    "classify_checker_agreement",
     "classify_http_status_error",
+    "evaluate_drafter_checker_gates",
     "json",
     "list_model_slots_by_capability",
     "main",
+    "resolve_drafter_and_checker_slots",
     "resolve_model_slot_profile",
     "run_drafter_and_checker",
+    "run_drafter_checker_gate_loop",
     "run_model_check",
     "urllib_http_transport",
 ]

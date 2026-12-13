@@ -227,6 +227,35 @@
         },
         "policy_version": { "type": "string", "minLength": 1 }
       }
+    },
+    "checker_evaluation": {
+      "type": ["object", "null"],
+      "description": "Provisional drafter-versus-checker agreement, deterministic gate summary, and latency rollup.",
+      "additionalProperties": false,
+      "required": [
+        "drafter_model_id",
+        "checker_model_id",
+        "agreement_status",
+        "gate_passed",
+        "gate_hit_count"
+      ],
+      "properties": {
+        "drafter_model_id": { "type": ["string", "null"], "minLength": 1 },
+        "checker_model_id": { "type": ["string", "null"], "minLength": 1 },
+        "agreement_status": {
+          "type": "string",
+          "enum": ["agreed", "disagreement_flagged", "blocked"]
+        },
+        "gate_passed": { "type": "boolean" },
+        "gate_hit_count": { "type": "integer", "minimum": 0 },
+        "gate_hits": {
+          "type": "array",
+          "items": { "type": "string", "minLength": 1 }
+        },
+        "drafter_latency_ms": { "type": "integer", "minimum": 0 },
+        "checker_latency_ms": { "type": "integer", "minimum": 0 },
+        "total_latency_ms": { "type": "integer", "minimum": 0 }
+      }
     }
   }
 }
