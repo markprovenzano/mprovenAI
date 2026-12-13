@@ -7,6 +7,7 @@ from .discovery import (
 )
 from .guide import build_non_technical_onboarding_guide
 from .ollama import assess_ollama_readiness, build_end_user_setup_walkthrough
+from .setup_wizard import run_guided_setup
 from .slots import list_model_slots_by_capability, resolve_model_slot_profile
 from .verification import (
     build_live_execution_handler,
@@ -23,6 +24,7 @@ __all__ = [
     "discover_local_runtime_models",
     "list_model_slots_by_capability",
     "resolve_model_slot_profile",
+    "run_guided_setup",
     "run_runtime_doctor",
     "verify_guided_model_onboarding",
     "verify_guided_secret_onboarding",

@@ -453,8 +453,10 @@ class RuntimeDiscoveryAndDoctorTests(unittest.TestCase):
         self.assertEqual(loop_report["mismatch_checker"]["model_id"], "synth_cloud_fast")
         self.assertFalse(loop_report["catalogs_mutated"])
 
-    def test_doctor_highlights_os_keyring_redacts_secrets_and_validates_schema(self) -> None:
-        """Doctor highlights os_keyring default, cross-checks keyring secrets, and redacts keys."""
+    def test_doctor_uses_catalog_preference_rank_supports_override_and_redacts_secrets(
+        self,
+    ) -> None:
+        """Doctor derives default from preference_rank, honors override, and redacts raw keys."""
         models_cat = _synthetic_models_catalog()
         raw_secret = "gsk_super_secret_synthetic_credential_abcdef1234567890"
         registry = _build_test_registry(
@@ -478,14 +480,42 @@ class RuntimeDiscoveryAndDoctorTests(unittest.TestCase):
         self.assertEqual(report["status"], "ready_cloud_only")
         self.assertTrue(report["ready"])
         self.assertEqual(report["ready_slots"], ["synth_cloud_fast"])
-        self.assertEqual(report["default_secret_backend"], "os_keyring")
+        self.assertEqual(report["default_secret_backend"], "bitwarden")
         self.assertFalse(report["catalogs_mutated"])
 
         backends = {b["adapter_id"]: b for b in report["secret_backends"]}
-        self.assertTrue(backends["os_keyring"]["recommended_default"])
-        self.assertIn("bitwarden", backends)
+        self.assertTrue(backends["bitwarden"]["recommended_default"])
+        self.assertFalse(backends["os_keyring"]["recommended_default"])
+        self.assertIn("os_keyring", backends)
         self.assertIn("local_env", backends)
-        self.assertEqual(report["secret_backends"][0]["adapter_id"], "os_keyring")
+        self.assertEqual(report["secret_backends"][0]["adapter_id"], "bitwarden")
+
+        # Verify explicit preferred_secret_backend override promotes os_keyring cleanly.
+        override_report = run_runtime_doctor(
+            models_cat,
+            secrets_catalog=self.secrets_catalog,
+            onboarding_profiles=self.onboarding_profiles,
+            preferred_secret_backend="os_keyring",
+            probe_transport=leaky_error_probe,
+            secret_resolver=registry,
+            now_utc="2026-12-13T18:05:00Z",
+        )
+        self.assertEqual(override_report["default_secret_backend"], "os_keyring")
+        self.assertEqual(override_report["secret_backends"][0]["adapter_id"], "os_keyring")
+        override_backends = {b["adapter_id"]: b for b in override_report["secret_backends"]}
+        self.assertTrue(override_backends["os_keyring"]["recommended_default"])
+        self.assertFalse(override_backends["bitwarden"]["recommended_default"])
+
+        # Verify unknown or inactive preferred_secret_backend raises ValueError.
+        with self.assertRaises(ValueError):
+            run_runtime_doctor(
+                models_cat,
+                secrets_catalog=self.secrets_catalog,
+                onboarding_profiles=self.onboarding_profiles,
+                preferred_secret_backend="openbao",
+                probe_transport=_offline_probe,
+                secret_resolver=registry,
+            )
 
         # Validate Draft 2020-12 usage_snapshot schema and strict redaction.
         self.assertEqual(validate_payload(report["usage_snapshot"], self.usage_schema), [])
@@ -570,6 +600,7 @@ class RuntimeDiscoveryAndDoctorTests(unittest.TestCase):
         self.assertEqual(static_security_scan([discovery_path, cli_path]), [])
 
         forbidden_tokens = (
+            "_DESKTOP_DEFAULT",
             "local_gpu_default",
             "cloud_groq_fast",
             "cloud_nvidia_nim_default",
