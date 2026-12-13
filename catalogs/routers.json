@@ -32,12 +32,7 @@
           "target_delegation_tiers": [
             "routine_local"
           ],
-          "target_slots": [
-            "local_cpu_fast",
-            "local_openai_compatible_workstation",
-            "local_gpu_default",
-            "cloud_fast_routine_routed"
-          ]
+          "target_slots": []
         },
         {
           "rule_id": "delegation_complex_reasoning",
@@ -48,11 +43,7 @@
           "target_delegation_tiers": [
             "complex_reasoning"
           ],
-          "target_slots": [
-            "cloud_reasoning_high_stakes",
-            "coordination_routed_default",
-            "local_gpu_reasoning"
-          ]
+          "target_slots": []
         },
         {
           "rule_id": "delegation_extended_synthesis",
@@ -63,10 +54,7 @@
           "target_delegation_tiers": [
             "extended_synthesis"
           ],
-          "target_slots": [
-            "cloud_long_context_synthesis",
-            "coordination_routed_default"
-          ]
+          "target_slots": []
         },
         {
           "rule_id": "delegation_standard_balanced",
@@ -77,12 +65,7 @@
           "target_delegation_tiers": [
             "standard_balanced"
           ],
-          "target_slots": [
-            "local_gpu_default",
-            "local_vllm_high_throughput",
-            "cloud_openai_compatible_direct",
-            "coordination_routed_default"
-          ]
+          "target_slots": []
         },
         {
           "rule_id": "local_fast_minimal",
@@ -100,12 +83,7 @@
           "target_delegation_tiers": [
             "routine_local"
           ],
-          "target_slots": [
-            "local_cpu_fast",
-            "local_openai_compatible_workstation",
-            "local_gpu_default",
-            "cloud_fast_routine_routed"
-          ]
+          "target_slots": []
         },
         {
           "rule_id": "local_gpu_standard",
@@ -125,12 +103,7 @@
           "target_delegation_tiers": [
             "standard_balanced"
           ],
-          "target_slots": [
-            "local_gpu_default",
-            "local_vllm_high_throughput",
-            "cloud_openai_compatible_direct",
-            "coordination_routed_default"
-          ]
+          "target_slots": []
         },
         {
           "rule_id": "high_stakes_reasoning",
@@ -150,11 +123,7 @@
           "target_delegation_tiers": [
             "complex_reasoning"
           ],
-          "target_slots": [
-            "cloud_reasoning_high_stakes",
-            "coordination_routed_default",
-            "local_gpu_reasoning"
-          ]
+          "target_slots": []
         },
         {
           "rule_id": "extended_context_audit",
@@ -165,10 +134,7 @@
           "target_delegation_tiers": [
             "extended_synthesis"
           ],
-          "target_slots": [
-            "cloud_long_context_synthesis",
-            "coordination_routed_default"
-          ]
+          "target_slots": []
         }
       ],
       "delegation_policy": {
@@ -176,7 +142,8 @@
         "tier_fallback_order": {
           "routine_local": [
             "routine_local",
-            "standard_balanced"
+            "standard_balanced",
+            "complex_reasoning"
           ],
           "standard_balanced": [
             "standard_balanced",
@@ -185,12 +152,14 @@
           ],
           "complex_reasoning": [
             "complex_reasoning",
-            "standard_balanced"
+            "standard_balanced",
+            "routine_local"
           ],
           "extended_synthesis": [
             "extended_synthesis",
             "complex_reasoning",
-            "standard_balanced"
+            "standard_balanced",
+            "routine_local"
           ]
         },
         "prefer_local_for_tiers": [
