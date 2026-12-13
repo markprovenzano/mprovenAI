@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import json
 import unittest
-from collections.abc import Mapping
+from collections.abc import Iterator, Mapping, Sequence
 from pathlib import Path
 from typing import Any
 
@@ -119,7 +119,7 @@ def _bitwarden_registry(
 ) -> SecretResolverRegistry:
     """Build a multi-backend registry with synthetic Bitwarden items and optional OS keyring."""
 
-    def bw_runner(args: list[str]) -> BitwardenCommandResult:
+    def bw_runner(args: Sequence[str]) -> BitwardenCommandResult:
         if args[0] == "status":
             return BitwardenCommandResult(0, '{"status":"unlocked"}', "")
         item = next((arg for arg in args[1:] if arg in bw_items), "")
@@ -328,11 +328,15 @@ class AutoProbeHandoffAndFailoverTests(unittest.TestCase):
         for label, show_templates in (("default", False), ("all", True)):
             lines: list[str] = []
             answers = iter(["1", "skip"])
+
+            def _next_answer(_p: str, it: Iterator[str] = answers) -> str:
+                return next(it)
+
             run_guided_setup(
                 self.models_cat,
                 secrets_catalog=self.secrets_catalog,
                 onboarding_profiles=self.onboarding_profiles,
-                input_fn=lambda _p, it=answers: next(it),
+                input_fn=_next_answer,
                 probe_transport=_offline_probe,
                 secret_resolver=registry,
                 output_fn=lines.append,
@@ -369,9 +373,7 @@ class AutoProbeHandoffAndFailoverTests(unittest.TestCase):
         self.assertEqual(archived["status"], "completed")
         self.assertEqual(archived["pr_ref"], "#97")
         self.assertEqual(archived["merged_commit"], "ff6e9d2e4e00e733c3fdeaa5fdefd565c725560b")
-        self.assertEqual(
-            open_by_id["live-multimodel-drafter-checker-loop"]["status"], "in_progress"
-        )
+        self.assertEqual(done_by_id["live-multimodel-drafter-checker-loop"]["status"], "completed")
 
         ui_slice = open_by_id["thin-local-ui-and-edge-bridge"]
         self.assertIn("plain-English provider setup", ui_slice["objective"])
