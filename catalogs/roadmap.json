@@ -67,7 +67,7 @@
       "slice_id": "shard-oversized-catalogs",
       "epic": "catalog-modularization",
       "title": "Shard Oversized JSON Catalogs Into Domain Folders",
-      "status": "planned",
+      "status": "in_progress",
       "objective": "Shard gates.json and tools.json into domain folders behind a generic folder-capable catalog loader so grandfathered_catalog_line_caps reaches zero catalogs and models.json and skills.json are ready for future domain sharding.",
       "deliverables": [
         "Generic folder-capable catalog loader and domain-folder shards for catalogs/gates.json and catalogs/tools.json preserving current reads and preparing models.json (668/700 lines) and skills.json (565/600 lines) for future sharding.",

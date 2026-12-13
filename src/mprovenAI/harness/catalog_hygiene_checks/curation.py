@@ -8,12 +8,21 @@ from mprovenAI.harness.catalog_hygiene_checks import GATES_CATALOG_PATH, META_CA
 from mprovenAI.harness.catalog_hygiene_checks.candidate_checks import (
     _check_candidate_onboarding_preset_entry,
 )
+from mprovenAI.harness.catalog_hygiene_checks.line_ratchet import catalog_line_cap_check
 from mprovenAI.harness.catalog_hygiene_checks.loaders import (
     _load_gates_schema_map,
     _read_json_dict,
     _validate_strict_schema_file,
+    discover_catalog_paths,
+    iter_catalog_source_files,
     load_catalog_registry,
 )
+
+__all__ = [
+    "audit_catalog_hygiene",
+    "catalog_line_cap_check",
+    "validate_catalog_curation_action",
+]
 
 
 def _evaluate_registered_curation_action(
@@ -193,7 +202,11 @@ def _audit_single_registered_catalog(  # noqa: PLR0913
     if read_err is not None or data is None:
         return [*errors, read_err or f"missing {cat_path}"], None, {"catalog_file": catalog_file}
 
-    lines = len(cat_path.read_text(encoding="utf-8").splitlines())
+    source_files = iter_catalog_source_files(cat_path)
+    lines = max(
+        (len(src.read_text(encoding="utf-8").splitlines()) for src in source_files),
+        default=0,
+    )
     collection_key = reg_entry.get("collection_key")
     entries = data.get(collection_key, []) if isinstance(collection_key, str) else []
     entry_count = len(entries) if isinstance(entries, list) else 0
@@ -235,10 +248,8 @@ def audit_catalog_hygiene(
     schema_map = _load_gates_schema_map(resolved_gates)
 
     catalogs_dir = base_dir / "catalogs"
-    disk_files = (
-        sorted(path.name for path in catalogs_dir.glob("*.json")) if catalogs_dir.is_dir() else []
-    )
-    for filename in disk_files:
+    disk_catalogs = discover_catalog_paths(catalogs_dir)
+    for filename, _target in disk_catalogs:
         if filename not in registry:
             errors.append(f"unregistered catalog file absent from catalogs/meta.json: {filename}")
 
@@ -268,98 +279,3 @@ def audit_catalog_hygiene(
         "protected_catalogs": protected_catalogs,
         "catalog_metrics": metrics,
     }
-
-
-def _positive_int(value: Any) -> bool:
-    """Return True when ``value`` is a positive integer line count."""
-    return isinstance(value, int) and not isinstance(value, bool) and value > 0
-
-
-def _catalog_max_lines(reg_entry: Mapping[str, Any]) -> int:
-    """Read max_recommended_lines from a registry entry, defaulting to 600."""
-    curation = reg_entry.get("curation_policy", {})
-    if isinstance(curation, Mapping) and _positive_int(curation.get("max_recommended_lines")):
-        return int(curation["max_recommended_lines"])
-    return 600
-
-
-def _catalog_line_issue(
-    catalog_file: str,
-    lines: int,
-    max_lines: int,
-    recorded_cap: int | None,
-) -> str | None:
-    """Return a catalog line-ratchet finding, or None when the file is within cap."""
-    if recorded_cap is None:
-        if lines > max_lines:
-            return f"{catalog_file}: {lines} lines exceeds max_recommended_lines {max_lines}"
-        return None
-    if lines <= max_lines:
-        return (
-            f"{catalog_file}: {lines} lines is within max_recommended_lines {max_lines}; "
-            "remove this catalog from grandfathered_catalog_line_caps so the ratchet only tightens"
-        )
-    if lines > recorded_cap:
-        return f"{catalog_file}: {lines} lines exceeds grandfathered catalog cap {recorded_cap}"
-    return None
-
-
-def _coerce_catalog_caps(raw: Mapping[str, int] | None) -> dict[str, int]:
-    """Keep positive integer caps keyed by catalog file name."""
-    if not isinstance(raw, Mapping):
-        return {}
-    return {
-        key: value for key, value in raw.items() if isinstance(key, str) and _positive_int(value)
-    }
-
-
-def _absent_catalog_cap(catalog_file: str) -> str:
-    """Return the tightening message for a grandfathered catalog that is absent."""
-    return (
-        f"{catalog_file}: grandfathered catalog is absent; "
-        "remove it from grandfathered_catalog_line_caps so the ratchet only tightens"
-    )
-
-
-def catalog_line_cap_check(
-    base_dir: Path = Path("."),
-    grandfathered_caps: Mapping[str, int] | None = None,
-    *,
-    meta_path: Path | None = None,
-) -> list[str]:
-    """Return line-ratchet findings for catalogs above their recommended line count.
-
-    A catalog above ``max_recommended_lines`` passes only when ``grandfathered_caps``
-    records a cap at least as large as its current line count. Recorded catalogs that
-    are absent or now within ``max_recommended_lines`` surface a finding so the map
-    only tightens. A split plan note does not waive an unrecorded overage.
-    """
-    caps = _coerce_catalog_caps(grandfathered_caps)
-    registry, _protected, reg_errors = load_catalog_registry(
-        meta_path or (base_dir / META_CATALOG_PATH)
-    )
-    if reg_errors:
-        return [f"catalog line ratchet: {item}" for item in reg_errors]
-    findings: list[str] = []
-    seen: set[str] = set()
-    for catalog_file in sorted(registry):
-        seen.add(catalog_file)
-        path = base_dir / "catalogs" / catalog_file
-        recorded = caps.get(catalog_file)
-        if not path.is_file():
-            if recorded is not None:
-                findings.append(_absent_catalog_cap(catalog_file))
-            continue
-        lines = len(path.read_text(encoding="utf-8").splitlines())
-        issue = _catalog_line_issue(
-            catalog_file,
-            lines,
-            _catalog_max_lines(registry[catalog_file]),
-            recorded,
-        )
-        if issue is not None:
-            findings.append(issue)
-    for catalog_file in sorted(caps):
-        if catalog_file not in seen:
-            findings.append(_absent_catalog_cap(catalog_file))
-    return findings

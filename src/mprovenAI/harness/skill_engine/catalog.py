@@ -3,11 +3,12 @@
 ``catalogs/skills.json`` stays the single source of truth for inline and file-backed skills.
 """
 
-import json
 import re
 from collections.abc import Mapping
 from pathlib import Path
 from typing import Any
+
+from mprovenAI.harness.catalog_hygiene_checks.shard_loader import load_catalog_payload
 
 SKILLS_CATALOG_PATH = Path("catalogs/skills.json")
 SKILL_ID_PATTERN = re.compile(r"^[a-z0-9]+(?:-[a-z0-9]+)*$")
@@ -123,16 +124,9 @@ def load_skills_catalog_with_errors(
     catalog_path: Path = SKILLS_CATALOG_PATH,
 ) -> tuple[list[dict[str, Any]], list[str]]:
     """Defensively load skill entries and diagnostic errors from ``catalogs/skills.json``."""
-    if not catalog_path.is_file():
-        return [], [f"skills catalog missing: {catalog_path}"]
-
-    try:
-        raw_data = json.loads(catalog_path.read_text(encoding="utf-8"))
-    except (OSError, json.JSONDecodeError) as exc:
-        return [], [f"skills catalog unreadable ({catalog_path}): {exc}"]
-
-    if not isinstance(raw_data, dict):
-        return [], [f"skills catalog ({catalog_path}): expected JSON object"]
+    raw_data, load_err = load_catalog_payload(catalog_path)
+    if load_err is not None or raw_data is None:
+        return [], [load_err or f"skills catalog unavailable ({catalog_path})"]
 
     raw_entries = raw_data.get("skills")
     if not isinstance(raw_entries, list):

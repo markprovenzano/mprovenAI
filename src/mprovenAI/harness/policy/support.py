@@ -1,10 +1,11 @@
 """Shared JSON, timestamp, text, and numeric helpers for runtime policy modules."""
 
-import json
 from collections.abc import Mapping, Sequence
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
+
+from mprovenAI.harness.catalog_hygiene_checks.shard_loader import load_catalog_payload
 
 
 def _utc_now_iso() -> str:
@@ -13,16 +14,8 @@ def _utc_now_iso() -> str:
 
 
 def _load_json_dict(path: Path) -> tuple[dict[str, Any] | None, str | None]:
-    """Defensively read a UTF-8 JSON object from disk without raising exceptions."""
-    if not path.is_file():
-        return None, f"catalog file missing: {path}"
-    try:
-        data = json.loads(path.read_text(encoding="utf-8"))
-    except (OSError, json.JSONDecodeError) as exc:
-        return None, f"malformed or unreadable JSON ({path}): {exc}"
-    if not isinstance(data, dict):
-        return None, f"expected JSON object at root ({path})"
-    return data, None
+    """Defensively read a UTF-8 JSON object from a single file or domain shard folder."""
+    return load_catalog_payload(path)
 
 
 def _flatten_payload_text(payload: Any) -> str:

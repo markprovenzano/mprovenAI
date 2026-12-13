@@ -1,10 +1,10 @@
 """Harness catalog loading and active profile resolution."""
 
-import json
 from collections.abc import Mapping
 from pathlib import Path
 from typing import Any
 
+from mprovenAI.harness.catalog_hygiene_checks.shard_loader import load_catalog_payload
 from mprovenAI.harness.loop.context import HARNESSES_CATALOG_PATH
 from mprovenAI.harness.runtime_policy import evaluate_approval_policy
 
@@ -81,15 +81,9 @@ def load_harnesses_catalog(
     path: Path = HARNESSES_CATALOG_PATH,
 ) -> tuple[list[dict[str, Any]], list[str]]:
     """Defensively load harness profiles and diagnostic errors from ``catalogs/harnesses.json``."""
-    if not path.is_file():
-        return [], [f"harnesses catalog missing: {path}"]
-    try:
-        data = json.loads(path.read_text(encoding="utf-8"))
-    except (OSError, json.JSONDecodeError) as exc:
-        return [], [f"malformed or unreadable harnesses catalog ({path}): {exc}"]
-
-    if not isinstance(data, dict):
-        return [], [f"expected JSON object at root ({path})"]
+    data, load_err = load_catalog_payload(path)
+    if load_err is not None or data is None:
+        return [], [load_err or f"harnesses catalog unavailable ({path})"]
 
     raw_harnesses = data.get("harnesses")
     if not isinstance(raw_harnesses, list):

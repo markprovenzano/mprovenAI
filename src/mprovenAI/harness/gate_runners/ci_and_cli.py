@@ -9,6 +9,7 @@ from collections.abc import Mapping
 from pathlib import Path
 from typing import Any
 
+from mprovenAI.harness.catalog_hygiene_checks.shard_loader import discover_catalog_paths
 from mprovenAI.harness.gate_runners import FAILURES_CATALOG_PATH, GATES_CATALOG_PATH
 from mprovenAI.harness.gate_runners.catalog_and_code import load_failures_catalog
 from mprovenAI.harness.gate_runners.scope_and_text import (
@@ -102,13 +103,13 @@ def _load_schema_map_from_gates(
 
 
 def _validate_catalog_schema(
-    path: Path,
+    canonical_name: str,
     data: dict[str, Any],
     schema_map: Mapping[str, str],
     base_dir: Path,
 ) -> str | None:
     """Validate a migrated JSON catalog against its centralized Draft 2020-12 schema."""
-    schema_ref = schema_map.get(path.name)
+    schema_ref = schema_map.get(canonical_name)
     if schema_ref is None:
         return None
     schema_path = base_dir / schema_ref
@@ -129,8 +130,8 @@ def check_catalog_integrity(
 ) -> bool:
     """Return True when catalog JSON files or strict Draft 2020-12 schema validations fail."""
     hits_found = False
-    catalog_paths = sorted(catalogs_dir.glob("*.json"))
-    if not catalog_paths:
+    discovered = discover_catalog_paths(catalogs_dir)
+    if not discovered:
         print("HIT catalog_integrity_check: catalogs directory has zero JSON files")
         return True
 
@@ -139,13 +140,13 @@ def check_catalog_integrity(
         if schema_map is not None
         else _load_schema_map_from_gates(base_dir / GATES_CATALOG_PATH)
     )
-    for path in catalog_paths:
+    for canonical_name, path in discovered:
         data, load_error = _load_json_object(path)
         if load_error is not None or data is None:
             print(f"HIT catalog_integrity_check ({path}): {load_error}")
             hits_found = True
             continue
-        error = _validate_catalog_schema(path, data, resolved_map, base_dir)
+        error = _validate_catalog_schema(canonical_name, data, resolved_map, base_dir)
         if error is not None:
             print(f"HIT catalog_integrity_check ({path}): {error}")
             hits_found = True

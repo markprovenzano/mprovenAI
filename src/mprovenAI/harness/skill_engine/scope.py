@@ -1,11 +1,11 @@
 """Path-scope matching, active-gate loading, and verification-profile resolution."""
 
 import fnmatch
-import json
 from collections.abc import Mapping, Sequence
 from pathlib import Path
 from typing import Any
 
+from mprovenAI.harness.catalog_hygiene_checks.shard_loader import load_catalog_payload
 from mprovenAI.harness.skill_engine.catalog import (
     _applies_to_harness,
     _clean_optional_str,
@@ -33,13 +33,10 @@ def _load_active_gates_for_harness(
     harness_id: str,
 ) -> tuple[list[dict[str, Any]], set[str], list[str]]:
     """Load active gates applicable to ``harness_id`` and all known gate IDs from catalog."""
-    if not gates_catalog_path.is_file():
-        return [], set(), [f"gates catalog missing: {gates_catalog_path}"]
-    try:
-        data = json.loads(gates_catalog_path.read_text(encoding="utf-8"))
-    except (OSError, json.JSONDecodeError) as exc:
-        return [], set(), [f"malformed gates catalog ({gates_catalog_path}): {exc}"]
-    raw_gates = data.get("gates") if isinstance(data, Mapping) else None
+    data, load_err = load_catalog_payload(gates_catalog_path)
+    if load_err is not None or data is None:
+        return [], set(), [load_err or f"gates catalog unavailable ({gates_catalog_path})"]
+    raw_gates = data.get("gates")
     if not isinstance(raw_gates, list):
         return [], set(), [f"{gates_catalog_path}: missing 'gates' array"]
 

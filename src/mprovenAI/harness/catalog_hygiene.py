@@ -34,6 +34,8 @@ from mprovenAI.harness.catalog_hygiene_checks.entry_onboarding import (
     validate_catalog_onboarding_record,
 )
 from mprovenAI.harness.catalog_hygiene_checks.loaders import (
+    iter_catalog_source_files,
+    load_catalog_payload,
     load_catalog_registry,
     load_roadmap_slices,
 )
@@ -59,6 +61,8 @@ __all__ = [
     "STAGE_PREREQUISITES",
     "VALID_LOOP_STAGES",
     "audit_catalog_hygiene",
+    "iter_catalog_source_files",
+    "load_catalog_payload",
     "load_catalog_registry",
     "load_roadmap_slices",
     "validate_catalog_curation_action",

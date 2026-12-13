@@ -1,10 +1,10 @@
 """Model slot readiness, fallback-chain, and activation checks."""
 
-import json
 from collections.abc import Mapping, Sequence
 from pathlib import Path
 from typing import Any
 
+from mprovenAI.harness.catalog_hygiene_checks.shard_loader import load_catalog_payload
 from mprovenAI.harness.code_check_rules.secrets_and_pii import validate_secret_ref
 
 VALID_MODEL_ADAPTER_TYPES: frozenset[str] = frozenset(
@@ -29,16 +29,8 @@ LOCAL_ENDPOINT_REQUIRED_ADAPTERS: frozenset[str] = frozenset({"ollama", "vllm"})
 
 
 def _read_catalog_json(path: Path) -> tuple[dict[str, Any] | None, str | None]:
-    """Defensively read a JSON object catalog from disk."""
-    if not path.is_file():
-        return None, f"catalog file missing: {path}"
-    try:
-        data = json.loads(path.read_text(encoding="utf-8"))
-    except (OSError, json.JSONDecodeError) as exc:
-        return None, f"malformed JSON ({path}): {exc}"
-    if not isinstance(data, dict):
-        return None, f"expected JSON object at root ({path})"
-    return data, None
+    """Defensively read a JSON object catalog from a single file or domain shard folder."""
+    return load_catalog_payload(path)
 
 
 def _dfs_cycle_error(
