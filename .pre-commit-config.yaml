@@ -18,6 +18,7 @@ repos:
         entry: vulture
         language: system
         types: [python]
+        require_serial: true
       - id: deptry
         name: deptry
         entry: deptry .
