@@ -14,31 +14,6 @@
   },
   "slices": [
     {
-      "slice_id": "sandboxed-tool-execution-boundary",
-      "epic": "enterprise-hardening",
-      "title": "Sandboxed Tool Execution Boundary",
-      "status": "in_progress",
-      "objective": "Provide an isolated execution boundary for tool and shell runs with workspace-root confinement, timeouts, env and host-proxy secret isolation, and adversarial prompt-injection fuzzing on mock tool and HTTP outputs.",
-      "deliverables": [
-        "Isolated runner confining tool and shell execution to the workspace root with timeouts, env and host-proxy secret isolation, and catalog declaration.",
-        "Adversarial prompt-injection fuzz suite covering untrusted mock tool and HTTP outputs to verify boundary sanitization and deterministic blocking."
-      ],
-      "dependencies": ["split-adapter-model-check"],
-      "exit_criteria": [
-        "Tool and shell runs stay workspace-confined with timeouts and secret isolation, and adversarial mock tool and HTTP prompt-injection fuzz cases block deterministically.",
-        "Local deterministic gates, unit tests, coverage threshold, and pre-commit checks pass."
-      ],
-      "catalog_impacts": ["catalogs/tools.json", "catalogs/gates.json", "catalogs/roadmap.json"],
-      "adaptation_hooks": ["Swap the ephemeral container and the allowlisted subprocess runner through the same boundary contract."],
-      "live_models_active": false,
-      "target_model_slots": ["local_cpu_fast"],
-      "priority_signals": {
-        "compounding_leverage": 0.72, "unblocks_count": 0.68, "risk_reduction": 0.84,
-        "readiness": 0.64, "effort_inverse": 0.58, "priority_tier": "near_term",
-        "rationale": "Isolated tool execution with env/host-proxy secret isolation and adversarial prompt-injection fuzzing hardens autonomous shell and tool runs."
-      }
-    },
-    {
       "slice_id": "storage-graduation-sqlite-postgres-duckdb",
       "epic": "storage-scale",
       "title": "Normalized Catalog Storage Evaluation Across SQLite, PostgreSQL, and DuckDB",
@@ -102,7 +77,7 @@
       "slice_id": "autonomous-dogfood-builder-loop",
       "epic": "live-multi-model",
       "title": "Autonomous Dogfood Builder Loop",
-      "status": "planned",
+      "status": "in_progress",
       "objective": "Run an end-to-end plan, edit, run_gates, unittest, and diff-checker loop on mprovenAI itself, with local Ollama, NVIDIA NIM, and Groq executing atomic slices.",
       "deliverables": [
         "One dogfood loop that plans, edits, runs gates and unit tests, and checks the diff for one atomic slice.",

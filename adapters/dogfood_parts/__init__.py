@@ -1,0 +1,59 @@
+"""Focused stdlib helpers for the headless autonomous dogfood builder engine."""
+
+from adapters.dogfood_parts.loop import (
+    DEFAULT_HARNESS_ID,
+    DEFAULT_RESILIENCE_CATALOG_PATH,
+    CheckerLoopRunner,
+    DrafterCallback,
+    VerificationRunner,
+    resolve_dogfood_retry_cap,
+    run_dogfood_builder_loop,
+)
+from adapters.dogfood_parts.patcher import (
+    CATALOG_PATH_SEGMENT,
+    DEFAULT_MAX_DIFF_CHARS,
+    PROTECTED_PATH_SEGMENTS,
+    VALID_PATCH_ACTIONS,
+    FileSnapshot,
+    PatchApplyResult,
+    PatchOperation,
+    WorkspaceSnapshot,
+    apply_patch_set,
+    normalize_patch_operations,
+    rollback_workspace_snapshot,
+    validate_patch_path,
+)
+from adapters.dogfood_parts.verifier import (
+    DEFAULT_MAX_FAILURE_LINES,
+    DEFAULT_MAX_SUMMARY_CHARS,
+    build_dogfood_sandbox_policy,
+    extract_failure_summary,
+    run_dogfood_verification,
+)
+
+__all__ = [
+    "CATALOG_PATH_SEGMENT",
+    "DEFAULT_HARNESS_ID",
+    "DEFAULT_MAX_DIFF_CHARS",
+    "DEFAULT_MAX_FAILURE_LINES",
+    "DEFAULT_MAX_SUMMARY_CHARS",
+    "DEFAULT_RESILIENCE_CATALOG_PATH",
+    "PROTECTED_PATH_SEGMENTS",
+    "VALID_PATCH_ACTIONS",
+    "CheckerLoopRunner",
+    "DrafterCallback",
+    "FileSnapshot",
+    "PatchApplyResult",
+    "PatchOperation",
+    "VerificationRunner",
+    "WorkspaceSnapshot",
+    "apply_patch_set",
+    "build_dogfood_sandbox_policy",
+    "extract_failure_summary",
+    "normalize_patch_operations",
+    "resolve_dogfood_retry_cap",
+    "rollback_workspace_snapshot",
+    "run_dogfood_builder_loop",
+    "run_dogfood_verification",
+    "validate_patch_path",
+]

@@ -1060,6 +1060,35 @@
         "rationale": "One live Drafter-Checker-Gate entrypoint with router wiring, checker overrides, and agreement, cost, and latency telemetry turns the finished adapter boundary into verified multi-model evidence."
       },
       "notes": "Merged to main via PR #92 (core Drafter-Checker-Gate loop, router wiring, and telemetry) and PR #98 (commit c5ef7150576ad640f54e3f53294c5405595a1cc6; auto-probe secret-backend handoff, reactive runtime failover, and ready-endpoint setup defaults). Verified live end-to-end on a zero-Docker, zero-Ollama workstation with --gate-loop --auto-probe auto-handing off Bitwarden, failing over from cloud_groq_fast HTTP 404 to cloud_nvidia_nim_default, returning status ok, agreement_status agreed, gates.passed true, and zero raw secret leakage."
+    },
+    {
+      "slice_id": "sandboxed-tool-execution-boundary",
+      "epic": "enterprise-hardening",
+      "title": "Sandboxed Tool Execution Boundary",
+      "status": "completed",
+      "branch_name": "feat/sandbox-prompt-injection-fuzzing-and-gate",
+      "pr_ref": "#100",
+      "merged_commit": "783c693aec9ee4d043393e7220df25677a51f729",
+      "objective": "Provide an isolated execution boundary for tool and shell runs with workspace-root confinement, timeouts, env and host-proxy secret isolation, and adversarial prompt-injection fuzzing on mock tool and HTTP outputs.",
+      "deliverables": [
+        "Isolated runner confining tool and shell execution to the workspace root with timeouts, env and host-proxy secret isolation, and catalog declaration.",
+        "Adversarial prompt-injection fuzz suite covering untrusted mock tool and HTTP outputs to verify boundary sanitization and deterministic blocking."
+      ],
+      "dependencies": ["split-adapter-model-check"],
+      "exit_criteria": [
+        "Tool and shell runs stay workspace-confined with timeouts and secret isolation, and adversarial mock tool and HTTP prompt-injection fuzz cases block deterministically.",
+        "Local deterministic gates, unit tests, coverage threshold, and pre-commit checks pass."
+      ],
+      "catalog_impacts": ["catalogs/tools.json", "catalogs/gates.json", "catalogs/roadmap.json", "catalogs/roadmap_completed.json"],
+      "adaptation_hooks": ["Swap the ephemeral container and the allowlisted subprocess runner through the same boundary contract."],
+      "live_models_active": false,
+      "target_model_slots": ["local_cpu_fast"],
+      "priority_signals": {
+        "compounding_leverage": 0.72, "unblocks_count": 0.68, "risk_reduction": 0.84,
+        "readiness": 0.64, "effort_inverse": 0.58, "priority_tier": "near_term",
+        "rationale": "Isolated tool execution with env/host-proxy secret isolation and adversarial prompt-injection fuzzing hardens autonomous shell and tool runs."
+      },
+      "notes": "Merged to main via PR #99 (commit 84e705c2d41c4eb21f83027b023123c36d73e833; workspace-confined subprocess execution boundary under adapters/sandbox.py and adapters/sandbox_parts/ backed by active sandboxed_command_runner in catalogs/tools/02_security_and_boundaries.json) and PR #100 (commit 783c693aec9ee4d043393e7220df25677a51f729; Unicode-normalizing prompt-injection scanner and inert output wrapper in adapters/sandbox_parts/injection.py, active pure-AST sandbox_boundary_check gate, and deterministic seeded adversarial fuzzing suite)."
     }
   ]
 }
