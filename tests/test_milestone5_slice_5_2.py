@@ -8,6 +8,7 @@ from contextlib import redirect_stdout
 from pathlib import Path
 from typing import Any
 
+from mprovenAI.harness.catalog_hygiene import load_catalog_payload
 from mprovenAI.harness.code_checks import dev_preflight_check
 from mprovenAI.harness.gates import (
     build_gate_ratchet_record,
@@ -153,7 +154,8 @@ class TestSlice52ExtendedCatalogsAndApprovalPolicy(unittest.TestCase):
         """All catalogs pass strict Draft 2020-12 validation with extended model metadata."""
         self.assertFalse(check_catalog_integrity())
 
-        models_data = json.loads(Path("catalogs/models.json").read_text(encoding="utf-8"))
+        models_data, _err = load_catalog_payload(Path("catalogs/models.json"))
+        assert models_data is not None
         for model in models_data["models"]:
             self.assertTrue(model.get("capabilities"), model["model_id"])
             self.assertIn("quota_policy", model)

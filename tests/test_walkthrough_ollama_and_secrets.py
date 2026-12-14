@@ -28,6 +28,7 @@ from adapters import (
     verify_guided_secret_onboarding,
 )
 
+from mprovenAI.harness.catalog_hygiene import load_catalog_payload
 from mprovenAI.harness.code_checks import (
     complexity_cap_check,
     module_boundary_check,
@@ -47,7 +48,10 @@ from mprovenAI.harness.validate import (
 
 
 def _load_catalog(path: str) -> dict[str, Any]:
-    return json.loads(Path(path).read_text(encoding="utf-8"))
+    data, err = load_catalog_payload(Path(path))
+    if err is not None or data is None:
+        raise AssertionError(f"failed to load catalog {path}: {err}")
+    return data
 
 
 class TestOllamaReadinessPromptingAndWalkthrough(unittest.TestCase):

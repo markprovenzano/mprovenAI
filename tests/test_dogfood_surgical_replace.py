@@ -142,7 +142,10 @@ class DogfoodSurgicalReplaceAndSkipTests(unittest.TestCase):
         def drafter(ctx: Mapping[str, Any]) -> Mapping[str, Any]:
             seen_contexts.append(dict(ctx))
             if ctx["attempt"] == 1:
-                return {"plan": "Short anchor", "patches": [_rep("multi.py", "return 1", "return 2")]}
+                return {
+                    "plan": "Short anchor",
+                    "patches": [_rep("multi.py", "return 1", "return 2")],
+                }
             old_hunk = "def second() -> int:\n    return 1\n"
             new_hunk = "def second() -> int:\n    return 2\n"
             return {"plan": "Unique anchor", "patches": [_rep("multi.py", old_hunk, new_hunk)]}
@@ -195,7 +198,14 @@ class DogfoodSurgicalReplaceAndSkipTests(unittest.TestCase):
             )
 
         buf = io.StringIO()
-        argv = ["--task", "Docs header edit", "--workspace", str(self.workspace), "--skip-tests", "--json"]
+        argv = [
+            "--task",
+            "Docs header edit",
+            "--workspace",
+            str(self.workspace),
+            "--skip-tests",
+            "--json",
+        ]
         with redirect_stdout(buf):
             exit_code = dogfood_cli_main(argv, loop_runner=bridge_loop)
         self.assertEqual(exit_code, 0)

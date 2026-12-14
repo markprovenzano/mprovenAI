@@ -291,10 +291,10 @@ def _pos_int(val: Any) -> int | None:
 
 
 def _load_catalog(supplied: Mapping[str, Any] | None, path: Path) -> Mapping[str, Any]:
-    """Return ``supplied`` mapping or load ``path`` when present on disk."""
+    """Return ``supplied`` mapping or load ``path`` from a file or shard directory."""
     if isinstance(supplied, Mapping):
         return supplied
-    loaded, err = load_catalog_payload(path) if path.is_file() else (None, None)
+    loaded, err = load_catalog_payload(path)
     return loaded if err is None and isinstance(loaded, Mapping) else {}
 
 

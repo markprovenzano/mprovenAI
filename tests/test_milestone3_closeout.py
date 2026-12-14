@@ -1,11 +1,11 @@
 """Unit tests for Milestone 3 closeout gate-ratchet and step-decision helpers."""
 
-import json
 import tempfile
 import unittest
 from pathlib import Path
 from typing import Any
 
+from mprovenAI.harness.catalog_hygiene import load_catalog_payload
 from mprovenAI.harness.gates import (
     build_gate_ratchet_record,
     evaluate_gate_ratchet,
@@ -221,7 +221,8 @@ class TestStepDecisionHelpers(unittest.TestCase):
             self.assertEqual(persisted["phase"], "COMPLETE")
             self.assertEqual(len(persisted["audit_log"]), 2)
 
-        models_catalog = json.loads(Path("catalogs/models.json").read_text(encoding="utf-8"))
+        models_catalog, _err = load_catalog_payload(Path("catalogs/models.json"))
+        assert models_catalog is not None
         self.assertIsInstance(models_catalog.get("models"), list)
         self.assertFalse(Path("catalogs/choice.json").exists())
 

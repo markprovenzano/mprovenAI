@@ -6,6 +6,7 @@ import unittest
 from pathlib import Path
 from typing import Any
 
+from mprovenAI.harness.catalog_hygiene import load_catalog_payload
 from mprovenAI.harness.harness import (
     build_execution_sequence,
     compute_step_reward,
@@ -827,7 +828,8 @@ class TestResilienceRetriesCircuitBreakerAndWeightedTelemetry(unittest.TestCase)
         self.assertLess(prod_weighted, dev_weighted)
 
         models_schema = load_schema(Path("catalogs/schemas/models.json"))
-        models_data = json.loads(Path("catalogs/models.json").read_text(encoding="utf-8"))
+        models_data, _err = load_catalog_payload(Path("catalogs/models.json"))
+        assert models_data is not None
         self.assertEqual(validate_payload(models_data, models_schema), [])
         # Models schema supports both planned and active selectable entries cleanly.
         if models_data["models"]:

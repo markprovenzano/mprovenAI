@@ -93,9 +93,9 @@
       "live_models_active": false,
       "target_model_slots": ["local_cpu_fast"],
       "priority_signals": {
-        "compounding_leverage": 0.7, "unblocks_count": 0.55, "risk_reduction": 0.6,
-        "readiness": 0.66, "effort_inverse": 0.7, "priority_tier": "near_term",
-        "rationale": "Candidate ingestion follows catalog sharding so batches for any catalog entity type validate against the folder-capable catalog layout, with NotebookLM as one pluggable input source."
+        "compounding_leverage": 0.96, "unblocks_count": 0.94, "risk_reduction": 0.9,
+        "readiness": 0.94, "effort_inverse": 0.86, "priority_tier": "immediate",
+        "rationale": "Candidate ingestion follows catalog sharding so batches for every catalog entity type validate safely against the folder-capable layout, unblocking OSS pattern scouting and pluggable source ingestion."
       }
     },
     {
@@ -168,9 +168,9 @@
       "live_models_active": true,
       "target_model_slots": ["local_gpu_default", "cloud_nvidia_nim_default", "cloud_groq_fast"],
       "priority_signals": {
-        "compounding_leverage": 0.68, "unblocks_count": 0.56, "risk_reduction": 0.52,
-        "readiness": 0.48, "effort_inverse": 0.5, "priority_tier": "near_term",
-        "rationale": "Delivering a thin zero-Docker local UI first with plain-English provider setup, interactive vault-item linking, and ready-endpoint defaults while keeping Open WebUI and future frontends catalog-selectable behind adapters/ gives non-technical users immediate browser access."
+        "compounding_leverage": 0.92, "unblocks_count": 0.88, "risk_reduction": 0.84,
+        "readiness": 0.88, "effort_inverse": 0.78, "priority_tier": "immediate",
+        "rationale": "Delivering a thin zero-Docker local UI right behind catalog ingestion surfaces plain-English multi-provider setup, interactive vault-item linking, and ready-endpoint defaults for non-technical users while keeping Open WebUI and future frontends catalog-selectable behind adapters/."
       }
     },
     {

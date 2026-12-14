@@ -1,6 +1,5 @@
 """Unit tests for Milestone 2 context projection purity and step-decision validation."""
 
-import json
 import tempfile
 import unittest
 from pathlib import Path
@@ -543,11 +542,14 @@ class TestValidation(unittest.TestCase):
         for filename, wrapper_key, id_key, expected_ids in catalog_specs:
             catalog_path = Path("catalogs") / filename
             schema_path = Path("catalogs/schemas") / filename
-            catalog_text = catalog_path.read_text(encoding="utf-8")
-            self.assertEqual(negative_framing_detector(catalog_text), [], filename)
-            self.assertEqual(stateful_drift_detector(catalog_text), [], filename)
+            for source_file in iter_catalog_source_files(catalog_path):
+                catalog_text = source_file.read_text(encoding="utf-8")
+                self.assertEqual(negative_framing_detector(catalog_text), [], str(source_file))
+                self.assertEqual(stateful_drift_detector(catalog_text), [], str(source_file))
 
-            catalog_data = json.loads(catalog_text)
+            catalog_data, load_err = load_catalog_payload(catalog_path)
+            self.assertIsNone(load_err, filename)
+            assert catalog_data is not None
             self.assertEqual(validate_payload(catalog_data, load_schema(schema_path)), [], filename)
 
             actual_ids = {entry[id_key] for entry in catalog_data[wrapper_key]}

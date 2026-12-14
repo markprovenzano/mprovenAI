@@ -7,18 +7,18 @@ from pathlib import Path
 from typing import Any
 
 from adapters.contracts import ModelInvocationRequest
+from mprovenAI.harness.catalog_hygiene import load_catalog_payload
 
 from .constants import MAX_MODEL_CHECK_OUTPUT_CHARS
 from .namespace import live_model_check
 
 
 def _load_json_catalog(path: Path) -> dict[str, Any]:
-    """Read a JSON catalog mapping from disk without mutating it."""
-    json_mod = live_model_check("json")
-    data = json_mod.loads(path.read_text(encoding="utf-8"))
-    if not isinstance(data, dict):
-        raise ValueError(f"expected JSON object at root of {path}")
-    return data
+    """Read a single-file or domain-sharded JSON catalog mapping without mutating it."""
+    loaded, err = load_catalog_payload(path)
+    if err is not None or loaded is None:
+        raise ValueError(err or f"expected JSON object at root of {path}")
+    return loaded
 
 
 def _redact_model_text(text: str, *, max_chars: int = MAX_MODEL_CHECK_OUTPUT_CHARS) -> str:

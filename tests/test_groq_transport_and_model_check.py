@@ -33,6 +33,7 @@ from adapters import (
 )
 from adapters.model_check import main as model_check_cli_main
 
+from mprovenAI.harness.catalog_hygiene import load_catalog_payload
 from mprovenAI.harness.code_checks import (
     complexity_cap_check,
     module_boundary_check,
@@ -42,7 +43,10 @@ from mprovenAI.harness.onboarding import draft_planned_candidate_batch
 
 
 def _load_json(path: str) -> dict[str, Any]:
-    return json.loads(Path(path).read_text(encoding="utf-8"))
+    data, err = load_catalog_payload(Path(path))
+    if err is not None or data is None:
+        raise AssertionError(f"failed to load catalog {path}: {err}")
+    return data
 
 
 def _catalog_sha256_snapshot() -> dict[str, str]:
@@ -252,7 +256,7 @@ class TestCapabilityLabelsAndModelCheckUtility(unittest.TestCase):
         # Resolving defaults removes manual override ceremony across Ollama, NIM, and Groq.
         ollama_profile = resolve_model_slot_profile(models_catalog, "local_gpu_default")
         self.assertEqual(ollama_profile["endpoint_url"], "http://localhost:11434/v1")
-        self.assertEqual(ollama_profile["upstream_model"], "qwen2.5:14b")
+        self.assertEqual(ollama_profile["upstream_model"], "qwen3.8:27b")
 
         nim_profile = resolve_model_slot_profile(models_catalog, "cloud_nvidia_nim_default")
         self.assertEqual(nim_profile["endpoint_url"], "https://integrate.api.nvidia.com/v1")
@@ -260,7 +264,7 @@ class TestCapabilityLabelsAndModelCheckUtility(unittest.TestCase):
 
         groq_profile = resolve_model_slot_profile(models_catalog, "cloud_groq_fast")
         self.assertEqual(groq_profile["endpoint_url"], "https://api.groq.com/openai/v1")
-        self.assertEqual(groq_profile["upstream_model"], "llama-3.3-70b-versatile")
+        self.assertEqual(groq_profile["upstream_model"], "openai/gpt-oss-120b")
 
         with self.assertRaises(KeyError):
             resolve_model_slot_profile(models_catalog, "unknown_slot_id")
@@ -374,7 +378,7 @@ class TestCapabilityLabelsAndModelCheckUtility(unittest.TestCase):
                 probe_transport=fake_probe,
             )
             self.assertEqual(ollama_res["status"], "ok", ollama_res)
-            self.assertEqual(ollama_res["upstream_model"], "qwen2.5:14b")
+            self.assertEqual(ollama_res["upstream_model"], "qwen3.8:27b")
             self.assertEqual(ollama_res["output_text"], "Local Ollama draft ready.")
             self.assertIs(ollama_res["catalogs_mutated"], False)
             self.assertNotIn("Authorization", recorded_calls[-1]["headers"])

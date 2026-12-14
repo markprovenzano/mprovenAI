@@ -32,6 +32,7 @@ from adapters import (
     verify_guided_model_onboarding,
 )
 
+from mprovenAI.harness.catalog_hygiene import load_catalog_payload
 from mprovenAI.harness.code_checks import (
     complexity_cap_check,
     module_boundary_check,
@@ -96,7 +97,8 @@ class TestLocalAndCloudOnboardingReadiness(unittest.TestCase):
 
     def test_bundle_and_guided_onboarding_support_cloud_endpoint_overrides_and_probes(self) -> None:
         """Cloud slots with null endpoints validate cleanly with user overrides and probes."""
-        models_catalog = json.loads(Path("catalogs/models.json").read_text(encoding="utf-8"))
+        models_catalog, _err = load_catalog_payload(Path("catalogs/models.json"))
+        assert models_catalog is not None
         secrets_catalog = json.loads(Path("catalogs/secrets.json").read_text(encoding="utf-8"))
         by_id = {entry["model_id"]: entry for entry in models_catalog["models"]}
 
@@ -235,7 +237,8 @@ class TestLocalAndCloudOnboardingReadiness(unittest.TestCase):
 
     def test_ollama_base_url_and_404_subpath_fallback_preserve_real_error_reporting(self) -> None:  # noqa: PLR0915
         """Ollama bare/v1 URLs and 404/405 subpath fallbacks succeed while real failures surface."""
-        models_catalog = json.loads(Path("catalogs/models.json").read_text(encoding="utf-8"))
+        models_catalog, _err = load_catalog_payload(Path("catalogs/models.json"))
+        assert models_catalog is not None
         secrets_catalog = json.loads(Path("catalogs/secrets.json").read_text(encoding="utf-8"))
         by_id = {entry["model_id"]: entry for entry in models_catalog["models"]}
         ollama_slot = by_id["local_gpu_default"]
@@ -552,7 +555,8 @@ class TestMultiTierDelegationRoutingAndExecution(unittest.TestCase):
         self,
     ) -> None:
         """One routed handler executes local and cloud steps plus offline failover."""
-        models_catalog = json.loads(Path("catalogs/models.json").read_text(encoding="utf-8"))
+        models_catalog, _err = load_catalog_payload(Path("catalogs/models.json"))
+        assert models_catalog is not None
         secrets_catalog = json.loads(Path("catalogs/secrets.json").read_text(encoding="utf-8"))
         step_schema = load_schema(STEP_DECISION_SCHEMA_PATH)
         traj_schema = load_schema(RL_TRAJECTORY_SCHEMA_PATH)
@@ -737,7 +741,8 @@ class TestMultiTierDelegationRoutingAndExecution(unittest.TestCase):
 
     def test_routed_handler_respects_default_candidates_and_layer_purity_invariants(self) -> None:
         """Unbound build_routed_step_handler uses default candidates while purity gates pass."""
-        models_catalog = json.loads(Path("catalogs/models.json").read_text(encoding="utf-8"))
+        models_catalog, _err = load_catalog_payload(Path("catalogs/models.json"))
+        assert models_catalog is not None
         adapter = GenericCatalogModelAdapter.for_catalog_models(
             models_catalog,
             http_transport=lambda _u, _h, _b, _t: HttpTransportResponse(
@@ -781,7 +786,8 @@ class TestMultiTierDelegationRoutingAndExecution(unittest.TestCase):
     )
     def test_opt_in_live_local_endpoint_smoke_execution(self) -> None:
         """Opt-in live smoke test verifying an active local Ollama or cloud OpenAI slot."""
-        models_catalog = json.loads(Path("catalogs/models.json").read_text(encoding="utf-8"))
+        models_catalog, _err = load_catalog_payload(Path("catalogs/models.json"))
+        assert models_catalog is not None
         secrets_catalog = json.loads(Path("catalogs/secrets.json").read_text(encoding="utf-8"))
         slot_id = os.environ.get("MPROVENAI_LIVE_MODEL_SLOT", "local_gpu_default").strip()
         upstream = os.environ.get("MPROVENAI_LIVE_UPSTREAM_MODEL", "").strip() or None
