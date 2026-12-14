@@ -1,9 +1,10 @@
 """Headless catalog-driven autonomous dogfood builder loop orchestration.
 
-Coordinates bounded plan/patch drafting, workspace-confined atomic patching with
-snapshot rollback, sandboxed zero-token gate and unit-test self-repair retries,
-and cross-model diff verification via ``run_drafter_checker_gate_loop`` while
-always requiring explicit human approval ahead of Git commit, push, or PR steps.
+Coordinates bounded target-file context injection, catalog-driven drafter failover,
+workspace-confined atomic patching with snapshot rollback, sandboxed zero-token gate
+and unit-test self-repair retries, and cross-model diff verification via
+``run_drafter_checker_gate_loop`` while always requiring explicit human approval
+ahead of Git commit, push, or pull request steps.
 """
 
 from __future__ import annotations
@@ -12,84 +13,25 @@ from collections.abc import Callable, Mapping, Sequence
 from pathlib import Path
 from typing import Any
 
+from adapters.dogfood_parts.context import (
+    DEFAULT_MAX_CONTEXT_CHARS,
+    collect_target_file_context,
+    draft_with_catalog_failover,
+)
 from adapters.dogfood_parts.patcher import apply_patch_set, rollback_workspace_snapshot
 from adapters.dogfood_parts.verifier import (
     DEFAULT_HARNESS_ID,
     DEFAULT_RESILIENCE_CATALOG_PATH,
-    _load_catalog,
     resolve_dogfood_retry_cap,
     run_dogfood_verification,
 )
-from adapters.model_check import (
-    DEFAULT_MODELS_CATALOG_PATH,
-    DEFAULT_ROUTERS_CATALOG_PATH,
-    DEFAULT_SECRETS_CATALOG_PATH,
-    resolve_drafter_and_checker_slots,
-    run_drafter_checker_gate_loop,
-    run_model_check,
-)
+from adapters.model_check import run_drafter_checker_gate_loop
 from adapters.sandbox import SandboxPolicy, SandboxProcessRunner
 from mprovenAI.harness.runtime_policy import redact_payload_values
 
 DrafterCallback = Callable[[Mapping[str, Any]], Mapping[str, Any]]
 VerificationRunner = Callable[..., Mapping[str, Any]]
 CheckerLoopRunner = Callable[..., Mapping[str, Any]]
-
-_SLOT_KEYS = (
-    "drafter_slot_id",
-    "checker_slot_id",
-    "model_capabilities",
-    "onboarding_profiles",
-    "goal",
-    "checker_goal",
-    "usage_snapshot",
-)
-_CHECK_KEYS = (
-    "model_capabilities",
-    "onboarding_profiles",
-    "secret_resolver",
-    "http_transport",
-    "probe_transport",
-)
-
-
-def _draft_with_catalog_model(ctx: Mapping[str, Any], cfg: Mapping[str, Any]) -> Mapping[str, Any]:
-    """Draft candidate plan and patches using a dynamically routed catalog model slot."""
-    models = _load_catalog(cfg.get("models_catalog"), DEFAULT_MODELS_CATALOG_PATH)
-    routers = _load_catalog(cfg.get("routers_catalog"), DEFAULT_ROUTERS_CATALOG_PATH) or None
-    secrets = _load_catalog(cfg.get("secrets_catalog"), DEFAULT_SECRETS_CATALOG_PATH) or None
-    slot_args: dict[str, Any] = {k: cfg.get(k) for k in _SLOT_KEYS}
-    slot, _, _ = resolve_drafter_and_checker_slots(
-        models_catalog=models,
-        routers_catalog=routers,
-        allowed_model_statuses=cfg.get("allowed_model_statuses", ("active", "planned")),
-        prefer_distinct_checker=bool(cfg.get("prefer_distinct_checker", True)),
-        **slot_args,
-    )
-    parts = [f"Task:\n{ctx['task']}", f"Attempt: {ctx['attempt']}/{ctx['max_attempts']}"]
-    if prev := str(ctx.get("previous_failure_summary", "")).strip():
-        parts.append(f"Previous deterministic verification summary to repair:\n{prev}")
-    ovr = cfg["drafter_overrides"] if isinstance(cfg.get("drafter_overrides"), Mapping) else {}
-    call_args: dict[str, Any] = {
-        "models_catalog": models,
-        "secrets_catalog": secrets,
-        "expect_json": True,
-        "probe_first": bool(cfg.get("probe_first", False)),
-        "environment": str(cfg.get("environment", "local")),
-        **{f"{k}_override": ovr.get(k) for k in ("endpoint_url", "upstream_model", "secret_ref")},
-        **{k: cfg.get(k) for k in _CHECK_KEYS},
-    }
-    report = run_model_check(
-        slot,
-        "Emit JSON {'plan': str, 'patches': [{'path', 'action', 'content'}]} for the slice.",
-        "\n\n".join(parts),
-        role="drafter",
-        **call_args,
-    )
-    if report.get("status") != "ok":
-        return {"error": str(report.get("error", {}).get("message", "drafter failed"))}
-    parsed = report.get("parsed_json")
-    return parsed if isinstance(parsed, Mapping) else {"error": "drafter emitted non-JSON output"}
 
 
 def _build_result(
@@ -106,11 +48,38 @@ def _build_result(
         "checker_verdict": dict(verdict) if isinstance(verdict, Mapping) else None,
         "approval_required": True,
         "catalogs_mutated": False,
+        "dry_run": bool(extra.get("dry_run", False)),
         "rolled_back": bool(extra.get("rolled_back", False)),
         "max_attempts": max_attempts,
         "diff_preview": str(extra.get("diff_preview", "")),
     }
     return dict(redact_payload_values(payload, redact_pii=True))
+
+
+def _resolve_checker_outcome(
+    agreement: str, changed: list[str], diff_text: str, snapshot: Any, *, dry_run: bool
+) -> tuple[str, str, bool, list[str], str]:
+    """Map checker agreement and dry-run flag into status, message, rollback, files, and diff."""
+    if agreement == "agreed":
+        if dry_run:
+            rollback_workspace_snapshot(snapshot)
+        lead = "Dry-run patch" if dry_run else "Patch"
+        tail = " and rolled back" if dry_run else ""
+        msg = f"{lead} verified ({len(changed)} file(s)){tail}; awaiting explicit human approval."
+        return "ready_for_approval", msg, dry_run, changed, diff_text
+    if agreement == "disagreement_flagged":
+        if dry_run:
+            rollback_workspace_snapshot(snapshot)
+        lead = (
+            "Dry-run deterministic checks passed and rolled back"
+            if dry_run
+            else "Deterministic checks passed"
+        )
+        msg = f"{lead}; diff review flagged disagreement for human review."
+        return "disagreement_flagged", msg, dry_run, changed, diff_text
+    rollback_workspace_snapshot(snapshot)
+    msg = "Cross-model diff review blocked the candidate patch; workspace rolled back."
+    return "blocked", msg, True, [], ""
 
 
 def _finalize_with_checker(  # noqa: PLR0913
@@ -119,14 +88,13 @@ def _finalize_with_checker(  # noqa: PLR0913
     state: Mapping[str, Any],
     max_attempts: int,
     *,
+    dry_run: bool,
     checker_loop_runner: CheckerLoopRunner | None,
     model_cfg: Mapping[str, Any],
 ) -> dict[str, Any]:
     """Delegate cross-model diff verification to ``run_drafter_checker_gate_loop``."""
-    runner: CheckerLoopRunner = run_drafter_checker_gate_loop
-    if checker_loop_runner is not None:
-        runner = checker_loop_runner
-    changed, diff_text = state["changed_files"], str(state["diff_summary"])
+    runner: CheckerLoopRunner = checker_loop_runner or run_drafter_checker_gate_loop
+    changed, diff_text = list(state["changed_files"]), str(state["diff_summary"])
     verif = state["last_verification"]
     diff_input = (
         f"Goal:\n{task_prompt.strip()}\n\nChanged files:\n{', '.join(changed)}\n\n"
@@ -152,17 +120,9 @@ def _finalize_with_checker(  # noqa: PLR0913
         "metrics": dict(metrics) if isinstance(metrics, Mapping) else {},
         "rl_trajectory_record": gate.get("rl_trajectory_record"),
     }
-    agreement = verdict["agreement_status"]
-    if agreement == "agreed":
-        msg = f"Patch verified ({len(changed)} file(s)); awaiting explicit human approval."
-        status, rolled, out_files, out_diff = "ready_for_approval", False, changed, diff_text
-    elif agreement == "disagreement_flagged":
-        msg = "Deterministic checks passed; diff review flagged disagreement for human review."
-        status, rolled, out_files, out_diff = "disagreement_flagged", False, changed, diff_text
-    else:
-        rollback_workspace_snapshot(state.get("snapshot"))
-        msg = "Cross-model diff review blocked the candidate patch; workspace rolled back."
-        status, rolled, out_files, out_diff = "blocked", True, [], ""
+    status, msg, rolled, out_files, out_diff = _resolve_checker_outcome(
+        verdict["agreement_status"], changed, diff_text, state.get("snapshot"), dry_run=dry_run
+    )
     return _build_result(
         status,
         msg,
@@ -171,9 +131,36 @@ def _finalize_with_checker(  # noqa: PLR0913
         changed_files=out_files,
         verification=verif,
         checker_verdict=verdict,
+        dry_run=dry_run,
         rolled_back=rolled,
         diff_preview=out_diff,
     )
+
+
+def _attempt_record(
+    idx: int, plan: str, status: str, draft: Mapping[str, Any], **kw: Any
+) -> dict[str, Any]:
+    """Build one redacted-ready attempt summary record including drafter provenance."""
+    raw_attempted = draft.get("attempted_models")
+    attempted = (
+        [str(m) for m in raw_attempted if str(m).strip()]
+        if isinstance(raw_attempted, Sequence) and not isinstance(raw_attempted, str | bytes)
+        else []
+    )
+    slot_val = draft.get("drafter_slot_id")
+    slot = str(slot_val).strip() if isinstance(slot_val, str) and slot_val.strip() else None
+    return {
+        "attempt": idx,
+        "plan": plan,
+        "drafter_slot_id": slot,
+        "attempted_models": attempted,
+        "patch_applied": bool(kw.get("applied", False)),
+        "changed_files": list(kw.get("changed", ())),
+        "policy_violations": list(kw.get("violations", ())),
+        "verification_status": status,
+        "failure_summary": str(kw.get("failure", "")),
+        "rolled_back": bool(kw.get("rolled_back", False)),
+    }
 
 
 def _run_attempt_loop(  # noqa: PLR0913
@@ -182,6 +169,8 @@ def _run_attempt_loop(  # noqa: PLR0913
     *,
     max_attempts: int,
     protect_catalogs: bool,
+    target_files: Sequence[str],
+    target_file_context: str,
     drafter_callback: DrafterCallback | None,
     model_cfg: Mapping[str, Any],
     verify_fn: Callable[[Sequence[str]], Mapping[str, Any]],
@@ -189,41 +178,33 @@ def _run_attempt_loop(  # noqa: PLR0913
     """Execute bounded draft, confined patch, verify, and rollback-on-failure attempts."""
     attempts: list[dict[str, Any]] = []
     prev_failure, last_verif = "", None
-
-    def _rec(idx: int, plan: str, status: str, **kw: Any) -> dict[str, Any]:
-        return {
-            "attempt": idx,
-            "plan": plan,
-            "patch_applied": bool(kw.get("applied", False)),
-            "changed_files": list(kw.get("changed", ())),
-            "policy_violations": list(kw.get("violations", ())),
-            "verification_status": status,
-            "failure_summary": str(kw.get("failure", "")),
-            "rolled_back": bool(kw.get("rolled_back", False)),
-        }
-
     for idx in range(1, max_attempts + 1):
         ctx = {
             "task": task_prompt,
             "attempt": idx,
             "max_attempts": max_attempts,
             "workspace_root": str(root),
+            "target_files": list(target_files),
+            "target_file_context": target_file_context,
             "previous_failure_summary": prev_failure,
         }
         draft = (
-            drafter_callback(ctx) if drafter_callback else _draft_with_catalog_model(ctx, model_cfg)
+            drafter_callback(ctx)
+            if drafter_callback
+            else draft_with_catalog_failover(ctx, model_cfg)
         )
         plan = str(draft.get("plan", "")).strip()
         if draft.get("error"):
             prev_failure = str(draft["error"]).strip()
-            attempts.append(_rec(idx, plan, "draft_error", failure=prev_failure))
+            attempts.append(_attempt_record(idx, plan, "draft_error", draft, failure=prev_failure))
             continue
         patch = apply_patch_set(root, draft.get("patches", ()), protect_catalogs=protect_catalogs)
         if not patch.applied:
             detail = "; ".join(patch.violations)
-            attempts.append(
-                _rec(idx, plan, "patch_blocked", violations=patch.violations, failure=detail)
+            rec = _attempt_record(
+                idx, plan, "patch_blocked", draft, violations=patch.violations, failure=detail
             )
+            attempts.append(rec)
             return {
                 "outcome": "blocked",
                 "attempts": attempts,
@@ -233,7 +214,10 @@ def _run_attempt_loop(  # noqa: PLR0913
         verif = verify_fn(patch.changed_files)
         last_verif = verif
         if bool(verif.get("passed")):
-            attempts.append(_rec(idx, plan, "passed", applied=True, changed=patch.changed_files))
+            rec = _attempt_record(
+                idx, plan, "passed", draft, applied=True, changed=patch.changed_files
+            )
+            attempts.append(rec)
             return {
                 "outcome": "verified",
                 "attempts": attempts,
@@ -245,10 +229,11 @@ def _run_attempt_loop(  # noqa: PLR0913
         rollback_workspace_snapshot(patch.snapshot)
         prev_failure = str(verif.get("failure_summary", "")).strip()
         attempts.append(
-            _rec(
+            _attempt_record(
                 idx,
                 plan,
                 str(verif.get("status", "failed")),
+                draft,
                 applied=True,
                 changed=patch.changed_files,
                 failure=prev_failure,
@@ -263,9 +248,13 @@ def run_dogfood_builder_loop(  # noqa: PLR0913
     workspace_root: Path | str,
     *,
     drafter_callback: DrafterCallback | None = None,
+    target_files: Sequence[str] = (),
     test_targets: Sequence[str] = (),
     scoped_gates: bool = False,
+    auto_probe: bool = False,
+    dry_run: bool = False,
     max_retries: int | None = None,
+    max_context_chars: int = DEFAULT_MAX_CONTEXT_CHARS,
     harness_id: str = DEFAULT_HARNESS_ID,
     resilience_policy_id: str | None = None,
     resilience_policy: Mapping[str, Any] | None = None,
@@ -286,10 +275,20 @@ def run_dogfood_builder_loop(  # noqa: PLR0913
         resilience_policy_id=resilience_policy_id,
         resilience_policy=resilience_policy,
     )
-    model_cfg = {
+    target_ctx = ""
+    if target_files:
+        ctx_report = collect_target_file_context(root, target_files, max_chars=max_context_chars)
+        if ctx_report["violations"]:
+            msg = "Target file context blocked by workspace boundary policy: " + "; ".join(
+                ctx_report["violations"]
+            )
+            return _build_result("blocked", msg, [], max_attempts, dry_run=dry_run)
+        target_ctx = str(ctx_report["context_text"])
+    model_cfg: dict[str, Any] = {
         **(dict(checker_options) if isinstance(checker_options, Mapping) else {}),
         **checker_kwargs,
     }
+    model_cfg["auto_probe"] = bool(auto_probe or model_cfg.get("auto_probe", False))
     v_opts = {
         **(dict(verification_options) if isinstance(verification_options, Mapping) else {}),
         "sandbox_policy": sandbox_policy,
@@ -297,14 +296,14 @@ def run_dogfood_builder_loop(  # noqa: PLR0913
         "scoped_gates": scoped_gates,
         "process_runner": process_runner,
     }
-    verifier: VerificationRunner = run_dogfood_verification
-    if verification_runner is not None:
-        verifier = verification_runner
+    verifier: VerificationRunner = verification_runner or run_dogfood_verification
     state = _run_attempt_loop(
         task_prompt,
         root,
         max_attempts=max_attempts,
         protect_catalogs=protect_catalogs,
+        target_files=target_files,
+        target_file_context=target_ctx,
         drafter_callback=drafter_callback,
         model_cfg=model_cfg,
         verify_fn=lambda changed: verifier(root, changed_files=changed, **v_opts),
@@ -323,6 +322,7 @@ def run_dogfood_builder_loop(  # noqa: PLR0913
             state["attempts"],
             max_attempts,
             verification=state["last_verification"],
+            dry_run=dry_run,
             rolled_back=not is_blocked,
         )
     return _finalize_with_checker(
@@ -330,6 +330,7 @@ def run_dogfood_builder_loop(  # noqa: PLR0913
         harness_id,
         state,
         max_attempts,
+        dry_run=dry_run,
         checker_loop_runner=checker_loop_runner,
         model_cfg=model_cfg,
     )
