@@ -324,7 +324,14 @@ class SandboxedToolExecutionTests(unittest.TestCase):
         self.assertEqual(archived["status"], "completed")
         self.assertEqual(archived["pr_ref"], "#98")
         self.assertEqual(archived["merged_commit"], "c5ef7150576ad640f54e3f53294c5405595a1cc6")
-        self.assertEqual(open_by_id["sandboxed-tool-execution-boundary"]["status"], "in_progress")
+        self.assertNotIn("sandboxed-tool-execution-boundary", open_by_id)
+        sandbox_archived = done_by_id["sandboxed-tool-execution-boundary"]
+        self.assertEqual(sandbox_archived["status"], "completed")
+        self.assertEqual(sandbox_archived["pr_ref"], "#100")
+        self.assertEqual(
+            sandbox_archived["merged_commit"],
+            "783c693aec9ee4d043393e7220df25677a51f729",
+        )
 
         tools_by_id = {t["tool_id"]: t for t in tools_cat["tools"]}
         runner_tool = tools_by_id["sandboxed_command_runner"]
