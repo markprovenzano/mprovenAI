@@ -33,6 +33,10 @@ CLI_BOOL_FLAGS: tuple[tuple[str, str], ...] = (
     ("--gate-loop", "Run unified Drafter-Checker-Gate loop emitting redacted metrics/trajectory."),
     ("--auto-probe", "Probe runtimes and secrets into a live usage_snapshot before --gate-loop."),
     ("--expect-step-decision", "Validate draft JSON against step_decision.json in --gate-loop."),
+    (
+        "--expect-audit-verdict",
+        "Require strict AuditVerdict JSON from the mismatch checker in --gate-loop.",
+    ),
 )
 CLI_STRING_FLAGS: tuple[tuple[str, str | None, str], ...] = (
     ("--slot", None, "Primary model_id from catalogs/models.json."),

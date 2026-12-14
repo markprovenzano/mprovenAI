@@ -31,6 +31,7 @@ from .loop_fallback import (
 from .namespace import live_model_check
 from .reports import _load_optional_json_catalog, _write_json_report
 from .slot_resolution import resolve_drafter_and_checker_slots
+from .verdict import resolve_audit_verdict_checker_config
 
 
 def _load_optional_catalog(
@@ -59,10 +60,11 @@ def _resolve_loop_harness_profile(
         "cost_penalty_weight": -0.1,
         "latency_penalty_weight": -0.02,
     }
+    rl_cfg = {"policy_mode": "deterministic_only", "reward_weights": weights}
     return {
         "harness_id": harness_id,
         "default_router_id": "deterministic_rule_router",
-        "rl_tuning": {"policy_mode": "deterministic_only", "reward_weights": weights},
+        "rl_tuning": rl_cfg,
     }
 
 
@@ -210,6 +212,7 @@ def run_drafter_checker_gate_loop(  # noqa: PLR0913
     drafter_overrides: Mapping[str, Any] | None = None,
     checker_overrides: Mapping[str, Any] | None = None,
     expect_step_decision: bool = False,
+    expect_audit_verdict: bool = False,
     enforce_positive_framing: bool = True,
     extra_gate_checker: Callable[[Mapping[str, Any]], Sequence[str]] | None = None,
     probe_first: bool = False,
@@ -235,10 +238,13 @@ def run_drafter_checker_gate_loop(  # noqa: PLR0913
         secrets_catalog, live_model_check("DEFAULT_SECRETS_CATALOG_PATH")
     )
     secrets_map = loaded_secrets if isinstance(loaded_secrets, Mapping) else None
+    effective_checker_prompt, checker_sys_instruction = resolve_audit_verdict_checker_config(
+        checker_prompt, expect_audit_verdict
+    )
     execution_ctx: dict[str, Any] = {
         "prompt": prompt,
         "input_text": input_text,
-        "checker_prompt": checker_prompt,
+        "checker_prompt": effective_checker_prompt,
         "drafter_slot_id": drafter_slot_id,
         "checker_slot_id": checker_slot_id,
         "goal": goal,
@@ -252,6 +258,8 @@ def run_drafter_checker_gate_loop(  # noqa: PLR0913
         "drafter_overrides": drafter_overrides,
         "checker_overrides": checker_overrides,
         "expect_step_decision": expect_step_decision,
+        "expect_audit_verdict": expect_audit_verdict,
+        "checker_system_instruction": checker_sys_instruction,
         "probe_first": probe_first,
         "auto_probe": auto_probe,
         "preferred_secret_backend": preferred_secret_backend,
@@ -281,7 +289,6 @@ def run_drafter_checker_gate_loop(  # noqa: PLR0913
     routing_summary["usage_snapshot_auto_probed"] = auto_probed
     if resolved_secret_backends:
         routing_summary["resolved_secret_backends"] = dict(resolved_secret_backends)
-
     execution_outcome = execute_drafter_and_checker_with_failover(
         resolved_drafter,
         resolved_checker,
@@ -293,7 +300,6 @@ def run_drafter_checker_gate_loop(  # noqa: PLR0913
     working_usage = execution_outcome["usage_snapshot"]
     failover_occurred = bool(execution_outcome["failover_occurred"])
     routing_summary["failover_occurred"] = failover_occurred
-
     gate_summary = evaluate_drafter_checker_gates(
         drafter,
         checker,
@@ -301,7 +307,9 @@ def run_drafter_checker_gate_loop(  # noqa: PLR0913
         enforce_positive_framing=enforce_positive_framing,
         extra_gate_checker=extra_gate_checker,
     )
-    agreement_status, agreement_summary = classify_checker_agreement(drafter, checker, gate_summary)
+    agreement_status, agreement_summary = classify_checker_agreement(
+        drafter, checker, gate_summary, strict_audit_verdict=expect_audit_verdict
+    )
     metrics = build_metrics_rollup(drafter, checker)
     _merge_attempted_models(metrics, execution_outcome["attempted_models"])
     trajectory = _build_gate_loop_trajectory(

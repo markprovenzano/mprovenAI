@@ -88,6 +88,28 @@
       "rl_prior_weight": 0.45,
       "schema_maturity": "provisional",
       "status": "planned"
+    },
+    {
+      "format_id": "artifact_diff_slice",
+      "description": "Compact unified-diff and changed-artifact slice keeping scoped workers and diff checkers focused strictly on modified lines.",
+      "serialization": "markdown_structured",
+      "hydration_strategy": "unified_diff_and_artifacts",
+      "max_context_tokens": 8192,
+      "context_tier": "small",
+      "allowed_ledger_fields": [
+        "phase",
+        "artifacts",
+        "attempt_counts"
+      ],
+      "strip_comments": false,
+      "redact_secrets": true,
+      "truncation_policy": "preserve_diff_headers",
+      "include_handoff_summary": true,
+      "include_retry_context": false,
+      "max_list_items": 15,
+      "rl_prior_weight": 0.65,
+      "schema_maturity": "provisional",
+      "status": "planned"
     }
   ]
 }

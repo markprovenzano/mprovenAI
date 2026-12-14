@@ -1,0 +1,215 @@
+"""Strict Draft 2020-12 ``AuditVerdict`` validation and fail-closed agreement classification."""
+
+from __future__ import annotations
+
+from collections.abc import Mapping
+from pathlib import Path
+from typing import Any
+
+from mprovenAI.harness.validate import load_schema, validate_payload
+
+AUDIT_VERDICT_SCHEMA_PATH = Path("catalogs/schemas/audit_verdict.json")
+
+AUDIT_VERDICT_REQUIRED_KEYS: frozenset[str] = frozenset(
+    {
+        "verdict",
+        "agreed",
+        "mismatches",
+        "unverified_claims",
+        "scope_violations",
+        "blocking_gate_ids",
+        "confidence",
+        "plain_english_summary",
+    }
+)
+
+_AUDIT_VERDICT_DISTINCT_KEYS: frozenset[str] = frozenset(
+    {
+        "unverified_claims",
+        "scope_violations",
+        "blocking_gate_ids",
+        "plain_english_summary",
+        "checked_files",
+        "recommended_next_action",
+    }
+)
+
+_DISAGREEMENT_LIST_KEYS: tuple[str, ...] = (
+    "mismatches",
+    "unverified_claims",
+    "scope_violations",
+)
+
+_STRING_LIST_KEYS: tuple[str, ...] = (
+    "mismatches",
+    "unverified_claims",
+    "scope_violations",
+    "blocking_gate_ids",
+    "checked_files",
+)
+
+AUDIT_VERDICT_SYSTEM_INSTRUCTION = (
+    "Respond strictly with one JSON object matching catalogs/schemas/audit_verdict.json "
+    "containing required keys verdict ('approved', 'changes_requested', or 'blocked'), "
+    "agreed (boolean), mismatches, unverified_claims, scope_violations, blocking_gate_ids, "
+    "confidence (number in [0.0, 1.0]), and plain_english_summary. Keep every summary clear, "
+    "affirmative, and grounded in observed input."
+)
+
+AUDIT_VERDICT_CHECKER_PROMPT = (
+    "Return one strict AuditVerdict JSON object matching catalogs/schemas/audit_verdict.json "
+    "with verdict, agreed, mismatches, unverified_claims, scope_violations, blocking_gate_ids, "
+    "confidence, and plain_english_summary."
+)
+
+
+def resolve_audit_verdict_checker_config(
+    checker_prompt: str,
+    expect_audit_verdict: bool,
+) -> tuple[str, str | None]:
+    """Return effective checker prompt and system instruction for ``AuditVerdict`` runs."""
+    if not expect_audit_verdict:
+        return checker_prompt, None
+    return (
+        f"{checker_prompt.strip()}\n\n{AUDIT_VERDICT_CHECKER_PROMPT}",
+        AUDIT_VERDICT_SYSTEM_INSTRUCTION,
+    )
+
+
+def load_audit_verdict_schema(
+    schema_path: Path = AUDIT_VERDICT_SCHEMA_PATH,
+) -> dict[str, Any]:
+    """Load the strict Draft 2020-12 ``AuditVerdict`` JSON Schema from disk."""
+    return load_schema(schema_path)
+
+
+def looks_like_audit_verdict(payload: Any) -> bool:
+    """Return True when a parsed JSON mapping carries structured ``AuditVerdict`` fields."""
+    if not isinstance(payload, Mapping):
+        return False
+    keys = set(payload.keys())
+    if AUDIT_VERDICT_REQUIRED_KEYS.issubset(keys):
+        return True
+    return "verdict" in keys and bool(keys & _AUDIT_VERDICT_DISTINCT_KEYS)
+
+
+def _check_non_blank_strings(data: Mapping[str, Any]) -> list[str]:
+    """Check required and optional string fields and string arrays for blank whitespace."""
+    errors: list[str] = []
+    for text_key in ("plain_english_summary", "recommended_next_action"):
+        raw = data.get(text_key)
+        if isinstance(raw, str) and raw and not raw.strip():
+            errors.append(f"{text_key}: blank whitespace text")
+    for list_key in _STRING_LIST_KEYS:
+        items = data.get(list_key)
+        if isinstance(items, list):
+            for index, item in enumerate(items):
+                if isinstance(item, str) and item and not item.strip():
+                    errors.append(f"{list_key}[{index}]: blank whitespace text")
+    return errors
+
+
+def _has_non_empty_list(data: Mapping[str, Any], key: str) -> bool:
+    """Return True when ``data[key]`` is a non-empty list."""
+    value = data.get(key)
+    return isinstance(value, list) and len(value) > 0
+
+
+def _check_verdict_consistency(data: Mapping[str, Any]) -> list[str]:
+    """Verify semantic consistency between ``verdict``, ``agreed``, and finding arrays."""
+    verdict = data.get("verdict")
+    agreed = data.get("agreed")
+    has_blocking = _has_non_empty_list(data, "blocking_gate_ids")
+    has_findings = any(_has_non_empty_list(data, key) for key in _DISAGREEMENT_LIST_KEYS)
+
+    errors: list[str] = []
+    if agreed is True and verdict != "approved":
+        errors.append("consistency: agreed=true requires verdict='approved'")
+    if verdict == "approved" and agreed is False:
+        errors.append("consistency: verdict='approved' requires agreed=true")
+    if agreed is True or verdict == "approved":
+        subject = "agreed=true" if agreed is True else "verdict='approved'"
+        if has_blocking:
+            errors.append(f"consistency: {subject} conflicts with non-empty blocking_gate_ids")
+        if has_findings:
+            errors.append(
+                f"consistency: {subject} conflicts with non-empty mismatches, "
+                "unverified_claims, or scope_violations"
+            )
+    return errors
+
+
+def validate_audit_verdict(
+    payload: Any,
+    *,
+    schema_path: Path = AUDIT_VERDICT_SCHEMA_PATH,
+) -> list[str]:
+    """Validate ``payload`` against ``audit_verdict.json`` plus fail-closed consistency rules."""
+    if not isinstance(payload, Mapping):
+        return ["payload: expected object"]
+    data = dict(payload)
+    schema = load_audit_verdict_schema(schema_path)
+    errors = validate_payload(data, schema)
+    errors.extend(_check_non_blank_strings(data))
+    errors.extend(_check_verdict_consistency(data))
+    return errors
+
+
+def _classify_valid_audit_verdict(payload: Mapping[str, Any]) -> tuple[str, str]:
+    """Map a schema-valid, consistent ``AuditVerdict`` into ``(agreement_status, summary)``."""
+    summary = str(payload["plain_english_summary"]).strip()
+    verdict = str(payload["verdict"]).strip()
+    if verdict == "blocked" or _has_non_empty_list(payload, "blocking_gate_ids"):
+        return ("blocked", summary)
+    has_findings = any(_has_non_empty_list(payload, key) for key in _DISAGREEMENT_LIST_KEYS)
+    if verdict == "changes_requested" or has_findings or payload["agreed"] is not True:
+        return ("disagreement_flagged", summary)
+    return ("agreed", summary)
+
+
+def classify_audit_verdict(
+    parsed_json: Any,
+    *,
+    strict_audit_verdict: bool = False,
+    schema_path: Path = AUDIT_VERDICT_SCHEMA_PATH,
+) -> tuple[str | None, str]:
+    """Classify structured ``AuditVerdict`` payloads ahead of free-text regex evaluation.
+
+    Returns ``(None, "")`` when ``strict_audit_verdict`` is False and ``parsed_json`` is absent
+    or uses a legacy non-``AuditVerdict`` JSON shape. Fails closed to ``("blocked", ...)`` when
+    ``strict_audit_verdict`` is True or when an ``AuditVerdict`` payload fails validation.
+    """
+    if not isinstance(parsed_json, Mapping):
+        if strict_audit_verdict:
+            return (
+                "blocked",
+                "Mismatch checker omitted a structured AuditVerdict JSON object; "
+                "failing closed for review.",
+            )
+        return (None, "")
+
+    if not strict_audit_verdict and not looks_like_audit_verdict(parsed_json):
+        return (None, "")
+
+    errors = validate_audit_verdict(parsed_json, schema_path=schema_path)
+    if errors:
+        detail = "; ".join(errors[:3])
+        return (
+            "blocked",
+            f"Mismatch checker AuditVerdict failed strict validation: {detail}.",
+        )
+
+    return _classify_valid_audit_verdict(parsed_json)
+
+
+__all__ = [
+    "AUDIT_VERDICT_CHECKER_PROMPT",
+    "AUDIT_VERDICT_REQUIRED_KEYS",
+    "AUDIT_VERDICT_SCHEMA_PATH",
+    "AUDIT_VERDICT_SYSTEM_INSTRUCTION",
+    "classify_audit_verdict",
+    "load_audit_verdict_schema",
+    "looks_like_audit_verdict",
+    "resolve_audit_verdict_checker_config",
+    "validate_audit_verdict",
+]

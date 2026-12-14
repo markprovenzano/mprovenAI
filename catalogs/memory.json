@@ -69,6 +69,48 @@
       "encryption_at_rest": true,
       "status": "planned",
       "description": "Tenant-isolated semantic retrieval store scoping user documents strictly to the owning user."
+    },
+    {
+      "memory_id": "ephemeral_run_scratchpad",
+      "memory_backend": "ephemeral_scratchpad",
+      "adapter_type": "local_ephemeral",
+      "access_mode": "read_write",
+      "namespace_scope": "session",
+      "recency_weight": 1.0,
+      "min_similarity_score": 0.0,
+      "max_items": 25,
+      "ttl_seconds": 3600,
+      "encryption_at_rest": false,
+      "status": "planned",
+      "description": "Zero-Docker short-lived per-run working notes stored outside ledger/current.json and cleared when the run finishes."
+    },
+    {
+      "memory_id": "artifact_pointer_store",
+      "memory_backend": "artifact_pointers",
+      "adapter_type": "local_json",
+      "access_mode": "read_write",
+      "namespace_scope": "workflow",
+      "recency_weight": 0.9,
+      "min_similarity_score": 0.0,
+      "max_items": 100,
+      "ttl_seconds": 86400,
+      "encryption_at_rest": false,
+      "status": "planned",
+      "description": "Zero-Docker local reference index storing workspace-relative artifact paths and content hashes in place of stuffing raw file contents into prompts."
+    },
+    {
+      "memory_id": "local_markdown_knowledge",
+      "memory_backend": "local_markdown",
+      "adapter_type": "local_markdown",
+      "access_mode": "read_write",
+      "namespace_scope": "user",
+      "recency_weight": 0.7,
+      "min_similarity_score": 0.0,
+      "max_items": 50,
+      "ttl_seconds": 0,
+      "encryption_at_rest": false,
+      "status": "planned",
+      "description": "Zero-Docker persistent local Markdown knowledge store capturing cross-run user preferences, lessons, and workspace notes outside Git."
     }
   ]
 }

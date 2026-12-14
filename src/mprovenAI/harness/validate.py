@@ -84,6 +84,19 @@ def _check_numeric_bounds(field: str, value: Any, prop_schema: Mapping[str, Any]
     return errors
 
 
+def _check_array_value(field: str, value: list[Any], prop_schema: Mapping[str, Any]) -> list[str]:
+    """Validate array ``minItems`` bounds and element schemas."""
+    errors: list[str] = []
+    min_items = prop_schema.get("minItems")
+    if isinstance(min_items, int) and not isinstance(min_items, bool) and len(value) < min_items:
+        errors.append(f"{field}: length below {min_items}")
+    item_schema = prop_schema.get("items")
+    if isinstance(item_schema, Mapping):
+        for index, item in enumerate(value):
+            errors.extend(_validate_value(f"{field}[{index}]", item, item_schema))
+    return errors
+
+
 def _validate_value(field: str, value: Any, prop_schema: Mapping[str, Any]) -> list[str]:
     """Validate a single property value against its JSON Schema constraints."""
     type_error = _check_type(field, value, prop_schema.get("type"))
@@ -101,10 +114,8 @@ def _validate_value(field: str, value: Any, prop_schema: Mapping[str, Any]) -> l
     if isinstance(allowed, list) and value not in allowed:
         errors.append(f"{field}: value outside allowed enum {allowed}")
 
-    item_schema = prop_schema.get("items")
-    if isinstance(value, list) and isinstance(item_schema, Mapping):
-        for index, item in enumerate(value):
-            errors.extend(_validate_value(f"{field}[{index}]", item, item_schema))
+    if isinstance(value, list):
+        errors.extend(_check_array_value(field, value, prop_schema))
 
     has_object_rules = any(
         key in prop_schema for key in ("properties", "required", "additionalProperties")

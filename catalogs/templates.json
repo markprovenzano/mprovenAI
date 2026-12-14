@@ -103,6 +103,74 @@
       "status": "planned",
       "milestone": 1,
       "description": "Guided contributor and user onboarding checklist."
+    },
+    {
+      "id": "role_preamble_block",
+      "path": "catalogs/templates/prompts/role_preamble_block.md",
+      "category": "execution",
+      "status": "planned",
+      "milestone": 5,
+      "template_kind": "prompt_block",
+      "placeholder_keys": [
+        "role_name",
+        "perspective",
+        "tone_profile",
+        "thinking_protocol",
+        "bias_mitigations"
+      ],
+      "schema_maturity": "provisional",
+      "description": "Modular prompt block injecting role identity, perspective, tone profile, thinking protocol, and bias mitigations from catalogs/roles.json."
+    },
+    {
+      "id": "skill_contract_block",
+      "path": "catalogs/templates/prompts/skill_contract_block.md",
+      "category": "execution",
+      "status": "planned",
+      "milestone": 5,
+      "template_kind": "prompt_block",
+      "placeholder_keys": [
+        "skill_id",
+        "purpose",
+        "context_requirements",
+        "output_contract",
+        "exit_condition"
+      ],
+      "schema_maturity": "provisional",
+      "description": "Modular prompt block projecting active skill purpose, context requirements, output contract, and exit condition from catalogs/skills.json."
+    },
+    {
+      "id": "audit_verdict_envelope_block",
+      "path": "catalogs/templates/prompts/audit_verdict_envelope_block.md",
+      "category": "review",
+      "status": "planned",
+      "milestone": 5,
+      "template_kind": "prompt_block",
+      "target_output_format_id": "audit_verdict",
+      "placeholder_keys": [
+        "schema_ref",
+        "checked_files",
+        "required_verdict_fields"
+      ],
+      "schema_maturity": "provisional",
+      "description": "Modular review prompt block binding mismatch checkers to strict Draft 2020-12 AuditVerdict JSON output and fail-closed fields."
+    },
+    {
+      "id": "session_kickoff_brief_block",
+      "path": "catalogs/templates/prompts/session_kickoff_brief_block.md",
+      "category": "planning",
+      "status": "planned",
+      "milestone": 5,
+      "template_kind": "prompt_block",
+      "target_output_format_id": "session_kickoff_card",
+      "placeholder_keys": [
+        "repository",
+        "latest_main_sha",
+        "open_prs",
+        "top_roadmap_slices",
+        "runtime_readiness_summary"
+      ],
+      "schema_maturity": "provisional",
+      "description": "Modular planning prompt block assembling live repository state, top roadmap slices, and runtime readiness into a session_kickoff_card."
     }
   ]
 }
