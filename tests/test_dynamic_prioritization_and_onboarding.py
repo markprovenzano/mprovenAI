@@ -21,6 +21,7 @@ from adapters import (
 from mprovenAI.harness.catalog_hygiene import (
     ROADMAP_COMPLETED_SCHEMA_PATH,
     ROADMAP_SCHEMA_PATH,
+    load_catalog_payload,
     validate_catalog_entry_onboarding,
     validate_catalog_entry_onboarding_batch,
     validate_roadmap_archiving,
@@ -422,7 +423,8 @@ class TestExpandedModelToolSkillAndSecretOnboarding(unittest.TestCase):
 
     def test_batch_onboarding_validates_local_cloud_models_tools_skills_and_secrets(self) -> None:
         """Batch onboarding admits cross-linked local/cloud models, tools, skills, and secrets."""
-        models_data = json.loads(Path("catalogs/models.json").read_text(encoding="utf-8"))
+        models_data, _err = load_catalog_payload(Path("catalogs/models.json"))
+        assert models_data is not None
         base_local = json.loads(json.dumps(models_data["models"][0]))
         base_cloud = json.loads(json.dumps(models_data["models"][2]))
 
@@ -591,7 +593,8 @@ class TestExpandedModelToolSkillAndSecretOnboarding(unittest.TestCase):
 
     def test_onboarding_blocks_unsafe_secrets_missing_mcp_and_unknown_skill_tools(self) -> None:
         """Misaligned secret_setup, raw secrets, missing mcp_server, and bad tools block."""
-        models_data = json.loads(Path("catalogs/models.json").read_text(encoding="utf-8"))
+        models_data, _err = load_catalog_payload(Path("catalogs/models.json"))
+        assert models_data is not None
         cand_cloud = json.loads(json.dumps(models_data["models"][2]))
         cand_cloud["model_id"] = "cloud_bad_secret_setup"
         cand_cloud["secret_ref"] = "secret://os_keyring/workspace/key_name"
@@ -752,7 +755,8 @@ class TestGuidedSecretAndAdapterOnboardingValidation(unittest.TestCase):
 
     def test_multi_slot_adapter_onboarding_bundle_and_boundaries(self) -> None:
         """GenericCatalogModelAdapter validates local and cloud model slots with zero hardcoding."""
-        models_catalog = json.loads(Path("catalogs/models.json").read_text(encoding="utf-8"))
+        models_catalog, _err = load_catalog_payload(Path("catalogs/models.json"))
+        assert models_catalog is not None
         secrets_catalog = json.loads(Path("catalogs/secrets.json").read_text(encoding="utf-8"))
         adapter = GenericCatalogModelAdapter.for_catalog_models(models_catalog)
 

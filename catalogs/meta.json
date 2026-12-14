@@ -265,7 +265,7 @@
         "max_recommended_entries": 30,
         "split_strategy": "split_by_domain_category",
         "overlap_watch_targets": ["model_capabilities.json", "onboarding_profiles.json", "routers.json", "secrets.json"],
-        "split_plan_note": "Partition local runtime slots and cloud/routed model slots by capability family once bulk model onboarding scales."
+        "split_plan_note": "Active domain-folder sharding under catalogs/models/*.json (core slots, workstation and direct slots, and cloud provider slots) loaded through the generic folder-capable catalog loader."
       },
       "entry_onboarding_requirements": {
         "require_schema_validation": true,

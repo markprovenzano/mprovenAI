@@ -27,6 +27,7 @@ from adapters import (
     parse_secret_ref,
 )
 
+from mprovenAI.harness.catalog_hygiene import load_catalog_payload
 from mprovenAI.harness.code_checks import (
     check_model_slot_readiness,
     find_fallback_chain_issues,
@@ -346,7 +347,8 @@ class TestAdapterBoundaryAndSecretIsolation(unittest.TestCase):
         self.assertIsInstance(adapter, ModelAdapter)
         self.assertIsInstance(exporter, TelemetryExporter)
 
-        models_data = json.loads(Path("catalogs/models.json").read_text(encoding="utf-8"))
+        models_data, _err = load_catalog_payload(Path("catalogs/models.json"))
+        assert models_data is not None
         routed_slot = next(
             entry
             for entry in models_data["models"]
@@ -547,7 +549,8 @@ class TestRuntimeRedactionAndModelActivationGates(unittest.TestCase):
             self.assertTrue(any("missing_slot" in err for err in chain_errors))
 
             # Active local Ollama slot with endpoint_url passes; missing endpoint fails.
-            live_models = json.loads(Path("catalogs/models.json").read_text(encoding="utf-8"))
+            live_models, _err = load_catalog_payload(Path("catalogs/models.json"))
+            assert live_models is not None
             local_slot = dict(live_models["models"][0])
             local_slot["status"] = "active"
             local_slot["fallback_chain"] = []

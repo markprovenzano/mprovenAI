@@ -19,6 +19,7 @@ from adapters import (
 
 from mprovenAI.harness.catalog_hygiene import (
     audit_catalog_hygiene,
+    load_catalog_payload,
     validate_catalog_entry_onboarding,
 )
 from mprovenAI.harness.code_checks import (
@@ -391,7 +392,8 @@ class TestGuidedOnboardingPresetsAndSecretSafety(unittest.TestCase):
 
     def test_adapter_guided_onboarding_helpers_and_preset_hygiene_ratchet(self) -> None:
         """Isolated adapters/onboarding.py helpers and preset hygiene checks pass and fail safe."""
-        models_catalog = json.loads(Path("catalogs/models.json").read_text(encoding="utf-8"))
+        models_catalog, _err = load_catalog_payload(Path("catalogs/models.json"))
+        assert models_catalog is not None
         secrets_catalog = json.loads(Path("catalogs/secrets.json").read_text(encoding="utf-8"))
         cloud_preset = get_onboarding_preset("cloud_routed_model")
         assert cloud_preset is not None

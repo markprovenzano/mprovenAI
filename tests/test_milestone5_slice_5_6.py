@@ -232,7 +232,8 @@ class TestGenericCatalogTransportAdapter(unittest.TestCase):
 
     def test_catalog_models_entries_drive_local_and_native_ollama_response_shapes(self) -> None:
         """Real catalogs/models.json slots build valid requests and parse native response shapes."""
-        models_data = json.loads(Path("catalogs/models.json").read_text(encoding="utf-8"))
+        models_data, _err = load_catalog_payload(Path("catalogs/models.json"))
+        assert models_data is not None
         by_id = {entry["model_id"]: entry for entry in models_data["models"]}
         self.assertIn("local_gpu_default", by_id)
         self.assertIn("local_vllm_high_throughput", by_id)
@@ -529,7 +530,8 @@ class TestCatalogFallbackOfflineResilienceAndSecretRegistry(unittest.TestCase):
 
     def test_fallback_step_handler_walks_catalog_chain_on_offline_and_quota_errors(self) -> None:
         """Offline or 429 primary slot falls back dynamically to cataloged healthy slot."""
-        models_data = json.loads(Path("catalogs/models.json").read_text(encoding="utf-8"))
+        models_data, _err = load_catalog_payload(Path("catalogs/models.json"))
+        assert models_data is not None
         secrets_data = json.loads(Path("catalogs/secrets.json").read_text(encoding="utf-8"))
         models = models_data["models"]
         by_id = {entry["model_id"]: entry for entry in models}
@@ -622,7 +624,9 @@ class TestCatalogFallbackOfflineResilienceAndSecretRegistry(unittest.TestCase):
         self,
     ) -> None:
         """Exhausted fallback chains retry via resilience.json and emit plain-English guidance."""
-        models = json.loads(Path("catalogs/models.json").read_text(encoding="utf-8"))["models"]
+        loaded_models, _err = load_catalog_payload(Path("catalogs/models.json"))
+        assert loaded_models is not None
+        models = loaded_models["models"]
         rb_schema = load_schema(ROADBLOCK_SCHEMA_PATH)
         traj_schema = load_schema(RL_TRAJECTORY_SCHEMA_PATH)
 
@@ -734,12 +738,9 @@ class TestCatalogFallbackOfflineResilienceAndSecretRegistry(unittest.TestCase):
         self.assertIn("local_gpu_default", healthy["fallback_chain_candidates"])
         self.assertIn("local_vllm_high_throughput", healthy["fallback_chain_candidates"])
 
-        all_model_ids = [
-            entry["model_id"]
-            for entry in json.loads(Path("catalogs/models.json").read_text(encoding="utf-8"))[
-                "models"
-            ]
-        ]
+        loaded_models, _err = load_catalog_payload(Path("catalogs/models.json"))
+        assert loaded_models is not None
+        all_model_ids = [entry["model_id"] for entry in loaded_models["models"]]
 
         # Quota-exhausted usage snapshot blocks cleanly when require_model_slot=True.
         exhausted_usage = {
@@ -940,7 +941,9 @@ class TestComparativeRetryPacingAndLiveUsageUpdates(unittest.TestCase):
 
     def test_comparative_pacing_schedule_only_vs_sleep_enabled(self) -> None:
         """Compare non-blocking schedule_only against injectable sleep_fn in sleep_enabled mode."""
-        models = json.loads(Path("catalogs/models.json").read_text(encoding="utf-8"))["models"]
+        loaded_models, _err = load_catalog_payload(Path("catalogs/models.json"))
+        assert loaded_models is not None
+        models = loaded_models["models"]
         rb_schema = load_schema(ROADBLOCK_SCHEMA_PATH)
         traj_schema = load_schema(RL_TRAJECTORY_SCHEMA_PATH)
 
@@ -1034,7 +1037,9 @@ class TestComparativeRetryPacingAndLiveUsageUpdates(unittest.TestCase):
 
     def test_comparative_live_usage_snapshot_modes_and_token_telemetry(self) -> None:
         """Compare none, in_memory_retry, and propagate_to_caller usage_snapshot policies."""
-        models = json.loads(Path("catalogs/models.json").read_text(encoding="utf-8"))["models"]
+        loaded_models, _err = load_catalog_payload(Path("catalogs/models.json"))
+        assert loaded_models is not None
+        models = loaded_models["models"]
         usage_schema = load_schema(Path("catalogs/schemas/usage_snapshot.json"))
         traj_schema = load_schema(RL_TRAJECTORY_SCHEMA_PATH)
         base_usage = self._sample_usage_snapshot()
@@ -1104,7 +1109,9 @@ class TestComparativeRetryPacingAndLiveUsageUpdates(unittest.TestCase):
 
     def test_propagate_to_caller_carries_cooldown_across_run_loop_iterations(self) -> None:
         """Propagated usage_snapshot cooldowns skip rate-limited slots in subsequent iterations."""
-        models = json.loads(Path("catalogs/models.json").read_text(encoding="utf-8"))["models"]
+        loaded_models, _err = load_catalog_payload(Path("catalogs/models.json"))
+        assert loaded_models is not None
+        models = loaded_models["models"]
         usage_schema = load_schema(Path("catalogs/schemas/usage_snapshot.json"))
         base_usage = self._sample_usage_snapshot()
         loop_hits: dict[str, int] = {"vllm": 0, "ollama": 0}

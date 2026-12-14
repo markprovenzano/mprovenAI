@@ -21,6 +21,8 @@ from adapters import (
 )
 
 from mprovenAI.harness.catalog_hygiene import (
+    iter_catalog_source_files,
+    load_catalog_payload,
     validate_catalog_entry_onboarding,
     validate_catalog_normalization,
 )
@@ -42,7 +44,10 @@ from mprovenAI.harness.validate import load_schema, validate_payload
 
 
 def _load_json(path: Path | str) -> dict[str, Any]:
-    return json.loads(Path(path).read_text(encoding="utf-8"))
+    data, err = load_catalog_payload(Path(path))
+    if err is not None or data is None:
+        raise AssertionError(f"failed to load catalog {path}: {err}")
+    return data
 
 
 def _copy_catalogs_tree(dest_root: Path) -> None:
@@ -119,7 +124,7 @@ class TestCatalogNormalizationAndOnboardingSplit(unittest.TestCase):
         self.assertEqual(nim_resolved["capability_labels"]["provider_family"], "nvidia_nim")
 
         ollama_resolved = resolve_model_slot_profile(models_catalog, "local_gpu_default")
-        self.assertEqual(ollama_resolved["upstream_model"], "qwen2.5:14b")
+        self.assertEqual(ollama_resolved["upstream_model"], "qwen3.8:27b")
         self.assertEqual(ollama_resolved["capability_labels"]["runtime_class"], "local_ollama")
 
         vision_candidates = list_model_slots_by_capability(
@@ -215,7 +220,7 @@ class TestCatalogNormalizationAndOnboardingSplit(unittest.TestCase):
 
             # 1. Injecting inline onboarding_profile into models.json and onboarding_guidance
             # into secrets.json blocks deterministically.
-            models_path = root / "catalogs" / "models.json"
+            models_path = iter_catalog_source_files(root / "catalogs" / "models.json")[0]
             models_data = _load_json(models_path)
             models_data["models"][0]["onboarding_profile"] = {
                 "deployment_mode": "local_endpoint",

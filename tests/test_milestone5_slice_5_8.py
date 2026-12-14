@@ -13,6 +13,7 @@ from mprovenAI.harness.catalog_hygiene import (
     CATALOG_ONBOARDING_SCHEMA_PATH,
     META_CATALOG_PATH,
     audit_catalog_hygiene,
+    load_catalog_payload,
     load_catalog_registry,
     validate_catalog_curation_action,
     validate_catalog_entry_onboarding,
@@ -314,7 +315,8 @@ class TestCatalogOnboardingAndRetentionProtection(unittest.TestCase):
         self.assertTrue(any("already owned" in err for err in bad_cat_overlap["errors"]))
 
         # 2. Clean planned model entry passes full schema + model_activation_gate onboarding.
-        models_data = json.loads(Path("catalogs/models.json").read_text(encoding="utf-8"))
+        models_data, _err = load_catalog_payload(Path("catalogs/models.json"))
+        assert models_data is not None
         candidate_model = json.loads(json.dumps(models_data["models"][0]))
         candidate_model["model_id"] = "local_gpu_onboard_candidate"
         candidate_model["status"] = "planned"
