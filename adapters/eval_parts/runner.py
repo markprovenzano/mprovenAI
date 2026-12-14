@@ -40,6 +40,13 @@ from .digest import (
     summarize_sweep_results,
 )
 from .metrics import RATE_LIMIT_STATUS_CODE, extract_run_metric
+from .variants import (
+    exclude_paused_defaults,
+    parse_variant_specs,
+    paused_slot_ids,
+    resolve_selected_labels,
+    unpause_explicit_for_probe,
+)
 
 VALID_SWEEP_SCOPES = frozenset({"all", "cloud", "local"})
 DEFAULT_MAX_CONCURRENCY = 4
@@ -54,6 +61,7 @@ def discover_sweep_slots(  # noqa: PLR0913
     explicit_slots: Sequence[str] = (),
     preferred_secret_backend: str | None = None,
     *,
+    variant_slots: Sequence[str] = (),
     models_catalog: Mapping[str, Any] | Sequence[Mapping[str, Any]] | None = None,
     secrets_catalog: Mapping[str, Any] | None = None,
     onboarding_profiles: Mapping[str, Any] | Sequence[Mapping[str, Any]] | None = None,
@@ -70,29 +78,43 @@ def discover_sweep_slots(  # noqa: PLR0913
     if clean_scope not in VALID_SWEEP_SCOPES:
         raise ValueError(f"scope {scope!r} must be one of: {', '.join(sorted(VALID_SWEEP_SCOPES))}")
     loaded_models = load_required_catalog(models_catalog, models_catalog_path)
+    explicit_clean = clean_slots(explicit_slots)
+    explicit_union = clean_slots([*explicit_clean, *clean_slots(variant_slots)])
+    paused_ids = paused_slot_ids(loaded_models)
+    probe_models = (
+        unpause_explicit_for_probe(loaded_models, set(explicit_union))
+        if explicit_union
+        else loaded_models
+    )
+    sec = (
+        secrets_catalog
+        if secrets_catalog is not None
+        else _load_optional_json_catalog(secrets_catalog_path)
+    )
+    prof = (
+        onboarding_profiles
+        if onboarding_profiles is not None
+        else _load_optional_json_catalog(onboarding_profiles_path)
+    )
     doctor = dict(
         (doctor_runner or run_runtime_doctor)(
-            loaded_models,
-            secrets_catalog=(
-                secrets_catalog
-                if secrets_catalog is not None
-                else _load_optional_json_catalog(secrets_catalog_path)
-            ),
-            onboarding_profiles=(
-                onboarding_profiles
-                if onboarding_profiles is not None
-                else _load_optional_json_catalog(onboarding_profiles_path)
-            ),
+            probe_models,
+            secrets_catalog=sec,
+            onboarding_profiles=prof,
             preferred_secret_backend=preferred_secret_backend,
             secret_resolver=secret_resolver,
             env_getter=env_getter,
             probe_transport=probe_transport,
         )
     )
-    all_local = clean_slots(doctor.get("ready_local_slots"))
-    all_cloud = clean_slots(doctor.get("ready_cloud_slots"))
+    all_local = exclude_paused_defaults(
+        clean_slots(doctor.get("ready_local_slots")), paused_ids, explicit_union
+    )
+    all_cloud = exclude_paused_defaults(
+        clean_slots(doctor.get("ready_cloud_slots")), paused_ids, explicit_union
+    )
     scoped_local, scoped_cloud, selected, skipped = filter_scoped_slots(
-        all_local, all_cloud, clean_scope, explicit_slots
+        all_local, all_cloud, clean_scope, explicit_union
     )
     usage = doctor.get("usage_snapshot")
     return {
@@ -100,7 +122,9 @@ def discover_sweep_slots(  # noqa: PLR0913
         "local_slots": scoped_local,
         "cloud_slots": scoped_cloud,
         "selected_slots": selected,
+        "explicit_base_slots": [s for s in explicit_clean if s in set(selected)],
         "skipped_slots": skipped,
+        "paused_slots": sorted(paused_ids | set(clean_slots(doctor.get("paused_slots")))),
         "all_ready_local_slots": all_local,
         "all_ready_cloud_slots": all_cloud,
         "all_ready_slots": [*all_local, *all_cloud],
@@ -124,6 +148,8 @@ def _execute_job(
     if case.get("delegation_tier"):
         goal["delegation_tier"] = str(case["delegation_tier"])
     ovr_args = (ctx["models_catalog"], ctx["preferred_secret_backend"], ctx["backends"])
+    upstream_ovr = job.get("upstream_model_override")
+    base_d_ovr = {"upstream_model": str(upstream_ovr)} if upstream_ovr else None
     kw: dict[str, Any] = {
         **ctx["shared_loop_kwargs"],
         "drafter_slot_id": slot_id,
@@ -131,7 +157,7 @@ def _execute_job(
         "checker_prompt": str(case["checker_prompt"]),
         "step_name": str(case["step_name"]),
         "goal": goal,
-        "drafter_overrides": _apply_secret_backend_override(slot_id, None, *ovr_args),
+        "drafter_overrides": _apply_secret_backend_override(slot_id, base_d_ovr, *ovr_args),
         "checker_overrides": _apply_secret_backend_override(checker_id, None, *ovr_args),
         "expect_audit_verdict": True,
         "auto_probe": False,
@@ -169,6 +195,7 @@ def run_eval_sweep(  # noqa: PLR0913
     *,
     scope: str = "all",
     explicit_slots: Sequence[str] = (),
+    variants: Sequence[str] = (),
     checker_slot_id: str | None = None,
     rotate_checker: bool = False,
     passes: int = 1,
@@ -197,6 +224,7 @@ def run_eval_sweep(  # noqa: PLR0913
     """Run an async multi-slot eval sweep with VRAM-safe local serialization and digest."""
     if int(passes) < 1 or int(max_concurrency) < 1:
         raise ValueError("passes and max_concurrency must each be at least 1")
+    variant_specs = parse_variant_specs(variants)
     safe_log = (
         str(_ensure_safe_output_path(trajectory_log_path, catalogs_dir=catalogs_dir))
         if trajectory_log_path is not None
@@ -213,6 +241,7 @@ def run_eval_sweep(  # noqa: PLR0913
         scope,
         explicit_slots,
         preferred_secret_backend,
+        variant_slots=[s for s, _ in variant_specs],
         models_catalog=loaded_models,
         secrets_catalog=loaded_secrets,
         onboarding_profiles=onboarding_profiles,
@@ -234,6 +263,7 @@ def run_eval_sweep(  # noqa: PLR0913
         passes=int(passes),
         checker_slot_id=checker_slot_id,
         rotate_checker=rotate_checker,
+        variant_specs=variant_specs,
     )
     ctx: dict[str, Any] = {
         "local_slot_set": set(discovery["all_ready_local_slots"]),
@@ -261,6 +291,7 @@ def run_eval_sweep(  # noqa: PLR0913
     }
     runs = _run_jobs_concurrently(jobs, ctx=ctx, max_concurrency=int(max_concurrency))
     summary = summarize_sweep_results(runs)
+    selected_labels = resolve_selected_labels(discovery, variant_specs)
     report: dict[str, Any] = {
         "status": "ok" if runs else "needs_setup",
         "mode": "eval_sweep",
@@ -268,7 +299,9 @@ def run_eval_sweep(  # noqa: PLR0913
         "passes": int(passes),
         "max_concurrency": int(max_concurrency),
         "elapsed_ms": max(0, int((time.monotonic() - started) * 1000)),
-        "selected_slots": discovery["selected_slots"],
+        "selected_slots": selected_labels,
+        "variants": [f"{s}={u}" for s, u in variant_specs],
+        "paused_slots": discovery["paused_slots"],
         "skipped_slots": discovery["skipped_slots"],
         "case_ids": [str(case["case_id"]) for case in cases],
         "total_runs": len(runs),

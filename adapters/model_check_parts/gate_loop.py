@@ -16,6 +16,7 @@ from .evaluation import (
     classify_checker_agreement,
     evaluate_drafter_checker_gates,
 )
+from .feedback_routing import resolve_feedback_for_run
 from .loop_fallback import (
     _RESOLVER_CTX_KEYS,
     _effective_distinct_checker,
@@ -24,8 +25,12 @@ from .loop_fallback import (
 )
 from .namespace import live_model_check
 from .reports import _load_optional_json_catalog, _write_json_report
-from .slot_resolution import resolve_drafter_and_checker_slots
-from .telemetry_log import append_trajectory_jsonl, validate_and_redact_trajectory
+from .slot_resolution import resolve_slots_with_optional_feedback
+from .telemetry_log import (
+    append_trajectory_jsonl,
+    collect_loop_failure_ids,
+    validate_and_redact_trajectory,
+)
 from .verdict import resolve_audit_verdict_checker_config
 
 
@@ -55,11 +60,10 @@ def _resolve_loop_harness_profile(
         "cost_penalty_weight": -0.1,
         "latency_penalty_weight": -0.02,
     }
-    rl_cfg = {"policy_mode": "deterministic_only", "reward_weights": weights}
     return {
         "harness_id": harness_id,
         "default_router_id": "deterministic_rule_router",
-        "rl_tuning": rl_cfg,
+        "rl_tuning": {"policy_mode": "deterministic_only", "reward_weights": weights},
     }
 
 
@@ -84,24 +88,6 @@ def _compute_loop_reward(
     return round(base_reward + cost_term + lat_term, 6)
 
 
-def _collect_loop_failure_ids(
-    drafter: Mapping[str, Any], checker: Mapping[str, Any] | None, gate_summary: Mapping[str, Any]
-) -> list[str]:
-    """Collect deduplicated failure identifiers across drafter, checker, and gate reports."""
-    failure_ids: list[str] = []
-    for report in (drafter, checker):
-        error = report.get("error") if isinstance(report, Mapping) else None
-        failure_id = error.get("failure_id") if isinstance(error, Mapping) else None
-        if isinstance(failure_id, str) and failure_id.strip():
-            failure_ids.append(failure_id.strip())
-    failure_ids.extend(
-        item.strip()
-        for item in gate_summary.get("failure_ids", [])
-        if isinstance(item, str) and item.strip()
-    )
-    return list(dict.fromkeys(failure_ids))
-
-
 def _build_gate_loop_trajectory(  # noqa: PLR0913
     *,
     profile: Mapping[str, Any],
@@ -117,7 +103,7 @@ def _build_gate_loop_trajectory(  # noqa: PLR0913
 ) -> dict[str, Any]:
     """Build, redact, and schema-validate one ``rl_trajectory_record`` payload."""
     traj_status = "blocked" if agreement_status == "blocked" else "reviewed"
-    failure_ids = _collect_loop_failure_ids(drafter, checker, gate_summary)
+    failure_ids = collect_loop_failure_ids(drafter, checker, gate_summary)
     reward_signal = _compute_loop_reward(profile, agreement_status, metrics)
 
     drafter_id = str(drafter.get("model_id", "")).strip() or None
@@ -204,6 +190,8 @@ def run_drafter_checker_gate_loop(  # noqa: PLR0913
     extra_gate_checker: Callable[[Mapping[str, Any]], Sequence[str]] | None = None,
     probe_first: bool = False,
     auto_probe: bool = False,
+    routing_feedback: Mapping[str, Any] | None = None,
+    routing_feedback_path: Path | str | None = None,
     preferred_secret_backend: str | None = None,
     env_getter: Callable[[str], str | None] | None = None,
     allowed_model_statuses: Collection[str] = ("active", "planned"),
@@ -267,14 +255,23 @@ def run_drafter_checker_gate_loop(  # noqa: PLR0913
     effective_distinct = _effective_distinct_checker(
         prefer_distinct_checker, checker_slot_id, auto_probed, working_usage
     )
-    resolved_drafter, resolved_checker, routing_summary = resolve_drafter_and_checker_slots(
+    active_feedback = resolve_feedback_for_run(
+        routing_feedback=routing_feedback,
+        routing_feedback_path=routing_feedback_path,
+        auto_probe=auto_probe,
+        drafter_slot_id=drafter_slot_id,
+        checker_slot_id=checker_slot_id,
+    )
+    execution_ctx["routing_feedback"] = active_feedback
+    resolved_drafter, resolved_checker, routing_summary = resolve_slots_with_optional_feedback(
         drafter_slot_id=drafter_slot_id,
         checker_slot_id=checker_slot_id,
         models_catalog=loaded_models,
         routers_catalog=loaded_routers,
         usage_snapshot=working_usage,
+        feedback=active_feedback,
         prefer_distinct_checker=effective_distinct,
-        **{key: execution_ctx[key] for key in _RESOLVER_CTX_KEYS},
+        resolver_kwargs={key: execution_ctx[key] for key in _RESOLVER_CTX_KEYS},
     )
     routing_summary["usage_snapshot_auto_probed"] = auto_probed
     if resolved_secret_backends:
@@ -327,6 +324,7 @@ def run_drafter_checker_gate_loop(  # noqa: PLR0913
         "agreement_status": agreement_status,
         "agreement_summary": agreement_summary,
         "routing": routing_summary,
+        "routing_feedback_applied": bool(routing_summary.get("routing_feedback_applied", False)),
         "drafter": drafter,
         "mismatch_checker": checker,
         "gates": gate_summary,

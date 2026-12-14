@@ -42,6 +42,8 @@ def _is_passed_run(run: Mapping[str, Any]) -> bool:
 def _top_failure_reason(bucket_runs: Sequence[Mapping[str, Any]]) -> str | None:
     reasons: Counter[str] = Counter()
     for run in bucket_runs:
+        if run.get("fault_owner") == "checker":
+            continue
         raw = run.get("failure_reason")
         if isinstance(raw, str) and raw.strip():
             reasons[raw.strip()] += 1
@@ -52,29 +54,48 @@ def _top_failure_reason(bucket_runs: Sequence[Mapping[str, Any]]) -> str | None:
 
 def _collect_bucket_series(
     bucket_runs: Sequence[Mapping[str, Any]],
-) -> tuple[int, int, int, list[int], list[int], list[int], list[float]]:
-    passed = verdict_ok = rate_hits = 0
+) -> tuple[int, int, int, int, int, list[int], list[int], list[int], list[float]]:
+    passed = verdict_ok = rate_hits = billing_hits = checker_faults = 0
     latencies: list[int] = []
     in_tok: list[int] = []
     out_tok: list[int] = []
     rewards: list[float] = []
     for run in bucket_runs:
+        is_checker_fault = run.get("fault_owner") == "checker"
+        checker_faults += int(is_checker_fault)
         passed += int(_is_passed_run(run))
         verdict_ok += int(bool(run.get("verdict_valid", False)))
-        rate_hits += int(bool(run.get("rate_limited", False)))
+        if not is_checker_fault:
+            rate_hits += int(bool(run.get("rate_limited", False)))
+            billing_hits += int(
+                bool(run.get("billing_required", False))
+                or str(run.get("failure_reason") or "").strip() == "billing_required"
+            )
         latencies.append(_safe_int(run.get("latency_ms")))
         in_tok.append(_safe_int(run.get("input_tokens")))
         out_tok.append(_safe_int(run.get("output_tokens")))
         rewards.append(_safe_float(run.get("reward_signal")))
-    return passed, verdict_ok, rate_hits, latencies, in_tok, out_tok, rewards
+    return (
+        passed,
+        verdict_ok,
+        rate_hits,
+        billing_hits,
+        checker_faults,
+        latencies,
+        in_tok,
+        out_tok,
+        rewards,
+    )
 
 
 def _aggregate_bucket(bucket_runs: Sequence[Mapping[str, Any]]) -> dict[str, Any]:
-    """Compute pass, verdict, latency, token, rate-limit, and reward metrics for one bucket."""
+    """Compute pass, verdict, latency, token, rate-limit, billing, and reward metrics."""
     count = len(bucket_runs)
     if count == 0:
         return {
             "runs": 0,
+            "evaluable_runs": 0,
+            "checker_fault_runs": 0,
             "passed_runs": 0,
             "pass_rate": 0.0,
             "verdict_compliance_rate": 0.0,
@@ -84,23 +105,36 @@ def _aggregate_bucket(bucket_runs: Sequence[Mapping[str, Any]]) -> dict[str, Any
             "total_input_tokens": 0,
             "total_output_tokens": 0,
             "rate_limit_hits": 0,
+            "billing_required_hits": 0,
             "avg_reward": 0.0,
             "failure_reason": None,
         }
-    passed, verdict_ok, rate_hits, latencies, in_tok, out_tok, rewards = _collect_bucket_series(
-        bucket_runs
-    )
+    (
+        passed,
+        verdict_ok,
+        rate_hits,
+        billing_hits,
+        checker_faults,
+        latencies,
+        in_tok,
+        out_tok,
+        rewards,
+    ) = _collect_bucket_series(bucket_runs)
+    evaluable = max(0, count - checker_faults)
     return {
         "runs": count,
+        "evaluable_runs": evaluable,
+        "checker_fault_runs": checker_faults,
         "passed_runs": passed,
-        "pass_rate": round(passed / count, 4),
-        "verdict_compliance_rate": round(verdict_ok / count, 4),
+        "pass_rate": round(passed / evaluable, 4) if evaluable > 0 else 0.0,
+        "verdict_compliance_rate": round(verdict_ok / evaluable, 4) if evaluable > 0 else 0.0,
         "median_latency_ms": round(float(statistics.median(latencies)), 1),
         "avg_input_tokens": round(sum(in_tok) / count, 1),
         "avg_output_tokens": round(sum(out_tok) / count, 1),
         "total_input_tokens": sum(in_tok),
         "total_output_tokens": sum(out_tok),
         "rate_limit_hits": rate_hits,
+        "billing_required_hits": billing_hits,
         "avg_reward": round(sum(rewards) / count, 4),
         "failure_reason": _top_failure_reason(bucket_runs),
     }
@@ -142,8 +176,16 @@ def _as_map(value: Any) -> Mapping[str, Any]:
 
 
 def _slot_health(stats: Mapping[str, Any]) -> str:
+    if (
+        _safe_int(stats.get("billing_required_hits")) > 0
+        or str(stats.get("failure_reason") or "").strip() == "billing_required"
+    ):
+        return "billing_required"
     if _safe_int(stats.get("rate_limit_hits")) > 0:
         return "rate_limited"
+    evaluable = _safe_int(stats.get("evaluable_runs", stats.get("runs")))
+    if evaluable == 0 and _safe_int(stats.get("checker_fault_runs")) > 0:
+        return "healthy"
     return "degraded" if _safe_float(stats.get("pass_rate")) < UNRELIABLE_PASS_FLOOR else "healthy"
 
 
@@ -166,7 +208,9 @@ def build_routing_feedback_snapshot(
         runs = _safe_int(raw_stats.get("runs"))
         in_tok = _safe_int(raw_stats.get("total_input_tokens"))
         out_tok = _safe_int(raw_stats.get("total_output_tokens"))
-        rate_hits, health = _safe_int(raw_stats.get("rate_limit_hits")), _slot_health(raw_stats)
+        rate_hits = _safe_int(raw_stats.get("rate_limit_hits"))
+        billing_hits = _safe_int(raw_stats.get("billing_required_hits"))
+        health = _slot_health(raw_stats)
         pass_rate = _safe_float(raw_stats.get("pass_rate"))
         totals = [totals[0] + runs, totals[1] + in_tok, totals[2] + out_tok]
         slot_outcomes[str(slot_id)] = {
@@ -179,6 +223,8 @@ def build_routing_feedback_snapshot(
             "avg_reward": _safe_float(raw_stats.get("avg_reward")),
             "rate_limit_hits": rate_hits,
             "rate_limited": rate_hits > 0,
+            "billing_required_hits": billing_hits,
+            "billing_required": billing_hits > 0 or health == "billing_required",
             "health_status": health,
             "failure_reason": raw_stats.get("failure_reason"),
         }
@@ -192,6 +238,8 @@ def build_routing_feedback_snapshot(
                 "pass_rate": pass_rate,
                 "rate_limit_hits": rate_hits,
                 "rate_limited": rate_hits > 0,
+                "billing_required_hits": billing_hits,
+                "billing_required": billing_hits > 0 or health == "billing_required",
                 "health_status": health,
             }
         )

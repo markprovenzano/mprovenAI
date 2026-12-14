@@ -710,7 +710,7 @@ class TestCatalogDrivenRoutingAndQuotaSelection(unittest.TestCase):
         self.assertIsNone(sim_err)
         assert sim_decision is not None
         self.assertEqual(sim_decision["matched_rule_id"], "local_fast_minimal")
-        self.assertEqual(sim_decision["selected_model_id"], "local_cpu_fast")
+        self.assertEqual(sim_decision["selected_model_id"], "local_openai_compatible_workstation")
 
 
 class TestShadowEvaluationAndTrajectoryIntegration(unittest.TestCase):

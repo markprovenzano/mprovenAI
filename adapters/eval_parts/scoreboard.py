@@ -26,26 +26,57 @@ def _num_int(value: Any) -> int:
     )
 
 
+def _promotion_finding(
+    slot_id: str,
+    stats: Mapping[str, Any],
+    *,
+    evaluable: int,
+    blocked_signal: bool,
+) -> str | None:
+    pass_rate = _num_float(stats.get("pass_rate"))
+    verdict_rate = _num_float(stats.get("verdict_compliance_rate"))
+    med_ms = _num_float(stats.get("median_latency_ms"))
+    if (
+        evaluable <= 0
+        or blocked_signal
+        or pass_rate < RELIABLE_PASS_RATE
+        or verdict_rate < VERDICT_COMPLIANCE_FLOOR
+    ):
+        return None
+    tag = "[FAST+RELIABLE]" if med_ms <= FAST_LATENCY_MS else "[PROMOTE_CANDIDATE]"
+    return (
+        f"{tag} {slot_id}: {pass_rate:.0%} pass, {verdict_rate:.0%} verdict, "
+        f"{med_ms:.0f}ms median; ready for primary routing weight."
+    )
+
+
 def _slot_findings(slot_id: str, stats: Mapping[str, Any]) -> list[str]:
     """Generate affirmative tagged finding lines for one evaluated model slot."""
     findings: list[str] = []
     pass_rate = _num_float(stats.get("pass_rate"))
     verdict_rate = _num_float(stats.get("verdict_compliance_rate"))
-    med_ms = _num_float(stats.get("median_latency_ms"))
     avg_out = _num_float(stats.get("avg_output_tokens"))
     rate_hits = _num_int(stats.get("rate_limit_hits"))
+    billing_hits = _num_int(stats.get("billing_required_hits"))
     reason = str(stats.get("failure_reason") or "mixed outcomes").strip()
+    is_billing = billing_hits > 0 or reason == "billing_required"
+    evaluable = _num_int(stats.get("evaluable_runs", stats.get("runs", 1)))
+    if is_billing:
+        findings.append(
+            f"[BILLING_REQUIRED] {slot_id}: recorded {max(1, billing_hits)} HTTP 402 billing "
+            "response(s); pause this slot in catalogs/models/ or route to free-tier/local slots."
+        )
     if rate_hits > 0:
         findings.append(
             f"[RATE_LIMITED] {slot_id}: recorded {rate_hits} rate-limit hit(s); "
             "spread traffic across alternate ready slots or lower concurrency."
         )
-    if pass_rate < UNRELIABLE_PASS_FLOOR:
+    if evaluable > 0 and pass_rate < UNRELIABLE_PASS_FLOOR:
         findings.append(
             f"[UNRELIABLE] {slot_id}: pass rate {pass_rate:.0%} (top issue: {reason}); "
             "route primary traffic to higher-pass slots while diagnosing."
         )
-    if verdict_rate < VERDICT_COMPLIANCE_FLOOR:
+    if evaluable > 0 and verdict_rate < VERDICT_COMPLIANCE_FLOOR:
         findings.append(
             f"[VERDICT_DRIFT] {slot_id}: AuditVerdict compliance {verdict_rate:.0%}; "
             "pair with a stricter checker slot or tighten JSON schema guidance."
@@ -55,16 +86,13 @@ def _slot_findings(slot_id: str, stats: Mapping[str, Any]) -> list[str]:
             f"[TOKEN_BLOAT] {slot_id}: averages {avg_out:.0f} output tokens/run; "
             "apply tighter max_output_tokens or compact-handoff framing."
         )
-    if (
-        pass_rate >= RELIABLE_PASS_RATE
-        and verdict_rate >= VERDICT_COMPLIANCE_FLOOR
-        and not rate_hits
+    if promo := _promotion_finding(
+        slot_id,
+        stats,
+        evaluable=evaluable,
+        blocked_signal=rate_hits > 0 or is_billing,
     ):
-        tag = "[FAST+RELIABLE]" if med_ms <= FAST_LATENCY_MS else "[PROMOTE_CANDIDATE]"
-        findings.append(
-            f"{tag} {slot_id}: {pass_rate:.0%} pass, {verdict_rate:.0%} verdict, "
-            f"{med_ms:.0f}ms median; ready for primary routing weight."
-        )
+        findings.append(promo)
     return findings
 
 

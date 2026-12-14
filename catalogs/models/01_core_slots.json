@@ -105,7 +105,7 @@
       "secret_ref": null,
       "delegation_tier": "routine_local",
       "schema_maturity": "provisional",
-      "status": "planned",
+      "status": "paused",
       "description": "Lightweight local small-context slot for rapid classification, triage, and compact handoff extraction."
     },
     {

@@ -48,6 +48,12 @@ def build_dogfood_arg_parser() -> argparse.ArgumentParser:
         "--trajectory-log", default=None, metavar="PATH", help="Optional redacted JSONL log path."
     )
     parser.add_argument(
+        "--routing-feedback",
+        default=None,
+        metavar="PATH",
+        help="Optional empirical routing_feedback.json path for dynamic --auto-probe routing.",
+    )
+    parser.add_argument(
         "--auto-probe", action="store_true", help="Auto-probe runtimes and secret backends."
     )
     parser.add_argument(
@@ -179,6 +185,8 @@ def format_dogfood_summary(
     ]
     if traj := str(redacted.get("trajectory_log_path") or "").strip():
         lines.append(f"Trajectory log: {traj}")
+    if redacted.get("routing_feedback_applied"):
+        lines.append("Routing feedback: applied")
     lines.append(
         "Human approval required: review the verified diff and run Git commit, push, "
         "and pull request commands manually."
@@ -204,6 +212,7 @@ def main(
             ("preferred_secret_backend", args.secret_backend),
             ("catalog_root", args.catalog_root),
             ("trajectory_log_path", args.trajectory_log),
+            ("routing_feedback_path", args.routing_feedback),
         )
         if v
     }

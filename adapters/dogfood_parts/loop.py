@@ -130,10 +130,10 @@ def _attempt_record(
     idx: int, plan: str, status: str, draft: Mapping[str, Any], **kw: Any
 ) -> dict[str, Any]:
     """Build one redacted-ready attempt summary record including drafter provenance."""
-    raw_attempted = draft.get("attempted_models")
+    raw_att = draft.get("attempted_models")
     attempted = (
-        [str(m) for m in raw_attempted if str(m).strip()]
-        if isinstance(raw_attempted, Sequence) and not isinstance(raw_attempted, str | bytes)
+        [str(m) for m in raw_att if str(m).strip()]
+        if isinstance(raw_att, Sequence) and not isinstance(raw_att, str | bytes)
         else []
     )
     slot_val = draft.get("drafter_slot_id")
@@ -143,6 +143,7 @@ def _attempt_record(
         "plan": plan,
         "drafter_slot_id": slot,
         "attempted_models": attempted,
+        "routing_feedback_applied": bool(draft.get("routing_feedback_applied", False)),
         "patch_applied": bool(kw.get("applied", False)),
         "changed_files": list(kw.get("changed", ())),
         "policy_violations": list(kw.get("violations", ())),

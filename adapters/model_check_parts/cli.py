@@ -185,6 +185,7 @@ def _dispatch_cli_execution(  # noqa: PLR0913
                 expect_step_decision=bool(args.expect_step_decision or args.expect_json),
                 expect_audit_verdict=bool(args.expect_audit_verdict),
                 auto_probe=args.auto_probe,
+                routing_feedback_path=args.routing_feedback,
                 preferred_secret_backend=args.secret_backend,
                 trajectory_log_path=args.trajectory_log,
                 **shared,

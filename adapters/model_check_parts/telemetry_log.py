@@ -7,6 +7,7 @@ from collections.abc import Mapping
 from pathlib import Path
 from typing import Any
 
+from adapters.transport_parts.constants import HTTP_PAYMENT_REQUIRED, HTTP_TOO_MANY_REQUESTS
 from mprovenAI.harness.runtime_policy import (
     RL_TRAJECTORY_SCHEMA_PATH,
     redact_payload_values,
@@ -64,8 +65,46 @@ def append_trajectory_jsonl(
     return str(target)
 
 
+def _transport_failure_id(report: Mapping[str, Any] | None) -> str | None:
+    """Normalize transport HTTP status or error metadata into a catalog failure_id."""
+    if not isinstance(report, Mapping):
+        return None
+    error = report.get("error")
+    if isinstance(error, Mapping):
+        code = error.get("status_code")
+        if code == HTTP_TOO_MANY_REQUESTS:
+            return "rate_limit_exceeded"
+        if code == HTTP_PAYMENT_REQUIRED:
+            return "billing_required"
+        raw_fid = error.get("failure_id")
+        if isinstance(raw_fid, str) and raw_fid.strip():
+            return raw_fid.strip()
+        if code is not None:
+            return "model_unavailable"
+    return "model_unavailable" if report.get("status") == "error" else None
+
+
+def collect_loop_failure_ids(
+    drafter: Mapping[str, Any],
+    checker: Mapping[str, Any] | None,
+    gate_summary: Mapping[str, Any],
+) -> list[str]:
+    """Collect deduplicated transport and gate failure identifiers for RL trajectories."""
+    failure_ids: list[str] = []
+    for report in (drafter, checker):
+        if fid := _transport_failure_id(report):
+            failure_ids.append(fid)
+    failure_ids.extend(
+        item.strip()
+        for item in gate_summary.get("failure_ids", [])
+        if isinstance(item, str) and item.strip()
+    )
+    return list(dict.fromkeys(failure_ids))
+
+
 __all__ = [
     "append_trajectory_jsonl",
+    "collect_loop_failure_ids",
     "resolve_trajectory_schema_path",
     "validate_and_redact_trajectory",
 ]

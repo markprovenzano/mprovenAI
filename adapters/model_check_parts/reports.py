@@ -196,7 +196,7 @@ def _format_attention_slots(slot_diagnostics: Any) -> list[str]:
         reason = str(item.get("reason", "")).strip()
         if not model_id or item.get("health_status") == "healthy":
             continue
-        if reason == "endpoint unconfigured":
+        if bool(item.get("paused")) or reason in {"endpoint unconfigured", "paused"}:
             continue
         flagged.append(f"{model_id} ({reason})" if reason else model_id)
     return flagged
@@ -210,6 +210,7 @@ def format_doctor_summary(report: Mapping[str, Any]) -> str:
     ready_local = _clean_str_items(redacted.get("ready_local_slots"))
     discovered = _clean_str_items(redacted.get("discovered_local_models"))
     ready_cloud = _clean_str_items(redacted.get("ready_cloud_slots"))
+    paused = _clean_str_items(redacted.get("paused_slots"))
     attention = _format_attention_slots(redacted.get("slot_diagnostics"))
     next_steps = _clean_str_items(redacted.get("next_steps"))
     lines = [
@@ -219,6 +220,7 @@ def format_doctor_summary(report: Mapping[str, Any]) -> str:
         f"Ready local slots: {', '.join(ready_local) if ready_local else 'none'}",
         f"Discovered local models: {', '.join(discovered) if discovered else 'none'}",
         f"Ready cloud slots: {', '.join(ready_cloud) if ready_cloud else 'none'}",
+        f"Paused slots: {', '.join(paused) if paused else 'none'}",
         f"Slots needing attention: {', '.join(attention) if attention else 'none'}",
     ]
     if next_steps:
@@ -329,5 +331,12 @@ def format_model_check_summary(report: Mapping[str, Any], *, max_excerpt_chars: 
         lines.append(f"Saved report: {saved}")
     if traj := str(redacted.get("trajectory_log_path") or "").strip():
         lines.append(f"Trajectory log: {traj}")
+    routing_map = redacted.get("routing")
+    fb_applied = bool(
+        redacted.get("routing_feedback_applied")
+        or (isinstance(routing_map, Mapping) and routing_map.get("routing_feedback_applied"))
+    )
+    if fb_applied:
+        lines.append("Routing feedback: applied")
     lines.append("Run with --json for full redacted JSON output.")
     return "\n".join(lines)

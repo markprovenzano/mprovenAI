@@ -77,6 +77,16 @@ def _ok_completion_response(model_name: str) -> HttpTransportResponse:
     )
 
 
+def _write_unpaused_models(root: Path, models_catalog: Mapping[str, Any]) -> Path:
+    path = root / "models_unpaused.json"
+    entries = [
+        {**m, "status": "planned"} if m.get("status") == "paused" else m
+        for m in models_catalog["models"]
+    ]
+    path.write_text(json.dumps({"models": entries}), encoding="utf-8")
+    return path
+
+
 class TestCloudAndLocalLiveReadinessAndSecretRedaction(unittest.TestCase):
     """Verify NIM/Groq cloud slots, Ollama slots, secret:// overrides, and fallback."""
 
@@ -327,6 +337,7 @@ class TestCloudAndLocalLiveReadinessAndSecretRedaction(unittest.TestCase):
                 ledger_path=local_reasoning_ledger,
                 skill_names=(),
                 handler=handler,
+                models_catalog_path=_write_unpaused_models(root, models_catalog),
                 approval_callback=lambda _payload: True,
                 goal={
                     "complexity": "high_stakes",
