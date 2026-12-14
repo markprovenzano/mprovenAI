@@ -22,6 +22,7 @@ from .reports import (
     _load_optional_json_catalog,
     _write_json_report,
     format_doctor_summary,
+    format_model_check_summary,
 )
 
 
@@ -51,7 +52,7 @@ def _build_arg_parser() -> argparse.ArgumentParser:
         "--json",
         action="store_true",
         dest="json_output",
-        help="Emit full redacted JSON output on stdout for --doctor.",
+        help="Emit full redacted JSON output on stdout.",
     )
     for flag, default, help_text in CLI_STRING_FLAGS:
         parser.add_argument(flag, default=default, help=help_text)
@@ -321,5 +322,8 @@ def main(argv: Sequence[str] | None = None) -> int:
         model_capabilities=model_capabilities,
         onboarding_profiles=onboarding_profiles,
     )
-    print(json_mod.dumps(report, indent=2, sort_keys=True))
+    if args.json_output:
+        print(json_mod.dumps(report, indent=2, sort_keys=True))
+    else:
+        print(format_model_check_summary(report))
     return 0 if report["status"] == "ok" else 1

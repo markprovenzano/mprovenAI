@@ -241,14 +241,12 @@ class TestRescoredRoadmapRanking(unittest.TestCase):
         self.assertEqual(selection["selected_slice"]["slice_id"], "thin-local-ui-and-edge-bridge")
         self.assertEqual(ranked_ids[0], "thin-local-ui-and-edge-bridge")
         self.assertEqual(ranked[0]["priority_tier"], "immediate")
-        self.assertEqual(ranked_ids[1], "role-contracts-and-handoff-schemas")
-        self.assertEqual(ranked[1]["priority_tier"], "immediate")
         self.assertEqual(
-            set(ranked_ids[2:4]),
+            set(ranked_ids[1:3]),
             {"claim-vs-execution-verification", "golden-eval-benchmark-suite"},
         )
+        self.assertEqual(ranked[1]["priority_tier"], "near_term")
         self.assertEqual(ranked[2]["priority_tier"], "near_term")
-        self.assertEqual(ranked[3]["priority_tier"], "near_term")
 
 
 if __name__ == "__main__":

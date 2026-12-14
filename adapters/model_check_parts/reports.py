@@ -227,3 +227,105 @@ def format_doctor_summary(report: Mapping[str, Any]) -> str:
         lines.append(f"Saved report: {saved}")
     lines.append("Run with --json for full redacted diagnostics and usage_snapshot.")
     return "\n".join(lines)
+
+
+def _collapse_excerpt(raw: Any, max_chars: int) -> str:
+    """Normalize whitespace and bound ``raw`` text to ``max_chars`` characters."""
+    clean = " ".join(str(raw or "").split())
+    if not clean:
+        return "(empty)"
+    if len(clean) <= max_chars:
+        return clean
+    return f"{clean[: max(0, max_chars - 3)].rstrip()}..."
+
+
+def _format_slot_brief(slot_report: Any) -> str:
+    """Render slot ID, upstream model, status, latency, tokens, and cost on one line."""
+    if not isinstance(slot_report, Mapping):
+        return "not executed"
+    slot_id = str(slot_report.get("model_id") or "unknown").strip()
+    upstream = str(slot_report.get("upstream_model") or "").strip()
+    label = f"{slot_id} ({upstream})" if upstream else slot_id
+    status = str(slot_report.get("status", "unknown"))
+    lat = int(slot_report.get("latency_ms", 0) or 0)
+    in_tok = int(slot_report.get("input_tokens", 0) or 0)
+    out_tok = int(slot_report.get("output_tokens", 0) or 0)
+    cost = float(slot_report.get("estimated_cost_usd", 0.0) or 0.0)
+    return f"{label} — {status}, {lat}ms, {in_tok}in/{out_tok}out tok, ${cost:.4f}"
+
+
+def _extract_summary_line(redacted: Mapping[str, Any]) -> str:
+    """Pick the clearest plain-English summary, guidance, or error detail from ``redacted``."""
+    for key in ("agreement_summary", "guidance"):
+        if text := str(redacted.get(key) or "").strip():
+            return text
+    for source in (redacted, redacted.get("drafter"), redacted.get("mismatch_checker")):
+        if not isinstance(source, Mapping):
+            continue
+        err = source.get("error")
+        if isinstance(err, Mapping) and (
+            detail := str(err.get("detail") or err.get("message") or "").strip()
+        ):
+            return detail
+        if guide := str(source.get("guidance") or "").strip():
+            return guide
+    return "Model check completed."
+
+
+def _format_gates_line(gates: Any) -> str | None:
+    """Format deterministic gate pass/hit counts and hit gate IDs when present."""
+    if not isinstance(gates, Mapping):
+        return None
+    state = "passed" if gates.get("passed") else "blocked"
+    hit_count = int(gates.get("hit_count", 0) or 0)
+    raw_hits = gates.get("hits")
+    hit_ids = [
+        str(item["gate_id"]).strip()
+        for item in (raw_hits if isinstance(raw_hits, Sequence) else ())
+        if isinstance(item, Mapping) and str(item.get("gate_id", "")).strip()
+    ]
+    suffix = f": {', '.join(hit_ids)}" if hit_ids else ""
+    return f"Gates: {state} ({hit_count} hit(s){suffix})"
+
+
+def _format_totals_line(redacted: Mapping[str, Any]) -> str | None:
+    """Format combined latency, token totals, and USD cost for multi-role runs."""
+    metrics = redacted.get("metrics")
+    if not isinstance(metrics, Mapping):
+        return None
+    lat = int(metrics.get("total_latency_ms", 0) or 0)
+    in_tok = int(metrics.get("input_tokens", 0) or 0)
+    out_tok = int(metrics.get("output_tokens", 0) or 0)
+    cost = float(metrics.get("estimated_cost_usd", 0.0) or 0.0)
+    return f"Totals: {lat}ms, {in_tok + out_tok} tok ({in_tok}in/{out_tok}out), ${cost:.4f}"
+
+
+def format_model_check_summary(report: Mapping[str, Any], *, max_excerpt_chars: int = 240) -> str:
+    """Render a concise, secret/PII-redacted plain-English model-check summary card."""
+    redacted = dict(redact_payload_values(report, redact_pii=True))
+    status = str(redacted.get("status", "unknown"))
+    agreement = str(redacted.get("agreement_status") or "").strip()
+    status_line = f"Status: {status} (agreement: {agreement})" if agreement else f"Status: {status}"
+    lines = [
+        "=== mprovenAI Model Check Summary ===",
+        status_line,
+        f"Summary: {_extract_summary_line(redacted)}",
+    ]
+    if isinstance(redacted.get("drafter"), Mapping):
+        drafter = redacted["drafter"]
+        lines.append(f"Drafter: {_format_slot_brief(drafter)}")
+        lines.append(f"Checker: {_format_slot_brief(redacted.get('mismatch_checker'))}")
+        excerpt_source = drafter.get("output_text")
+    else:
+        role = str(redacted.get("role") or "drafter")
+        lines.append(f"Slot ({role}): {_format_slot_brief(redacted)}")
+        excerpt_source = redacted.get("output_text")
+    if totals_line := _format_totals_line(redacted):
+        lines.append(totals_line)
+    if gates_line := _format_gates_line(redacted.get("gates")):
+        lines.append(gates_line)
+    lines.append(f"Draft excerpt: {_collapse_excerpt(excerpt_source, max_excerpt_chars)}")
+    if saved := str(redacted.get("saved_output_path") or "").strip():
+        lines.append(f"Saved report: {saved}")
+    lines.append("Run with --json for full redacted JSON output.")
+    return "\n".join(lines)

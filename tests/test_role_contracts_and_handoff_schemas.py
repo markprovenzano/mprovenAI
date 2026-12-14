@@ -18,6 +18,7 @@ from adapters import (
     validate_audit_verdict,
 )
 from adapters.model_check_parts.cli import _build_arg_parser
+
 from mprovenAI.harness.catalog_hygiene import load_catalog_payload
 from mprovenAI.harness.code_checks import (
     complexity_cap_check,
@@ -184,9 +185,10 @@ class TestHandoffSchemasAndCatalogs(unittest.TestCase):
             self.assertEqual(mem_by_id[mid]["status"], "planned")
             self.assertTrue(mem_by_id[mid]["adapter_type"].startswith("local_"))
 
-        roadmap = _load_catalog("catalogs/roadmap.json")
-        by_slice = {entry["slice_id"]: entry for entry in roadmap["slices"]}
-        self.assertEqual(by_slice["role-contracts-and-handoff-schemas"]["status"], "in_progress")
+        completed = _load_catalog("catalogs/roadmap_completed.json")
+        by_slice = {entry["slice_id"]: entry for entry in completed["completed_slices"]}
+        self.assertEqual(by_slice["role-contracts-and-handoff-schemas"]["status"], "completed")
+        self.assertEqual(by_slice["role-contracts-and-handoff-schemas"]["pr_ref"], "#108")
 
         for blob in (input_data, tpl_data, mem_data):
             text = json.dumps(blob, sort_keys=True)

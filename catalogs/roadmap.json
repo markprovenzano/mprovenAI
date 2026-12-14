@@ -74,44 +74,6 @@
       }
     },
     {
-      "slice_id": "role-contracts-and-handoff-schemas",
-      "epic": "role-orchestration",
-      "title": "Typed Inter-Role Handoff Schemas, Diff Projection, Prompt Templates, and Local Memory Scopes",
-      "status": "in_progress",
-      "objective": "Define strict Draft 2020-12 inter-role handoff schemas, wire structured AuditVerdict evaluation ahead of free-text regex parsing, add diff-focused context projection and modular prompt-assembly templates, and stage lightweight zero-Docker local memory scopes.",
-      "deliverables": [
-        "Typed Draft 2020-12 inter-role handoff schemas (audit_verdict.json, execution_plan.json, session_kickoff_card.json) registered in catalogs/output_formats.json and wired into adapters/model_check_parts/evaluation.py so structured AuditVerdict payloads supersede free-text regex parsing when present.",
-        "Diff-focused artifact_diff_slice projection profile in catalogs/input_formats.json and modular prompt-assembly templates in catalogs/templates.json.",
-        "Lightweight zero-Docker local memory scopes in catalogs/memory.json (ephemeral_run_scratchpad, artifact_pointer_store, local_markdown_knowledge staged as planned)."
-      ],
-      "dependencies": ["live-multimodel-drafter-checker-loop", "modular-catalog-ingestion-pipeline"],
-      "exit_criteria": [
-        "Structured AuditVerdict, execution_plan, and session_kickoff_card schemas validate strictly under catalog_integrity_check and supersede free-text regex evaluation when present.",
-        "artifact_diff_slice, prompt-assembly templates, and planned local memory scopes pass all catalog hygiene, normalization, and framing gates.",
-        "All local .venv pre-commit hooks, deterministic gates, module_boundary_check, pure projection isolation, and >= 80% coverage checks pass."
-      ],
-      "catalog_impacts": [
-        "catalogs/schemas/audit_verdict.json",
-        "catalogs/schemas/execution_plan.json",
-        "catalogs/schemas/session_kickoff_card.json",
-        "catalogs/output_formats.json",
-        "catalogs/input_formats.json",
-        "catalogs/templates.json",
-        "catalogs/memory.json",
-        "catalogs/roadmap.json"
-      ],
-      "adaptation_hooks": [
-        "Refine structured inter-role handoff schemas and prompt-assembly templates from observed local and cloud drafter-checker pass rates."
-      ],
-      "live_models_active": true,
-      "target_model_slots": ["local_gpu_default", "local_gpu_reasoning", "cloud_nvidia_nim_default", "cloud_groq_fast"],
-      "priority_signals": {
-        "compounding_leverage": 0.9, "unblocks_count": 0.86, "risk_reduction": 0.84,
-        "readiness": 0.86, "effort_inverse": 0.76, "priority_tier": "immediate",
-        "rationale": "Typed inter-role handoff schemas, structured AuditVerdict parsing, diff projection, prompt templates, and zero-Docker local memory scopes turn starter roles and skills into deterministic multi-role workflows."
-      }
-    },
-    {
       "slice_id": "bounded-branching-subloops",
       "epic": "harness-evolution",
       "title": "Bounded Branching Sub-Loops",
@@ -169,6 +131,7 @@
       "objective": "Give non-technical users a thin, zero-Docker local web UI first (surfacing plain-English provider setup, interactive vault-item linking such as searching and linking an existing Bitwarden entry via non-secret local config outside Git, ready-endpoint provider slots by default with template-only slots hidden behind an optional advanced view, --doctor readiness, user-selected secret backend and model slots, and the live Prod harness drafter-checker loop), while keeping frontend selection dynamic and user-configurable through a dedicated frontend catalog and pluggable edge adapters behind adapters/ (supporting Open WebUI and future frontends).",
       "deliverables": [
         "Thin zero-Docker local web UI adapter behind adapters/ connecting non-technical users directly to plain-English provider setup, interactive vault-item linking (searching and linking existing Bitwarden entries via non-secret local configuration outside Git), ready-endpoint slot presentation with template-only slots hidden by default, --doctor diagnostics, and the live Prod harness drafter-checker loop with edge-only secret:// resolution.",
+        "Optional one-click scoped API-key sync from Bitwarden to os_keyring (Windows Credential Manager / OS keychain) keeping LLM API keys available zero-prompt after reboot while keeping the Bitwarden master password strictly outside os_keyring.",
         "Seamless headless local runtime startup and recovery detecting stalled Ollama Desktop wrappers and launching headless ollama serve cleanly from --doctor and the Thin UI.",
         "Declarative frontend selection catalog (catalogs/frontends.json with strict Draft 2020-12 schema catalogs/schemas/frontends.json registered in catalogs/meta.json) and pluggable edge bridge contract so Open WebUI and future frontends remain dynamically user-selectable outside src/mprovenAI/."
       ],

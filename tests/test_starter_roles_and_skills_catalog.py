@@ -215,10 +215,12 @@ class TestStarterRolesAndSkillsCatalog(unittest.TestCase):
             thin_ui["deliverables"],
         )
 
-        next_slice = active_by_id["role-contracts-and-handoff-schemas"]
-        self.assertIn(next_slice["status"], {"planned", "in_progress"})
-        self.assertIs(next_slice["live_models_active"], True)
-        deliverables_text = " ".join(next_slice["deliverables"])
+        self.assertNotIn("role-contracts-and-handoff-schemas", active_by_id)
+        archived_108 = completed_by_id["role-contracts-and-handoff-schemas"]
+        self.assertEqual(archived_108["status"], "completed")
+        self.assertEqual(archived_108["pr_ref"], "#108")
+        self.assertIs(archived_108["live_models_active"], True)
+        deliverables_text = " ".join(archived_108["deliverables"])
         for marker in (
             "audit_verdict.json",
             "execution_plan.json",
