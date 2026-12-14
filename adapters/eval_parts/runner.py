@@ -1,0 +1,299 @@
+"""Async multi-slot eval sweep runner with VRAM-safe local serialization."""
+
+from __future__ import annotations
+
+import threading
+import time
+from collections.abc import Callable, Mapping, Sequence
+from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
+from typing import Any
+
+from adapters.contracts import DEFAULT_ONBOARDING_PROFILES_CATALOG_PATH, SecretResolver
+from adapters.model_check_parts.constants import (
+    DEFAULT_MODELS_CATALOG_PATH,
+    DEFAULT_ROUTERS_CATALOG_PATH,
+    DEFAULT_SECRETS_CATALOG_PATH,
+)
+from adapters.model_check_parts.gate_loop import run_drafter_checker_gate_loop
+from adapters.model_check_parts.loop_fallback import _apply_secret_backend_override
+from adapters.model_check_parts.reports import _ensure_safe_output_path, _load_optional_json_catalog
+from adapters.model_check_parts.telemetry_log import append_trajectory_jsonl
+from adapters.onboarding_parts.discovery import run_runtime_doctor
+from adapters.transport import HttpProbeCallable, HttpTransportCallable
+from mprovenAI.harness.runtime_policy import redact_payload_values
+
+from .cases import (
+    DEFAULT_MAX_CASES,
+    DEFAULT_ROLES_CATALOG_PATH,
+    DEFAULT_SKILLS_CATALOG_PATH,
+    build_eval_cases,
+    clean_slots,
+    filter_scoped_slots,
+    load_required_catalog,
+    resolved_backends,
+    schedule_sweep_jobs,
+)
+from .digest import (
+    build_routing_feedback_snapshot,
+    derive_actionable_recommendations,
+    summarize_sweep_results,
+)
+from .metrics import RATE_LIMIT_STATUS_CODE, extract_run_metric
+
+VALID_SWEEP_SCOPES = frozenset({"all", "cloud", "local"})
+DEFAULT_MAX_CONCURRENCY = 4
+DEFAULT_EVAL_HARNESS_ID = "dev"
+
+DoctorRunner = Callable[..., Mapping[str, Any]]
+GateLoopRunner = Callable[..., Mapping[str, Any]]
+
+
+def discover_sweep_slots(  # noqa: PLR0913
+    scope: str = "all",
+    explicit_slots: Sequence[str] = (),
+    preferred_secret_backend: str | None = None,
+    *,
+    models_catalog: Mapping[str, Any] | Sequence[Mapping[str, Any]] | None = None,
+    secrets_catalog: Mapping[str, Any] | None = None,
+    onboarding_profiles: Mapping[str, Any] | Sequence[Mapping[str, Any]] | None = None,
+    models_catalog_path: Path = DEFAULT_MODELS_CATALOG_PATH,
+    secrets_catalog_path: Path = DEFAULT_SECRETS_CATALOG_PATH,
+    onboarding_profiles_path: Path = DEFAULT_ONBOARDING_PROFILES_CATALOG_PATH,
+    secret_resolver: SecretResolver | None = None,
+    env_getter: Callable[[str], str | None] | None = None,
+    probe_transport: HttpProbeCallable | None = None,
+    doctor_runner: DoctorRunner | None = None,
+) -> dict[str, Any]:
+    """Discover ready local and cloud slots dynamically via ``run_runtime_doctor``."""
+    clean_scope = scope.strip().lower()
+    if clean_scope not in VALID_SWEEP_SCOPES:
+        raise ValueError(f"scope {scope!r} must be one of: {', '.join(sorted(VALID_SWEEP_SCOPES))}")
+    loaded_models = load_required_catalog(models_catalog, models_catalog_path)
+    doctor = dict(
+        (doctor_runner or run_runtime_doctor)(
+            loaded_models,
+            secrets_catalog=(
+                secrets_catalog
+                if secrets_catalog is not None
+                else _load_optional_json_catalog(secrets_catalog_path)
+            ),
+            onboarding_profiles=(
+                onboarding_profiles
+                if onboarding_profiles is not None
+                else _load_optional_json_catalog(onboarding_profiles_path)
+            ),
+            preferred_secret_backend=preferred_secret_backend,
+            secret_resolver=secret_resolver,
+            env_getter=env_getter,
+            probe_transport=probe_transport,
+        )
+    )
+    all_local = clean_slots(doctor.get("ready_local_slots"))
+    all_cloud = clean_slots(doctor.get("ready_cloud_slots"))
+    scoped_local, scoped_cloud, selected, skipped = filter_scoped_slots(
+        all_local, all_cloud, clean_scope, explicit_slots
+    )
+    usage = doctor.get("usage_snapshot")
+    return {
+        "scope": clean_scope,
+        "local_slots": scoped_local,
+        "cloud_slots": scoped_cloud,
+        "selected_slots": selected,
+        "skipped_slots": skipped,
+        "all_ready_local_slots": all_local,
+        "all_ready_cloud_slots": all_cloud,
+        "all_ready_slots": [*all_local, *all_cloud],
+        "resolved_secret_backends": resolved_backends(doctor),
+        "usage_snapshot": dict(usage) if isinstance(usage, Mapping) else None,
+        "doctor_status": str(doctor.get("status") or "unknown"),
+        "catalogs_mutated": False,
+    }
+
+
+def _execute_job(
+    job: Mapping[str, Any],
+    *,
+    ctx: Mapping[str, Any],
+    local_lock: threading.Lock,
+    log_lock: threading.Lock,
+) -> dict[str, Any]:
+    slot_id, checker_id, case = str(job["slot_id"]), str(job["checker_slot_id"]), job["case"]
+    uses_local = slot_id in ctx["local_slot_set"] or checker_id in ctx["local_slot_set"]
+    goal: dict[str, Any] = {"complexity": "standard"}
+    if case.get("delegation_tier"):
+        goal["delegation_tier"] = str(case["delegation_tier"])
+    ovr_args = (ctx["models_catalog"], ctx["preferred_secret_backend"], ctx["backends"])
+    kw: dict[str, Any] = {
+        **ctx["shared_loop_kwargs"],
+        "drafter_slot_id": slot_id,
+        "checker_slot_id": checker_id,
+        "checker_prompt": str(case["checker_prompt"]),
+        "step_name": str(case["step_name"]),
+        "goal": goal,
+        "drafter_overrides": _apply_secret_backend_override(slot_id, None, *ovr_args),
+        "checker_overrides": _apply_secret_backend_override(checker_id, None, *ovr_args),
+        "expect_audit_verdict": True,
+        "auto_probe": False,
+    }
+    runner = ctx["gate_loop_runner"]
+    if uses_local:
+        with local_lock:
+            report = dict(runner(str(case["prompt"]), str(case["input_text"]), **kw))
+    else:
+        report = dict(runner(str(case["prompt"]), str(case["input_text"]), **kw))
+    traj = report.get("rl_trajectory_record")
+    if ctx["trajectory_log_path"] is not None and isinstance(traj, Mapping):
+        with log_lock:
+            append_trajectory_jsonl(
+                ctx["trajectory_log_path"], traj, catalogs_dir=ctx.get("catalogs_dir")
+            )
+    return extract_run_metric(job, report)
+
+
+def _run_jobs_concurrently(
+    jobs: Sequence[Mapping[str, Any]], *, ctx: Mapping[str, Any], max_concurrency: int
+) -> list[dict[str, Any]]:
+    if not jobs:
+        return []
+    local_lock, log_lock = threading.Lock(), threading.Lock()
+    with ThreadPoolExecutor(max_workers=min(max_concurrency, len(jobs))) as pool:
+        futures = [
+            pool.submit(_execute_job, job, ctx=ctx, local_lock=local_lock, log_lock=log_lock)
+            for job in jobs
+        ]
+        return [future.result() for future in futures]
+
+
+def run_eval_sweep(  # noqa: PLR0913
+    *,
+    scope: str = "all",
+    explicit_slots: Sequence[str] = (),
+    checker_slot_id: str | None = None,
+    rotate_checker: bool = False,
+    passes: int = 1,
+    max_concurrency: int = DEFAULT_MAX_CONCURRENCY,
+    include_roles: bool = False,
+    include_skills: bool = False,
+    max_cases: int = DEFAULT_MAX_CASES,
+    trajectory_log_path: Path | str | None = None,
+    preferred_secret_backend: str | None = None,
+    harness_id: str = DEFAULT_EVAL_HARNESS_ID,
+    models_catalog: Mapping[str, Any] | Sequence[Mapping[str, Any]] | None = None,
+    routers_catalog: Mapping[str, Any] | Sequence[Mapping[str, Any]] | None = None,
+    secrets_catalog: Mapping[str, Any] | None = None,
+    roles_catalog: Mapping[str, Any] | None = None,
+    skills_catalog: Mapping[str, Any] | None = None,
+    model_capabilities: Mapping[str, Any] | Sequence[Mapping[str, Any]] | None = None,
+    onboarding_profiles: Mapping[str, Any] | Sequence[Mapping[str, Any]] | None = None,
+    doctor_runner: DoctorRunner | None = None,
+    gate_loop_runner: GateLoopRunner | None = None,
+    secret_resolver: SecretResolver | None = None,
+    env_getter: Callable[[str], str | None] | None = None,
+    http_transport: HttpTransportCallable | None = None,
+    probe_transport: HttpProbeCallable | None = None,
+    catalogs_dir: Path | None = None,
+) -> dict[str, Any]:
+    """Run an async multi-slot eval sweep with VRAM-safe local serialization and digest."""
+    if int(passes) < 1 or int(max_concurrency) < 1:
+        raise ValueError("passes and max_concurrency must each be at least 1")
+    safe_log = (
+        str(_ensure_safe_output_path(trajectory_log_path, catalogs_dir=catalogs_dir))
+        if trajectory_log_path is not None
+        else None
+    )
+    started = time.monotonic()
+    loaded_models = load_required_catalog(models_catalog, DEFAULT_MODELS_CATALOG_PATH)
+    loaded_secrets = (
+        secrets_catalog
+        if secrets_catalog is not None
+        else _load_optional_json_catalog(DEFAULT_SECRETS_CATALOG_PATH)
+    )
+    discovery = discover_sweep_slots(
+        scope,
+        explicit_slots,
+        preferred_secret_backend,
+        models_catalog=loaded_models,
+        secrets_catalog=loaded_secrets,
+        onboarding_profiles=onboarding_profiles,
+        secret_resolver=secret_resolver,
+        env_getter=env_getter,
+        probe_transport=probe_transport,
+        doctor_runner=doctor_runner,
+    )
+    cases = build_eval_cases(
+        include_roles,
+        include_skills,
+        max_cases,
+        roles_catalog=roles_catalog,
+        skills_catalog=skills_catalog,
+    )
+    jobs = schedule_sweep_jobs(
+        discovery,
+        cases,
+        passes=int(passes),
+        checker_slot_id=checker_slot_id,
+        rotate_checker=rotate_checker,
+    )
+    ctx: dict[str, Any] = {
+        "local_slot_set": set(discovery["all_ready_local_slots"]),
+        "models_catalog": loaded_models,
+        "backends": discovery["resolved_secret_backends"],
+        "preferred_secret_backend": preferred_secret_backend,
+        "gate_loop_runner": gate_loop_runner or run_drafter_checker_gate_loop,
+        "trajectory_log_path": safe_log,
+        "catalogs_dir": catalogs_dir,
+        "shared_loop_kwargs": {
+            "harness_id": harness_id,
+            "usage_snapshot": discovery["usage_snapshot"],
+            "models_catalog": loaded_models,
+            "routers_catalog": routers_catalog
+            or _load_optional_json_catalog(DEFAULT_ROUTERS_CATALOG_PATH),
+            "secrets_catalog": loaded_secrets,
+            "model_capabilities": model_capabilities,
+            "onboarding_profiles": onboarding_profiles,
+            "secret_resolver": secret_resolver,
+            "preferred_secret_backend": preferred_secret_backend,
+            "env_getter": env_getter,
+            "http_transport": http_transport,
+            "probe_transport": probe_transport,
+        },
+    }
+    runs = _run_jobs_concurrently(jobs, ctx=ctx, max_concurrency=int(max_concurrency))
+    summary = summarize_sweep_results(runs)
+    report: dict[str, Any] = {
+        "status": "ok" if runs else "needs_setup",
+        "mode": "eval_sweep",
+        "scope": discovery["scope"],
+        "passes": int(passes),
+        "max_concurrency": int(max_concurrency),
+        "elapsed_ms": max(0, int((time.monotonic() - started) * 1000)),
+        "selected_slots": discovery["selected_slots"],
+        "skipped_slots": discovery["skipped_slots"],
+        "case_ids": [str(case["case_id"]) for case in cases],
+        "total_runs": len(runs),
+        "runs": runs,
+        "summary": summary,
+        "routing_feedback": build_routing_feedback_snapshot(summary),
+        "recommendations": derive_actionable_recommendations(summary),
+        "trajectory_log_path": safe_log,
+        "feedback_output_path": None,
+        "catalogs_mutated": False,
+    }
+    return dict(redact_payload_values(report, redact_pii=True))
+
+
+__all__ = [
+    "DEFAULT_EVAL_HARNESS_ID",
+    "DEFAULT_MAX_CASES",
+    "DEFAULT_MAX_CONCURRENCY",
+    "DEFAULT_ROLES_CATALOG_PATH",
+    "DEFAULT_SKILLS_CATALOG_PATH",
+    "RATE_LIMIT_STATUS_CODE",
+    "VALID_SWEEP_SCOPES",
+    "DoctorRunner",
+    "GateLoopRunner",
+    "build_eval_cases",
+    "discover_sweep_slots",
+    "run_eval_sweep",
+]
