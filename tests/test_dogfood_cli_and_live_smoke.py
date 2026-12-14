@@ -102,13 +102,12 @@ class DogfoodContextFailoverAndCliTests(unittest.TestCase):
         self.addCleanup(self._tmp.cleanup)
         self.root = Path(self._tmp.name)
         self.workspace, self.outside = self.root / "workspace", self.root / "outside"
-        self.workspace.mkdir()
-        self.outside.mkdir()
-        (self.workspace / ".git").mkdir()
+        (self.workspace / ".git").mkdir(parents=True)
         (self.workspace / ".git" / "config").write_text("[core]\n", encoding="utf-8")
         (self.workspace / "catalogs").mkdir()
         (self.workspace / "catalogs" / "sample.json").write_text("{}\n", encoding="utf-8")
         (self.workspace / "app.py").write_text("VALUE = 1\n", encoding="utf-8")
+        self.outside.mkdir()
         (self.outside / "secret_host.txt").write_text("host-only-secret\n", encoding="utf-8")
         self.policy = build_dogfood_sandbox_policy(self.workspace, python_executable=sys.executable)
 
@@ -336,11 +335,15 @@ class DogfoodContextFailoverAndCliTests(unittest.TestCase):
         self.assertEqual(static_security_scan(paths), [])
         self.assertEqual(module_boundary_check(), [])
         self.assertEqual(sandbox_boundary_check(Path(".")), [])
-        roadmap, err = load_catalog_payload(Path("catalogs/roadmap.json"))
-        self.assertIsNone(err)
-        assert isinstance(roadmap, Mapping)
-        by_id = {s["slice_id"]: s for s in roadmap["slices"]}
-        self.assertEqual(by_id["autonomous-dogfood-builder-loop"]["status"], "in_progress")
+        rm, err = load_catalog_payload(Path("catalogs/roadmap.json"))
+        done_cat, c_err = load_catalog_payload(Path("catalogs/roadmap_completed.json"))
+        assert err is None and c_err is None
+        assert isinstance(rm, Mapping) and isinstance(done_cat, Mapping)
+        slug = "autonomous-dogfood-builder-loop"
+        self.assertNotIn(slug, {s["slice_id"] for s in rm["slices"]})
+        done = next(s for s in done_cat["completed_slices"] if s["slice_id"] == slug)
+        exp = ("completed", "#102", "4eb561c41b0e1a596b85faeffc6b74327f962e92")
+        self.assertEqual((done["status"], done["pr_ref"], done["merged_commit"]), exp)
 
     @unittest.skipUnless(
         os.environ.get("MPROVENAI_RUN_LIVE_DOGFOOD_SMOKE") == "1",

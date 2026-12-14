@@ -63,8 +63,7 @@ def _resolve_checker_outcome(
     if agreement == "agreed":
         if dry_run:
             rollback_workspace_snapshot(snapshot)
-        lead = "Dry-run patch" if dry_run else "Patch"
-        tail = " and rolled back" if dry_run else ""
+        lead, tail = ("Dry-run patch", " and rolled back") if dry_run else ("Patch", "")
         msg = f"{lead} verified ({len(changed)} file(s)){tail}; awaiting explicit human approval."
         return "ready_for_approval", msg, dry_run, changed, diff_text
     if agreement == "disagreement_flagged":
@@ -205,6 +204,9 @@ def _run_attempt_loop(  # noqa: PLR0913
                 idx, plan, "patch_blocked", draft, violations=patch.violations, failure=detail
             )
             attempts.append(rec)
+            if patch.retryable and idx < max_attempts:
+                prev_failure = detail
+                continue
             return {
                 "outcome": "blocked",
                 "attempts": attempts,
@@ -279,9 +281,8 @@ def run_dogfood_builder_loop(  # noqa: PLR0913
     if target_files:
         ctx_report = collect_target_file_context(root, target_files, max_chars=max_context_chars)
         if ctx_report["violations"]:
-            msg = "Target file context blocked by workspace boundary policy: " + "; ".join(
-                ctx_report["violations"]
-            )
+            detail = "; ".join(ctx_report["violations"])
+            msg = f"Target file context blocked by workspace boundary policy: {detail}"
             return _build_result("blocked", msg, [], max_attempts, dry_run=dry_run)
         target_ctx = str(ctx_report["context_text"])
     model_cfg: dict[str, Any] = {

@@ -361,7 +361,12 @@ class AutonomousDogfoodLoopTests(unittest.TestCase):
             (archived["status"], archived["pr_ref"], archived["merged_commit"]),
             ("completed", "#100", "783c693aec9ee4d043393e7220df25677a51f729"),
         )
-        self.assertEqual(open_by_id["autonomous-dogfood-builder-loop"]["status"], "in_progress")
+        self.assertNotIn("autonomous-dogfood-builder-loop", open_by_id)
+        done_dogfood = done_by_id["autonomous-dogfood-builder-loop"]
+        self.assertEqual(
+            (done_dogfood["status"], done_dogfood["pr_ref"], done_dogfood["merged_commit"]),
+            ("completed", "#102", "4eb561c41b0e1a596b85faeffc6b74327f962e92"),
+        )
 
         dogfood_modules = [
             Path("adapters/dogfood.py"),

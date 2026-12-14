@@ -1,7 +1,7 @@
 """Workspace-confined atomic file patcher with snapshot rollback for dogfood runs.
 
-Confines every write and delete strictly inside ``workspace_root`` via
-``resolve_confined_path``, blocks ``.git/`` and symlink escapes ahead of any disk
+Confines every write, surgical replace, and delete strictly inside ``workspace_root``
+via ``resolve_confined_path``, blocks ``.git/`` and symlink escapes ahead of any disk
 mutation, snapshots original bytes, and restores clean state on failure or rollback.
 """
 
@@ -15,22 +15,19 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
+from adapters.dogfood_parts.patch_ops import (
+    VALID_PATCH_ACTIONS,
+    PatchOperation,
+    normalize_patch_operations,
+    render_replace_content,
+    resolve_batch_contents,
+)
 from adapters.sandbox import resolve_confined_path
 from mprovenAI.harness.runtime_policy import redact_payload_values
 
 PROTECTED_PATH_SEGMENTS: frozenset[str] = frozenset({".git"})
 CATALOG_PATH_SEGMENT = "catalogs"
-VALID_PATCH_ACTIONS: frozenset[str] = frozenset({"write", "delete"})
 DEFAULT_MAX_DIFF_CHARS = 8192
-
-
-@dataclass(frozen=True)
-class PatchOperation:
-    """One normalized file write or delete operation within a candidate patch set."""
-
-    path: str
-    action: str = "write"
-    content: str | None = None
 
 
 @dataclass(frozen=True)
@@ -61,48 +58,7 @@ class PatchApplyResult:
     snapshot: WorkspaceSnapshot | None
     violations: tuple[str, ...]
     diff_summary: str
-
-
-def _normalize_single_operation(
-    item: PatchOperation | Mapping[str, Any], index: int
-) -> tuple[PatchOperation | None, str | None]:
-    """Validate and normalize one patch entry into a ``PatchOperation``."""
-    path_val: Any
-    action_val: Any
-    content_val: Any
-    if isinstance(item, PatchOperation):
-        path_val, action_val, content_val = item.path, item.action, item.content
-    elif isinstance(item, Mapping):
-        path_val = item.get("path")
-        action_val = item.get("action", "write")
-        content_val = item.get("content")
-    else:
-        return None, f"patches[{index}]: expected mapping or PatchOperation"
-    if not isinstance(path_val, str) or not path_val.strip():
-        return None, f"patches[{index}]: required non-empty string path"
-    action = str(action_val).strip().lower()
-    if action not in VALID_PATCH_ACTIONS:
-        return None, f"patches[{index}]: action {action!r} outside {sorted(VALID_PATCH_ACTIONS)}"
-    if action == "write" and not isinstance(content_val, str):
-        return None, f"patches[{index}]: write action requires string content"
-    return PatchOperation(path=path_val.strip(), action=action, content=content_val), None
-
-
-def normalize_patch_operations(
-    raw_patches: Sequence[PatchOperation | Mapping[str, Any]],
-) -> tuple[tuple[PatchOperation, ...], tuple[str, ...]]:
-    """Normalize raw patch mappings into typed operations while collecting schema errors."""
-    if isinstance(raw_patches, str | bytes) or not raw_patches:
-        return (), ("patches: required non-empty sequence of patch operations",)
-    operations: list[PatchOperation] = []
-    violations: list[str] = []
-    for index, item in enumerate(raw_patches):
-        op, err = _normalize_single_operation(item, index)
-        if err is not None:
-            violations.append(err)
-        elif op is not None:
-            operations.append(op)
-    return tuple(operations), tuple(violations)
+    retryable: bool = False
 
 
 def _find_symlink_component(root: Path, candidate: Path) -> Path | None:
@@ -202,17 +158,19 @@ def _collect_missing_parent_dirs(root: Path, resolved_targets: Sequence[Path]) -
 
 
 def _build_unified_diff_summary(
-    snapshots: Sequence[FileSnapshot], operations: Sequence[PatchOperation], max_chars: int
+    snapshots: Sequence[FileSnapshot],
+    rendered_contents: Sequence[str | None],
+    max_chars: int,
 ) -> str:
     """Build a bounded, redacted unified diff string covering all applied patch operations."""
     chunks: list[str] = []
-    for snap, op in zip(snapshots, operations, strict=True):
+    for snap, after_text in zip(snapshots, rendered_contents, strict=True):
         before = (
             snap.original_bytes.decode("utf-8", errors="replace")
             if snap.existed and snap.original_bytes is not None
             else ""
         )
-        after = op.content if op.action == "write" and op.content is not None else ""
+        after = after_text if after_text is not None else ""
         rendered = "".join(
             difflib.unified_diff(
                 before.splitlines(keepends=True),
@@ -274,20 +232,33 @@ def _validate_batch_targets(
 
 
 def _execute_validated_operations(
-    validated: Sequence[tuple[PatchOperation, Path, str]],
+    rendered: Sequence[tuple[PatchOperation, Path, str, str | None]],
     workspace_snapshot: WorkspaceSnapshot,
 ) -> str | None:
-    """Apply validated writes/deletes atomically, rolling back cleanly on OS error."""
+    """Apply validated writes, replaces, and deletes atomically, rolling back on OS error."""
     try:
-        for op, target, _rel in validated:
+        for op, target, _rel, new_text in rendered:
             if op.action == "delete":
                 target.unlink(missing_ok=True)
-            elif op.content is not None:
-                _atomic_write_bytes(target, op.content.encode("utf-8"))
+            elif new_text is not None:
+                _atomic_write_bytes(target, new_text.encode("utf-8"))
     except OSError as exc:
         rollback_workspace_snapshot(workspace_snapshot)
         return f"patch: atomic write failed and rolled back ({type(exc).__name__})"
     return None
+
+
+def _capture_workspace_snapshot(
+    resolved_root: Path,
+    rendered: Sequence[tuple[PatchOperation, Path, str, str | None]],
+) -> WorkspaceSnapshot:
+    """Capture original file bytes and missing parent directories ahead of patching."""
+    snapshots = tuple(
+        FileSnapshot(rel, tgt, tgt.exists(), tgt.read_bytes() if tgt.exists() else None)
+        for _op, tgt, rel, _text in rendered
+    )
+    created_dirs = _collect_missing_parent_dirs(resolved_root, [t for _o, t, _r, _x in rendered])
+    return WorkspaceSnapshot(resolved_root, snapshots, created_dirs)
 
 
 def apply_patch_set(
@@ -311,19 +282,17 @@ def apply_patch_set(
     )
     if path_errors:
         return PatchApplyResult(False, (), None, tuple(path_errors), "")
-    snapshots = tuple(
-        FileSnapshot(rel, tgt, tgt.exists(), tgt.read_bytes() if tgt.exists() else None)
-        for _op, tgt, rel in validated
-    )
-    created_dirs = _collect_missing_parent_dirs(resolved_root, [t for _o, t, _r in validated])
-    workspace_snapshot = WorkspaceSnapshot(resolved_root, snapshots, created_dirs)
-    apply_err = _execute_validated_operations(validated, workspace_snapshot)
+    rendered, content_errors = resolve_batch_contents(validated)
+    if content_errors:
+        return PatchApplyResult(False, (), None, tuple(content_errors), "", retryable=True)
+    workspace_snapshot = _capture_workspace_snapshot(resolved_root, rendered)
+    apply_err = _execute_validated_operations(rendered, workspace_snapshot)
     if apply_err is not None:
         return PatchApplyResult(False, (), None, (apply_err,), "")
     diff_summary = _build_unified_diff_summary(
-        snapshots, [op for op, _t, _r in validated], max_diff_chars
+        workspace_snapshot.files, [text for _op, _t, _r, text in rendered], max_diff_chars
     )
-    changed = tuple(rel for _op, _t, rel in validated)
+    changed = tuple(rel for _op, _t, rel, _text in rendered)
     return PatchApplyResult(True, changed, workspace_snapshot, (), diff_summary)
 
 
@@ -338,6 +307,8 @@ __all__ = [
     "WorkspaceSnapshot",
     "apply_patch_set",
     "normalize_patch_operations",
+    "render_replace_content",
+    "resolve_batch_contents",
     "rollback_workspace_snapshot",
     "validate_patch_path",
 ]

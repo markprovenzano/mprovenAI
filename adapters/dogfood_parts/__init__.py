@@ -31,6 +31,8 @@ from adapters.dogfood_parts.patcher import (
     WorkspaceSnapshot,
     apply_patch_set,
     normalize_patch_operations,
+    render_replace_content,
+    resolve_batch_contents,
     rollback_workspace_snapshot,
     validate_patch_path,
 )
@@ -69,6 +71,8 @@ __all__ = [
     "format_dogfood_summary",
     "main",
     "normalize_patch_operations",
+    "render_replace_content",
+    "resolve_batch_contents",
     "resolve_dogfood_retry_cap",
     "rollback_workspace_snapshot",
     "run_dogfood_builder_loop",
