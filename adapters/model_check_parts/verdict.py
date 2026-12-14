@@ -80,7 +80,12 @@ def load_audit_verdict_schema(
     schema_path: Path = AUDIT_VERDICT_SCHEMA_PATH,
 ) -> dict[str, Any]:
     """Load the strict Draft 2020-12 ``AuditVerdict`` JSON Schema from disk."""
-    return load_schema(schema_path)
+    effective = schema_path
+    if not effective.exists() and not effective.is_absolute():
+        fallback = Path(__file__).resolve().parents[2] / effective
+        if fallback.exists():
+            effective = fallback
+    return load_schema(effective)
 
 
 def looks_like_audit_verdict(payload: Any) -> bool:

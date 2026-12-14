@@ -19,6 +19,7 @@ from .gate_loop import run_drafter_checker_gate_loop
 from .reports import format_doctor_summary, format_model_check_summary
 from .runner import run_model_check
 from .slot_resolution import resolve_drafter_and_checker_slots
+from .telemetry_log import append_trajectory_jsonl
 from .verdict import (
     AUDIT_VERDICT_CHECKER_PROMPT,
     AUDIT_VERDICT_SCHEMA_PATH,
@@ -39,6 +40,7 @@ __all__ = [
     "DEFAULT_ROUTERS_CATALOG_PATH",
     "DEFAULT_SECRETS_CATALOG_PATH",
     "MAX_MODEL_CHECK_OUTPUT_CHARS",
+    "append_trajectory_jsonl",
     "build_metrics_rollup",
     "classify_audit_verdict",
     "classify_checker_agreement",

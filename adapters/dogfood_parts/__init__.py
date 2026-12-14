@@ -11,6 +11,10 @@ from adapters.dogfood_parts.context import (
     collect_target_file_context,
     draft_with_catalog_failover,
 )
+from adapters.dogfood_parts.external_workspace import (
+    MPROVENAI_REPO_ROOT,
+    resolve_catalog_root,
+)
 from adapters.dogfood_parts.loop import (
     DEFAULT_HARNESS_ID,
     DEFAULT_RESILIENCE_CATALOG_PATH,
@@ -53,6 +57,7 @@ __all__ = [
     "DEFAULT_MAX_SUMMARY_CHARS",
     "DEFAULT_RESILIENCE_CATALOG_PATH",
     "DEFAULT_SUMMARY_DIFF_CHARS",
+    "MPROVENAI_REPO_ROOT",
     "PROTECTED_PATH_SEGMENTS",
     "VALID_PATCH_ACTIONS",
     "CheckerLoopRunner",
@@ -73,6 +78,7 @@ __all__ = [
     "normalize_patch_operations",
     "render_replace_content",
     "resolve_batch_contents",
+    "resolve_catalog_root",
     "resolve_dogfood_retry_cap",
     "rollback_workspace_snapshot",
     "run_dogfood_builder_loop",

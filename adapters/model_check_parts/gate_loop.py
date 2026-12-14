@@ -8,13 +8,7 @@ from typing import Any
 
 from adapters.contracts import SecretResolver
 from adapters.transport import HttpProbeCallable, HttpTransportCallable
-from mprovenAI.harness.runtime_policy import (
-    RL_TRAJECTORY_SCHEMA_PATH,
-    build_trajectory_record,
-    redact_payload_values,
-    verify_telemetry_redaction,
-)
-from mprovenAI.harness.validate import load_schema, validate_payload
+from mprovenAI.harness.runtime_policy import build_trajectory_record, redact_payload_values
 
 from .constants import DEFAULT_HARNESSES_CATALOG_PATH, DEFAULT_ROUTERS_CATALOG_PATH
 from .evaluation import (
@@ -31,6 +25,7 @@ from .loop_fallback import (
 from .namespace import live_model_check
 from .reports import _load_optional_json_catalog, _write_json_report
 from .slot_resolution import resolve_drafter_and_checker_slots
+from .telemetry_log import append_trajectory_jsonl, validate_and_redact_trajectory
 from .verdict import resolve_audit_verdict_checker_config
 
 
@@ -118,6 +113,7 @@ def _build_gate_loop_trajectory(  # noqa: PLR0913
     gate_summary: Mapping[str, Any],
     metrics: Mapping[str, Any],
     routing_summary: Mapping[str, Any],
+    trajectory_schema_path: Path | str | None = None,
 ) -> dict[str, Any]:
     """Build, redact, and schema-validate one ``rl_trajectory_record`` payload."""
     traj_status = "blocked" if agreement_status == "blocked" else "reviewed"
@@ -169,16 +165,7 @@ def _build_gate_loop_trajectory(  # noqa: PLR0913
             for k in ("drafter_latency_ms", "checker_latency_ms", "total_latency_ms")
         },
     }
-    redacted_record = dict(redact_payload_values(record, redact_pii=True))
-
-    schema = load_schema(RL_TRAJECTORY_SCHEMA_PATH)
-    schema_errors = validate_payload(redacted_record, schema)
-    if schema_errors:
-        raise ValueError(f"invalid rl_trajectory_record emitted: {schema_errors}")
-    redaction_hits = verify_telemetry_redaction(redacted_record, check_pii=True)
-    if redaction_hits:
-        raise ValueError(f"unredacted telemetry detected: {redaction_hits}")
-    return redacted_record
+    return validate_and_redact_trajectory(record, schema_path=trajectory_schema_path)
 
 
 def _merge_attempted_models(metrics: dict[str, Any], attempted_models: Sequence[str]) -> None:
@@ -222,6 +209,9 @@ def run_drafter_checker_gate_loop(  # noqa: PLR0913
     allowed_model_statuses: Collection[str] = ("active", "planned"),
     prefer_distinct_checker: bool = True,
     telemetry_callback: Callable[[dict[str, Any]], None] | None = None,
+    trajectory_log_path: Path | str | None = None,
+    harnesses_catalog_path: Path = DEFAULT_HARNESSES_CATALOG_PATH,
+    trajectory_schema_path: Path | str | None = None,
     output_path: Path | str | None = None,
     http_transport: HttpTransportCallable | None = None,
     probe_transport: HttpProbeCallable | None = None,
@@ -313,7 +303,7 @@ def run_drafter_checker_gate_loop(  # noqa: PLR0913
     metrics = build_metrics_rollup(drafter, checker)
     _merge_attempted_models(metrics, execution_outcome["attempted_models"])
     trajectory = _build_gate_loop_trajectory(
-        profile=_resolve_loop_harness_profile(harness_id),
+        profile=_resolve_loop_harness_profile(harness_id, harnesses_catalog_path),
         step_name=step_name,
         goal=goal,
         drafter=drafter,
@@ -322,9 +312,15 @@ def run_drafter_checker_gate_loop(  # noqa: PLR0913
         gate_summary=gate_summary,
         metrics=metrics,
         routing_summary=routing_summary,
+        trajectory_schema_path=trajectory_schema_path,
     )
     if telemetry_callback is not None:
         telemetry_callback(dict(trajectory))
+    logged_trajectory_path = (
+        append_trajectory_jsonl(trajectory_log_path, trajectory, schema_path=trajectory_schema_path)
+        if trajectory_log_path is not None
+        else None
+    )
 
     report: dict[str, Any] = {
         "status": "blocked" if agreement_status == "blocked" else "ok",
@@ -340,6 +336,7 @@ def run_drafter_checker_gate_loop(  # noqa: PLR0913
             for k in ("input_tokens", "output_tokens", "estimated_cost_usd", "total_latency_ms")
         },
         "rl_trajectory_record": trajectory,
+        "trajectory_log_path": logged_trajectory_path,
         "catalogs_mutated": False,
         "saved_output_path": None,
     }

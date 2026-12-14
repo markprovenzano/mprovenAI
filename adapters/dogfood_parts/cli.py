@@ -37,6 +37,17 @@ def build_dogfood_arg_parser() -> argparse.ArgumentParser:
     )
     parser.add_argument("--workspace", default=".", metavar="PATH", help="Workspace root path.")
     parser.add_argument(
+        "--external-workspace",
+        action="store_true",
+        help="Run lightweight confined checks for an external low-stakes repository.",
+    )
+    parser.add_argument(
+        "--catalog-root", default=None, metavar="PATH", help="Repository root for catalogs/."
+    )
+    parser.add_argument(
+        "--trajectory-log", default=None, metavar="PATH", help="Optional redacted JSONL log path."
+    )
+    parser.add_argument(
         "--auto-probe", action="store_true", help="Auto-probe runtimes and secret backends."
     )
     parser.add_argument(
@@ -131,6 +142,14 @@ def _format_checker_line(result: Mapping[str, Any]) -> str:
     return f"{agreement} — {summary}" if summary else agreement
 
 
+def _format_mode_label(redacted: Mapping[str, Any]) -> str:
+    """Format concise dry-run, rollback, and external-workspace mode metadata."""
+    rolled = "yes" if redacted.get("rolled_back") else "no"
+    kind = "dry-run" if redacted.get("dry_run") else "workspace edit"
+    prefix = "external " if redacted.get("external_workspace") else ""
+    return f"{prefix}{kind} (rolled back: {rolled})"
+
+
 def format_dogfood_summary(
     result: Mapping[str, Any], *, max_diff_chars: int = DEFAULT_SUMMARY_DIFF_CHARS
 ) -> str:
@@ -138,12 +157,6 @@ def format_dogfood_summary(
     redacted = dict(redact_payload_values(result, redact_pii=True))
     status = str(redacted.get("status", "unknown"))
     summary = str(redacted.get("summary", "")).strip()
-    rolled = "yes" if redacted.get("rolled_back") else "no"
-    mode_label = (
-        f"dry-run (rolled back: {rolled})"
-        if redacted.get("dry_run")
-        else f"workspace edit (rolled back: {rolled})"
-    )
     selected, attempted = _collect_models_summary(redacted)
     raw_files = redacted.get("changed_files")
     changed_files = [str(f) for f in raw_files] if isinstance(raw_files, Sequence) else []
@@ -155,19 +168,21 @@ def format_dogfood_summary(
         "=== mprovenAI Dogfood Builder Summary ===",
         f"Status: {status}",
         f"Summary: {summary}",
-        f"Mode: {mode_label}",
-        f"Models selected: {', '.join(selected) if selected else 'custom callback / none'}",
-        f"Models attempted: {', '.join(attempted) if attempted else 'none recorded'}",
+        f"Mode: {_format_mode_label(redacted)}",
+        f"Models selected: {', '.join(selected) or 'custom callback / none'}",
+        f"Models attempted: {', '.join(attempted) or 'none recorded'}",
         f"Verification: {_format_verification_line(redacted)}",
         f"Checker agreement: {_format_checker_line(redacted)}",
-        f"Changed files: {', '.join(changed_files) if changed_files else 'none'}",
+        f"Changed files: {', '.join(changed_files) or 'none'}",
         "Diff preview:",
-        diff_preview if diff_preview else "(empty)",
-        (
-            "Human approval required: review the verified diff and run Git commit, push, "
-            "and pull request commands manually."
-        ),
+        diff_preview or "(empty)",
     ]
+    if traj := str(redacted.get("trajectory_log_path") or "").strip():
+        lines.append(f"Trajectory log: {traj}")
+    lines.append(
+        "Human approval required: review the verified diff and run Git commit, push, "
+        "and pull request commands manually."
+    )
     return "\n".join(lines)
 
 
@@ -187,9 +202,13 @@ def main(
             ("drafter_slot_id", args.slot),
             ("checker_slot_id", args.checker_slot),
             ("preferred_secret_backend", args.secret_backend),
+            ("catalog_root", args.catalog_root),
+            ("trajectory_log_path", args.trajectory_log),
         )
         if v
     }
+    if args.external_workspace:
+        extra_kwargs["external_workspace"] = True
     if args.skip_tests:
         extra_kwargs["verification_options"] = {"run_tests_enabled": False}
     raw_result = runner(

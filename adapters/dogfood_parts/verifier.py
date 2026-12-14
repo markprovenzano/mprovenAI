@@ -13,6 +13,7 @@ from collections.abc import Mapping, Sequence
 from pathlib import Path
 from typing import Any
 
+from adapters.dogfood_parts.external_workspace import run_external_workspace_checks
 from adapters.model_check import DEFAULT_HARNESSES_CATALOG_PATH
 from adapters.sandbox import (
     DEFAULT_TOOLS_CATALOG_PATH,
@@ -198,6 +199,7 @@ def run_dogfood_verification(  # noqa: PLR0913
     test_targets: Sequence[str] = (),
     changed_files: Sequence[str] = (),
     scoped_gates: bool = False,
+    external_workspace: bool = False,
     run_gates_enabled: bool = True,
     run_tests_enabled: bool = True,
     gates_argv: Sequence[str] | None = None,
@@ -209,56 +211,52 @@ def run_dogfood_verification(  # noqa: PLR0913
     process_runner: SandboxProcessRunner | None = None,
 ) -> dict[str, Any]:
     """Run gates and targeted unit tests strictly through ``run_sandboxed_command``."""
-    root = Path(workspace_root)
-    executable = python_executable or sys.executable
-    policy = (
-        sandbox_policy
-        if sandbox_policy is not None
-        else build_dogfood_sandbox_policy(
-            root,
-            python_executable=executable,
-            tools_catalog=tools_catalog,
-            tools_catalog_path=tools_catalog_path,
-            timeout_seconds=timeout_seconds,
-        )
+    root, executable = Path(workspace_root), python_executable or sys.executable
+    policy = sandbox_policy or build_dogfood_sandbox_policy(
+        root,
+        python_executable=executable,
+        tools_catalog=tools_catalog,
+        tools_catalog_path=tools_catalog_path,
+        timeout_seconds=timeout_seconds,
     )
-    extra_env = _build_verification_extra_env(root)
-    checks: dict[str, dict[str, Any]] = {}
-
-    if run_gates_enabled:
-        g_argv = _build_gates_command(
-            executable,
-            gates_argv=gates_argv,
-            changed_files=changed_files,
-            scoped_gates=scoped_gates,
-        )
-        checks["gates"] = run_sandboxed_command(
-            g_argv,
+    sb_kw: dict[str, Any] = {
+        "timeout_seconds": timeout_seconds,
+        "source_env": source_env,
+        "extra_env": _build_verification_extra_env(root),
+        "process_runner": process_runner,
+    }
+    if external_workspace:
+        checks = run_external_workspace_checks(
+            root,
             policy,
-            cwd=root,
-            path_args=tuple(changed_files) if scoped_gates else (),
-            timeout_seconds=timeout_seconds,
-            source_env=source_env,
-            extra_env=extra_env,
-            process_runner=process_runner,
-        )
-
-    if run_tests_enabled:
-        t_argv, t_paths = _build_unittest_command(
-            executable,
+            executable=executable,
+            changed_files=changed_files,
+            run_tests_enabled=run_tests_enabled,
             unittest_argv=unittest_argv,
             test_targets=test_targets,
+            sb_kwargs=sb_kw,
+            unittest_cmd_builder=_build_unittest_command,
         )
-        checks["unittest"] = run_sandboxed_command(
-            t_argv,
-            policy,
-            cwd=root,
-            path_args=t_paths,
-            timeout_seconds=timeout_seconds,
-            source_env=source_env,
-            extra_env=extra_env,
-            process_runner=process_runner,
-        )
+    else:
+        checks = {}
+        if run_gates_enabled:
+            g_argv = _build_gates_command(
+                executable,
+                gates_argv=gates_argv,
+                changed_files=changed_files,
+                scoped_gates=scoped_gates,
+            )
+            p_args = tuple(changed_files) if scoped_gates else ()
+            checks["gates"] = run_sandboxed_command(
+                g_argv, policy, cwd=root, path_args=p_args, **sb_kw
+            )
+        if run_tests_enabled:
+            t_argv, t_paths = _build_unittest_command(
+                executable, unittest_argv=unittest_argv, test_targets=test_targets
+            )
+            checks["unittest"] = run_sandboxed_command(
+                t_argv, policy, cwd=root, path_args=t_paths, **sb_kw
+            )
 
     passed, status, failed_checks = _derive_overall_status(checks)
     failure_summary = extract_failure_summary(checks)
@@ -315,6 +313,8 @@ def resolve_dogfood_retry_cap(  # noqa: PLR0913
     resilience_policy: Mapping[str, Any] | None = None,
     resilience_catalog: Mapping[str, Any] | None = None,
     harnesses_catalog: Mapping[str, Any] | None = None,
+    resilience_catalog_path: Path = DEFAULT_RESILIENCE_CATALOG_PATH,
+    harnesses_catalog_path: Path = DEFAULT_HARNESSES_CATALOG_PATH,
 ) -> int:
     """Resolve bounded self-repair retry cap dynamically from policy overrides or catalogs."""
     if (explicit := _pos_int(max_retries)) is not None:
@@ -324,12 +324,12 @@ def resolve_dogfood_retry_cap(  # noqa: PLR0913
         if pol is not None:
             return pol
     if isinstance(resilience_policy_id, str) and resilience_policy_id.strip():
-        res = _load_catalog(resilience_catalog, DEFAULT_RESILIENCE_CATALOG_PATH)
+        res = _load_catalog(resilience_catalog, resilience_catalog_path)
         entry = _find_entry(res, "resilience", "policy_id", resilience_policy_id.strip())
         val = _pos_int(entry.get("max_retries"))
         if val is not None:
             return val
-    harnesses = _load_catalog(harnesses_catalog, DEFAULT_HARNESSES_CATALOG_PATH)
+    harnesses = _load_catalog(harnesses_catalog, harnesses_catalog_path)
     profile = _find_entry(harnesses, "harnesses", "harness_id", harness_id)
     thresh = _pos_int(profile.get("loop_detection_threshold"))
     return thresh - 1 if thresh is not None and thresh >= 1 else 1
