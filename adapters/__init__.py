@@ -69,6 +69,24 @@ if TYPE_CHECKING:
         run_dogfood_verification,
         validate_patch_path,
     )
+    from adapters.eval_sweep import (  # noqa: F401
+        DEFAULT_EVAL_HARNESS_ID,
+        DEFAULT_MAX_CASES,
+        DEFAULT_MAX_CONCURRENCY,
+        DEFAULT_ROLES_CATALOG_PATH,
+        DEFAULT_SKILLS_CATALOG_PATH,
+        VALID_SWEEP_SCOPES,
+        build_eval_cases,
+        build_eval_sweep_arg_parser,
+        build_routing_feedback_snapshot,
+        derive_actionable_recommendations,
+        digest_trajectory_jsonl,
+        discover_sweep_slots,
+        format_actionable_scoreboard,
+        run_eval_sweep,
+        summarize_sweep_results,
+        write_routing_feedback_json,
+    )
     from adapters.ingest import (  # noqa: F401
         DEFAULT_NEAR_DUPLICATE_THRESHOLD,
         DEFAULT_SIMILARITY_WARNING_THRESHOLD,
@@ -197,6 +215,14 @@ _LAZY_MODULE_EXPORTS: dict[str, str] = {
         "normalize_patch_operations resolve_catalog_root resolve_dogfood_retry_cap "
         "rollback_workspace_snapshot "
         "run_dogfood_builder_loop run_dogfood_verification validate_patch_path"
+    ),
+    "adapters.eval_sweep": (
+        "DEFAULT_EVAL_HARNESS_ID DEFAULT_MAX_CASES DEFAULT_MAX_CONCURRENCY "
+        "DEFAULT_ROLES_CATALOG_PATH DEFAULT_SKILLS_CATALOG_PATH VALID_SWEEP_SCOPES "
+        "build_eval_cases build_eval_sweep_arg_parser build_routing_feedback_snapshot "
+        "derive_actionable_recommendations digest_trajectory_jsonl discover_sweep_slots "
+        "format_actionable_scoreboard run_eval_sweep summarize_sweep_results "
+        "write_routing_feedback_json"
     ),
     "adapters.ingest": (
         "DEFAULT_NEAR_DUPLICATE_THRESHOLD DEFAULT_SIMILARITY_WARNING_THRESHOLD "

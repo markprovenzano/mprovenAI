@@ -1,0 +1,172 @@
+"""Command-line entrypoint for ``python -m adapters.eval_sweep``."""
+
+from __future__ import annotations
+
+import argparse
+import json
+from collections.abc import Sequence
+from pathlib import Path
+from typing import Any
+
+from adapters.model_check_parts.reports import _ensure_safe_output_path
+
+from .cases import DEFAULT_MAX_CASES
+from .digest import (
+    digest_trajectory_jsonl,
+    format_actionable_scoreboard,
+    write_routing_feedback_json,
+)
+from .runner import DEFAULT_MAX_CONCURRENCY, VALID_SWEEP_SCOPES, run_eval_sweep
+
+
+def build_eval_sweep_arg_parser() -> argparse.ArgumentParser:
+    """Create the CLI argument parser for ``python -m adapters.eval_sweep``."""
+    parser = argparse.ArgumentParser(
+        description=(
+            "Run concurrent multi-slot eval sweeps with VRAM-safe local serialization, "
+            "actionable scoreboards, and empirical routing-feedback digests."
+        )
+    )
+    parser.add_argument(
+        "--scope",
+        choices=sorted(VALID_SWEEP_SCOPES),
+        default="all",
+        help="Target slot scope discovered dynamically from runtime doctor (default: all).",
+    )
+    parser.add_argument(
+        "--slot",
+        action="append",
+        default=[],
+        help="Explicit ready model slot ID to evaluate (repeatable).",
+    )
+    parser.add_argument(
+        "--checker-slot",
+        default=None,
+        help="Optional fixed mismatch-checker slot ID (defaults to a distinct ready slot).",
+    )
+    parser.add_argument(
+        "--rotate-checker",
+        action="store_true",
+        help="Rotate checker assignments so every ready slot is also evaluated as checker.",
+    )
+    parser.add_argument(
+        "--passes",
+        type=int,
+        default=1,
+        help="Number of sweep passes per slot and eval case (default: 1).",
+    )
+    parser.add_argument(
+        "--max-concurrency",
+        type=int,
+        default=DEFAULT_MAX_CONCURRENCY,
+        help="Max concurrent cloud worker threads; local slots remain serialized (default: 4).",
+    )
+    parser.add_argument(
+        "--include-roles",
+        action="store_true",
+        help="Add deterministic eval cases parameterized dynamically from catalogs/roles.json.",
+    )
+    parser.add_argument(
+        "--include-skills",
+        action="store_true",
+        help="Add deterministic eval cases from non-core/planned catalogs/skills.json entries.",
+    )
+    parser.add_argument(
+        "--max-cases",
+        type=int,
+        default=DEFAULT_MAX_CASES,
+        help=f"Maximum number of eval cases per pass (default: {DEFAULT_MAX_CASES}).",
+    )
+    parser.add_argument(
+        "--trajectory-log",
+        default=None,
+        help="Append-only redacted JSONL path outside catalogs/ for rl_trajectory_record logs.",
+    )
+    parser.add_argument(
+        "--feedback-out",
+        default=None,
+        help="Optional redacted JSON output path outside catalogs/ for routing_feedback.",
+    )
+    parser.add_argument(
+        "--digest-only",
+        default=None,
+        help="Read an existing JSONL trajectory log offline with zero network calls.",
+    )
+    parser.add_argument(
+        "--secret-backend",
+        default=None,
+        help="Preferred active secret backend adapter ID from catalogs/secrets.json.",
+    )
+    parser.add_argument(
+        "--json",
+        action="store_true",
+        dest="json_output",
+        help="Emit full redacted JSON report on stdout instead of the compact scoreboard card.",
+    )
+    return parser
+
+
+def _persist_feedback_if_requested(
+    report: dict[str, Any],
+    feedback_out: str | None,
+    *,
+    catalogs_dir: Path | None = None,
+) -> None:
+    """Write ``report['routing_feedback']`` outside ``catalogs/`` when ``feedback_out`` is set."""
+    if not feedback_out:
+        return
+    saved = write_routing_feedback_json(
+        report.get("routing_feedback", {}),
+        feedback_out,
+        catalogs_dir=catalogs_dir,
+    )
+    report["feedback_output_path"] = saved
+
+
+def _emit_cli_output(report: dict[str, Any], *, json_output: bool) -> None:
+    """Print either full redacted JSON or the compact plain-English scoreboard card."""
+    if json_output:
+        print(json.dumps(report, indent=2, sort_keys=True))
+    else:
+        print(format_actionable_scoreboard(report))
+
+
+def main(
+    argv: Sequence[str] | None = None,
+    *,
+    sweep_runner: Any = None,
+    catalogs_dir: Path | None = None,
+) -> int:
+    """CLI entrypoint running live multi-slot sweeps or offline trajectory digests."""
+    args = build_eval_sweep_arg_parser().parse_args(list(argv) if argv is not None else None)
+    if args.feedback_out:
+        _ensure_safe_output_path(args.feedback_out, catalogs_dir=catalogs_dir)
+    if args.digest_only:
+        report = digest_trajectory_jsonl(args.digest_only)
+        _persist_feedback_if_requested(report, args.feedback_out, catalogs_dir=catalogs_dir)
+        _emit_cli_output(report, json_output=bool(args.json_output))
+        return 0 if report.get("status") == "ok" else 1
+
+    runner = sweep_runner or run_eval_sweep
+    report = dict(
+        runner(
+            scope=args.scope,
+            explicit_slots=args.slot,
+            checker_slot_id=args.checker_slot,
+            rotate_checker=bool(args.rotate_checker),
+            passes=int(args.passes),
+            max_concurrency=int(args.max_concurrency),
+            include_roles=bool(args.include_roles),
+            include_skills=bool(args.include_skills),
+            max_cases=int(args.max_cases),
+            trajectory_log_path=args.trajectory_log,
+            preferred_secret_backend=args.secret_backend,
+            catalogs_dir=catalogs_dir,
+        )
+    )
+    _persist_feedback_if_requested(report, args.feedback_out, catalogs_dir=catalogs_dir)
+    _emit_cli_output(report, json_output=bool(args.json_output))
+    return 0 if report.get("status") == "ok" else 1
+
+
+__all__ = ["build_eval_sweep_arg_parser", "main"]

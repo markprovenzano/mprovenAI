@@ -1,0 +1,52 @@
+"""Focused stdlib helpers for async multi-slot eval sweeps and routing-feedback digests."""
+
+from .cases import (
+    DEFAULT_MAX_CASES,
+    DEFAULT_ROLES_CATALOG_PATH,
+    DEFAULT_SKILLS_CATALOG_PATH,
+    build_eval_cases,
+    schedule_sweep_jobs,
+)
+from .cli import build_eval_sweep_arg_parser, main
+from .digest import (
+    build_routing_feedback_snapshot,
+    derive_actionable_recommendations,
+    digest_trajectory_jsonl,
+    format_actionable_scoreboard,
+    summarize_sweep_results,
+    write_routing_feedback_json,
+)
+from .runner import (
+    DEFAULT_EVAL_HARNESS_ID,
+    DEFAULT_MAX_CONCURRENCY,
+    RATE_LIMIT_STATUS_CODE,
+    VALID_SWEEP_SCOPES,
+    DoctorRunner,
+    GateLoopRunner,
+    discover_sweep_slots,
+    run_eval_sweep,
+)
+
+__all__ = [
+    "DEFAULT_EVAL_HARNESS_ID",
+    "DEFAULT_MAX_CASES",
+    "DEFAULT_MAX_CONCURRENCY",
+    "DEFAULT_ROLES_CATALOG_PATH",
+    "DEFAULT_SKILLS_CATALOG_PATH",
+    "RATE_LIMIT_STATUS_CODE",
+    "VALID_SWEEP_SCOPES",
+    "DoctorRunner",
+    "GateLoopRunner",
+    "build_eval_cases",
+    "build_eval_sweep_arg_parser",
+    "build_routing_feedback_snapshot",
+    "derive_actionable_recommendations",
+    "digest_trajectory_jsonl",
+    "discover_sweep_slots",
+    "format_actionable_scoreboard",
+    "main",
+    "run_eval_sweep",
+    "schedule_sweep_jobs",
+    "summarize_sweep_results",
+    "write_routing_feedback_json",
+]

@@ -1,0 +1,189 @@
+"""Actionable recommendations and concise terminal scoreboard rendering."""
+
+from __future__ import annotations
+
+from collections.abc import Mapping, Sequence
+from typing import Any
+
+from mprovenAI.harness.runtime_policy import redact_payload_values
+
+FAST_LATENCY_MS = 2500.0
+RELIABLE_PASS_RATE = 0.85
+VERDICT_COMPLIANCE_FLOOR = 0.85
+UNRELIABLE_PASS_FLOOR = 0.60
+TOKEN_BLOAT_AVG_TOKENS = 600.0
+MIN_RECOMMENDATIONS = 3
+MAX_RECOMMENDATIONS = 6
+
+
+def _num_float(value: Any) -> float:
+    return float(value) if isinstance(value, int | float) and not isinstance(value, bool) else 0.0
+
+
+def _num_int(value: Any) -> int:
+    return (
+        max(0, int(value)) if isinstance(value, int | float) and not isinstance(value, bool) else 0
+    )
+
+
+def _slot_findings(slot_id: str, stats: Mapping[str, Any]) -> list[str]:
+    """Generate affirmative tagged finding lines for one evaluated model slot."""
+    findings: list[str] = []
+    pass_rate = _num_float(stats.get("pass_rate"))
+    verdict_rate = _num_float(stats.get("verdict_compliance_rate"))
+    med_ms = _num_float(stats.get("median_latency_ms"))
+    avg_out = _num_float(stats.get("avg_output_tokens"))
+    rate_hits = _num_int(stats.get("rate_limit_hits"))
+    reason = str(stats.get("failure_reason") or "mixed outcomes").strip()
+    if rate_hits > 0:
+        findings.append(
+            f"[RATE_LIMITED] {slot_id}: recorded {rate_hits} rate-limit hit(s); "
+            "spread traffic across alternate ready slots or lower concurrency."
+        )
+    if pass_rate < UNRELIABLE_PASS_FLOOR:
+        findings.append(
+            f"[UNRELIABLE] {slot_id}: pass rate {pass_rate:.0%} (top issue: {reason}); "
+            "route primary traffic to higher-pass slots while diagnosing."
+        )
+    if verdict_rate < VERDICT_COMPLIANCE_FLOOR:
+        findings.append(
+            f"[VERDICT_DRIFT] {slot_id}: AuditVerdict compliance {verdict_rate:.0%}; "
+            "pair with a stricter checker slot or tighten JSON schema guidance."
+        )
+    if avg_out >= TOKEN_BLOAT_AVG_TOKENS:
+        findings.append(
+            f"[TOKEN_BLOAT] {slot_id}: averages {avg_out:.0f} output tokens/run; "
+            "apply tighter max_output_tokens or compact-handoff framing."
+        )
+    if (
+        pass_rate >= RELIABLE_PASS_RATE
+        and verdict_rate >= VERDICT_COMPLIANCE_FLOOR
+        and not rate_hits
+    ):
+        tag = "[FAST+RELIABLE]" if med_ms <= FAST_LATENCY_MS else "[PROMOTE_CANDIDATE]"
+        findings.append(
+            f"{tag} {slot_id}: {pass_rate:.0%} pass, {verdict_rate:.0%} verdict, "
+            f"{med_ms:.0f}ms median; ready for primary routing weight."
+        )
+    return findings
+
+
+def _pad_recommendations(deduped: list[str], by_slot: Mapping[str, Any]) -> list[str]:
+    """Top up findings to ``MIN_RECOMMENDATIONS`` using the leading slot and next steps."""
+    if len(deduped) >= MIN_RECOMMENDATIONS:
+        return deduped[:MAX_RECOMMENDATIONS]
+    ordered = sorted(
+        ((str(sid), st) for sid, st in by_slot.items() if isinstance(st, Mapping)),
+        key=lambda pair: (
+            -_num_float(pair[1].get("pass_rate")),
+            _num_float(pair[1].get("median_latency_ms")),
+            pair[0],
+        ),
+    )
+    top_id, top_stats = ordered[0]
+    extras = [
+        f"[PROMOTE_CANDIDATE] {top_id}: leads current sweep at "
+        f"{_num_float(top_stats.get('pass_rate')):.0%} pass and "
+        f"{_num_float(top_stats.get('median_latency_ms')):.0f}ms median.",
+        "[FAST+RELIABLE] Increase --passes (for example --passes 3) and add "
+        "--rotate-checker to widen empirical confidence before promoting slots.",
+        "[PROMOTE_CANDIDATE] Export --feedback-out outside catalogs/ to feed observed "
+        "pass rates and usage totals into future auto-probe routing.",
+    ]
+    for line in extras:
+        if line not in deduped:
+            deduped.append(line)
+        if len(deduped) >= MIN_RECOMMENDATIONS:
+            break
+    return deduped[:MAX_RECOMMENDATIONS]
+
+
+def derive_actionable_recommendations(summary: Mapping[str, Any]) -> list[str]:
+    """Produce 3 to 6 concise, affirmatively framed actionable findings from ``summary``."""
+    by_slot = summary.get("by_slot") if isinstance(summary.get("by_slot"), Mapping) else {}
+    if not by_slot:
+        return [
+            "[UNRELIABLE] Zero evaluated runs found; run python -m adapters.model_check "
+            "--doctor to verify ready slots.",
+            "[PROMOTE_CANDIDATE] Run python -m adapters.eval_sweep --passes 2 to gather "
+            "multi-pass baseline evidence.",
+            "[FAST+RELIABLE] Pass --trajectory-log ledger/trajectories.jsonl and "
+            "--feedback-out to capture routing feedback.",
+        ]
+    findings: list[str] = []
+    for slot_id, stats in sorted(by_slot.items()):
+        if isinstance(stats, Mapping):
+            findings.extend(_slot_findings(str(slot_id), stats))
+    return _pad_recommendations(list(dict.fromkeys(findings)), by_slot)
+
+
+def _render_slot_table(by_slot: Mapping[str, Any]) -> list[str]:
+    """Render an aligned compact scoreboard table for all evaluated slots."""
+    width = max(len("Slot"), *(len(str(sid)) for sid in by_slot))
+    header = (
+        f"{'Slot':<{width}}  {'Runs':>4}  {'Pass':>5}  {'Verd':>5}  "
+        f"{'MedMs':>6}  {'OutTok':>6}  {'429':>3}  {'Reward':>6}  Issue"
+    )
+    rows = [header, "-" * len(header)]
+    for slot_id, stats in sorted(by_slot.items()):
+        if not isinstance(stats, Mapping):
+            continue
+        issue = str(stats.get("failure_reason") or "-")
+        rows.append(
+            f"{str(slot_id):<{width}}  {_num_int(stats.get('runs')):>4}  "
+            f"{_num_float(stats.get('pass_rate')):>5.0%}  "
+            f"{_num_float(stats.get('verdict_compliance_rate')):>5.0%}  "
+            f"{_num_float(stats.get('median_latency_ms')):>6.0f}  "
+            f"{_num_float(stats.get('avg_output_tokens')):>6.0f}  "
+            f"{_num_int(stats.get('rate_limit_hits')):>3}  "
+            f"{_num_float(stats.get('avg_reward')):>+6.2f}  {issue}"
+        )
+    return rows
+
+
+def _resolve_recommendations(redacted: Mapping[str, Any], summary: Mapping[str, Any]) -> list[str]:
+    recs_raw = redacted.get("recommendations")
+    if isinstance(recs_raw, Sequence) and not isinstance(recs_raw, str | bytes):
+        return [str(item).strip() for item in recs_raw if str(item).strip()]
+    return derive_actionable_recommendations(summary)
+
+
+def _format_footer_lines(
+    redacted: Mapping[str, Any], summary: Mapping[str, Any], slot_count: int
+) -> list[str]:
+    elapsed = _num_int(redacted.get("elapsed_ms"))
+    total_runs = _num_int(summary.get("total_runs", redacted.get("total_runs")))
+    footer = [
+        f"Elapsed: {elapsed}ms | Runs: {total_runs} | Slots: {slot_count} | Catalogs mutated: False"
+    ]
+    if log_path := str(redacted.get("trajectory_log_path") or "").strip():
+        footer.append(f"Trajectory log: {log_path}")
+    if fb_path := str(redacted.get("feedback_output_path") or "").strip():
+        footer.append(f"Routing feedback: {fb_path}")
+    footer.append("Run with --json for full redacted sweep report and routing_feedback.")
+    return footer
+
+
+def _as_map(value: Any) -> Mapping[str, Any]:
+    return value if isinstance(value, Mapping) else {}
+
+
+def format_actionable_scoreboard(report: Mapping[str, Any]) -> str:
+    """Render one compact, secret/PII-redacted plain-English terminal scoreboard card."""
+    redacted = dict(redact_payload_values(report, redact_pii=True))
+    summary = _as_map(redacted.get("summary"))
+    by_slot = _as_map(summary.get("by_slot"))
+    recs = _resolve_recommendations(redacted, summary)
+    lines = ["=== mprovenAI Eval Sweep Scoreboard ==="]
+    if by_slot:
+        lines.extend(_render_slot_table(by_slot))
+    else:
+        lines.append("Evaluated slots: none (verify ready slots with --doctor).")
+    for label, key in (("Roles evaluated", "by_role"), ("Skills evaluated", "by_skill")):
+        bucket = _as_map(summary.get(key))
+        if bucket:
+            lines.append(f"{label}: {', '.join(sorted(map(str, bucket)))}")
+    lines.append("Actionable Findings:")
+    lines.extend(f"- {item}" for item in recs[:MAX_RECOMMENDATIONS])
+    lines.extend(_format_footer_lines(redacted, summary, len(by_slot)))
+    return "\n".join(lines)
