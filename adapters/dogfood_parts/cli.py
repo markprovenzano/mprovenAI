@@ -50,6 +50,11 @@ def build_dogfood_arg_parser() -> argparse.ArgumentParser:
     parser.add_argument(
         "--scoped-gates", action="store_true", help="Scope deterministic gates to changed files."
     )
+    parser.add_argument(
+        "--skip-tests",
+        action="store_true",
+        help="Run deterministic gates while skipping unittest discovery for docs/catalog slices.",
+    )
     parser.add_argument("--max-retries", type=int, default=None, metavar="N", help="Retry cap.")
     parser.add_argument("--slot", default=None, metavar="SLOT_ID", help="Explicit drafter slot.")
     parser.add_argument(
@@ -176,7 +181,7 @@ def main(
     runner: Callable[..., Mapping[str, Any]] = run_dogfood_builder_loop
     if loop_runner is not None:
         runner = loop_runner
-    extra_kwargs = {
+    extra_kwargs: dict[str, Any] = {
         k: v
         for k, v in (
             ("drafter_slot_id", args.slot),
@@ -185,6 +190,8 @@ def main(
         )
         if v
     }
+    if args.skip_tests:
+        extra_kwargs["verification_options"] = {"run_tests_enabled": False}
     raw_result = runner(
         args.task,
         args.workspace,

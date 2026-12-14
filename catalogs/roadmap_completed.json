@@ -1089,6 +1089,35 @@
         "rationale": "Isolated tool execution with env/host-proxy secret isolation and adversarial prompt-injection fuzzing hardens autonomous shell and tool runs."
       },
       "notes": "Merged to main via PR #99 (commit 84e705c2d41c4eb21f83027b023123c36d73e833; workspace-confined subprocess execution boundary under adapters/sandbox.py and adapters/sandbox_parts/ backed by active sandboxed_command_runner in catalogs/tools/02_security_and_boundaries.json) and PR #100 (commit 783c693aec9ee4d043393e7220df25677a51f729; Unicode-normalizing prompt-injection scanner and inert output wrapper in adapters/sandbox_parts/injection.py, active pure-AST sandbox_boundary_check gate, and deterministic seeded adversarial fuzzing suite)."
+    },
+    {
+      "slice_id": "autonomous-dogfood-builder-loop",
+      "epic": "live-multi-model",
+      "title": "Autonomous Dogfood Builder Loop",
+      "status": "completed",
+      "branch_name": "feat/autonomous-dogfood-builder-cli-and-live-smoke",
+      "pr_ref": "#102",
+      "merged_commit": "4eb561c41b0e1a596b85faeffc6b74327f962e92",
+      "objective": "Run an end-to-end plan, edit, run_gates, unittest, and diff-checker loop on mprovenAI itself, with local Ollama, NVIDIA NIM, and Groq executing atomic slices.",
+      "deliverables": [
+        "One dogfood loop that plans, edits, runs gates and unit tests, and checks the diff for one atomic slice.",
+        "Live execution across the local Ollama, NVIDIA NIM, and Groq slots inside the sandboxed boundary."
+      ],
+      "dependencies": ["live-multimodel-drafter-checker-loop", "sandboxed-tool-execution-boundary"],
+      "exit_criteria": [
+        "One atomic slice on this repository completes through plan, edit, run_gates, unittest, and diff check inside the sandboxed boundary.",
+        "Local deterministic gates, unit tests, coverage threshold, and pre-commit checks pass."
+      ],
+      "catalog_impacts": ["catalogs/loop_topologies.json", "catalogs/harnesses.json", "catalogs/roadmap.json", "catalogs/roadmap_completed.json"],
+      "adaptation_hooks": ["Feed dogfood pass rate and diff-check outcomes into the golden benchmark suite."],
+      "live_models_active": true,
+      "target_model_slots": ["local_gpu_default", "cloud_nvidia_nim_default", "cloud_groq_fast"],
+      "priority_signals": {
+        "compounding_leverage": 0.78, "unblocks_count": 0.7, "risk_reduction": 0.66,
+        "readiness": 0.5, "effort_inverse": 0.42, "priority_tier": "near_term",
+        "rationale": "The dogfood loop turns the live drafter-checker entrypoint and the sandboxed boundary into atomic self-edits on this repository."
+      },
+      "notes": "Merged to main via PR #101 (commit 3f824c12d8e62865c2bdee3fa6f39dd85a09eeb0; headless workspace-confined dogfood builder engine under adapters/dogfood.py and adapters/dogfood_parts/patcher.py, verifier.py, loop.py) and PR #102 (commit 4eb561c41b0e1a596b85faeffc6b74327f962e92; bounded target-file context, catalog-driven drafter failover, python -m adapters.dogfood CLI, and opt-in live dry-run smoke test). Verified live end-to-end with MPROVENAI_RUN_LIVE_DOGFOOD_SMOKE=1 passing cleanly on cloud_nvidia_nim_default with Bitwarden auto-probe."
     }
   ]
 }

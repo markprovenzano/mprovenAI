@@ -30,8 +30,10 @@ from mprovenAI.harness.runtime_policy import redact_payload_values
 
 DEFAULT_MAX_CONTEXT_CHARS = 8192
 _DRAFTER_INSTRUCTION = (
-    "Emit JSON {'plan': str, 'patches': [{'path': str, 'action': 'write', 'content': str}]} "
-    "for the atomic workspace slice."
+    "Emit JSON {'plan': str, 'patches': [...]} for the atomic workspace slice. "
+    "Prefer {'path': str, 'action': 'replace', 'old_text': str, 'new_text': str} "
+    "with a unique exact old_text anchor when editing existing files; "
+    "use {'path': str, 'action': 'write', 'content': str} when creating new files."
 )
 _TRUNC_MARKER = "\n...[truncated]"
 _CFG_PASS_KEYS = (
