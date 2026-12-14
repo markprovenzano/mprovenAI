@@ -4,8 +4,43 @@ from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
 from typing import Any
+from urllib import parse as urllib_parse
 
 from .namespace import live_onboarding
+
+
+def normalize_host_endpoint(raw: str | None) -> str | None:
+    """Normalize a local runtime host or URL into a canonical HTTP(S) base URL."""
+    if not isinstance(raw, str) or not raw.strip():
+        return None
+    p = urllib_parse.urlsplit(raw.strip() if "://" in raw else f"http://{raw.strip()}")
+    if p.scheme.lower() not in {"http", "https"} or not p.hostname:
+        return None
+    host = "127.0.0.1" if p.hostname in {"0.0.0.0", "::"} else p.hostname
+    netloc = f"{host}:{p.port}" if p.port is not None else host
+    return urllib_parse.urlunsplit((p.scheme.lower(), netloc, p.path.rstrip("/"), "", ""))
+
+
+def is_paused_slot(entry: Mapping[str, Any]) -> bool:
+    """Return True when a cataloged model slot is marked ``status='paused'``."""
+    return str(entry.get("status", "")).strip() == "paused"
+
+
+def group_active_local_slots(
+    slots: Sequence[Mapping[str, Any]],
+    overrides: Mapping[str, str],
+) -> dict[tuple[str, str], list[Mapping[str, Any]]]:
+    """Group non-paused local slots by ``(adapter_type, endpoint_url)`` for probing."""
+    grouped: dict[tuple[str, str], list[Mapping[str, Any]]] = {}
+    for entry in slots:
+        if is_paused_slot(entry):
+            continue
+        mid = str(entry.get("model_id", "")).strip()
+        ep = str(overrides.get(mid) or entry.get("endpoint_url") or "").strip()
+        grouped.setdefault((str(entry.get("adapter_type", "")).strip() or "local", ep), []).append(
+            entry
+        )
+    return grouped
 
 
 def _normalize_model_entries(

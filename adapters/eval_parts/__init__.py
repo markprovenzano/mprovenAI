@@ -26,6 +26,7 @@ from .runner import (
     discover_sweep_slots,
     run_eval_sweep,
 )
+from .variants import format_variant_label, parse_variant_specs
 
 __all__ = [
     "DEFAULT_EVAL_HARNESS_ID",
@@ -44,7 +45,9 @@ __all__ = [
     "digest_trajectory_jsonl",
     "discover_sweep_slots",
     "format_actionable_scoreboard",
+    "format_variant_label",
     "main",
+    "parse_variant_specs",
     "run_eval_sweep",
     "schedule_sweep_jobs",
     "summarize_sweep_results",

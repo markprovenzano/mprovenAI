@@ -55,6 +55,11 @@ CLI_STRING_FLAGS: tuple[tuple[str, str | None, str], ...] = (
         None,
         "Optional JSONL trajectory log path outside catalogs/ for --gate-loop.",
     ),
+    (
+        "--routing-feedback",
+        None,
+        "Optional empirical routing_feedback.json path for dynamic --auto-probe candidate ranking.",
+    ),
     ("--endpoint", None, "Optional endpoint_url override."),
     ("--upstream-model", None, "Optional upstream_model override."),
     ("--secret-ref", None, "Optional secret:// reference override."),

@@ -37,7 +37,14 @@ def build_eval_sweep_arg_parser() -> argparse.ArgumentParser:
         "--slot",
         action="append",
         default=[],
-        help="Explicit ready model slot ID to evaluate (repeatable).",
+        help="Explicit model slot ID to evaluate, including paused slots (repeatable).",
+    )
+    parser.add_argument(
+        "--variant",
+        action="append",
+        default=[],
+        metavar="SLOT_ID=UPSTREAM_MODEL",
+        help="Evaluate an alternate upstream model behind an existing catalog slot (repeatable).",
     )
     parser.add_argument(
         "--checker-slot",
@@ -152,6 +159,7 @@ def main(
         runner(
             scope=args.scope,
             explicit_slots=args.slot,
+            variants=args.variant,
             checker_slot_id=args.checker_slot,
             rotate_checker=bool(args.rotate_checker),
             passes=int(args.passes),

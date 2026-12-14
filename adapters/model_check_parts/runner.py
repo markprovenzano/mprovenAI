@@ -156,7 +156,7 @@ def run_model_check(  # noqa: PLR0913
         user_message=user_message,
         expect_json=expect_json,
     )
-    raw_body, latency_ms, err_msg, err_guidance, status_code = _execute_http_check(
+    raw_body, latency_ms, err_msg, err_guidance, status_code, err_fid = _execute_http_check(
         adapter,
         request,
         payload=payload,
@@ -169,6 +169,7 @@ def run_model_check(  # noqa: PLR0913
             report,
             message=err_msg,
             guidance=err_guidance or err_msg,
+            failure_id=err_fid or "model_unavailable",
             status_code=status_code,
             output_path=output_path,
         )

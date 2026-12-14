@@ -302,8 +302,8 @@
           },
           "status": {
             "type": "string",
-            "enum": ["active", "planned"],
-            "description": "Rollout lifecycle status of the model catalog entry."
+            "enum": ["active", "planned", "paused"],
+            "description": "Rollout lifecycle status of the model catalog entry (active, planned, or paused standby)."
           },
           "description": {
             "type": "string",

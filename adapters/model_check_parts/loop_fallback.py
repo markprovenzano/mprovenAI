@@ -9,9 +9,9 @@ from adapters import onboarding as _onboarding_mod
 from adapters.contracts import parse_secret_ref
 
 from .namespace import live_model_check
-from .slot_resolution import resolve_drafter_and_checker_slots
+from .slot_resolution import resolve_slots_with_optional_feedback
 
-RECOVERABLE_HTTP_STATUS_CODES: frozenset[int] = frozenset({404, 410, 429, 500, 502, 503, 504})
+RECOVERABLE_HTTP_STATUS_CODES: frozenset[int] = frozenset({402, 404, 410, 429, 500, 502, 503, 504})
 _PROBE_DOCTOR_KEYS: tuple[str, ...] = (
     "secrets_catalog",
     "onboarding_profiles",
@@ -206,14 +206,15 @@ def _resolve_next_candidate(
         return None
     is_drafter = role == "drafter"
     distinct = False if is_drafter else bool(ctx["prefer_distinct_checker"]) and remaining_count > 1
-    next_drafter, next_checker, summary = resolve_drafter_and_checker_slots(
+    next_drafter, next_checker, summary = resolve_slots_with_optional_feedback(
         drafter_slot_id=None if is_drafter else state.get("active_drafter_id"),
         checker_slot_id=None,
         models_catalog=remaining_catalog,
         routers_catalog=ctx["loaded_routers"],
         usage_snapshot=usage,
+        feedback=ctx.get("routing_feedback"),
         prefer_distinct_checker=distinct,
-        **{key: ctx[key] for key in _RESOLVER_CTX_KEYS},
+        resolver_kwargs={key: ctx[key] for key in _RESOLVER_CTX_KEYS},
     )
     return (next_drafter, summary["drafter"]) if is_drafter else (next_checker, summary["checker"])
 

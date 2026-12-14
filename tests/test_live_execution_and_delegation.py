@@ -460,7 +460,7 @@ class TestMultiTierDelegationRoutingAndExecution(unittest.TestCase):
         self,
     ) -> None:
         """Catalog rules separate routine local microsteps from complex high-stakes reasoning."""
-        # 1. Routine minimal goal selects fast local slot.
+        # 1. Routine minimal goal selects first active/planned routine_local slot.
         routine_dec, routine_err = route_from_catalogs(
             goal={
                 "complexity": "minimal",
@@ -471,7 +471,7 @@ class TestMultiTierDelegationRoutingAndExecution(unittest.TestCase):
         )
         self.assertIsNone(routine_err)
         assert routine_dec is not None
-        self.assertEqual(routine_dec["selected_model_id"], "local_cpu_fast")
+        self.assertEqual(routine_dec["selected_model_id"], "local_openai_compatible_workstation")
         self.assertEqual(routine_dec["selected_delegation_tier"], "routine_local")
         self.assertEqual(routine_dec["matched_rule_id"], "delegation_routine_local")
 
@@ -604,8 +604,14 @@ class TestMultiTierDelegationRoutingAndExecution(unittest.TestCase):
                 latency_ms=25,
             )
 
+        unpaused_models = {
+            "models": [
+                {**m, "status": "planned"} if m.get("status") == "paused" else m
+                for m in models_catalog["models"]
+            ]
+        }
         handler = build_live_execution_handler(
-            models_catalog,
+            unpaused_models,
             secrets_catalog=secrets_catalog,
             secret_resolver=registry,
             output_schema=step_schema,
@@ -626,6 +632,8 @@ class TestMultiTierDelegationRoutingAndExecution(unittest.TestCase):
 
         with tempfile.TemporaryDirectory() as tmp_dir:
             root = Path(tmp_dir)
+            unpaused_models_path = root / "models.json"
+            unpaused_models_path.write_text(json.dumps(unpaused_models), encoding="utf-8")
 
             # 1. Routine microstep routes to local_cpu_fast (zero external credentials resolved).
             routine_ledger = root / "routine.json"
@@ -633,6 +641,7 @@ class TestMultiTierDelegationRoutingAndExecution(unittest.TestCase):
                 ledger_path=routine_ledger,
                 skill_names=(),
                 handler=handler,
+                models_catalog_path=unpaused_models_path,
                 goal={
                     "complexity": "minimal",
                     "task_priority": "low",
@@ -695,6 +704,7 @@ class TestMultiTierDelegationRoutingAndExecution(unittest.TestCase):
                 ledger_path=failover_ledger,
                 skill_names=(),
                 handler=handler,
+                models_catalog_path=unpaused_models_path,
                 goal={
                     "complexity": "minimal",
                     "task_priority": "normal",

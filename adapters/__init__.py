@@ -109,6 +109,7 @@ if TYPE_CHECKING:
         DEFAULT_MODELS_CATALOG_PATH,
         DEFAULT_ROLE_SYSTEM_INSTRUCTIONS,
         DEFAULT_ROUTERS_CATALOG_PATH,
+        DEFAULT_ROUTING_FEEDBACK_PATH,
         DEFAULT_SECRETS_CATALOG_PATH,
         append_trajectory_jsonl,
         build_metrics_rollup,
@@ -118,7 +119,9 @@ if TYPE_CHECKING:
         format_doctor_summary,
         format_model_check_summary,
         load_audit_verdict_schema,
+        load_routing_feedback,
         looks_like_audit_verdict,
+        rank_candidates_with_feedback,
         resolve_drafter_and_checker_slots,
         run_drafter_and_checker,
         run_drafter_checker_gate_loop,
@@ -235,11 +238,13 @@ _LAZY_MODULE_EXPORTS: dict[str, str] = {
         "AUDIT_VERDICT_CHECKER_PROMPT AUDIT_VERDICT_SCHEMA_PATH "
         "AUDIT_VERDICT_SYSTEM_INSTRUCTION DEFAULT_HARNESSES_CATALOG_PATH "
         "DEFAULT_MODELS_CATALOG_PATH DEFAULT_ROLE_SYSTEM_INSTRUCTIONS "
-        "DEFAULT_ROUTERS_CATALOG_PATH DEFAULT_SECRETS_CATALOG_PATH "
+        "DEFAULT_ROUTERS_CATALOG_PATH DEFAULT_ROUTING_FEEDBACK_PATH "
+        "DEFAULT_SECRETS_CATALOG_PATH "
         "append_trajectory_jsonl build_metrics_rollup "
         "classify_audit_verdict classify_checker_agreement evaluate_drafter_checker_gates "
         "format_doctor_summary format_model_check_summary load_audit_verdict_schema "
-        "looks_like_audit_verdict resolve_drafter_and_checker_slots run_drafter_and_checker "
+        "load_routing_feedback looks_like_audit_verdict rank_candidates_with_feedback "
+        "resolve_drafter_and_checker_slots run_drafter_and_checker "
         "run_drafter_checker_gate_loop run_model_check validate_audit_verdict"
     ),
     "adapters.onboarding": (

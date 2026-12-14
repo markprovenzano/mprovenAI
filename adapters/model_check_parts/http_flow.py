@@ -8,6 +8,7 @@ from typing import Any
 
 from adapters.contracts import ModelInvocationRequest, SecretResolver
 from adapters.transport import GenericCatalogModelAdapter, HttpProbeCallable, HttpTransportCallable
+from adapters.transport_parts.constants import HTTP_PAYMENT_REQUIRED, HTTP_TOO_MANY_REQUESTS
 
 from .namespace import live_model_check
 from .reports import (
@@ -58,7 +59,7 @@ def _execute_http_check(
     payload: Mapping[str, Any],
     secret_resolver: SecretResolver,
     http_transport: HttpTransportCallable | None,
-) -> tuple[str, int, str | None, str | None, int | None]:
+) -> tuple[str, int, str | None, str | None, int | None, str | None]:
     """Send the OpenAI-compatible chat POST request and return body, latency, or error."""
     transport_fn = (
         live_model_check("urllib_http_transport") if http_transport is None else http_transport
@@ -69,8 +70,16 @@ def _execute_http_check(
         encoded = live_model_check("json").dumps(dict(payload), sort_keys=True).encode("utf-8")
         http_resp = transport_fn(url, headers, encoded, request.timeout_seconds)
     except live_model_check("AdapterTransportError") as exc:
-        return "", 0, str(exc), exc.plain_english_guidance or str(exc), exc.status_code
+        return (
+            "",
+            0,
+            str(exc),
+            exc.plain_english_guidance or str(exc),
+            exc.status_code,
+            exc.failure_id,
+        )
     except (TimeoutError, ConnectionError, OSError, PermissionError, KeyError, ValueError) as exc:
+        fid = "provider_timeout" if isinstance(exc, TimeoutError) else "model_unavailable"
         return (
             "",
             0,
@@ -80,6 +89,7 @@ def _execute_http_check(
                 "user_agent/default_headers, and external secret:// setup in catalogs/secrets.json."
             ),
             None,
+            fid,
         )
     ok_min = live_model_check("HTTP_OK_MIN")
     ok_max = live_model_check("HTTP_OK_MAX")
@@ -89,8 +99,15 @@ def _execute_http_check(
             model_id=request.model_id,
             safe_detail=live_model_check("_redact_raw_excerpt")(http_resp.body),
         )
-        return "", http_resp.latency_ms, str(err), err.plain_english_guidance, err.status_code
-    return http_resp.body, http_resp.latency_ms, None, None, None
+        return (
+            "",
+            http_resp.latency_ms,
+            str(err),
+            err.plain_english_guidance,
+            err.status_code,
+            err.failure_id,
+        )
+    return http_resp.body, http_resp.latency_ms, None, None, None, None
 
 
 def _run_optional_probe(  # noqa: PLR0913
@@ -119,11 +136,20 @@ def _run_optional_probe(  # noqa: PLR0913
         return probe_result, None
     report = _base_report(slot, role=role, probe=probe_result, request_url=None)
     if not probe_result["reachable"]:
+        probe_status = probe_result.get("status_code")
+        probe_fid = (
+            "rate_limit_exceeded"
+            if probe_status == HTTP_TOO_MANY_REQUESTS
+            else (
+                "billing_required" if probe_status == HTTP_PAYMENT_REQUIRED else "model_unavailable"
+            )
+        )
         err_report = _finalize_error_report(
             report,
             message=str(probe_result.get("error") or "endpoint probe failed"),
             guidance=str(probe_result.get("guidance") or "Verify endpoint configuration."),
-            status_code=probe_result.get("status_code"),
+            failure_id=probe_fid,
+            status_code=probe_status,
             output_path=output_path,
         )
         return probe_result, err_report

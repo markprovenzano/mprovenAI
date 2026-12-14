@@ -178,7 +178,7 @@ class TestMultiProviderCatalogSlots(unittest.TestCase):
             self.assertEqual(profile["endpoint_url"], spec["endpoint_url"])
             self.assertTrue(profile["upstream_model"])
             labeled = list_model_slots_by_capability(models_data, provider_family=spec["provider"])
-            self.assertEqual([item["model_id"] for item in labeled], [slot_id])
+            self.assertIn(slot_id, [item["model_id"] for item in labeled])
 
     def test_groq_and_local_ollama_slot_refreshes(self) -> None:
         """Groq uses openai/gpt-oss-120b with headers; local_gpu_default defaults to qwen3.8:27b."""

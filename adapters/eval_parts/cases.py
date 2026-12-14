@@ -8,6 +8,8 @@ from typing import Any
 
 from mprovenAI.harness.catalog_hygiene import load_catalog_payload
 
+from .variants import format_variant_label
+
 DEFAULT_ROLES_CATALOG_PATH = Path("catalogs/roles.json")
 DEFAULT_SKILLS_CATALOG_PATH = Path("catalogs/skills.json")
 DEFAULT_MAX_CASES = 3
@@ -256,22 +258,36 @@ def filter_scoped_slots(
     )
 
 
-def schedule_sweep_jobs(
+def _resolve_sweep_targets(
+    discovery: Mapping[str, Any], variant_specs: Sequence[tuple[str, str]]
+) -> list[tuple[str, str | None]]:
+    """Resolve ordered ``(slot_id, upstream_model_override)`` targets for sweep jobs."""
+    if not variant_specs:
+        return [(slot_id, None) for slot_id in discovery["selected_slots"]]
+    ready_set = set(discovery["all_ready_slots"])
+    base_explicit = clean_slots(discovery.get("explicit_base_slots"))
+    targets: list[tuple[str, str | None]] = [(s, None) for s in base_explicit if s in ready_set]
+    targets.extend((s, u) for s, u in variant_specs if s in ready_set)
+    return targets
+
+
+def schedule_sweep_jobs(  # noqa: PLR0913
     discovery: Mapping[str, Any],
     cases: Sequence[Mapping[str, Any]],
     *,
     passes: int,
     checker_slot_id: str | None,
     rotate_checker: bool,
+    variant_specs: Sequence[tuple[str, str]] = (),
 ) -> list[dict[str, Any]]:
-    """Build ordered sweep jobs across passes, cases, slots, and optional checker rotation."""
-    selected = list(discovery["selected_slots"])
+    """Build ordered sweep jobs across passes, cases, slots, variants, and checker rotation."""
+    targets = _resolve_sweep_targets(discovery, variant_specs)
     all_ready = list(discovery["all_ready_slots"])
     jobs: list[dict[str, Any]] = []
     for pass_idx in range(1, passes + 1):
         for case in cases:
             seen_checkers: set[str] = set()
-            for idx, slot_id in enumerate(selected):
+            for idx, (slot_id, upstream_ovr) in enumerate(targets):
                 offset = idx + pass_idx - 1 if rotate_checker else 0
                 cid = _pick_checker(
                     slot_id, explicit=checker_slot_id, discovery=discovery, offset=offset
@@ -282,10 +298,12 @@ def schedule_sweep_jobs(
                         "pass_index": pass_idx,
                         "case": case,
                         "slot_id": slot_id,
+                        "upstream_model_override": upstream_ovr,
+                        "display_slot_id": format_variant_label(slot_id, upstream_ovr),
                         "checker_slot_id": cid,
                         "tested_role": "drafter",
                     }
                 )
-            if rotate_checker and not checker_slot_id and len(all_ready) > 1:
+            if rotate_checker and not checker_slot_id and len(all_ready) > 1 and not variant_specs:
                 _append_checker_rotation_jobs(jobs, discovery, seen_checkers, pass_idx, case)
     return jobs

@@ -8,6 +8,10 @@ from typing import Any
 from adapters.model_check_parts.verdict import validate_audit_verdict
 
 RATE_LIMIT_STATUS_CODE = 429
+BILLING_REQUIRED_STATUS_CODE = 402
+_TRANSPORT_FAILURE_IDS: frozenset[str] = frozenset(
+    {"rate_limit_exceeded", "billing_required", "model_unavailable", "provider_timeout"}
+)
 
 
 def _num_int(value: Any) -> int:
@@ -32,11 +36,16 @@ def _parse_step_case_fields(step_name: str) -> tuple[str, str | None, str | None
 
 
 def _trajectory_failure_reason(
-    status: str, agreement: str, rate_limited: bool, failure_ids: Sequence[str], ok_gate: bool
+    status: str,
+    agreement: str,
+    failure_ids: Sequence[str],
+    ok_gate: bool,
 ) -> str | None:
     if status == "ok":
         return None
-    if rate_limited:
+    if "billing_required" in failure_ids:
+        return "billing_required"
+    if "rate_limit_exceeded" in failure_ids:
         return "rate_limit_exceeded"
     if failure_ids:
         return str(failure_ids[0])
@@ -62,6 +71,7 @@ def trajectory_to_run_record(record: Mapping[str, Any]) -> dict[str, Any]:
         [str(i).strip() for i in raw_fids if str(i).strip()] if isinstance(raw_fids, list) else []
     )
     rate_limited = "rate_limit_exceeded" in fids
+    billing_required = "billing_required" in fids
     gate_passed = bool(ce.get("gate_passed", traj_status != "blocked"))
     verdict_valid = agreement in {"agreed", "disagreement_flagged"} and gate_passed
     ok_run = traj_status in {"reviewed", "committed"} and agreement == "agreed"
@@ -76,41 +86,108 @@ def trajectory_to_run_record(record: Mapping[str, Any]) -> dict[str, Any]:
         "status": status,
         "agreement_status": agreement,
         "verdict_valid": verdict_valid,
+        "fault_owner": None if ok_run else "drafter",
         "latency_ms": drafter_lat if drafter_lat > 0 else _num_int(record.get("latency_ms")),
         "input_tokens": _num_int(record.get("input_tokens")),
         "output_tokens": _num_int(record.get("output_tokens")),
         "rate_limited": rate_limited,
+        "billing_required": billing_required,
         "failure_reason": _trajectory_failure_reason(
-            status, agreement, rate_limited, fids, gate_passed and not verdict_valid
+            status,
+            agreement,
+            fids,
+            gate_passed and not verdict_valid,
         ),
         "reward_signal": _num_float(record.get("reward_signal")),
     }
 
 
+def _part_failure_id(part: Any) -> str | None:
+    if not isinstance(part, Mapping):
+        return None
+    err = part.get("error")
+    if isinstance(err, Mapping):
+        code = err.get("status_code")
+        if code == BILLING_REQUIRED_STATUS_CODE:
+            return "billing_required"
+        if code == RATE_LIMIT_STATUS_CODE:
+            return "rate_limit_exceeded"
+        raw_fid = str(err.get("failure_id") or "").strip()
+        if raw_fid:
+            return raw_fid
+        if code is not None:
+            return "model_unavailable"
+    return "model_unavailable" if part.get("status") == "error" else None
+
+
+def _is_transport_fault(part: Mapping[str, Any]) -> bool:
+    if not part:
+        return False
+    fid = _part_failure_id(part)
+    if fid in _TRANSPORT_FAILURE_IDS:
+        return True
+    err = part.get("error")
+    has_code = isinstance(err, Mapping) and err.get("status_code") is not None
+    return part.get("status") != "ok" and (has_code or fid is not None)
+
+
+def _classify_fault_owner(
+    drafter: Mapping[str, Any],
+    checker: Mapping[str, Any],
+    gates: Mapping[str, Any],
+    agreement: str,
+) -> str | None:
+    """Attribute failure ownership to ``drafter``, ``checker``, ``both``, or ``None``."""
+    drafter_err = drafter.get("status") != "ok"
+    checker_err = _is_transport_fault(checker)
+    if drafter_err and checker_err:
+        return "both"
+    if drafter_err:
+        return "drafter"
+    if gates and not bool(gates.get("passed", True)):
+        return "drafter"
+    if checker_err:
+        return "checker"
+    if agreement == "disagreement_flagged":
+        return "drafter"
+    return None
+
+
 def is_rate_limited_report(report: Mapping[str, Any]) -> bool:
     """Return True when drafter, checker, or trajectory signals HTTP 429 or rate limiting."""
     for part in (report.get("drafter"), report.get("mismatch_checker")):
-        err = part.get("error") if isinstance(part, Mapping) else None
-        if isinstance(err, Mapping) and (
-            err.get("status_code") == RATE_LIMIT_STATUS_CODE
-            or str(err.get("failure_id") or "").strip() == "rate_limit_exceeded"
-        ):
+        if _part_failure_id(part) == "rate_limit_exceeded":
             return True
     traj = report.get("rl_trajectory_record")
     fids = traj.get("failure_ids") if isinstance(traj, Mapping) else None
     return isinstance(fids, list) and "rate_limit_exceeded" in fids
 
 
+def is_billing_required_report(report: Mapping[str, Any]) -> bool:
+    """Return True when drafter, checker, or trajectory signals HTTP 402 billing required."""
+    for part in (report.get("drafter"), report.get("mismatch_checker")):
+        if _part_failure_id(part) == "billing_required":
+            return True
+    traj = report.get("rl_trajectory_record")
+    fids = traj.get("failure_ids") if isinstance(traj, Mapping) else None
+    return isinstance(fids, list) and "billing_required" in fids
+
+
 def extract_failure_reason(
-    report: Mapping[str, Any], *, verdict_valid: bool, rate_limited: bool
+    report: Mapping[str, Any],
+    *,
+    verdict_valid: bool,
+    rate_limited: bool,
+    billing_required: bool = False,
 ) -> str | None:
     """Extract the clearest compact failure reason from a gate-loop run report."""
+    if billing_required:
+        return "billing_required"
     if rate_limited:
         return "rate_limit_exceeded"
     for part in (report.get("drafter"), report.get("mismatch_checker")):
-        err = part.get("error") if isinstance(part, Mapping) else None
-        if isinstance(err, Mapping) and str(err.get("failure_id") or "").strip():
-            return str(err["failure_id"]).strip()
+        if fid := _part_failure_id(part):
+            return fid
     gates = report.get("gates")
     if isinstance(gates, Mapping) and not bool(gates.get("passed", True)):
         fids = gates.get("failure_ids")
@@ -130,6 +207,7 @@ def extract_run_metric(job: Mapping[str, Any], report: Mapping[str, Any]) -> dic
     case = _as_map(job.get("case"))
     drafter = _as_map(report.get("drafter"))
     checker = _as_map(report.get("mismatch_checker"))
+    gates = _as_map(report.get("gates"))
     metrics = _as_map(report.get("metrics"))
     traj = _as_map(report.get("rl_trajectory_record"))
     verdict_ok = (
@@ -137,15 +215,22 @@ def extract_run_metric(job: Mapping[str, Any], report: Mapping[str, Any]) -> dic
         and len(validate_audit_verdict(checker.get("parsed_json"))) == 0
     )
     rate_limited = is_rate_limited_report(report)
+    billing_required = is_billing_required_report(report)
     agreement = str(report.get("agreement_status") or "blocked").strip()
     status = "ok" if report.get("status") == "ok" and agreement == "agreed" else "blocked"
+    fault_owner = (
+        None if status == "ok" else _classify_fault_owner(drafter, checker, gates, agreement)
+    )
+    display_slot = str(job.get("display_slot_id") or job["slot_id"])
     lat_ms = max(0, int(drafter.get("latency_ms") or metrics.get("total_latency_ms") or 0))
     in_tok = max(0, int(drafter.get("input_tokens") or metrics.get("input_tokens") or 0))
     out_tok = max(0, int(drafter.get("output_tokens") or metrics.get("output_tokens") or 0))
     return {
         "pass_index": int(job["pass_index"]),
         "tested_role": str(job["tested_role"]),
-        "slot_id": str(job["slot_id"]),
+        "slot_id": display_slot,
+        "base_slot_id": str(job["slot_id"]),
+        "upstream_model_override": job.get("upstream_model_override"),
         "checker_slot_id": str(job["checker_slot_id"]),
         "case_id": str(case["case_id"]),
         "role_id": case.get("role_id"),
@@ -153,12 +238,19 @@ def extract_run_metric(job: Mapping[str, Any], report: Mapping[str, Any]) -> dic
         "status": status,
         "agreement_status": agreement,
         "verdict_valid": verdict_ok,
+        "fault_owner": fault_owner,
         "latency_ms": lat_ms,
         "input_tokens": in_tok,
         "output_tokens": out_tok,
         "rate_limited": rate_limited,
+        "billing_required": billing_required,
         "failure_reason": None
         if status == "ok" and verdict_ok
-        else extract_failure_reason(report, verdict_valid=verdict_ok, rate_limited=rate_limited),
+        else extract_failure_reason(
+            report,
+            verdict_valid=verdict_ok,
+            rate_limited=rate_limited,
+            billing_required=billing_required,
+        ),
         "reward_signal": float(traj.get("reward_signal", -1.0)),
     }

@@ -14,7 +14,12 @@ from mprovenAI.harness.runtime_policy import redact_payload_values
 
 from .namespace import live_onboarding
 from .ollama import _partition_slots_by_runtime
-from .slots import _normalize_model_entries
+from .slots import (
+    _normalize_model_entries,
+    group_active_local_slots,
+    is_paused_slot,
+    normalize_host_endpoint,
+)
 
 DEFAULT_LOCAL_PROBE_TIMEOUT_SECONDS = 3
 DEFAULT_PERIOD_BUDGET_USD = 25.0
@@ -22,19 +27,8 @@ VALID_SNAPSHOT_SCOPES = frozenset({"user", "workspace", "organization"})
 EnvGetter = Callable[[str], str | None]
 
 
-def _normalize_host_endpoint(raw: str | None) -> str | None:
-    if not isinstance(raw, str) or not raw.strip():
-        return None
-    p = urllib_parse.urlsplit(raw.strip() if "://" in raw else f"http://{raw.strip()}")
-    if p.scheme.lower() not in {"http", "https"} or not p.hostname:
-        return None
-    host = "127.0.0.1" if p.hostname in {"0.0.0.0", "::"} else p.hostname
-    netloc = f"{host}:{p.port}" if p.port is not None else host
-    return urllib_parse.urlunsplit((p.scheme.lower(), netloc, p.path.rstrip("/"), "", ""))
-
-
 def _candidate_local_endpoints(atype: str, configured: str, ollama_host: str | None) -> list[str]:
-    cfg, out = _normalize_host_endpoint(configured), []
+    cfg, out = normalize_host_endpoint(configured), []
     for base in (x for x in (ollama_host if atype == "ollama" else None, cfg) if x):
         out.append(base)
         p = urllib_parse.urlsplit(base)
@@ -81,12 +75,8 @@ def discover_local_runtime_models(  # noqa: PLR0913
     ollama_slots, alt_local, _ = _partition_slots_by_runtime(
         models_catalog, live_onboarding("load_onboarding_profiles_map")(onboarding_profiles)
     )
-    ov = endpoint_url_overrides or {}
-    grouped: dict[tuple[str, str], list[Mapping[str, Any]]] = {}
-    for s in (*ollama_slots, *alt_local):
-        ep = str(ov.get(str(s.get("model_id", "")).strip()) or s.get("endpoint_url") or "").strip()
-        grouped.setdefault((str(s.get("adapter_type", "")).strip() or "local", ep), []).append(s)
-    ollama_host = _normalize_host_endpoint((env_getter or os.environ.get)("OLLAMA_HOST"))
+    grouped = group_active_local_slots((*ollama_slots, *alt_local), endpoint_url_overrides or {})
+    ollama_host = normalize_host_endpoint((env_getter or os.environ.get)("OLLAMA_HOST"))
     adapter = live_onboarding("GenericCatalogModelAdapter").for_catalog_models(
         models_catalog, http_probe=probe_transport
     )
@@ -200,14 +190,23 @@ def _probe_cloud_secret(
 def _evaluate_slot(
     entry: Mapping[str, Any], is_local: bool, ctx: Mapping[str, Any]
 ) -> dict[str, Any]:
-    mid = str(entry["model_id"])
+    mid, kind = str(entry["model_id"]), ("local" if is_local else "cloud")
+    if is_paused_slot(entry):
+        return {
+            "model_id": mid,
+            "runtime_kind": kind,
+            "health_status": "unavailable",
+            "paused": True,
+            "secret_resolved": False,
+            "resolved_secret_backend": None,
+            "reason": "paused",
+        }
     raw_ep = (ctx.get("endpoint_url_overrides") or {}).get(mid) or entry.get("endpoint_url")
     ep = str(raw_ep).strip() if isinstance(raw_ep, str) else ""
     ok, backend = False, None
     if is_local:
-        ok, reason = mid in ctx["reachable_local"], "local reachable"
-        if not ok:
-            reason = "local offline"
+        ok = mid in ctx["reachable_local"]
+        reason = "local reachable" if ok else "local offline"
     else:
         explicit = (ctx.get("secret_ref_overrides") or {}).get(mid)
         sref = str(explicit or entry.get("secret_ref") or "").strip() or None
@@ -219,8 +218,9 @@ def _evaluate_slot(
             reason = "ready" if ok else "secret unset"
     return {
         "model_id": mid,
-        "runtime_kind": "local" if is_local else "cloud",
+        "runtime_kind": kind,
         "health_status": "healthy" if ok else "unavailable",
+        "paused": False,
         "secret_resolved": ok and not is_local and backend is not None,
         "resolved_secret_backend": backend,
         "reason": reason,
@@ -329,6 +329,7 @@ def run_runtime_doctor(
     healthy = [d for d in diags if d["health_status"] == "healthy"]
     rl = [str(d["model_id"]) for d in healthy if d["runtime_kind"] == "local"]
     rc = [str(d["model_id"]) for d in healthy if d["runtime_kind"] != "local"]
+    paused = [str(d["model_id"]) for d in diags if d.get("paused")]
     status, step = _doctor_status(rl, rc, backends, default_b)
     report = {
         "status": status,
@@ -336,6 +337,7 @@ def run_runtime_doctor(
         "ready_slots": [*rl, *rc],
         "ready_local_slots": rl,
         "ready_cloud_slots": rc,
+        "paused_slots": paused,
         "local_runtimes": disc["runtimes"],
         "discovered_local_models": disc["discovered_models"],
         "default_secret_backend": default_b,

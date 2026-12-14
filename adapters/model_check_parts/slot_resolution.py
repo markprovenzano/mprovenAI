@@ -12,6 +12,7 @@ from typing import Any
 
 from mprovenAI.harness.routing import resolve_router_entry, select_route
 
+from .feedback_routing import select_slots_with_feedback
 from .namespace import live_model_check
 
 
@@ -264,3 +265,38 @@ def resolve_drafter_and_checker_slots(  # noqa: PLR0913
             "checker": checker_meta,
         },
     )
+
+
+def resolve_slots_with_optional_feedback(  # noqa: PLR0913
+    *,
+    drafter_slot_id: str | None,
+    checker_slot_id: str | None,
+    models_catalog: Mapping[str, Any] | Sequence[Mapping[str, Any]],
+    routers_catalog: Mapping[str, Any] | Sequence[Mapping[str, Any]] | None,
+    usage_snapshot: Mapping[str, Any] | None,
+    feedback: Mapping[str, Any] | None,
+    prefer_distinct_checker: bool,
+    resolver_kwargs: Mapping[str, Any],
+) -> tuple[str, str, dict[str, Any]]:
+    """Use empirical feedback ranking when active, else delegate to catalog slot routing."""
+    if fb_pick := select_slots_with_feedback(
+        models_catalog=models_catalog,
+        usage_snapshot=usage_snapshot,
+        feedback=feedback,
+        drafter_slot_id=drafter_slot_id,
+        checker_slot_id=checker_slot_id,
+        allowed_model_statuses=resolver_kwargs["allowed_model_statuses"],
+        prefer_distinct_checker=prefer_distinct_checker,
+    ):
+        return fb_pick
+    drafter, checker, summary = resolve_drafter_and_checker_slots(
+        drafter_slot_id=drafter_slot_id,
+        checker_slot_id=checker_slot_id,
+        models_catalog=models_catalog,
+        routers_catalog=routers_catalog,
+        usage_snapshot=usage_snapshot,
+        prefer_distinct_checker=prefer_distinct_checker,
+        **resolver_kwargs,
+    )
+    summary["routing_feedback_applied"] = False
+    return drafter, checker, summary

@@ -92,6 +92,11 @@ def build_dogfood_result(
 ) -> dict[str, Any]:
     """Assemble and redact the canonical UI-ready dogfood builder result payload."""
     verif, verdict = extra.get("verification"), extra.get("checker_verdict")
+    v_route = verdict.get("routing") if isinstance(verdict, Mapping) else {}
+    fb_applied = any(isinstance(a, Mapping) and a.get("routing_feedback_applied") for a in attempts)
+    fb_applied = fb_applied or bool(
+        isinstance(v_route, Mapping) and v_route.get("routing_feedback_applied")
+    )
     payload: dict[str, Any] = {
         "status": status,
         "summary": summary,
@@ -99,6 +104,7 @@ def build_dogfood_result(
         "changed_files": list(extra.get("changed_files", ())),
         "verification": dict(verif) if isinstance(verif, Mapping) else None,
         "checker_verdict": dict(verdict) if isinstance(verdict, Mapping) else None,
+        "routing_feedback_applied": fb_applied,
         "approval_required": True,
         "catalogs_mutated": False,
         "dry_run": bool(extra.get("dry_run", False)),

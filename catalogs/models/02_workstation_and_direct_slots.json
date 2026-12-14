@@ -163,7 +163,7 @@
       "secret_ref": null,
       "delegation_tier": "complex_reasoning",
       "schema_maturity": "provisional",
-      "status": "planned",
+      "status": "paused",
       "description": "Private local Ollama heavy-reasoning GPU slot for high-stakes local execution and offline fallback when cloud keys or endpoints are absent."
     },
     {

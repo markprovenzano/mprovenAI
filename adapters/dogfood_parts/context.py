@@ -1,10 +1,4 @@
-"""Bounded target-file context reader and catalog-driven drafter failover helpers.
-
-Provides workspace-confined target-file snapshots via ``resolve_confined_path`` with
-``.git/`` blocking and secret/PII redaction, plus catalog-driven drafter invocation
-reusing ``--auto-probe`` secret-backend handoff and reactive failover helpers from
-``adapters.model_check_parts.loop_fallback``.
-"""
+"""Bounded target-file context reader and catalog-driven drafter failover helpers."""
 
 from __future__ import annotations
 
@@ -18,13 +12,14 @@ from adapters.model_check import (
     DEFAULT_MODELS_CATALOG_PATH,
     DEFAULT_ROUTERS_CATALOG_PATH,
     DEFAULT_SECRETS_CATALOG_PATH,
-    resolve_drafter_and_checker_slots,
 )
+from adapters.model_check_parts.feedback_routing import resolve_feedback_for_run
 from adapters.model_check_parts.loop_fallback import (
     _RESOLVER_CTX_KEYS,
     _resolve_live_usage_snapshot,
     _run_role_with_failover,
 )
+from adapters.model_check_parts.slot_resolution import resolve_slots_with_optional_feedback
 from adapters.sandbox import resolve_confined_path
 from mprovenAI.harness.runtime_policy import redact_payload_values
 
@@ -219,15 +214,24 @@ def draft_with_catalog_failover(ctx: Mapping[str, Any], cfg: Mapping[str, Any]) 
         cfg.get("usage_snapshot"), models, exec_ctx
     )
     exec_ctx["resolved_secret_backends"] = resolved_backends
+    active_feedback = resolve_feedback_for_run(
+        routing_feedback=cfg.get("routing_feedback"),
+        routing_feedback_path=cfg.get("routing_feedback_path"),
+        auto_probe=exec_ctx["auto_probe"],
+        drafter_slot_id=exec_ctx["drafter_slot_id"],
+        checker_slot_id=exec_ctx["checker_slot_id"],
+    )
+    exec_ctx["routing_feedback"] = active_feedback
     try:
-        initial_drafter, _, routing_summary = resolve_drafter_and_checker_slots(
+        initial_drafter, _, routing_summary = resolve_slots_with_optional_feedback(
             drafter_slot_id=exec_ctx["drafter_slot_id"],
             checker_slot_id=exec_ctx["checker_slot_id"],
             models_catalog=models,
             routers_catalog=routers,
             usage_snapshot=working_usage,
+            feedback=active_feedback,
             prefer_distinct_checker=exec_ctx["prefer_distinct_checker"],
-            **{key: exec_ctx[key] for key in _RESOLVER_CTX_KEYS},
+            resolver_kwargs={key: exec_ctx[key] for key in _RESOLVER_CTX_KEYS},
         )
     except ValueError as exc:
         err = str(redact_payload_values({"e": str(exc)}, redact_pii=True)["e"])
@@ -237,8 +241,8 @@ def draft_with_catalog_failover(ctx: Mapping[str, Any], cfg: Mapping[str, Any]) 
             "attempted_models": [],
             "failover_occurred": False,
             "auto_probed": auto_probed,
+            "routing_feedback_applied": False,
         }
-
     state: dict[str, Any] = {
         "routing": routing_summary,
         "working_usage": working_usage,
@@ -249,19 +253,23 @@ def draft_with_catalog_failover(ctx: Mapping[str, Any], cfg: Mapping[str, Any]) 
         "checker_input": "",
     }
     active_slot, report = _run_role_with_failover("drafter", initial_drafter, state, exec_ctx)
+    fb_used = bool(routing_summary.get("routing_feedback_applied", False))
     meta: dict[str, Any] = {
         "drafter_slot_id": active_slot,
         "attempted_models": list(state["attempted_models"]),
         "failover_occurred": bool(state["failover_occurred"]),
         "auto_probed": auto_probed,
+        "routing_feedback_applied": fb_used,
     }
     if report.get("status") != "ok":
         raw_err = str(report.get("error", {}).get("message", "drafter failed"))
         return {"error": str(redact_payload_values({"e": raw_err}, redact_pii=True)["e"]), **meta}
     parsed = report.get("parsed_json")
-    if not isinstance(parsed, Mapping):
-        return {"error": "drafter emitted non-JSON output", **meta}
-    return {**dict(parsed), **meta}
+    return (
+        {**dict(parsed), **meta}
+        if isinstance(parsed, Mapping)
+        else {"error": "drafter emitted non-JSON output", **meta}
+    )
 
 
 __all__ = [
