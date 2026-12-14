@@ -62,6 +62,7 @@ if TYPE_CHECKING:
         extract_failure_summary,
         format_dogfood_summary,
         normalize_patch_operations,
+        resolve_catalog_root,
         resolve_dogfood_retry_cap,
         rollback_workspace_snapshot,
         run_dogfood_builder_loop,
@@ -91,6 +92,7 @@ if TYPE_CHECKING:
         DEFAULT_ROLE_SYSTEM_INSTRUCTIONS,
         DEFAULT_ROUTERS_CATALOG_PATH,
         DEFAULT_SECRETS_CATALOG_PATH,
+        append_trajectory_jsonl,
         build_metrics_rollup,
         classify_audit_verdict,
         classify_checker_agreement,
@@ -192,7 +194,8 @@ _LAZY_MODULE_EXPORTS: dict[str, str] = {
         "PatchApplyResult PatchOperation VerificationRunner WorkspaceSnapshot apply_patch_set "
         "build_dogfood_arg_parser build_dogfood_sandbox_policy collect_target_file_context "
         "draft_with_catalog_failover extract_failure_summary format_dogfood_summary "
-        "normalize_patch_operations resolve_dogfood_retry_cap rollback_workspace_snapshot "
+        "normalize_patch_operations resolve_catalog_root resolve_dogfood_retry_cap "
+        "rollback_workspace_snapshot "
         "run_dogfood_builder_loop run_dogfood_verification validate_patch_path"
     ),
     "adapters.ingest": (
@@ -206,7 +209,8 @@ _LAZY_MODULE_EXPORTS: dict[str, str] = {
         "AUDIT_VERDICT_CHECKER_PROMPT AUDIT_VERDICT_SCHEMA_PATH "
         "AUDIT_VERDICT_SYSTEM_INSTRUCTION DEFAULT_HARNESSES_CATALOG_PATH "
         "DEFAULT_MODELS_CATALOG_PATH DEFAULT_ROLE_SYSTEM_INSTRUCTIONS "
-        "DEFAULT_ROUTERS_CATALOG_PATH DEFAULT_SECRETS_CATALOG_PATH build_metrics_rollup "
+        "DEFAULT_ROUTERS_CATALOG_PATH DEFAULT_SECRETS_CATALOG_PATH "
+        "append_trajectory_jsonl build_metrics_rollup "
         "classify_audit_verdict classify_checker_agreement evaluate_drafter_checker_gates "
         "format_doctor_summary format_model_check_summary load_audit_verdict_schema "
         "looks_like_audit_verdict resolve_drafter_and_checker_slots run_drafter_and_checker "

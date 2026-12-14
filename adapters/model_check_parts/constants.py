@@ -50,6 +50,11 @@ CLI_STRING_FLAGS: tuple[tuple[str, str | None, str], ...] = (
     ("--input-file", None, "Path to a UTF-8 file containing input text."),
     ("--checker-prompt", "", "Custom prompt for --checker-slot."),
     ("--output", None, "Optional output JSON report path outside catalogs/."),
+    (
+        "--trajectory-log",
+        None,
+        "Optional JSONL trajectory log path outside catalogs/ for --gate-loop.",
+    ),
     ("--endpoint", None, "Optional endpoint_url override."),
     ("--upstream-model", None, "Optional upstream_model override."),
     ("--secret-ref", None, "Optional secret:// reference override."),

@@ -327,5 +327,7 @@ def format_model_check_summary(report: Mapping[str, Any], *, max_excerpt_chars: 
     lines.append(f"Draft excerpt: {_collapse_excerpt(excerpt_source, max_excerpt_chars)}")
     if saved := str(redacted.get("saved_output_path") or "").strip():
         lines.append(f"Saved report: {saved}")
+    if traj := str(redacted.get("trajectory_log_path") or "").strip():
+        lines.append(f"Trajectory log: {traj}")
     lines.append("Run with --json for full redacted JSON output.")
     return "\n".join(lines)
