@@ -461,7 +461,7 @@
       "allow_retirement": false,
       "onboarding_status": "active",
       "curation_policy": {
-        "max_recommended_lines": 300,
+        "max_recommended_lines": 500,
         "max_recommended_entries": 20,
         "split_strategy": "keep_unified",
         "overlap_watch_targets": ["skills.json"],

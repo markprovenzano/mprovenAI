@@ -84,6 +84,15 @@
             "description": "Optional cataloged tool_id references from catalogs/tools.json supporting reusable skill execution.",
             "items": { "type": "string", "minLength": 1 }
           },
+          "domain_tags": {
+            "type": "array",
+            "description": "Provisional lowercase taxonomy tags supporting UI filtering, router pre-filtering, and automatic domain sharding.",
+            "items": {
+              "type": "string",
+              "minLength": 1,
+              "pattern": "^[a-z][a-z0-9_-]*$"
+            }
+          },
           "check_selection_policy": {
             "type": "object",
             "description": "Declarative verification check-selection policy mapping change scopes and harness profiles to minimal, targeted, or full deterministic check sets to conserve tokens and context.",

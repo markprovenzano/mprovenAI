@@ -1118,6 +1118,35 @@
         "rationale": "The dogfood loop turns the live drafter-checker entrypoint and the sandboxed boundary into atomic self-edits on this repository."
       },
       "notes": "Merged to main via PR #101 (commit 3f824c12d8e62865c2bdee3fa6f39dd85a09eeb0; headless workspace-confined dogfood builder engine under adapters/dogfood.py and adapters/dogfood_parts/patcher.py, verifier.py, loop.py) and PR #102 (commit 4eb561c41b0e1a596b85faeffc6b74327f962e92; bounded target-file context, catalog-driven drafter failover, python -m adapters.dogfood CLI, and opt-in live dry-run smoke test). Verified live end-to-end with MPROVENAI_RUN_LIVE_DOGFOOD_SMOKE=1 passing cleanly on cloud_nvidia_nim_default with Bitwarden auto-probe."
+    },
+    {
+      "slice_id": "modular-catalog-ingestion-pipeline",
+      "epic": "catalog-ingestion",
+      "title": "Modular Catalog Ingestion Pipeline",
+      "status": "completed",
+      "branch_name": "feat/modular-catalog-ingestion-pipeline",
+      "pr_ref": "#106",
+      "merged_commit": "1d75a888515b6362f24ac32283a10dd75e86e28e",
+      "objective": "Harden strict Draft 2020-12 schema-validated candidate onboarding across all catalog entity types through validate_catalog_entry_onboarding_batch with adversarial malformed-batch and prompt-injection fuzzing and NotebookLM as one pluggable source.",
+      "deliverables": [
+        "Modular catalog ingestion pipeline submitting candidate batches for any catalog entity type (with NotebookLM as one pluggable input source) to validate_catalog_entry_onboarding_batch.",
+        "Adversarial fuzz test suite covering malformed JSON schemas, secret leaks, negative framing, and prompt-injected candidate batches ahead of activation."
+      ],
+      "dependencies": ["shard-oversized-catalogs"],
+      "exit_criteria": [
+        "Valid candidate batches from pluggable sources (including NotebookLM) pass strict Draft 2020-12 validation while malformed or prompt-injected fuzz batches fail closed deterministically.",
+        "Local deterministic gates, unit tests, coverage threshold, and pre-commit checks pass."
+      ],
+      "catalog_impacts": ["catalogs/skills.json", "catalogs/meta.json", "catalogs/roadmap.json", "catalogs/roadmap_completed.json"],
+      "adaptation_hooks": ["Add further pluggable input sources through the same schema-validated onboarding batch path."],
+      "live_models_active": false,
+      "target_model_slots": ["local_cpu_fast"],
+      "priority_signals": {
+        "compounding_leverage": 0.96, "unblocks_count": 0.94, "risk_reduction": 0.9,
+        "readiness": 0.94, "effort_inverse": 0.86, "priority_tier": "immediate",
+        "rationale": "Candidate ingestion follows catalog sharding so batches for every catalog entity type validate safely against the folder-capable layout, unblocking OSS pattern scouting and pluggable source ingestion."
+      },
+      "notes": "Merged to main via PR #106 (commit 1d75a888515b6362f24ac32283a10dd75e86e28e); sharded catalogs/skills/ (01_core_skills.json and 02_scoped_skills.json) and delivered adapters/ingest.py + adapters/ingest_parts/ with deterministic exact/near-duplicate checking, adversarial batch sanitization, atomic planned staging, and a 24-case seeded fuzz suite."
     }
   ]
 }

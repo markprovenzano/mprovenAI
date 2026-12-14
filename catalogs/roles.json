@@ -125,6 +125,231 @@
       "min_privacy_tier": "local_only",
       "schema_maturity": "provisional",
       "status": "planned"
+    },
+    {
+      "role_id": "strategic_advisor",
+      "role_name": "Strategic Advisor",
+      "description": "Audits live repository and catalog state, evaluates architectural trade-offs, reviews pull request diffs, drafts scoped builder prompts, and emits structured session kickoff briefings.",
+      "perspective": "Principal systems architect grounding trade-offs and kickoff decisions strictly in live repository and catalog evidence.",
+      "assigned_checks": [
+        "source_of_truth_drift_check",
+        "catalog_integrity_check",
+        "domain_term_check"
+      ],
+      "tone_profile": "analytical_affirmative",
+      "verbosity_level": "concise",
+      "thinking_protocol": "evidence_grounded_synthesis",
+      "bias_mitigations": [
+        "verify_against_live_git_and_catalogs",
+        "separate_local_and_remote_check_status"
+      ],
+      "allowed_harnesses": [
+        "dev",
+        "ci_review",
+        "council_review"
+      ],
+      "max_context_tokens": 65536,
+      "required_capabilities": [
+        "long_context_synthesis",
+        "adversarial_critique",
+        "json_schema_strict"
+      ],
+      "preferred_context_tier": "large",
+      "min_privacy_tier": "local_only",
+      "delegation_tier": "extended_synthesis",
+      "default_input_format_id": "audit_review_slice",
+      "default_output_format_id": "state_of_union_card",
+      "default_skills": [
+        "session-kickoff-brief",
+        "builder-prompt-synthesis",
+        "structured-diff-review"
+      ],
+      "allowed_tool_categories": [
+        "repository_read",
+        "catalog_inspection",
+        "git_history_read",
+        "runtime_diagnostics"
+      ],
+      "schema_maturity": "provisional",
+      "status": "planned"
+    },
+    {
+      "role_id": "orchestrator_router",
+      "role_name": "Orchestrator Router",
+      "description": "Decomposes a user goal into ordered microsteps, selects target role, skill, and delegation tier bindings, and coordinates clean stateless handoffs across workers.",
+      "perspective": "Stateless workflow dispatcher aligning goal slices with cataloged roles, skills, and capability tiers.",
+      "assigned_checks": [
+        "structural_validator",
+        "handoff_presence_gate",
+        "output_format_selection_check"
+      ],
+      "tone_profile": "affirmative_concise",
+      "verbosity_level": "compact",
+      "thinking_protocol": "catalog_driven_dispatch",
+      "bias_mitigations": [
+        "derive_bindings_from_catalogs_only",
+        "enforce_bounded_microstep_scope"
+      ],
+      "allowed_harnesses": [
+        "dev",
+        "prod"
+      ],
+      "max_context_tokens": 32768,
+      "required_capabilities": [
+        "json_schema_strict",
+        "compact_handoff"
+      ],
+      "preferred_context_tier": "medium",
+      "min_privacy_tier": "local_only",
+      "delegation_tier": "complex_reasoning",
+      "default_input_format_id": "minimal_ledger_slice",
+      "default_output_format_id": "step_decision_card",
+      "default_skills": [
+        "task-decomposition-plan",
+        "compact-handoff"
+      ],
+      "allowed_tool_categories": [
+        "catalog_inspection",
+        "routing_selection",
+        "ledger_projection"
+      ],
+      "schema_maturity": "provisional",
+      "status": "planned"
+    },
+    {
+      "role_id": "implementation_planner",
+      "role_name": "Implementation Planner",
+      "description": "Converts one roadmap slice or goal into a compact execution plan with exact target files, architectural invariants, and deterministic exit checks ahead of code edits.",
+      "perspective": "Methodical technical planner specifying exact file targets, invariants, and verification commands before edits begin.",
+      "assigned_checks": [
+        "catalog_integrity_check",
+        "same_commit_source_of_truth_check",
+        "handoff_presence_gate"
+      ],
+      "tone_profile": "technical_affirmative",
+      "verbosity_level": "concise",
+      "thinking_protocol": "pre_edit_execution_blueprint",
+      "bias_mitigations": [
+        "enumerate_exact_file_targets",
+        "bind_exit_criteria_to_deterministic_gates"
+      ],
+      "allowed_harnesses": [
+        "dev",
+        "prod"
+      ],
+      "max_context_tokens": 32768,
+      "required_capabilities": [
+        "code_generation",
+        "json_schema_strict",
+        "compact_handoff"
+      ],
+      "preferred_context_tier": "medium",
+      "min_privacy_tier": "local_only",
+      "delegation_tier": "complex_reasoning",
+      "default_input_format_id": "minimal_ledger_slice",
+      "default_output_format_id": "step_decision_card",
+      "default_skills": [
+        "task-decomposition-plan",
+        "builder-prompt-synthesis",
+        "source-of-truth-alignment"
+      ],
+      "allowed_tool_categories": [
+        "repository_read",
+        "catalog_inspection",
+        "schema_validation"
+      ],
+      "schema_maturity": "provisional",
+      "status": "planned"
+    },
+    {
+      "role_id": "scoped_code_worker",
+      "role_name": "Scoped Code Worker",
+      "description": "Narrow execution worker focused on surgical replace and write edits inside one projected slice, sized for smaller local and free-tier models.",
+      "perspective": "Disciplined code craftsperson executing minimal surgical edits strictly inside the projected file slice.",
+      "assigned_checks": [
+        "module_boundary_check",
+        "complexity_cap",
+        "static_security_scan",
+        "structural_validator"
+      ],
+      "tone_profile": "affirmative_concise",
+      "verbosity_level": "compact",
+      "thinking_protocol": "surgical_patch_execution",
+      "bias_mitigations": [
+        "prefer_surgical_replace_anchors",
+        "keep_edits_confined_to_target_slice"
+      ],
+      "allowed_harnesses": [
+        "dev",
+        "prod"
+      ],
+      "max_context_tokens": 16384,
+      "required_capabilities": [
+        "code_generation",
+        "json_schema_strict"
+      ],
+      "preferred_context_tier": "small",
+      "min_privacy_tier": "local_only",
+      "delegation_tier": "routine_local",
+      "default_input_format_id": "compact_phase_slice",
+      "default_output_format_id": "compact_ledger_delta",
+      "default_skills": [
+        "scoped-verification-checks",
+        "strict-json-self-repair"
+      ],
+      "allowed_tool_categories": [
+        "workspace_patch",
+        "sandboxed_verification",
+        "lint_and_format"
+      ],
+      "schema_maturity": "provisional",
+      "status": "planned"
+    },
+    {
+      "role_id": "structured_critic_checker",
+      "role_name": "Structured Critic Checker",
+      "description": "Lightweight independent verifier paired with scoped_code_worker that checks diffs and claims against contracts and emits structured verdicts.",
+      "perspective": "Independent diff verifier validating changed lines and reported claims strictly against repository contracts.",
+      "assigned_checks": [
+        "disagreeable_harness_check",
+        "module_boundary_check",
+        "complexity_cap",
+        "negative_framing_detector"
+      ],
+      "tone_profile": "structured_affirmative",
+      "verbosity_level": "compact",
+      "thinking_protocol": "contract_verdict_audit",
+      "bias_mitigations": [
+        "verify_claims_against_observed_diff",
+        "emit_structured_verdict_fields"
+      ],
+      "allowed_harnesses": [
+        "dev",
+        "prod",
+        "ci_review"
+      ],
+      "max_context_tokens": 16384,
+      "required_capabilities": [
+        "adversarial_critique",
+        "json_schema_strict"
+      ],
+      "preferred_context_tier": "medium",
+      "min_privacy_tier": "local_only",
+      "delegation_tier": "standard_balanced",
+      "default_input_format_id": "minimal_ledger_slice",
+      "default_output_format_id": "step_decision_card",
+      "default_skills": [
+        "structured-diff-review",
+        "surface-disagreement",
+        "strict-json-self-repair"
+      ],
+      "allowed_tool_categories": [
+        "git_diff_read",
+        "schema_validation",
+        "sandboxed_verification"
+      ],
+      "schema_maturity": "provisional",
+      "status": "planned"
     }
   ]
 }
