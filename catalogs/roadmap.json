@@ -77,7 +77,7 @@
       "slice_id": "modular-catalog-ingestion-pipeline",
       "epic": "catalog-ingestion",
       "title": "Modular Catalog Ingestion Pipeline",
-      "status": "planned",
+      "status": "in_progress",
       "objective": "Harden strict Draft 2020-12 schema-validated candidate onboarding across all catalog entity types through validate_catalog_entry_onboarding_batch with adversarial malformed-batch and prompt-injection fuzzing and NotebookLM as one pluggable source.",
       "deliverables": [
         "Modular catalog ingestion pipeline submitting candidate batches for any catalog entity type (with NotebookLM as one pluggable input source) to validate_catalog_entry_onboarding_batch.",

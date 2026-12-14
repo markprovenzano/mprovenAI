@@ -232,7 +232,7 @@ class TestRescoredRoadmapRanking(unittest.TestCase):
                 self.assertGreaterEqual(float(signals[key]), 0.0, entry["slice_id"])
                 self.assertLessEqual(float(signals[key]), 1.0, entry["slice_id"])
 
-        selection = select_next_roadmap_slice(Path("."))
+        selection = select_next_roadmap_slice(Path("."), include_in_progress=True)
         self.assertEqual(selection["errors"], [])
         self.assertEqual(selection["status"], "selected")
         ranked = selection["ranked_slices"]

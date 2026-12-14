@@ -531,7 +531,9 @@ class TestCatalogOnboardingAndRetentionProtection(unittest.TestCase):
         self.assertEqual(blocked_harness["status"], "blocked")
 
         # 3. Candidate inline skill passes skill_contracts_check during onboarding.
-        skills = json.loads(Path("catalogs/skills.json").read_text(encoding="utf-8"))
+        skills, load_err = load_catalog_payload(Path("catalogs/skills.json"))
+        self.assertIsNone(load_err)
+        assert skills is not None
         cand_skill = json.loads(json.dumps(skills["skills"][0]))
         cand_skill["skill_id"] = "candidate-inline-skill"
         ok_skill = validate_catalog_entry_onboarding(

@@ -1,102 +1,6 @@
 {
   "skills": [
     {
-      "skill_id": "compact-handoff",
-      "description": "Conclude every micro-step with a structured, self-contained summary of outcome, artifacts, and next state.",
-      "file_path": null,
-      "is_core": true,
-      "purpose": "Conclude every micro-step with a structured, self-contained summary of outcome, artifacts, and next state so a fresh stateless agent can resume without prior context.",
-      "context_requirements": [
-        "Include outcome, artifacts produced, and the next expected state.",
-        "Keep the handoff compact and schema-valid."
-      ],
-      "exit_condition": "The step produces a compact handoff that a fresh stateless agent can use to continue.",
-      "applies_to_harnesses": [
-        "all"
-      ],
-      "status": "active",
-      "version": "1.0.0",
-      "min_context_tokens": 512,
-      "rl_priority_weight": 1.0,
-      "required_capabilities": [
-        "compact_handoff"
-      ],
-      "preferred_context_tier": "small",
-      "min_privacy_tier": "local_only",
-      "schema_maturity": "stable"
-    },
-    {
-      "skill_id": "one-primary-output",
-      "description": "Produce a single primary deliverable matching the step target schema.",
-      "file_path": null,
-      "is_core": true,
-      "purpose": "Produce a single primary deliverable matching the step target schema.",
-      "context_requirements": [
-        "Expand scope only when the Ledger slice explicitly instructs it.",
-        "Emit one primary output per harness invocation by default."
-      ],
-      "exit_condition": "The harness emits one primary validated result for the step.",
-      "applies_to_harnesses": [
-        "all"
-      ],
-      "status": "active",
-      "version": "1.0.0",
-      "min_context_tokens": 512,
-      "rl_priority_weight": 1.0,
-      "required_capabilities": [
-        "json_schema_strict"
-      ],
-      "preferred_context_tier": "small",
-      "min_privacy_tier": "local_only",
-      "schema_maturity": "stable"
-    },
-    {
-      "skill_id": "positive-framing",
-      "description": "Describe target states and required actions in affirmative language free of negative constraints.",
-      "file_path": null,
-      "is_core": true,
-      "purpose": "Describe target states and required actions in affirmative language so instructions stay free of negative constraints.",
-      "context_requirements": [
-        "State the exact desired output structure, schema, or behavior for the current micro-step.",
-        "Provide affirmative examples or target constraints."
-      ],
-      "exit_condition": "The projected prompt and proposed output contain zero negative-framing terms.",
-      "applies_to_harnesses": [
-        "all"
-      ],
-      "status": "active",
-      "version": "1.0.0",
-      "min_context_tokens": 512,
-      "rl_priority_weight": 1.0,
-      "required_capabilities": [],
-      "preferred_context_tier": "small",
-      "min_privacy_tier": "local_only",
-      "schema_maturity": "stable"
-    },
-    {
-      "skill_id": "scope-to-projected-slice",
-      "description": "Operate strictly on the minimal Ledger slice and acceptance criteria projected for the current micro-step.",
-      "file_path": null,
-      "is_core": true,
-      "purpose": "Operate strictly on the minimal Ledger slice and acceptance criteria projected for the current micro-step.",
-      "context_requirements": [
-        "Use only the fields present in the projected slice.",
-        "Produce work that matches the acceptance criteria for this step."
-      ],
-      "exit_condition": "The output addresses strictly the current micro-step and remains bounded to its projected slice.",
-      "applies_to_harnesses": [
-        "all"
-      ],
-      "status": "active",
-      "version": "1.0.0",
-      "min_context_tokens": 512,
-      "rl_priority_weight": 1.0,
-      "required_capabilities": [],
-      "preferred_context_tier": "small",
-      "min_privacy_tier": "local_only",
-      "schema_maturity": "stable"
-    },
-    {
       "skill_id": "glossary-compliance",
       "description": "Use established repository terms consistently and define any newly introduced domain term in the same turn.",
       "file_path": null,
@@ -457,14 +361,14 @@
             "scope_rules": [
               {
                 "rule_id": "catalog_models_and_secrets",
-                "path_patterns": ["catalogs/models.json", "catalogs/model_capabilities.json", "catalogs/secrets.json", "catalogs/onboarding_presets.json", "catalogs/onboarding_profiles.json"],
+                "path_patterns": ["catalogs/models.json", "catalogs/models/*.json", "catalogs/model_capabilities.json", "catalogs/secrets.json", "catalogs/onboarding_presets.json", "catalogs/onboarding_profiles.json"],
                 "check_ids": ["model_activation_gate", "runtime_secret_redaction_gate", "catalog_normalization_gate"],
                 "test_patterns": ["test_dynamic_prioritization_and_onboarding.py", "test_catalog_check_skill_and_onboarding.py", "test_catalog_normalization.py"],
                 "escalate_to_profile": null
               },
               {
                 "rule_id": "catalog_skills_and_tools",
-                "path_patterns": ["catalogs/skills.json", "catalogs/tools.json"],
+                "path_patterns": ["catalogs/skills.json", "catalogs/skills/*.json", "catalogs/tools.json", "catalogs/tools/*.json"],
                 "check_ids": ["skill_contracts_check", "agnostic_tooling_check"],
                 "test_patterns": ["test_skill_and_gate_seed.py", "test_catalog_check_skill_and_onboarding.py"],
                 "escalate_to_profile": null
