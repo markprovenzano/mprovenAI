@@ -231,6 +231,8 @@ def _invoke_role_slot(
         ctx["resolved_secret_backends"],
     )
     ovr = dict(effective) if isinstance(effective, Mapping) else {}
+    is_drafter = role == "drafter"
+    expect_key = "expect_step_decision" if is_drafter else "expect_audit_verdict"
     return dict(
         live_model_check("run_model_check")(
             slot_id,
@@ -239,7 +241,8 @@ def _invoke_role_slot(
             role=role,
             models_catalog=ctx["loaded_models"],
             secrets_catalog=ctx["secrets_catalog"],
-            expect_json=bool(ctx["expect_step_decision"]) if role == "drafter" else False,
+            system_instruction=None if is_drafter else ctx.get("checker_system_instruction"),
+            expect_json=bool(ctx.get(expect_key, False)),
             extra_headers=ovr.get("extra_headers"),
             user_agent=ovr.get("user_agent"),
             **{

@@ -28,6 +28,9 @@ from adapters.contracts import (
     build_model_request_from_catalog,
 )
 from adapters.model_check_parts import (
+    AUDIT_VERDICT_CHECKER_PROMPT,
+    AUDIT_VERDICT_SCHEMA_PATH,
+    AUDIT_VERDICT_SYSTEM_INSTRUCTION,
     DEFAULT_HARNESSES_CATALOG_PATH,
     DEFAULT_MODELS_CATALOG_PATH,
     DEFAULT_ROLE_SYSTEM_INSTRUCTIONS,
@@ -35,14 +38,18 @@ from adapters.model_check_parts import (
     DEFAULT_SECRETS_CATALOG_PATH,
     MAX_MODEL_CHECK_OUTPUT_CHARS,
     build_metrics_rollup,
+    classify_audit_verdict,
     classify_checker_agreement,
     evaluate_drafter_checker_gates,
     format_doctor_summary,
+    load_audit_verdict_schema,
+    looks_like_audit_verdict,
     main,
     resolve_drafter_and_checker_slots,
     run_drafter_and_checker,
     run_drafter_checker_gate_loop,
     run_model_check,
+    validate_audit_verdict,
 )
 from adapters.onboarding import (
     list_model_slots_by_capability,
@@ -65,6 +72,9 @@ from adapters.transport import (
 )
 
 __all__ = [
+    "AUDIT_VERDICT_CHECKER_PROMPT",
+    "AUDIT_VERDICT_SCHEMA_PATH",
+    "AUDIT_VERDICT_SYSTEM_INSTRUCTION",
     "DEFAULT_HARNESSES_CATALOG_PATH",
     "DEFAULT_MODEL_CAPABILITIES_CATALOG_PATH",
     "DEFAULT_MODELS_CATALOG_PATH",
@@ -95,12 +105,15 @@ __all__ = [
     "build_default_secret_resolver_registry",
     "build_metrics_rollup",
     "build_model_request_from_catalog",
+    "classify_audit_verdict",
     "classify_checker_agreement",
     "classify_http_status_error",
     "evaluate_drafter_checker_gates",
     "format_doctor_summary",
     "json",
     "list_model_slots_by_capability",
+    "load_audit_verdict_schema",
+    "looks_like_audit_verdict",
     "main",
     "resolve_drafter_and_checker_slots",
     "resolve_model_slot_profile",
@@ -108,6 +121,7 @@ __all__ = [
     "run_drafter_checker_gate_loop",
     "run_model_check",
     "urllib_http_transport",
+    "validate_audit_verdict",
 ]
 
 if __name__ == "__main__":

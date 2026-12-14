@@ -1,0 +1,89 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Audit Verdict",
+  "description": "Strict fail-closed structured verdict emitted by a mismatch checker or diff auditor to ground approvals, requested changes, and blocks in explicit findings and plain-English explanations.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "verdict",
+    "agreed",
+    "mismatches",
+    "unverified_claims",
+    "scope_violations",
+    "blocking_gate_ids",
+    "confidence",
+    "plain_english_summary"
+  ],
+  "properties": {
+    "verdict": {
+      "type": "string",
+      "enum": ["approved", "changes_requested", "blocked"],
+      "description": "Overall audit decision classifying the candidate output as approved, requiring changes, or blocked."
+    },
+    "agreed": {
+      "type": "boolean",
+      "description": "Boolean confirmation that the candidate output aligns cleanly with requirements and verified facts."
+    },
+    "mismatches": {
+      "type": "array",
+      "description": "Concrete factual, structural, or contract discrepancies surfaced during verification.",
+      "items": {
+        "type": "string",
+        "minLength": 1
+      }
+    },
+    "unverified_claims": {
+      "type": "array",
+      "description": "Reported outcomes, file edits, or test claims lacking direct observed evidence.",
+      "items": {
+        "type": "string",
+        "minLength": 1
+      }
+    },
+    "scope_violations": {
+      "type": "array",
+      "description": "Edits, file touches, or actions extending outside the approved projected slice or slice boundaries.",
+      "items": {
+        "type": "string",
+        "minLength": 1
+      }
+    },
+    "blocking_gate_ids": {
+      "type": "array",
+      "description": "Deterministic gate identifiers from catalogs/gates.json that blocked or require remediation.",
+      "items": {
+        "type": "string",
+        "minLength": 1
+      }
+    },
+    "confidence": {
+      "type": "number",
+      "minimum": 0.0,
+      "maximum": 1.0,
+      "description": "Self-assessed verification confidence bounded cleanly between 0.0 and 1.0."
+    },
+    "plain_english_summary": {
+      "type": "string",
+      "minLength": 1,
+      "description": "Clear plain-English summary written for non-technical users explaining the verdict and key findings."
+    },
+    "checked_files": {
+      "type": "array",
+      "description": "Provisional list of workspace-relative file paths inspected while producing this verdict.",
+      "items": {
+        "type": "string",
+        "minLength": 1
+      }
+    },
+    "recommended_next_action": {
+      "type": "string",
+      "minLength": 1,
+      "description": "Provisional single concrete next step recommended for the human or downstream worker."
+    },
+    "schema_maturity": {
+      "type": "string",
+      "enum": ["stable", "provisional"],
+      "description": "Provisional schema lifecycle classification matching catalogs/meta.json."
+    }
+  }
+}

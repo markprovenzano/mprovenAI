@@ -18,7 +18,26 @@
           "category": { "type": "string", "enum": ["planning", "execution", "review", "operations"] },
           "status": { "type": "string", "enum": ["active", "planned"] },
           "milestone": { "type": "integer", "minimum": 0 },
-          "description": { "type": "string", "minLength": 1 }
+          "description": { "type": "string", "minLength": 1 },
+          "template_kind": {
+            "type": "string",
+            "enum": ["document", "prompt_block"],
+            "description": "Provisional template classification distinguishing repository documents from modular prompt-assembly blocks."
+          },
+          "target_output_format_id": {
+            "type": "string",
+            "minLength": 1,
+            "description": "Provisional output format_id from catalogs/output_formats.json paired with this prompt block."
+          },
+          "placeholder_keys": {
+            "type": "array",
+            "description": "Provisional ordered template slot names interpolated during deterministic prompt assembly.",
+            "items": { "type": "string", "minLength": 1 }
+          },
+          "schema_maturity": {
+            "type": "string",
+            "enum": ["stable", "provisional"]
+          }
         }
       }
     }

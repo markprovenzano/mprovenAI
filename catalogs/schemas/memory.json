@@ -38,6 +38,8 @@
             "enum": [
               "local_json",
               "local_jsonl",
+              "local_ephemeral",
+              "local_markdown",
               "sqlite",
               "postgres",
               "redis",

@@ -216,7 +216,7 @@ class TestStarterRolesAndSkillsCatalog(unittest.TestCase):
         )
 
         next_slice = active_by_id["role-contracts-and-handoff-schemas"]
-        self.assertEqual(next_slice["status"], "planned")
+        self.assertIn(next_slice["status"], {"planned", "in_progress"})
         self.assertIs(next_slice["live_models_active"], True)
         deliverables_text = " ".join(next_slice["deliverables"])
         for marker in (

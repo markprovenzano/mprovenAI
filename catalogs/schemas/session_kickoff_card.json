@@ -1,0 +1,84 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Session Kickoff Card",
+  "description": "Strict cold-start briefing card grounding a fresh advisor or builder session in live Git metadata, ranked roadmap slices, runtime readiness, and immediate next decisions.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "repository",
+    "latest_main_sha",
+    "open_prs",
+    "top_roadmap_slices",
+    "runtime_readiness_summary",
+    "next_decisions",
+    "plain_english_summary"
+  ],
+  "properties": {
+    "repository": {
+      "type": "string",
+      "minLength": 1,
+      "description": "Repository identifier (for example owner/name) grounded in live Git state."
+    },
+    "latest_main_sha": {
+      "type": "string",
+      "minLength": 1,
+      "description": "Latest verified commit SHA on the default branch."
+    },
+    "open_prs": {
+      "type": "array",
+      "description": "Active open pull request summaries or references observed at session start.",
+      "items": {
+        "type": "string",
+        "minLength": 1
+      }
+    },
+    "top_roadmap_slices": {
+      "type": "array",
+      "description": "Highest-ranked open slice identifiers or summaries from catalogs/roadmap.json.",
+      "items": {
+        "type": "string",
+        "minLength": 1
+      }
+    },
+    "runtime_readiness_summary": {
+      "type": "string",
+      "minLength": 1,
+      "description": "Redacted plain-English summary of local and cloud model slot and secret-backend readiness."
+    },
+    "next_decisions": {
+      "type": "array",
+      "minItems": 1,
+      "description": "Ordered immediate choices or actions ready for the user or builder session.",
+      "items": {
+        "type": "string",
+        "minLength": 1
+      }
+    },
+    "plain_english_summary": {
+      "type": "string",
+      "minLength": 1,
+      "description": "Concise plain-English orientation explaining current project state for non-technical readers."
+    },
+    "verified_local_checks": {
+      "type": "array",
+      "description": "Provisional list of local verification checks confirmed passing on disk.",
+      "items": {
+        "type": "string",
+        "minLength": 1
+      }
+    },
+    "pending_remote_checks": {
+      "type": "array",
+      "description": "Provisional list of remote CI or human review checks still pending.",
+      "items": {
+        "type": "string",
+        "minLength": 1
+      }
+    },
+    "schema_maturity": {
+      "type": "string",
+      "enum": ["stable", "provisional"],
+      "description": "Provisional schema lifecycle classification matching catalogs/meta.json."
+    }
+  }
+}

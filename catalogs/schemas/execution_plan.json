@@ -1,0 +1,124 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Execution Plan",
+  "description": "Strict pre-edit execution blueprint partitioning one roadmap slice or user goal into bounded target files, ordered role-assigned steps, invariants, and deterministic exit criteria.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "plan_id",
+    "goal_summary",
+    "target_files",
+    "steps",
+    "invariants",
+    "exit_criteria",
+    "plain_english_summary"
+  ],
+  "properties": {
+    "plan_id": {
+      "type": "string",
+      "minLength": 1,
+      "description": "Stable unique identifier for this scoped execution plan."
+    },
+    "goal_summary": {
+      "type": "string",
+      "minLength": 1,
+      "description": "Concise affirmative statement of the target slice or user goal."
+    },
+    "target_files": {
+      "type": "array",
+      "minItems": 1,
+      "description": "Workspace-relative file paths authorized for creation or modification under this plan.",
+      "items": {
+        "type": "string",
+        "minLength": 1
+      }
+    },
+    "steps": {
+      "type": "array",
+      "description": "Ordered atomic microsteps sized for reliable single-pass execution by stateless workers.",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "step_id",
+          "role_id",
+          "action",
+          "expected_artifact",
+          "verification_check"
+        ],
+        "properties": {
+          "step_id": {
+            "type": "string",
+            "minLength": 1,
+            "description": "Unique step identifier within the plan."
+          },
+          "role_id": {
+            "type": "string",
+            "minLength": 1,
+            "description": "Cataloged role identifier from catalogs/roles.json assigned to execute this step."
+          },
+          "action": {
+            "type": "string",
+            "minLength": 1,
+            "description": "Affirmative, concrete description of the single primary action for this step."
+          },
+          "expected_artifact": {
+            "type": "string",
+            "minLength": 1,
+            "description": "Primary file path or structured payload produced when this step succeeds."
+          },
+          "verification_check": {
+            "type": "string",
+            "minLength": 1,
+            "description": "Deterministic gate, test command, or schema check confirming step completion."
+          }
+        }
+      }
+    },
+    "invariants": {
+      "type": "array",
+      "description": "Repository architectural, boundary, framing, and quality invariants preserved across all steps.",
+      "items": {
+        "type": "string",
+        "minLength": 1
+      }
+    },
+    "exit_criteria": {
+      "type": "array",
+      "minItems": 1,
+      "description": "Verifiable completion checks required ahead of commit or pull request submission.",
+      "items": {
+        "type": "string",
+        "minLength": 1
+      }
+    },
+    "plain_english_summary": {
+      "type": "string",
+      "minLength": 1,
+      "description": "Plain-English overview explaining what the plan builds and how it will be verified."
+    },
+    "risk_flags": {
+      "type": "array",
+      "description": "Provisional risk notes or dependency watchpoints surfaced ahead of execution.",
+      "items": {
+        "type": "string",
+        "minLength": 1
+      }
+    },
+    "delegation_tier": {
+      "type": "string",
+      "enum": [
+        "routine_local",
+        "standard_balanced",
+        "complex_reasoning",
+        "extended_synthesis"
+      ],
+      "description": "Provisional multi-tier delegation level recommended for executing this plan."
+    },
+    "schema_maturity": {
+      "type": "string",
+      "enum": ["stable", "provisional"],
+      "description": "Provisional schema lifecycle classification matching catalogs/meta.json."
+    }
+  }
+}

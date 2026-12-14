@@ -15,6 +15,8 @@ from mprovenAI.harness.gates import (
 )
 from mprovenAI.harness.validate import evaluate_step_decision
 
+from .verdict import classify_audit_verdict
+
 _AGREED_PHRASE_PATTERNS: tuple[re.Pattern[str], ...] = (
     re.compile(
         r"\b(?:zero|no|0)\s+(?:factual\s+|material\s+|detected\s+|concrete\s+)?"
@@ -303,10 +305,29 @@ def _classify_json_agreement(parsed: Mapping[str, Any]) -> tuple[str | None, str
     return _classify_json_status_agreement(parsed)
 
 
+def _classify_structured_checker(
+    parsed: Any,
+    *,
+    strict_audit_verdict: bool,
+) -> tuple[str | None, str]:
+    """Evaluate structured ``AuditVerdict`` ahead of legacy checker JSON fields."""
+    verdict_status, verdict_summary = classify_audit_verdict(
+        parsed,
+        strict_audit_verdict=strict_audit_verdict,
+    )
+    if verdict_status is not None:
+        return (verdict_status, verdict_summary)
+    if isinstance(parsed, Mapping):
+        return _classify_json_agreement(parsed)
+    return (None, "")
+
+
 def classify_checker_agreement(
     drafter: Mapping[str, Any],
     checker: Mapping[str, Any] | None,
     gate_summary: Mapping[str, Any],
+    *,
+    strict_audit_verdict: bool = False,
 ) -> tuple[str, str]:
     """Classify overall outcome into ``agreed``, ``disagreement_flagged``, or ``blocked``."""
     if drafter.get("status") != "ok":
@@ -316,11 +337,12 @@ def classify_checker_agreement(
     if not isinstance(checker, Mapping) or checker.get("status") != "ok":
         return ("blocked", "Mismatch checker execution failed ahead of agreement evaluation.")
 
-    parsed = checker.get("parsed_json")
-    if isinstance(parsed, Mapping):
-        json_status, json_summary = _classify_json_agreement(parsed)
-        if json_status is not None:
-            return (json_status, json_summary)
+    structured_status, structured_summary = _classify_structured_checker(
+        checker.get("parsed_json"),
+        strict_audit_verdict=strict_audit_verdict,
+    )
+    if structured_status is not None:
+        return (structured_status, structured_summary)
 
     text = str(checker.get("output_text", "")).strip()
     residual = text

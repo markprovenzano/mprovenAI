@@ -77,7 +77,7 @@
       "slice_id": "role-contracts-and-handoff-schemas",
       "epic": "role-orchestration",
       "title": "Typed Inter-Role Handoff Schemas, Diff Projection, Prompt Templates, and Local Memory Scopes",
-      "status": "planned",
+      "status": "in_progress",
       "objective": "Define strict Draft 2020-12 inter-role handoff schemas, wire structured AuditVerdict evaluation ahead of free-text regex parsing, add diff-focused context projection and modular prompt-assembly templates, and stage lightweight zero-Docker local memory scopes.",
       "deliverables": [
         "Typed Draft 2020-12 inter-role handoff schemas (audit_verdict.json, execution_plan.json, session_kickoff_card.json) registered in catalogs/output_formats.json and wired into adapters/model_check_parts/evaluation.py so structured AuditVerdict payloads supersede free-text regex parsing when present.",
