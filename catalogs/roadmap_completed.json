@@ -1147,6 +1147,49 @@
         "rationale": "Candidate ingestion follows catalog sharding so batches for every catalog entity type validate safely against the folder-capable layout, unblocking OSS pattern scouting and pluggable source ingestion."
       },
       "notes": "Merged to main via PR #106 (commit 1d75a888515b6362f24ac32283a10dd75e86e28e); sharded catalogs/skills/ (01_core_skills.json and 02_scoped_skills.json) and delivered adapters/ingest.py + adapters/ingest_parts/ with deterministic exact/near-duplicate checking, adversarial batch sanitization, atomic planned staging, and a 24-case seeded fuzz suite."
+    },
+    {
+      "slice_id": "role-contracts-and-handoff-schemas",
+      "epic": "role-orchestration",
+      "title": "Typed Inter-Role Handoff Schemas, Diff Projection, Prompt Templates, and Local Memory Scopes",
+      "status": "completed",
+      "branch_name": "feat/role-contracts-and-handoff-schemas",
+      "pr_ref": "#108",
+      "merged_commit": "6f68b7ed140e7e8531928495da11c4962f649f58",
+      "objective": "Define strict Draft 2020-12 inter-role handoff schemas, wire structured AuditVerdict evaluation ahead of free-text regex parsing, add diff-focused context projection and modular prompt-assembly templates, and stage lightweight zero-Docker local memory scopes.",
+      "deliverables": [
+        "Typed Draft 2020-12 inter-role handoff schemas (audit_verdict.json, execution_plan.json, session_kickoff_card.json) registered in catalogs/output_formats.json and wired into adapters/model_check_parts/evaluation.py so structured AuditVerdict payloads supersede free-text regex parsing when present.",
+        "Diff-focused artifact_diff_slice projection profile in catalogs/input_formats.json and modular prompt-assembly templates in catalogs/templates.json.",
+        "Lightweight zero-Docker local memory scopes in catalogs/memory.json (ephemeral_run_scratchpad, artifact_pointer_store, local_markdown_knowledge staged as planned)."
+      ],
+      "dependencies": ["live-multimodel-drafter-checker-loop", "modular-catalog-ingestion-pipeline"],
+      "exit_criteria": [
+        "Structured AuditVerdict, execution_plan, and session_kickoff_card schemas validate strictly under catalog_integrity_check and supersede free-text regex evaluation when present.",
+        "artifact_diff_slice, prompt-assembly templates, and planned local memory scopes pass all catalog hygiene, normalization, and framing gates.",
+        "All local .venv pre-commit hooks, deterministic gates, module_boundary_check, pure projection isolation, and >= 80% coverage checks pass."
+      ],
+      "catalog_impacts": [
+        "catalogs/schemas/audit_verdict.json",
+        "catalogs/schemas/execution_plan.json",
+        "catalogs/schemas/session_kickoff_card.json",
+        "catalogs/output_formats.json",
+        "catalogs/input_formats.json",
+        "catalogs/templates.json",
+        "catalogs/memory.json",
+        "catalogs/roadmap.json",
+        "catalogs/roadmap_completed.json"
+      ],
+      "adaptation_hooks": [
+        "Refine structured inter-role handoff schemas and prompt-assembly templates from observed local and cloud drafter-checker pass rates."
+      ],
+      "live_models_active": true,
+      "target_model_slots": ["local_gpu_default", "local_gpu_reasoning", "cloud_nvidia_nim_default", "cloud_groq_fast"],
+      "priority_signals": {
+        "compounding_leverage": 0.9, "unblocks_count": 0.86, "risk_reduction": 0.84,
+        "readiness": 0.86, "effort_inverse": 0.76, "priority_tier": "immediate",
+        "rationale": "Typed inter-role handoff schemas, structured AuditVerdict parsing, diff projection, prompt templates, and zero-Docker local memory scopes turn starter roles and skills into deterministic multi-role workflows."
+      },
+      "notes": "Merged to main via PR #108 (commit 6f68b7ed140e7e8531928495da11c4962f649f58); delivered strict Draft 2020-12 inter-role handoff schemas (audit_verdict.json, execution_plan.json, session_kickoff_card.json), minItems support in validate.py, fail-closed AuditVerdict evaluation in adapters/model_check_parts/verdict.py, artifact_diff_slice, modular prompt-assembly templates, and zero-Docker planned local memory scopes."
     }
   ]
 }

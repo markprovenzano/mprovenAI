@@ -1,309 +1,267 @@
-"""Isolated adapter boundary package outside ``src/mprovenAI/``."""
+"""Isolated adapter boundary package outside ``src/mprovenAI/``.
 
-from adapters.contracts import (
-    DEFAULT_ENV_SECRET_PREFIX,
-    DEFAULT_MODEL_CAPABILITIES_CATALOG_PATH,
-    DEFAULT_ONBOARDING_PROFILES_CATALOG_PATH,
-    REDACTED_SECRET_PLACEHOLDER,
-    SECRET_REF_PATTERN,
-    SECRET_REF_SCHEME,
-    AdapterTransportError,
-    EnvSecretResolver,
-    ModelAdapter,
-    ModelInvocationRequest,
-    ModelInvocationResponse,
-    ParsedSecretRef,
-    SecretResolver,
-    SecretResolverRegistry,
-    SecretSetupCheckResult,
-    SecretValue,
-    TelemetryExporter,
-    TelemetryExportResult,
-    build_fallback_step_handler,
-    build_guided_secret_ref,
-    build_model_request_from_catalog,
-    build_roadblock_callback,
-    build_routed_step_handler,
-    build_step_handler_from_adapter,
-    build_telemetry_callback,
-    expand_catalog_fallback_chain,
-    is_valid_secret_ref,
-    load_model_capabilities_map,
-    load_onboarding_profiles_map,
-    parse_secret_ref,
-    validate_model_onboarding_bundle,
-    validate_secret_ref_setup,
-)
-from adapters.dogfood import (
-    DEFAULT_MAX_CONTEXT_CHARS,
-    CheckerLoopRunner,
-    DrafterCallback,
-    FileSnapshot,
-    PatchApplyResult,
-    PatchOperation,
-    VerificationRunner,
-    WorkspaceSnapshot,
-    apply_patch_set,
-    build_dogfood_arg_parser,
-    build_dogfood_sandbox_policy,
-    collect_target_file_context,
-    draft_with_catalog_failover,
-    extract_failure_summary,
-    format_dogfood_summary,
-    normalize_patch_operations,
-    resolve_dogfood_retry_cap,
-    rollback_workspace_snapshot,
-    run_dogfood_builder_loop,
-    run_dogfood_verification,
-    validate_patch_path,
-)
-from adapters.ingest import (
-    DEFAULT_NEAR_DUPLICATE_THRESHOLD,
-    DEFAULT_SIMILARITY_WARNING_THRESHOLD,
-    PLANNED_SHARD_FILENAME,
-    SUPPORTED_INGEST_ENTITIES,
-    EntityCatalogSpec,
-    build_ingest_arg_parser,
-    check_candidate_duplicates,
-    compute_entry_similarity,
-    format_ingest_summary,
-    ingest_candidate_batch,
-    load_candidate_batch,
-    sanitize_candidate_entry,
-)
-from adapters.model_check import (
-    AUDIT_VERDICT_CHECKER_PROMPT,
-    AUDIT_VERDICT_SCHEMA_PATH,
-    AUDIT_VERDICT_SYSTEM_INSTRUCTION,
-    DEFAULT_HARNESSES_CATALOG_PATH,
-    DEFAULT_MODELS_CATALOG_PATH,
-    DEFAULT_ROLE_SYSTEM_INSTRUCTIONS,
-    DEFAULT_ROUTERS_CATALOG_PATH,
-    DEFAULT_SECRETS_CATALOG_PATH,
-    build_metrics_rollup,
-    classify_audit_verdict,
-    classify_checker_agreement,
-    evaluate_drafter_checker_gates,
-    format_doctor_summary,
-    load_audit_verdict_schema,
-    looks_like_audit_verdict,
-    resolve_drafter_and_checker_slots,
-    run_drafter_and_checker,
-    run_drafter_checker_gate_loop,
-    run_model_check,
-    validate_audit_verdict,
-)
-from adapters.onboarding import (
-    assess_ollama_readiness,
-    build_end_user_setup_walkthrough,
-    build_live_execution_handler,
-    build_live_usage_snapshot,
-    build_non_technical_onboarding_guide,
-    discover_local_runtime_models,
-    list_model_slots_by_capability,
-    resolve_model_slot_profile,
-    run_guided_setup,
-    run_runtime_doctor,
-    verify_guided_model_onboarding,
-    verify_guided_secret_onboarding,
-)
-from adapters.sandbox import (
-    DEFAULT_ALLOWED_ENV_KEYS,
-    DEFAULT_MAX_OUTPUT_BYTES,
-    DEFAULT_MAX_TIMEOUT_SECONDS,
-    DEFAULT_SANDBOX_TOOL_ID,
-    DEFAULT_TIMEOUT_SECONDS,
-    DEFAULT_TOOLS_CATALOG_PATH,
-    SHELL_METACHARACTERS,
-    SandboxPolicy,
-    SandboxProcessResult,
-    SandboxProcessRunner,
-    SandboxValidationResult,
-    build_sandbox_policy_from_catalog,
-    build_scrubbed_env,
-    resolve_confined_path,
-    run_sandboxed_command,
-    scan_untrusted_output,
-    validate_sandbox_command,
-    wrap_untrusted_output,
-)
-from adapters.secrets import (
-    DEFAULT_BITWARDEN_ITEM_PREFIX,
-    DEFAULT_BITWARDEN_TIMEOUT_SECONDS,
-    DEFAULT_KEYRING_SERVICE_PREFIX,
-    BitwardenCommandResult,
-    BitwardenCommandRunner,
-    BitwardenSecretResolver,
-    KeyringGetter,
-    OsKeyringSecretResolver,
-    build_default_secret_resolver_registry,
-    list_secret_backend_options,
-)
-from adapters.transport import (
-    ALLOWED_HTTP_SCHEMES,
-    DEFAULT_API_PATH,
-    DEFAULT_AUTH_HEADER,
-    DEFAULT_AUTH_SCHEME,
-    DEFAULT_HEALTH_PATH,
-    DEFAULT_HEALTH_PATHS,
-    DEFAULT_USER_AGENT,
-    OPENAI_COMPATIBLE_ADAPTER_TYPES,
-    PROBE_FALLBACK_STATUS_CODES,
-    GenericCatalogModelAdapter,
-    HttpProbeCallable,
-    HttpTransportCallable,
-    HttpTransportResponse,
-    classify_http_status_error,
-    is_valid_http_endpoint,
-    merge_http_headers,
-    resolve_probe_paths,
-    urllib_http_get_probe,
-    urllib_http_transport,
-)
+Uses PEP 562 lazy attribute resolution so invoking CLI submodules such as
+``python -m adapters.model_check`` or ``python -m adapters.dogfood`` avoids eager
+submodule imports and keeps ``runpy`` free of ``RuntimeWarning`` noise.
+"""
 
-__all__ = [
-    "ALLOWED_HTTP_SCHEMES",
-    "AUDIT_VERDICT_CHECKER_PROMPT",
-    "AUDIT_VERDICT_SCHEMA_PATH",
-    "AUDIT_VERDICT_SYSTEM_INSTRUCTION",
-    "DEFAULT_ALLOWED_ENV_KEYS",
-    "DEFAULT_API_PATH",
-    "DEFAULT_AUTH_HEADER",
-    "DEFAULT_AUTH_SCHEME",
-    "DEFAULT_BITWARDEN_ITEM_PREFIX",
-    "DEFAULT_BITWARDEN_TIMEOUT_SECONDS",
-    "DEFAULT_ENV_SECRET_PREFIX",
-    "DEFAULT_HARNESSES_CATALOG_PATH",
-    "DEFAULT_HEALTH_PATH",
-    "DEFAULT_HEALTH_PATHS",
-    "DEFAULT_KEYRING_SERVICE_PREFIX",
-    "DEFAULT_MAX_CONTEXT_CHARS",
-    "DEFAULT_MAX_OUTPUT_BYTES",
-    "DEFAULT_MAX_TIMEOUT_SECONDS",
-    "DEFAULT_MODEL_CAPABILITIES_CATALOG_PATH",
-    "DEFAULT_MODELS_CATALOG_PATH",
-    "DEFAULT_NEAR_DUPLICATE_THRESHOLD",
-    "DEFAULT_ONBOARDING_PROFILES_CATALOG_PATH",
-    "DEFAULT_ROLE_SYSTEM_INSTRUCTIONS",
-    "DEFAULT_ROUTERS_CATALOG_PATH",
-    "DEFAULT_SANDBOX_TOOL_ID",
-    "DEFAULT_SECRETS_CATALOG_PATH",
-    "DEFAULT_SIMILARITY_WARNING_THRESHOLD",
-    "DEFAULT_TIMEOUT_SECONDS",
-    "DEFAULT_TOOLS_CATALOG_PATH",
-    "DEFAULT_USER_AGENT",
-    "OPENAI_COMPATIBLE_ADAPTER_TYPES",
-    "PLANNED_SHARD_FILENAME",
-    "PROBE_FALLBACK_STATUS_CODES",
-    "REDACTED_SECRET_PLACEHOLDER",
-    "SECRET_REF_PATTERN",
-    "SECRET_REF_SCHEME",
-    "SHELL_METACHARACTERS",
-    "SUPPORTED_INGEST_ENTITIES",
-    "AdapterTransportError",
-    "BitwardenCommandResult",
-    "BitwardenCommandRunner",
-    "BitwardenSecretResolver",
-    "CheckerLoopRunner",
-    "DrafterCallback",
-    "EntityCatalogSpec",
-    "EnvSecretResolver",
-    "FileSnapshot",
-    "GenericCatalogModelAdapter",
-    "HttpProbeCallable",
-    "HttpTransportCallable",
-    "HttpTransportResponse",
-    "KeyringGetter",
-    "ModelAdapter",
-    "ModelInvocationRequest",
-    "ModelInvocationResponse",
-    "OsKeyringSecretResolver",
-    "ParsedSecretRef",
-    "PatchApplyResult",
-    "PatchOperation",
-    "SandboxPolicy",
-    "SandboxProcessResult",
-    "SandboxProcessRunner",
-    "SandboxValidationResult",
-    "SecretResolver",
-    "SecretResolverRegistry",
-    "SecretSetupCheckResult",
-    "SecretValue",
-    "TelemetryExportResult",
-    "TelemetryExporter",
-    "VerificationRunner",
-    "WorkspaceSnapshot",
-    "apply_patch_set",
-    "assess_ollama_readiness",
-    "build_default_secret_resolver_registry",
-    "build_dogfood_arg_parser",
-    "build_dogfood_sandbox_policy",
-    "build_end_user_setup_walkthrough",
-    "build_fallback_step_handler",
-    "build_guided_secret_ref",
-    "build_ingest_arg_parser",
-    "build_live_execution_handler",
-    "build_live_usage_snapshot",
-    "build_metrics_rollup",
-    "build_model_request_from_catalog",
-    "build_non_technical_onboarding_guide",
-    "build_roadblock_callback",
-    "build_routed_step_handler",
-    "build_sandbox_policy_from_catalog",
-    "build_scrubbed_env",
-    "build_step_handler_from_adapter",
-    "build_telemetry_callback",
-    "check_candidate_duplicates",
-    "classify_audit_verdict",
-    "classify_checker_agreement",
-    "classify_http_status_error",
-    "collect_target_file_context",
-    "compute_entry_similarity",
-    "discover_local_runtime_models",
-    "draft_with_catalog_failover",
-    "evaluate_drafter_checker_gates",
-    "expand_catalog_fallback_chain",
-    "extract_failure_summary",
-    "format_doctor_summary",
-    "format_dogfood_summary",
-    "format_ingest_summary",
-    "ingest_candidate_batch",
-    "is_valid_http_endpoint",
-    "is_valid_secret_ref",
-    "list_model_slots_by_capability",
-    "list_secret_backend_options",
-    "load_audit_verdict_schema",
-    "load_candidate_batch",
-    "load_model_capabilities_map",
-    "load_onboarding_profiles_map",
-    "looks_like_audit_verdict",
-    "merge_http_headers",
-    "normalize_patch_operations",
-    "parse_secret_ref",
-    "resolve_confined_path",
-    "resolve_dogfood_retry_cap",
-    "resolve_drafter_and_checker_slots",
-    "resolve_model_slot_profile",
-    "resolve_probe_paths",
-    "rollback_workspace_snapshot",
-    "run_dogfood_builder_loop",
-    "run_dogfood_verification",
-    "run_drafter_and_checker",
-    "run_drafter_checker_gate_loop",
-    "run_guided_setup",
-    "run_model_check",
-    "run_runtime_doctor",
-    "run_sandboxed_command",
-    "sanitize_candidate_entry",
-    "scan_untrusted_output",
-    "urllib_http_get_probe",
-    "urllib_http_transport",
-    "validate_audit_verdict",
-    "validate_model_onboarding_bundle",
-    "validate_patch_path",
-    "validate_sandbox_command",
-    "validate_secret_ref_setup",
-    "verify_guided_model_onboarding",
-    "verify_guided_secret_onboarding",
-    "wrap_untrusted_output",
-]
+from __future__ import annotations
+
+from importlib import import_module
+from typing import TYPE_CHECKING, Any
+
+if TYPE_CHECKING:
+    from adapters.contracts import (  # noqa: F401
+        DEFAULT_ENV_SECRET_PREFIX,
+        DEFAULT_MODEL_CAPABILITIES_CATALOG_PATH,
+        DEFAULT_ONBOARDING_PROFILES_CATALOG_PATH,
+        REDACTED_SECRET_PLACEHOLDER,
+        SECRET_REF_PATTERN,
+        SECRET_REF_SCHEME,
+        AdapterTransportError,
+        EnvSecretResolver,
+        ModelAdapter,
+        ModelInvocationRequest,
+        ModelInvocationResponse,
+        ParsedSecretRef,
+        SecretResolver,
+        SecretResolverRegistry,
+        SecretSetupCheckResult,
+        SecretValue,
+        TelemetryExporter,
+        TelemetryExportResult,
+        build_fallback_step_handler,
+        build_guided_secret_ref,
+        build_model_request_from_catalog,
+        build_roadblock_callback,
+        build_routed_step_handler,
+        build_step_handler_from_adapter,
+        build_telemetry_callback,
+        expand_catalog_fallback_chain,
+        is_valid_secret_ref,
+        load_model_capabilities_map,
+        load_onboarding_profiles_map,
+        parse_secret_ref,
+        validate_model_onboarding_bundle,
+        validate_secret_ref_setup,
+    )
+    from adapters.dogfood import (  # noqa: F401
+        DEFAULT_MAX_CONTEXT_CHARS,
+        CheckerLoopRunner,
+        DrafterCallback,
+        FileSnapshot,
+        PatchApplyResult,
+        PatchOperation,
+        VerificationRunner,
+        WorkspaceSnapshot,
+        apply_patch_set,
+        build_dogfood_arg_parser,
+        build_dogfood_sandbox_policy,
+        collect_target_file_context,
+        draft_with_catalog_failover,
+        extract_failure_summary,
+        format_dogfood_summary,
+        normalize_patch_operations,
+        resolve_dogfood_retry_cap,
+        rollback_workspace_snapshot,
+        run_dogfood_builder_loop,
+        run_dogfood_verification,
+        validate_patch_path,
+    )
+    from adapters.ingest import (  # noqa: F401
+        DEFAULT_NEAR_DUPLICATE_THRESHOLD,
+        DEFAULT_SIMILARITY_WARNING_THRESHOLD,
+        PLANNED_SHARD_FILENAME,
+        SUPPORTED_INGEST_ENTITIES,
+        EntityCatalogSpec,
+        build_ingest_arg_parser,
+        check_candidate_duplicates,
+        compute_entry_similarity,
+        format_ingest_summary,
+        ingest_candidate_batch,
+        load_candidate_batch,
+        sanitize_candidate_entry,
+    )
+    from adapters.model_check import (  # noqa: F401
+        AUDIT_VERDICT_CHECKER_PROMPT,
+        AUDIT_VERDICT_SCHEMA_PATH,
+        AUDIT_VERDICT_SYSTEM_INSTRUCTION,
+        DEFAULT_HARNESSES_CATALOG_PATH,
+        DEFAULT_MODELS_CATALOG_PATH,
+        DEFAULT_ROLE_SYSTEM_INSTRUCTIONS,
+        DEFAULT_ROUTERS_CATALOG_PATH,
+        DEFAULT_SECRETS_CATALOG_PATH,
+        build_metrics_rollup,
+        classify_audit_verdict,
+        classify_checker_agreement,
+        evaluate_drafter_checker_gates,
+        format_doctor_summary,
+        format_model_check_summary,
+        load_audit_verdict_schema,
+        looks_like_audit_verdict,
+        resolve_drafter_and_checker_slots,
+        run_drafter_and_checker,
+        run_drafter_checker_gate_loop,
+        run_model_check,
+        validate_audit_verdict,
+    )
+    from adapters.onboarding import (  # noqa: F401
+        assess_ollama_readiness,
+        build_end_user_setup_walkthrough,
+        build_live_execution_handler,
+        build_live_usage_snapshot,
+        build_non_technical_onboarding_guide,
+        discover_local_runtime_models,
+        list_model_slots_by_capability,
+        resolve_model_slot_profile,
+        run_guided_setup,
+        run_runtime_doctor,
+        verify_guided_model_onboarding,
+        verify_guided_secret_onboarding,
+    )
+    from adapters.sandbox import (  # noqa: F401
+        DEFAULT_ALLOWED_ENV_KEYS,
+        DEFAULT_MAX_OUTPUT_BYTES,
+        DEFAULT_MAX_TIMEOUT_SECONDS,
+        DEFAULT_SANDBOX_TOOL_ID,
+        DEFAULT_TIMEOUT_SECONDS,
+        DEFAULT_TOOLS_CATALOG_PATH,
+        SHELL_METACHARACTERS,
+        SandboxPolicy,
+        SandboxProcessResult,
+        SandboxProcessRunner,
+        SandboxValidationResult,
+        build_sandbox_policy_from_catalog,
+        build_scrubbed_env,
+        resolve_confined_path,
+        run_sandboxed_command,
+        scan_untrusted_output,
+        validate_sandbox_command,
+        wrap_untrusted_output,
+    )
+    from adapters.secrets import (  # noqa: F401
+        DEFAULT_BITWARDEN_ITEM_PREFIX,
+        DEFAULT_BITWARDEN_TIMEOUT_SECONDS,
+        DEFAULT_KEYRING_SERVICE_PREFIX,
+        BitwardenCommandResult,
+        BitwardenCommandRunner,
+        BitwardenSecretResolver,
+        KeyringGetter,
+        OsKeyringSecretResolver,
+        build_default_secret_resolver_registry,
+        list_secret_backend_options,
+    )
+    from adapters.transport import (  # noqa: F401
+        ALLOWED_HTTP_SCHEMES,
+        DEFAULT_API_PATH,
+        DEFAULT_AUTH_HEADER,
+        DEFAULT_AUTH_SCHEME,
+        DEFAULT_HEALTH_PATH,
+        DEFAULT_HEALTH_PATHS,
+        DEFAULT_USER_AGENT,
+        OPENAI_COMPATIBLE_ADAPTER_TYPES,
+        PROBE_FALLBACK_STATUS_CODES,
+        GenericCatalogModelAdapter,
+        HttpProbeCallable,
+        HttpTransportCallable,
+        HttpTransportResponse,
+        classify_http_status_error,
+        is_valid_http_endpoint,
+        merge_http_headers,
+        resolve_probe_paths,
+        urllib_http_get_probe,
+        urllib_http_transport,
+    )
+
+_LAZY_MODULE_EXPORTS: dict[str, str] = {
+    "adapters.contracts": (
+        "DEFAULT_ENV_SECRET_PREFIX DEFAULT_MODEL_CAPABILITIES_CATALOG_PATH "
+        "DEFAULT_ONBOARDING_PROFILES_CATALOG_PATH REDACTED_SECRET_PLACEHOLDER "
+        "SECRET_REF_PATTERN SECRET_REF_SCHEME AdapterTransportError EnvSecretResolver "
+        "ModelAdapter ModelInvocationRequest ModelInvocationResponse ParsedSecretRef "
+        "SecretResolver SecretResolverRegistry SecretSetupCheckResult SecretValue "
+        "TelemetryExporter TelemetryExportResult build_fallback_step_handler "
+        "build_guided_secret_ref build_model_request_from_catalog build_roadblock_callback "
+        "build_routed_step_handler build_step_handler_from_adapter build_telemetry_callback "
+        "expand_catalog_fallback_chain is_valid_secret_ref load_model_capabilities_map "
+        "load_onboarding_profiles_map parse_secret_ref validate_model_onboarding_bundle "
+        "validate_secret_ref_setup"
+    ),
+    "adapters.dogfood": (
+        "DEFAULT_MAX_CONTEXT_CHARS CheckerLoopRunner DrafterCallback FileSnapshot "
+        "PatchApplyResult PatchOperation VerificationRunner WorkspaceSnapshot apply_patch_set "
+        "build_dogfood_arg_parser build_dogfood_sandbox_policy collect_target_file_context "
+        "draft_with_catalog_failover extract_failure_summary format_dogfood_summary "
+        "normalize_patch_operations resolve_dogfood_retry_cap rollback_workspace_snapshot "
+        "run_dogfood_builder_loop run_dogfood_verification validate_patch_path"
+    ),
+    "adapters.ingest": (
+        "DEFAULT_NEAR_DUPLICATE_THRESHOLD DEFAULT_SIMILARITY_WARNING_THRESHOLD "
+        "PLANNED_SHARD_FILENAME SUPPORTED_INGEST_ENTITIES EntityCatalogSpec "
+        "build_ingest_arg_parser check_candidate_duplicates compute_entry_similarity "
+        "format_ingest_summary ingest_candidate_batch load_candidate_batch "
+        "sanitize_candidate_entry"
+    ),
+    "adapters.model_check": (
+        "AUDIT_VERDICT_CHECKER_PROMPT AUDIT_VERDICT_SCHEMA_PATH "
+        "AUDIT_VERDICT_SYSTEM_INSTRUCTION DEFAULT_HARNESSES_CATALOG_PATH "
+        "DEFAULT_MODELS_CATALOG_PATH DEFAULT_ROLE_SYSTEM_INSTRUCTIONS "
+        "DEFAULT_ROUTERS_CATALOG_PATH DEFAULT_SECRETS_CATALOG_PATH build_metrics_rollup "
+        "classify_audit_verdict classify_checker_agreement evaluate_drafter_checker_gates "
+        "format_doctor_summary format_model_check_summary load_audit_verdict_schema "
+        "looks_like_audit_verdict resolve_drafter_and_checker_slots run_drafter_and_checker "
+        "run_drafter_checker_gate_loop run_model_check validate_audit_verdict"
+    ),
+    "adapters.onboarding": (
+        "assess_ollama_readiness build_end_user_setup_walkthrough "
+        "build_live_execution_handler build_live_usage_snapshot "
+        "build_non_technical_onboarding_guide discover_local_runtime_models "
+        "list_model_slots_by_capability resolve_model_slot_profile run_guided_setup "
+        "run_runtime_doctor verify_guided_model_onboarding verify_guided_secret_onboarding"
+    ),
+    "adapters.sandbox": (
+        "DEFAULT_ALLOWED_ENV_KEYS DEFAULT_MAX_OUTPUT_BYTES DEFAULT_MAX_TIMEOUT_SECONDS "
+        "DEFAULT_SANDBOX_TOOL_ID DEFAULT_TIMEOUT_SECONDS DEFAULT_TOOLS_CATALOG_PATH "
+        "SHELL_METACHARACTERS SandboxPolicy SandboxProcessResult SandboxProcessRunner "
+        "SandboxValidationResult build_sandbox_policy_from_catalog build_scrubbed_env "
+        "resolve_confined_path run_sandboxed_command scan_untrusted_output "
+        "validate_sandbox_command wrap_untrusted_output"
+    ),
+    "adapters.secrets": (
+        "DEFAULT_BITWARDEN_ITEM_PREFIX DEFAULT_BITWARDEN_TIMEOUT_SECONDS "
+        "DEFAULT_KEYRING_SERVICE_PREFIX BitwardenCommandResult BitwardenCommandRunner "
+        "BitwardenSecretResolver KeyringGetter OsKeyringSecretResolver "
+        "build_default_secret_resolver_registry list_secret_backend_options"
+    ),
+    "adapters.transport": (
+        "ALLOWED_HTTP_SCHEMES DEFAULT_API_PATH DEFAULT_AUTH_HEADER DEFAULT_AUTH_SCHEME "
+        "DEFAULT_HEALTH_PATH DEFAULT_HEALTH_PATHS DEFAULT_USER_AGENT "
+        "OPENAI_COMPATIBLE_ADAPTER_TYPES PROBE_FALLBACK_STATUS_CODES "
+        "GenericCatalogModelAdapter HttpProbeCallable HttpTransportCallable "
+        "HttpTransportResponse classify_http_status_error is_valid_http_endpoint "
+        "merge_http_headers resolve_probe_paths urllib_http_get_probe urllib_http_transport"
+    ),
+}
+
+_EXPORT_TO_MODULE: dict[str, str] = {
+    symbol: module_name
+    for module_name, symbols in _LAZY_MODULE_EXPORTS.items()
+    for symbol in symbols.split()
+}
+
+__all__: list[str] = sorted(_EXPORT_TO_MODULE)  # noqa: PLE0605
+
+
+def __getattr__(name: str) -> Any:
+    """Resolve and cache exported adapter symbols lazily on first access."""
+    module_name = _EXPORT_TO_MODULE.get(name)
+    if module_name is None:
+        raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
+    value = getattr(import_module(module_name), name)
+    globals()[name] = value
+    return value
+
+
+def __dir__() -> list[str]:
+    """Return sorted module attributes including all lazy public re-exports."""
+    return sorted({*globals(), *__all__})

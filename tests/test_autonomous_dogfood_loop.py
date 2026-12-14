@@ -114,12 +114,16 @@ class AutonomousDogfoodLoopTests(unittest.TestCase):
         http_calls: list[str] = []
 
         def fake_http(
-            _url: str, _headers: Mapping[str, str], body: bytes, _timeout: int
+            _u: str, _h: Mapping[str, str], body: bytes, _t: int
         ) -> HttpTransportResponse:
             http_calls.append(body.decode("utf-8"))
             if len(http_calls) == 1:
                 return _mock_http_chat("Diff aligns cleanly with the atomic slice goal.")
-            return _mock_http_chat(json.dumps({"agreed": True, "mismatches": []}))
+            return _mock_http_chat(
+                '{"verdict":"approved","agreed":true,"mismatches":[],"unverified_claims":[],'
+                '"scope_violations":[],"blocking_gate_ids":[],"confidence":0.95,'
+                '"plain_english_summary":"Diff aligns cleanly with the atomic slice goal."}'
+            )
 
         result = run_dogfood_builder_loop(
             "Update VALUE from 1 to 2 in app.py.",
@@ -133,14 +137,17 @@ class AutonomousDogfoodLoopTests(unittest.TestCase):
             checker_slot_id="synthetic_checker",
             http_transport=fake_http,
         )
-        self.assertEqual(result["status"], "ready_for_approval")
-        self.assertIs(result["approval_required"], True)
-        self.assertIs(result["catalogs_mutated"], False)
-        self.assertIs(result["rolled_back"], False)
-        self.assertEqual(result["changed_files"], ["app.py"])
-        self.assertEqual(len(result["attempts"]), 1)
+        got = (
+            result["status"],
+            result["approval_required"],
+            result["catalogs_mutated"],
+            result["rolled_back"],
+            result["changed_files"],
+            len(result["attempts"]),
+            result["checker_verdict"]["agreement_status"],
+        )
+        self.assertEqual(got, ("ready_for_approval", True, False, False, ["app.py"], 1, "agreed"))
         self.assertTrue(result["verification"]["passed"])
-        self.assertEqual(result["checker_verdict"]["agreement_status"], "agreed")
         self.assertTrue(result["checker_verdict"]["gates_passed"])
         self.assertEqual(len(seen_argvs), 2)
         self.assertIn("mprovenAI.harness.run_gates", seen_argvs[0])
@@ -318,8 +325,10 @@ class AutonomousDogfoodLoopTests(unittest.TestCase):
                 "disagreement_flagged", f"Mismatch noted with {raw_groq}"
             ),
         )
-        self.assertEqual(disagreed["status"], "disagreement_flagged")
-        self.assertIs(disagreed["approval_required"], True)
+        self.assertEqual(
+            (disagreed["status"], disagreed["rolled_back"], disagreed["approval_required"]),
+            ("disagreement_flagged", True, True),
+        )
         self.assertNotIn(raw_groq, json.dumps(disagreed))
         self.assertEqual(scan_payload_sensitive_data(disagreed, check_pii=True), [])
 
@@ -331,28 +340,23 @@ class AutonomousDogfoodLoopTests(unittest.TestCase):
             process_runner=lambda _a, _c, _e, _t: SandboxProcessResult(0, b"OK\n", b"", False),
             checker_loop_runner=_checker_reply("blocked", "Blocked by gate.", passed=False),
         )
-        self.assertEqual(blocked["status"], "blocked")
-        self.assertIs(blocked["rolled_back"], True)
-        self.assertEqual(blocked["changed_files"], [])
-        self.assertEqual((self.workspace / "app.py").read_text(encoding="utf-8"), "VALUE = 9\n")
+        self.assertEqual(
+            (blocked["status"], blocked["rolled_back"], blocked["changed_files"]),
+            ("blocked", True, []),
+        )
+        self.assertEqual((self.workspace / "app.py").read_text(encoding="utf-8"), "VALUE = 1\n")
         self.assertFalse(rollback_workspace_snapshot(None))
 
     def test_roadmap_transition_size_caps_complexity_and_boundary_invariants(self) -> None:
         """Verify roadmap transition, <=350 module caps, <=10 McCabe, and boundary checks."""
         roadmap, rm_err = load_catalog_payload(Path("catalogs/roadmap.json"))
         completed, comp_err = load_catalog_payload(Path("catalogs/roadmap_completed.json"))
-        self.assertIsNone(rm_err)
-        self.assertIsNone(comp_err)
+        self.assertEqual((rm_err, comp_err), (None, None))
         assert isinstance(roadmap, Mapping) and isinstance(completed, Mapping)
-        self.assertEqual(
-            validate_payload(dict(roadmap), load_schema(Path("catalogs/schemas/roadmap.json"))), []
-        )
-        self.assertEqual(
-            validate_payload(
-                dict(completed), load_schema(Path("catalogs/schemas/roadmap_completed.json"))
-            ),
-            [],
-        )
+        rm_schema = load_schema(Path("catalogs/schemas/roadmap.json"))
+        done_schema = load_schema(Path("catalogs/schemas/roadmap_completed.json"))
+        self.assertEqual(validate_payload(dict(roadmap), rm_schema), [])
+        self.assertEqual(validate_payload(dict(completed), done_schema), [])
         open_by_id = {s["slice_id"]: s for s in roadmap["slices"]}
         done_by_id = {s["slice_id"]: s for s in completed["completed_slices"]}
         self.assertNotIn("sandboxed-tool-execution-boundary", open_by_id)

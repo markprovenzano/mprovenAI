@@ -32,7 +32,8 @@ DEFAULT_MAX_CONTEXT_CHARS = 8192
 _DRAFTER_INSTRUCTION = (
     "Emit JSON {'plan': str, 'patches': [...]} for the atomic workspace slice. "
     "Prefer {'path': str, 'action': 'replace', 'old_text': str, 'new_text': str} "
-    "with a unique exact old_text anchor when editing existing files; "
+    "with a unique exact old_text anchor including complete source line(s) from start to end "
+    "when inserting or modifying lines in existing files; "
     "use {'path': str, 'action': 'write', 'content': str} when creating new files."
 )
 _TRUNC_MARKER = "\n...[truncated]"
