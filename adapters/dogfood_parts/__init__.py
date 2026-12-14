@@ -1,5 +1,16 @@
 """Focused stdlib helpers for the headless autonomous dogfood builder engine."""
 
+from adapters.dogfood_parts.cli import (
+    DEFAULT_SUMMARY_DIFF_CHARS,
+    build_dogfood_arg_parser,
+    format_dogfood_summary,
+    main,
+)
+from adapters.dogfood_parts.context import (
+    DEFAULT_MAX_CONTEXT_CHARS,
+    collect_target_file_context,
+    draft_with_catalog_failover,
+)
 from adapters.dogfood_parts.loop import (
     DEFAULT_HARNESS_ID,
     DEFAULT_RESILIENCE_CATALOG_PATH,
@@ -34,10 +45,12 @@ from adapters.dogfood_parts.verifier import (
 __all__ = [
     "CATALOG_PATH_SEGMENT",
     "DEFAULT_HARNESS_ID",
+    "DEFAULT_MAX_CONTEXT_CHARS",
     "DEFAULT_MAX_DIFF_CHARS",
     "DEFAULT_MAX_FAILURE_LINES",
     "DEFAULT_MAX_SUMMARY_CHARS",
     "DEFAULT_RESILIENCE_CATALOG_PATH",
+    "DEFAULT_SUMMARY_DIFF_CHARS",
     "PROTECTED_PATH_SEGMENTS",
     "VALID_PATCH_ACTIONS",
     "CheckerLoopRunner",
@@ -48,8 +61,13 @@ __all__ = [
     "VerificationRunner",
     "WorkspaceSnapshot",
     "apply_patch_set",
+    "build_dogfood_arg_parser",
     "build_dogfood_sandbox_policy",
+    "collect_target_file_context",
+    "draft_with_catalog_failover",
     "extract_failure_summary",
+    "format_dogfood_summary",
+    "main",
     "normalize_patch_operations",
     "resolve_dogfood_retry_cap",
     "rollback_workspace_snapshot",
