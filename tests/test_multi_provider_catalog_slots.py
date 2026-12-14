@@ -214,9 +214,9 @@ class TestMultiProviderCatalogSlots(unittest.TestCase):
 
 
 class TestRescoredRoadmapRanking(unittest.TestCase):
-    """Verify roadmap rescore places catalog ingestion #1 and thin local UI #2."""
+    """Verify post-archive roadmap ranking places thin local UI #1 and role contracts #2."""
 
-    def test_select_next_roadmap_slice_ranks_ingestion_first_and_thin_ui_second(self) -> None:
+    def test_select_next_roadmap_slice_ranks_thin_ui_first_and_role_contracts_second(self) -> None:
         """select_next_roadmap_slice ranks top four open slices cleanly with unit signals."""
         roadmap = _load_catalog("catalogs/roadmap.json")
         signal_keys = (
@@ -238,12 +238,10 @@ class TestRescoredRoadmapRanking(unittest.TestCase):
         ranked = selection["ranked_slices"]
         ranked_ids = [item["slice_id"] for item in ranked]
 
-        self.assertEqual(
-            selection["selected_slice"]["slice_id"], "modular-catalog-ingestion-pipeline"
-        )
-        self.assertEqual(ranked_ids[0], "modular-catalog-ingestion-pipeline")
+        self.assertEqual(selection["selected_slice"]["slice_id"], "thin-local-ui-and-edge-bridge")
+        self.assertEqual(ranked_ids[0], "thin-local-ui-and-edge-bridge")
         self.assertEqual(ranked[0]["priority_tier"], "immediate")
-        self.assertEqual(ranked_ids[1], "thin-local-ui-and-edge-bridge")
+        self.assertEqual(ranked_ids[1], "role-contracts-and-handoff-schemas")
         self.assertEqual(ranked[1]["priority_tier"], "immediate")
         self.assertEqual(
             set(ranked_ids[2:4]),

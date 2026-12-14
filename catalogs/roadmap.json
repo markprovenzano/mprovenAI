@@ -74,28 +74,41 @@
       }
     },
     {
-      "slice_id": "modular-catalog-ingestion-pipeline",
-      "epic": "catalog-ingestion",
-      "title": "Modular Catalog Ingestion Pipeline",
-      "status": "in_progress",
-      "objective": "Harden strict Draft 2020-12 schema-validated candidate onboarding across all catalog entity types through validate_catalog_entry_onboarding_batch with adversarial malformed-batch and prompt-injection fuzzing and NotebookLM as one pluggable source.",
+      "slice_id": "role-contracts-and-handoff-schemas",
+      "epic": "role-orchestration",
+      "title": "Typed Inter-Role Handoff Schemas, Diff Projection, Prompt Templates, and Local Memory Scopes",
+      "status": "planned",
+      "objective": "Define strict Draft 2020-12 inter-role handoff schemas, wire structured AuditVerdict evaluation ahead of free-text regex parsing, add diff-focused context projection and modular prompt-assembly templates, and stage lightweight zero-Docker local memory scopes.",
       "deliverables": [
-        "Modular catalog ingestion pipeline submitting candidate batches for any catalog entity type (with NotebookLM as one pluggable input source) to validate_catalog_entry_onboarding_batch.",
-        "Adversarial fuzz test suite covering malformed JSON schemas, secret leaks, negative framing, and prompt-injected candidate batches ahead of activation."
+        "Typed Draft 2020-12 inter-role handoff schemas (audit_verdict.json, execution_plan.json, session_kickoff_card.json) registered in catalogs/output_formats.json and wired into adapters/model_check_parts/evaluation.py so structured AuditVerdict payloads supersede free-text regex parsing when present.",
+        "Diff-focused artifact_diff_slice projection profile in catalogs/input_formats.json and modular prompt-assembly templates in catalogs/templates.json.",
+        "Lightweight zero-Docker local memory scopes in catalogs/memory.json (ephemeral_run_scratchpad, artifact_pointer_store, local_markdown_knowledge staged as planned)."
       ],
-      "dependencies": ["shard-oversized-catalogs"],
+      "dependencies": ["live-multimodel-drafter-checker-loop", "modular-catalog-ingestion-pipeline"],
       "exit_criteria": [
-        "Valid candidate batches from pluggable sources (including NotebookLM) pass strict Draft 2020-12 validation while malformed or prompt-injected fuzz batches fail closed deterministically.",
-        "Local deterministic gates, unit tests, coverage threshold, and pre-commit checks pass."
+        "Structured AuditVerdict, execution_plan, and session_kickoff_card schemas validate strictly under catalog_integrity_check and supersede free-text regex evaluation when present.",
+        "artifact_diff_slice, prompt-assembly templates, and planned local memory scopes pass all catalog hygiene, normalization, and framing gates.",
+        "All local .venv pre-commit hooks, deterministic gates, module_boundary_check, pure projection isolation, and >= 80% coverage checks pass."
       ],
-      "catalog_impacts": ["catalogs/meta.json", "catalogs/roadmap.json"],
-      "adaptation_hooks": ["Add further pluggable input sources through the same schema-validated onboarding batch path."],
-      "live_models_active": false,
-      "target_model_slots": ["local_cpu_fast"],
+      "catalog_impacts": [
+        "catalogs/schemas/audit_verdict.json",
+        "catalogs/schemas/execution_plan.json",
+        "catalogs/schemas/session_kickoff_card.json",
+        "catalogs/output_formats.json",
+        "catalogs/input_formats.json",
+        "catalogs/templates.json",
+        "catalogs/memory.json",
+        "catalogs/roadmap.json"
+      ],
+      "adaptation_hooks": [
+        "Refine structured inter-role handoff schemas and prompt-assembly templates from observed local and cloud drafter-checker pass rates."
+      ],
+      "live_models_active": true,
+      "target_model_slots": ["local_gpu_default", "local_gpu_reasoning", "cloud_nvidia_nim_default", "cloud_groq_fast"],
       "priority_signals": {
-        "compounding_leverage": 0.96, "unblocks_count": 0.94, "risk_reduction": 0.9,
-        "readiness": 0.94, "effort_inverse": 0.86, "priority_tier": "immediate",
-        "rationale": "Candidate ingestion follows catalog sharding so batches for every catalog entity type validate safely against the folder-capable layout, unblocking OSS pattern scouting and pluggable source ingestion."
+        "compounding_leverage": 0.9, "unblocks_count": 0.86, "risk_reduction": 0.84,
+        "readiness": 0.86, "effort_inverse": 0.76, "priority_tier": "immediate",
+        "rationale": "Typed inter-role handoff schemas, structured AuditVerdict parsing, diff projection, prompt templates, and zero-Docker local memory scopes turn starter roles and skills into deterministic multi-role workflows."
       }
     },
     {
@@ -156,6 +169,7 @@
       "objective": "Give non-technical users a thin, zero-Docker local web UI first (surfacing plain-English provider setup, interactive vault-item linking such as searching and linking an existing Bitwarden entry via non-secret local config outside Git, ready-endpoint provider slots by default with template-only slots hidden behind an optional advanced view, --doctor readiness, user-selected secret backend and model slots, and the live Prod harness drafter-checker loop), while keeping frontend selection dynamic and user-configurable through a dedicated frontend catalog and pluggable edge adapters behind adapters/ (supporting Open WebUI and future frontends).",
       "deliverables": [
         "Thin zero-Docker local web UI adapter behind adapters/ connecting non-technical users directly to plain-English provider setup, interactive vault-item linking (searching and linking existing Bitwarden entries via non-secret local configuration outside Git), ready-endpoint slot presentation with template-only slots hidden by default, --doctor diagnostics, and the live Prod harness drafter-checker loop with edge-only secret:// resolution.",
+        "Seamless headless local runtime startup and recovery detecting stalled Ollama Desktop wrappers and launching headless ollama serve cleanly from --doctor and the Thin UI.",
         "Declarative frontend selection catalog (catalogs/frontends.json with strict Draft 2020-12 schema catalogs/schemas/frontends.json registered in catalogs/meta.json) and pluggable edge bridge contract so Open WebUI and future frontends remain dynamically user-selectable outside src/mprovenAI/."
       ],
       "dependencies": ["live-multimodel-drafter-checker-loop", "zero-prereq-onboarding-and-runtime-discovery"],

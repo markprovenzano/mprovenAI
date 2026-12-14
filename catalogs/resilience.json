@@ -66,8 +66,8 @@
       "retry_input_format_id": "expanded_retry_slice",
       "emit_roadblock_on_trip": true,
       "schema_maturity": "provisional",
-      "status": "planned",
-      "description": "Planned structured-output recovery policy projecting deterministic schema validation errors into bounded retry turns."
+      "status": "active",
+      "description": "Active structured-output recovery policy projecting deterministic schema validation errors into bounded retry turns for smaller local and cloud models."
     },
     {
       "policy_id": "model_fallback_escalation",

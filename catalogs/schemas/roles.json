@@ -58,6 +58,36 @@
             "enum": ["local_only", "vpc_isolated", "cloud_zero_retention", "cloud_standard"],
             "description": "Provisional minimum data privacy tier required by this role."
           },
+          "delegation_tier": {
+            "type": "string",
+            "enum": [
+              "routine_local",
+              "standard_balanced",
+              "complex_reasoning",
+              "extended_synthesis"
+            ],
+            "description": "Provisional multi-tier delegation hint matching this role to local or cloud model capability slots."
+          },
+          "default_input_format_id": {
+            "type": "string",
+            "minLength": 1,
+            "description": "Provisional default projection profile format_id referencing catalogs/input_formats.json."
+          },
+          "default_output_format_id": {
+            "type": "string",
+            "minLength": 1,
+            "description": "Provisional default structured output format_id referencing catalogs/output_formats.json."
+          },
+          "default_skills": {
+            "type": "array",
+            "description": "Provisional ordered skill_id references from catalogs/skills.json paired with this role by default.",
+            "items": { "type": "string", "minLength": 1 }
+          },
+          "allowed_tool_categories": {
+            "type": "array",
+            "description": "Provisional capability-level tool categories authorized for this role rather than hardcoded tool identifiers.",
+            "items": { "type": "string", "minLength": 1 }
+          },
           "schema_maturity": {
             "type": "string",
             "enum": ["stable", "provisional"]

@@ -254,7 +254,7 @@ The structured catalog of external memory, companion roadblock queue, and checkp
 The structured catalog of observability and RL trajectory export pipelines (`local_stdout_minimal`, `otel_langfuse_prod`, `otel_phoenix_eval`) stored in `catalogs/telemetry.json` and validated by `catalogs/schemas/telemetry.json`.
 
 **Roles catalog**:
-The structured catalog of stateless execution and review roles (`microstep_executor`, `adversarial_reviewer`, `gate_ratchet_auditor`, `crawling_auditor`) stored in `catalogs/roles.json` and validated by `catalogs/schemas/roles.json`.
+The structured catalog of stateless execution and review roles (`microstep_executor`, `adversarial_reviewer`, `gate_ratchet_auditor`, `crawling_auditor`, `strategic_advisor`, `orchestrator_router`, `implementation_planner`, `scoped_code_worker`, `structured_critic_checker`) stored in `catalogs/roles.json` and validated by `catalogs/schemas/roles.json`.
 
 **Skills catalog**:
 The sole single-source-of-truth catalog (`catalogs/skills.json`, validated by `catalogs/schemas/skills.json`) defining inline narrow **Core skills** and harness/step-scoped step, governance, and review **Skills** (with the legacy `skills/` directory retired), consulted dynamically by `src/mprovenAI/harness/skills.py`.
@@ -281,7 +281,7 @@ The structured catalog of harness execution variants (`dev`, `prod`, `ci_review`
 The structured catalog of deterministic-rules-first routers, optional **Coordination layer** proxies, `council_reducer`, and `contextual_bandit_router` stored in `catalogs/routers.json` and validated by `catalogs/schemas/routers.json`.
 
 **Resilience catalog**:
-The structured catalog of retry triggers, backoff curves, circuit breakers, escalation sequences (including active `deterministic_gate_block` and `model_fallback_escalation`), idempotency rules, and RL penalties stored in `catalogs/resilience.json` and validated by `catalogs/schemas/resilience.json`.
+The structured catalog of retry triggers, backoff curves, circuit breakers, escalation sequences (including active `deterministic_gate_block`, `schema_validation_retry`, and `model_fallback_escalation`), idempotency rules, and RL penalties stored in `catalogs/resilience.json` and validated by `catalogs/schemas/resilience.json`.
 
 **Catalog meta-description**:
 The authoritative governance specification in `catalogs/meta.json` (validated by `catalogs/schemas/meta.json`) defining shared catalog conventions, **Schema maturity** levels, the **Catalog registry**, **Catalog retention class** durability tiers, entry onboarding requirements, and curation/split thresholds across `catalogs/*.json`.

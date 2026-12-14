@@ -181,7 +181,8 @@ class TestModularCatalogIngestionPipeline(unittest.TestCase):
         self.assertFalse(Path("catalogs/skills.json").exists())
         shard_files = iter_catalog_source_files(SKILLS_CATALOG_PATH)
         self.assertEqual(
-            [p.name for p in shard_files], ["01_core_skills.json", "02_scoped_skills.json"]
+            [p.name for p in shard_files],
+            ["01_core_skills.json", "02_scoped_skills.json", PLANNED_SHARD_FILENAME],
         )
         core_names = core_skill_names(SKILLS_CATALOG_PATH)
         self.assertEqual(
@@ -194,7 +195,7 @@ class TestModularCatalogIngestionPipeline(unittest.TestCase):
             ),
         )
         all_skills = load_skills_catalog(SKILLS_CATALOG_PATH)
-        self.assertEqual(len(all_skills), 14)
+        self.assertEqual(len(all_skills), 19)
         for entry in all_skills:
             if entry["is_core"]:
                 self.assertIn(entry["skill_id"], core_names)
@@ -212,6 +213,10 @@ class TestModularCatalogIngestionPipeline(unittest.TestCase):
         }
         with tempfile.TemporaryDirectory() as tmp_dir:
             root = _copy_catalog_workspace(tmp_dir)
+            planned_shard = root / "catalogs" / "skills" / PLANNED_SHARD_FILENAME
+            before_planned = (
+                planned_shard.read_text(encoding="utf-8") if planned_shard.exists() else None
+            )
             dry_report = ingest_candidate_batch(
                 batch, workspace_root=root, source="notebooklm", apply=False
             )
@@ -221,7 +226,10 @@ class TestModularCatalogIngestionPipeline(unittest.TestCase):
             self.assertEqual(dry_report["rejected_count"], 0)
             self.assertTrue(dry_report["dry_run"])
             self.assertFalse(dry_report["catalogs_mutated"])
-            self.assertFalse((root / "catalogs" / "skills" / PLANNED_SHARD_FILENAME).exists())
+            after_planned = (
+                planned_shard.read_text(encoding="utf-8") if planned_shard.exists() else None
+            )
+            self.assertEqual(after_planned, before_planned)
 
             applied = ingest_candidate_batch(
                 batch, workspace_root=root, source="manual", apply=True
