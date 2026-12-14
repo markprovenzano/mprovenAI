@@ -29,29 +29,29 @@ from .loop_fallback import (
     execute_drafter_and_checker_with_failover,
 )
 from .namespace import live_model_check
-from .reports import _load_json_catalog, _write_json_report
+from .reports import _load_optional_json_catalog, _write_json_report
 from .slot_resolution import resolve_drafter_and_checker_slots
 
 
 def _load_optional_catalog(
     supplied: Mapping[str, Any] | Sequence[Mapping[str, Any]] | None, default_path: Path
 ) -> Mapping[str, Any] | Sequence[Mapping[str, Any]] | None:
-    """Return ``supplied`` catalog or load ``default_path`` when present on disk."""
+    """Return ``supplied`` catalog or load ``default_path`` from a file or shard directory."""
     if supplied is not None:
         return supplied
-    return _load_json_catalog(default_path) if default_path.is_file() else None
+    return _load_optional_json_catalog(default_path)
 
 
 def _resolve_loop_harness_profile(
     harness_id: str, harnesses_catalog_path: Path = DEFAULT_HARNESSES_CATALOG_PATH
 ) -> dict[str, Any]:
     """Load the matching harness profile from ``harnesses_catalog_path`` or a baseline fallback."""
-    if harnesses_catalog_path.is_file():
-        raw_harnesses = _load_json_catalog(harnesses_catalog_path).get("harnesses")
-        if isinstance(raw_harnesses, list):
-            for entry in raw_harnesses:
-                if isinstance(entry, Mapping) and str(entry.get("harness_id", "")) == harness_id:
-                    return dict(entry)
+    loaded = _load_optional_json_catalog(harnesses_catalog_path)
+    raw_harnesses = loaded.get("harnesses") if isinstance(loaded, Mapping) else None
+    if isinstance(raw_harnesses, list):
+        for entry in raw_harnesses:
+            if isinstance(entry, Mapping) and str(entry.get("harness_id", "")) == harness_id:
+                return dict(entry)
     weights = {
         "gate_pass_bonus": 1.0,
         "escalation_penalty": -0.5,

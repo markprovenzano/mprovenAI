@@ -649,7 +649,7 @@ class GuidedSetupAndAutoFallbackTests(unittest.TestCase):
             patch("adapters.onboarding.run_runtime_doctor", side_effect=fake_doctor),
             redirect_stdout(buf_doc),
         ):
-            rc_doc = model_check_cli_main(["--doctor", "--secret-backend", "os_keyring"])
+            rc_doc = model_check_cli_main(["--doctor", "--json", "--secret-backend", "os_keyring"])
         self.assertEqual(rc_doc, 0)
         self.assertEqual(captured_doctor["preferred_secret_backend"], "os_keyring")
         self.assertEqual(json.loads(buf_doc.getvalue())["default_secret_backend"], "os_keyring")

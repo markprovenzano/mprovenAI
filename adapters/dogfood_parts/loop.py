@@ -1,10 +1,8 @@
 """Headless catalog-driven autonomous dogfood builder loop orchestration.
 
-Coordinates bounded target-file context injection, catalog-driven drafter failover,
-workspace-confined atomic patching with snapshot rollback, sandboxed zero-token gate
-and unit-test self-repair retries, and cross-model diff verification via
-``run_drafter_checker_gate_loop`` while always requiring explicit human approval
-ahead of Git commit, push, or pull request steps.
+Coordinates bounded target-file context, catalog drafter failover, confined atomic
+patching with snapshot rollback, sandboxed gate/test self-repair retries, and
+cross-model diff verification awaiting explicit human approval before Git actions.
 """
 
 from __future__ import annotations
@@ -60,21 +58,16 @@ def _resolve_checker_outcome(
     agreement: str, changed: list[str], diff_text: str, snapshot: Any, *, dry_run: bool
 ) -> tuple[str, str, bool, list[str], str]:
     """Map checker agreement and dry-run flag into status, message, rollback, files, and diff."""
-    if agreement == "agreed":
+    if agreement in {"agreed", "disagreement_flagged"}:
         if dry_run:
             rollback_workspace_snapshot(snapshot)
-        lead, tail = ("Dry-run patch", " and rolled back") if dry_run else ("Patch", "")
-        msg = f"{lead} verified ({len(changed)} file(s)){tail}; awaiting explicit human approval."
-        return "ready_for_approval", msg, dry_run, changed, diff_text
-    if agreement == "disagreement_flagged":
-        if dry_run:
-            rollback_workspace_snapshot(snapshot)
-        lead = (
-            "Dry-run deterministic checks passed and rolled back"
-            if dry_run
-            else "Deterministic checks passed"
-        )
-        msg = f"{lead}; diff review flagged disagreement for human review."
+        tail = " and rolled back" if dry_run else ""
+        if agreement == "agreed":
+            lead, count = ("Dry-run patch" if dry_run else "Patch"), len(changed)
+            msg = f"{lead} verified ({count} file(s)){tail}; awaiting explicit human approval."
+            return "ready_for_approval", msg, dry_run, changed, diff_text
+        lead = "Dry-run deterministic" if dry_run else "Deterministic"
+        msg = f"{lead} checks passed{tail}; diff review flagged disagreement for human review."
         return "disagreement_flagged", msg, dry_run, changed, diff_text
     rollback_workspace_snapshot(snapshot)
     msg = "Cross-model diff review blocked the candidate patch; workspace rolled back."
@@ -99,16 +92,30 @@ def _finalize_with_checker(  # noqa: PLR0913
         f"Goal:\n{task_prompt.strip()}\n\nChanged files:\n{', '.join(changed)}\n\n"
         f"Verification:\n{verif.get('summary', '')}\n\nUnified diff:\n{diff_text}"
     )
-    gate = dict(
-        runner(
-            "Review the verified workspace diff against the atomic slice goal for alignment.",
-            diff_input,
-            harness_id=harness_id,
-            step_name="dogfood_diff_review",
-            checker_prompt="Inspect the diff and verification summary for mismatches or issues.",
-            **model_cfg,
+    try:
+        gate = dict(
+            runner(
+                "Review the verified workspace diff against the atomic slice goal for alignment.",
+                diff_input,
+                harness_id=harness_id,
+                step_name="dogfood_diff_review",
+                checker_prompt="Inspect diff and verification summary for mismatches or issues.",
+                **model_cfg,
+            )
         )
-    )
+    except Exception as exc:
+        rollback_workspace_snapshot(state.get("snapshot"))
+        detail = f"{type(exc).__name__}: {exc}" if str(exc).strip() else type(exc).__name__
+        msg = f"Cross-model diff review halted ({detail}); workspace rolled back cleanly."
+        return _build_result(
+            "blocked",
+            msg,
+            state["attempts"],
+            max_attempts,
+            verification=verif,
+            dry_run=dry_run,
+            rolled_back=True,
+        )
     g_map, routing, metrics = gate.get("gates"), gate.get("routing"), gate.get("metrics")
     verdict: dict[str, Any] = {
         "status": str(gate.get("status", "blocked")),
@@ -122,18 +129,15 @@ def _finalize_with_checker(  # noqa: PLR0913
     status, msg, rolled, out_files, out_diff = _resolve_checker_outcome(
         verdict["agreement_status"], changed, diff_text, state.get("snapshot"), dry_run=dry_run
     )
-    return _build_result(
-        status,
-        msg,
-        state["attempts"],
-        max_attempts,
-        changed_files=out_files,
-        verification=verif,
-        checker_verdict=verdict,
-        dry_run=dry_run,
-        rolled_back=rolled,
-        diff_preview=out_diff,
-    )
+    extra = {
+        "changed_files": out_files,
+        "verification": verif,
+        "checker_verdict": verdict,
+        "dry_run": dry_run,
+        "rolled_back": rolled,
+        "diff_preview": out_diff,
+    }
+    return _build_result(status, msg, state["attempts"], max_attempts, **extra)
 
 
 def _attempt_record(
@@ -230,18 +234,11 @@ def _run_attempt_loop(  # noqa: PLR0913
             }
         rollback_workspace_snapshot(patch.snapshot)
         prev_failure = str(verif.get("failure_summary", "")).strip()
-        attempts.append(
-            _attempt_record(
-                idx,
-                plan,
-                str(verif.get("status", "failed")),
-                draft,
-                applied=True,
-                changed=patch.changed_files,
-                failure=prev_failure,
-                rolled_back=True,
-            )
+        fail_kw = {"applied": True, "changed": patch.changed_files, "failure": prev_failure}
+        rec = _attempt_record(
+            idx, plan, str(verif.get("status", "failed")), draft, rolled_back=True, **fail_kw
         )
+        attempts.append(rec)
     return {"outcome": "exhausted", "attempts": attempts, "last_verification": last_verif}
 
 

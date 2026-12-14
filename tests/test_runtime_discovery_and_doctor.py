@@ -562,7 +562,7 @@ class RuntimeDiscoveryAndDoctorTests(unittest.TestCase):
             patch("adapters.onboarding.run_runtime_doctor", return_value=ready_report),
             redirect_stdout(buf_ready),
         ):
-            rc_ready = model_check_cli_main(["--doctor"])
+            rc_ready = model_check_cli_main(["--doctor", "--json"])
         self.assertEqual(rc_ready, 0)
         parsed_ready = json.loads(buf_ready.getvalue())
         self.assertEqual(parsed_ready["status"], "ready_cloud_only")
@@ -582,7 +582,7 @@ class RuntimeDiscoveryAndDoctorTests(unittest.TestCase):
             patch("adapters.onboarding.run_runtime_doctor", return_value=empty_report),
             redirect_stdout(buf_empty),
         ):
-            rc_empty = model_check_cli_main(["--doctor"])
+            rc_empty = model_check_cli_main(["--doctor", "--json"])
         self.assertEqual(rc_empty, 1)
         parsed_empty = json.loads(buf_empty.getvalue())
         self.assertEqual(parsed_empty["status"], "needs_setup")

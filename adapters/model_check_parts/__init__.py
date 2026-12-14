@@ -16,6 +16,7 @@ from .evaluation import (
     evaluate_drafter_checker_gates,
 )
 from .gate_loop import run_drafter_checker_gate_loop
+from .reports import format_doctor_summary
 from .runner import run_model_check
 from .slot_resolution import resolve_drafter_and_checker_slots
 
@@ -29,6 +30,7 @@ __all__ = [
     "build_metrics_rollup",
     "classify_checker_agreement",
     "evaluate_drafter_checker_gates",
+    "format_doctor_summary",
     "main",
     "resolve_drafter_and_checker_slots",
     "run_drafter_and_checker",
