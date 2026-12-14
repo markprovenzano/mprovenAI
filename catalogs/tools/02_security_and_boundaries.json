@@ -388,6 +388,7 @@
           "duration_ms": { "type": "integer" },
           "cwd": { "type": "string" },
           "policy_violations": { "type": "array", "items": { "type": "string" } },
+          "untrusted_output_scan": { "type": "object" },
           "catalogs_mutated": { "type": "boolean" }
         }
       },

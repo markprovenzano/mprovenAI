@@ -22,6 +22,7 @@ from mprovenAI.harness.code_checks import (
     model_activation_check,
     module_boundary_check,
     module_size_cap_check,
+    sandbox_boundary_check,
     secret_scan_repository,
     static_security_scan,
 )
@@ -65,18 +66,22 @@ def runtime_secret_redaction_check(payload: dict[str, Any]) -> bool:
     return bool(scan_payload_sensitive_data(payload, check_pii=True))
 
 
+def _run_error_list_gate(check_id: str, errors: list[str]) -> bool:
+    """Report PASS or HIT for a deterministic check returning a list of findings."""
+    if errors:
+        print(f"HIT {check_id}: {errors}")
+        return True
+    print(f"PASS {check_id}")
+    return False
+
+
 def _run_secret_scan_gate(
     _gate: Mapping[str, Any],
     base_dir: Path,
     _failures_path: Path,
 ) -> bool:
     """Scan repository files for hardcoded secrets and run gitleaks when available."""
-    findings = secret_scan_repository(base_dir)
-    if findings:
-        print(f"HIT secret_scan: {findings}")
-        return True
-    print("PASS secret_scan")
-    return False
+    return _run_error_list_gate("secret_scan", secret_scan_repository(base_dir))
 
 
 def _run_lockfile_gate(
@@ -85,12 +90,7 @@ def _run_lockfile_gate(
     _failures_path: Path,
 ) -> bool:
     """Verify pyproject.toml metadata and confirm src imports match declared dependencies."""
-    errors = lockfile_and_dependency_check(base_dir)
-    if errors:
-        print(f"HIT lockfile_check: {errors}")
-        return True
-    print("PASS lockfile_check")
-    return False
+    return _run_error_list_gate("lockfile_check", lockfile_and_dependency_check(base_dir))
 
 
 def _run_module_boundary_gate(
@@ -99,12 +99,16 @@ def _run_module_boundary_gate(
     _failures_path: Path,
 ) -> bool:
     """Verify layered import boundaries across projection and harness packages."""
-    violations = module_boundary_check(base_dir)
-    if violations:
-        print(f"HIT module_boundary_check: {violations}")
-        return True
-    print("PASS module_boundary_check")
-    return False
+    return _run_error_list_gate("module_boundary_check", module_boundary_check(base_dir))
+
+
+def _run_sandbox_boundary_gate(
+    _gate: Mapping[str, Any],
+    base_dir: Path,
+    _failures_path: Path,
+) -> bool:
+    """Verify active sandbox tool bounds and confirm sandbox modules stay free of unsafe calls."""
+    return _run_error_list_gate("sandbox_boundary_check", sandbox_boundary_check(base_dir))
 
 
 def _positive_line_count(value: Any) -> bool:
@@ -198,12 +202,7 @@ def _run_model_activation_gate(
     _failures_path: Path,
 ) -> bool:
     """Verify model adapter readiness, acyclic fallbacks, secrets, and redaction compliance."""
-    errors = model_activation_check(base_dir)
-    if errors:
-        print(f"HIT model_activation_gate: {errors}")
-        return True
-    print("PASS model_activation_gate")
-    return False
+    return _run_error_list_gate("model_activation_gate", model_activation_check(base_dir))
 
 
 def _run_harness_topology_parity_gate(
@@ -212,12 +211,10 @@ def _run_harness_topology_parity_gate(
     _failures_path: Path,
 ) -> bool:
     """Verify harnesses.json omits inline execution_stages and aligns with loop_topologies.json."""
-    errors = validate_harness_topology_parity(base_dir)
-    if errors:
-        print(f"HIT harness_topology_parity_check: {errors}")
-        return True
-    print("PASS harness_topology_parity_check")
-    return False
+    return _run_error_list_gate(
+        "harness_topology_parity_check",
+        validate_harness_topology_parity(base_dir),
+    )
 
 
 def _sample_onboarding_checks(base_dir: Path) -> bool:

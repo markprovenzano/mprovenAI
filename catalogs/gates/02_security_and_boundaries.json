@@ -147,6 +147,31 @@
       "description": "Performs deterministic AST security scanning across core and adapter Python modules to catch unsafe dynamic execution and shell calls."
     },
     {
+      "check_id": "sandbox_boundary_check",
+      "gate_type": "python_check",
+      "execution_phase": "pre_commit",
+      "blocking": true,
+      "target_scope": [
+        "adapters/sandbox.py",
+        "adapters/sandbox_parts/**/*.py",
+        "catalogs/tools/02_security_and_boundaries.json"
+      ],
+      "command_template": "python -m mprovenAI.harness.run_gates",
+      "on_fail_action": "block_commit",
+      "max_gate_retries": 0,
+      "tool_id": "sandboxed_command_runner",
+      "rl_penalty_weight": -1.5,
+      "applies_to_harnesses": [
+        "all"
+      ],
+      "provenance": {
+        "origin": "core"
+      },
+      "schema_maturity": "stable",
+      "status": "active",
+      "description": "Verifies active sandboxed_command_runner catalog bounds and confirms sandbox adapter modules remain free of shell=True, os.system, eval, and exec AST calls."
+    },
+    {
       "check_id": "build_and_artifact_verification",
       "gate_type": "cli_tool",
       "execution_phase": "pre_commit",

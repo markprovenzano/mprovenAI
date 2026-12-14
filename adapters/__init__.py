@@ -78,7 +78,9 @@ from adapters.sandbox import (
     build_scrubbed_env,
     resolve_confined_path,
     run_sandboxed_command,
+    scan_untrusted_output,
     validate_sandbox_command,
+    wrap_untrusted_output,
 )
 from adapters.secrets import (
     DEFAULT_BITWARDEN_ITEM_PREFIX,
@@ -209,6 +211,7 @@ __all__ = [
     "run_model_check",
     "run_runtime_doctor",
     "run_sandboxed_command",
+    "scan_untrusted_output",
     "urllib_http_get_probe",
     "urllib_http_transport",
     "validate_model_onboarding_bundle",
@@ -216,4 +219,5 @@ __all__ = [
     "validate_secret_ref_setup",
     "verify_guided_model_onboarding",
     "verify_guided_secret_onboarding",
+    "wrap_untrusted_output",
 ]
