@@ -14,35 +14,10 @@
   },
   "slices": [
     {
-      "slice_id": "live-multimodel-drafter-checker-loop",
-      "epic": "live-multi-model",
-      "title": "Live Multi-Model Drafter Checker Loop",
-      "status": "in_progress",
-      "objective": "Verify live runs across Ollama, NVIDIA NIM, and Groq, wire cloud slots into catalog routing and fallback chains, add CLI checker overrides, and expose one Drafter-Checker-Gate entrypoint emitting redacted agreement, cost, latency, and trajectory metrics.",
-      "deliverables": [
-        "Live verification across Ollama, NVIDIA NIM, and Groq wired into catalogs/routers.json, active fallback chains, and CLI checker override flags.",
-        "One unified Drafter-Checker-Gate entrypoint emitting redacted drafter-versus-checker agreement, token-cost, latency, and trajectory metrics."
-      ],
-      "dependencies": ["split-adapter-transport", "split-adapter-onboarding", "split-adapter-model-check", "split-adapter-secrets"],
-      "exit_criteria": [
-        "Live and mocked Ollama, NVIDIA NIM, and Groq runs execute through the unified entrypoint with redacted secret handling and emit agreement, cost, latency, and trajectory records.",
-        "Local deterministic gates, unit tests, coverage threshold, and pre-commit checks pass."
-      ],
-      "catalog_impacts": ["catalogs/models.json", "catalogs/routers.json", "catalogs/loop_topologies.json", "catalogs/schemas/rl_trajectory_record.json", "catalogs/roadmap.json"],
-      "adaptation_hooks": ["Feed verified live drafter and checker outcomes into later claim-verification and golden-eval rules."],
-      "live_models_active": true,
-      "target_model_slots": ["local_gpu_default", "cloud_nvidia_nim_default", "cloud_groq_fast"],
-      "priority_signals": {
-        "compounding_leverage": 0.94, "unblocks_count": 0.92, "risk_reduction": 0.88,
-        "readiness": 0.84, "effort_inverse": 0.66, "priority_tier": "immediate",
-        "rationale": "One live Drafter-Checker-Gate entrypoint with router wiring, checker overrides, and agreement, cost, and latency telemetry turns the finished adapter boundary into verified multi-model evidence."
-      }
-    },
-    {
       "slice_id": "sandboxed-tool-execution-boundary",
       "epic": "enterprise-hardening",
       "title": "Sandboxed Tool Execution Boundary",
-      "status": "planned",
+      "status": "in_progress",
       "objective": "Provide an isolated execution boundary for tool and shell runs with workspace-root confinement, timeouts, env and host-proxy secret isolation, and adversarial prompt-injection fuzzing on mock tool and HTTP outputs.",
       "deliverables": [
         "Isolated runner confining tool and shell execution to the workspace root with timeouts, env and host-proxy secret isolation, and catalog declaration.",

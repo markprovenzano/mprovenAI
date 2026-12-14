@@ -1031,6 +1031,35 @@
         "rationale": "Zero-prerequisite onboarding with catalog-ranked secret backends, interactive --setup, --doctor diagnostics, and live probe-to-usage_snapshot --gate-loop cloud fallback unlocks smooth first-run setup."
       },
       "notes": "Merged to main via PR #96 (commit c26bf31c94e919a584319dd7b25f66874513e6af; runtime discovery, live usage_snapshot, --doctor) and PR #97 (commit ff6e9d2e4e00e733c3fdeaa5fdefd565c725560b; catalog-ranked secret backends, interactive --setup wizard, and --gate-loop auto-probe cloud-first fallback)."
+    },
+    {
+      "slice_id": "live-multimodel-drafter-checker-loop",
+      "epic": "live-multi-model",
+      "title": "Live Multi-Model Drafter Checker Loop",
+      "status": "completed",
+      "branch_name": "feat/auto-probe-secret-handoff-and-failover",
+      "pr_ref": "#98",
+      "merged_commit": "c5ef7150576ad640f54e3f53294c5405595a1cc6",
+      "objective": "Verify live runs across Ollama, NVIDIA NIM, and Groq, wire cloud slots into catalog routing and fallback chains, add CLI checker overrides, and expose one Drafter-Checker-Gate entrypoint emitting redacted agreement, cost, latency, and trajectory metrics.",
+      "deliverables": [
+        "Live verification across Ollama, NVIDIA NIM, and Groq wired into catalogs/routers.json, active fallback chains, and CLI checker override flags.",
+        "One unified Drafter-Checker-Gate entrypoint emitting redacted drafter-versus-checker agreement, token-cost, latency, and trajectory metrics."
+      ],
+      "dependencies": ["split-adapter-transport", "split-adapter-onboarding", "split-adapter-model-check", "split-adapter-secrets"],
+      "exit_criteria": [
+        "Live and mocked Ollama, NVIDIA NIM, and Groq runs execute through the unified entrypoint with redacted secret handling and emit agreement, cost, latency, and trajectory records.",
+        "Local deterministic gates, unit tests, coverage threshold, and pre-commit checks pass."
+      ],
+      "catalog_impacts": ["catalogs/models.json", "catalogs/routers.json", "catalogs/loop_topologies.json", "catalogs/schemas/rl_trajectory_record.json", "catalogs/roadmap.json", "catalogs/roadmap_completed.json"],
+      "adaptation_hooks": ["Feed verified live drafter and checker outcomes into later claim-verification and golden-eval rules."],
+      "live_models_active": true,
+      "target_model_slots": ["local_gpu_default", "cloud_nvidia_nim_default", "cloud_groq_fast"],
+      "priority_signals": {
+        "compounding_leverage": 0.94, "unblocks_count": 0.92, "risk_reduction": 0.88,
+        "readiness": 0.84, "effort_inverse": 0.66, "priority_tier": "immediate",
+        "rationale": "One live Drafter-Checker-Gate entrypoint with router wiring, checker overrides, and agreement, cost, and latency telemetry turns the finished adapter boundary into verified multi-model evidence."
+      },
+      "notes": "Merged to main via PR #92 (core Drafter-Checker-Gate loop, router wiring, and telemetry) and PR #98 (commit c5ef7150576ad640f54e3f53294c5405595a1cc6; auto-probe secret-backend handoff, reactive runtime failover, and ready-endpoint setup defaults). Verified live end-to-end on a zero-Docker, zero-Ollama workstation with --gate-loop --auto-probe auto-handing off Bitwarden, failing over from cloud_groq_fast HTTP 404 to cloud_nvidia_nim_default, returning status ok, agreement_status agreed, gates.passed true, and zero raw secret leakage."
     }
   ]
 }
