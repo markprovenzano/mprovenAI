@@ -9,6 +9,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
+from adapters.sandbox_parts.injection import scan_untrusted_output
 from adapters.sandbox_parts.policy import (
     SandboxPolicy,
     build_scrubbed_env,
@@ -86,6 +87,7 @@ def _build_redacted_result(  # noqa: PLR0913
     duration_ms: int,
     cwd: str,
     policy_violations: Sequence[str],
+    scan_output: bool = True,
 ) -> dict[str, Any]:
     """Assemble and redact the canonical sandbox execution result payload."""
     payload: dict[str, Any] = {
@@ -100,6 +102,12 @@ def _build_redacted_result(  # noqa: PLR0913
         "policy_violations": list(policy_violations),
         "catalogs_mutated": False,
     }
+    if scan_output:
+        combined = "\n".join(part for part in (stdout, stderr) if part)
+        payload["untrusted_output_scan"] = scan_untrusted_output(
+            combined,
+            source="sandbox_command_output",
+        )
     return dict(redact_payload_values(payload, redact_pii=True))
 
 
@@ -113,6 +121,7 @@ def run_sandboxed_command(  # noqa: PLR0913
     source_env: Mapping[str, str] | None = None,
     extra_env: Mapping[str, str] | None = None,
     process_runner: SandboxProcessRunner | None = None,
+    scan_output: bool = True,
 ) -> dict[str, Any]:
     """Validate and execute one workspace-confined command with scrubbed env and redaction."""
     validation = validate_sandbox_command(
@@ -133,6 +142,7 @@ def run_sandboxed_command(  # noqa: PLR0913
             duration_ms=0,
             cwd=str(cwd if cwd is not None else policy.workspace_root),
             policy_violations=validation.violations,
+            scan_output=scan_output,
         )
 
     scrubbed_env = build_scrubbed_env(policy, source_env=source_env, extra_env=extra_env)
@@ -157,6 +167,7 @@ def run_sandboxed_command(  # noqa: PLR0913
             duration_ms=elapsed_ms,
             cwd=str(validation.resolved_cwd),
             policy_violations=(),
+            scan_output=scan_output,
         )
 
     elapsed_ms = int((time.monotonic() - started) * 1000)

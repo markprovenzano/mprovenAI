@@ -1,5 +1,15 @@
 """Focused sandbox policy and subprocess runner helpers for ``adapters.sandbox``."""
 
+from adapters.sandbox_parts.injection import (
+    INVISIBLE_CONTROL_CHARS_RE,
+    PROMPT_INJECTION_RULES,
+    UNTRUSTED_DATA_BEGIN_PREFIX,
+    UNTRUSTED_DATA_END_PREFIX,
+    PromptInjectionRule,
+    normalize_untrusted_text,
+    scan_untrusted_output,
+    wrap_untrusted_output,
+)
 from adapters.sandbox_parts.policy import (
     DEFAULT_ALLOWED_ENV_KEYS,
     DEFAULT_MAX_OUTPUT_BYTES,
@@ -28,14 +38,22 @@ __all__ = [
     "DEFAULT_SANDBOX_TOOL_ID",
     "DEFAULT_TIMEOUT_SECONDS",
     "DEFAULT_TOOLS_CATALOG_PATH",
+    "INVISIBLE_CONTROL_CHARS_RE",
+    "PROMPT_INJECTION_RULES",
     "SHELL_METACHARACTERS",
+    "UNTRUSTED_DATA_BEGIN_PREFIX",
+    "UNTRUSTED_DATA_END_PREFIX",
+    "PromptInjectionRule",
     "SandboxPolicy",
     "SandboxProcessResult",
     "SandboxProcessRunner",
     "SandboxValidationResult",
     "build_sandbox_policy_from_catalog",
     "build_scrubbed_env",
+    "normalize_untrusted_text",
     "resolve_confined_path",
     "run_sandboxed_command",
+    "scan_untrusted_output",
     "validate_sandbox_command",
+    "wrap_untrusted_output",
 ]

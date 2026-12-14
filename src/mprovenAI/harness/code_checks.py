@@ -30,6 +30,7 @@ from mprovenAI.harness.code_check_rules.model_readiness import (
     model_activation_check,
 )
 from mprovenAI.harness.code_check_rules.preflight import dev_preflight_check
+from mprovenAI.harness.code_check_rules.sandbox_boundary import sandbox_boundary_check
 from mprovenAI.harness.code_check_rules.secrets_and_pii import (
     PII_PATTERNS,
     SECRET_PATTERNS,
@@ -63,6 +64,7 @@ __all__ = [
     "model_activation_check",
     "module_boundary_check",
     "module_size_cap_check",
+    "sandbox_boundary_check",
     "scan_text_for_pii",
     "scan_text_for_secrets",
     "secret_scan_repository",
