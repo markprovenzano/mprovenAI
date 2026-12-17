@@ -7,6 +7,7 @@ from pathlib import Path
 from typing import Any
 
 from adapters.contracts import ModelInvocationRequest
+from adapters.quota import attach_quota_status, format_quota_governor_lines
 from mprovenAI.harness.catalog_hygiene import load_catalog_payload
 from mprovenAI.harness.runtime_policy import redact_payload_values
 
@@ -173,6 +174,7 @@ def _finalize_error_report(  # noqa: PLR0913
         "detail": redact(message),
     }
     report["guidance"] = redact(guidance)
+    attach_quota_status(report)
     report["saved_output_path"] = _write_json_report(report, output_path)
     return report
 
@@ -338,5 +340,6 @@ def format_model_check_summary(report: Mapping[str, Any], *, max_excerpt_chars: 
     )
     if fb_applied:
         lines.append("Routing feedback: applied")
+    lines.extend(format_quota_governor_lines(redacted.get("quota_governor")))
     lines.append("Run with --json for full redacted JSON output.")
     return "\n".join(lines)

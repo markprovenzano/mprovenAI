@@ -7,6 +7,7 @@ from pathlib import Path
 from typing import Any
 
 from adapters.contracts import SecretResolver
+from adapters.quota import attach_quota_status
 from adapters.transport import HttpProbeCallable, HttpTransportCallable
 from mprovenAI.harness.runtime_policy import build_trajectory_record, redact_payload_values
 
@@ -340,6 +341,7 @@ def run_drafter_checker_gate_loop(  # noqa: PLR0913
     }
     if (auto_probed or failover_occurred) and working_usage is not None:
         report["usage_snapshot"] = dict(working_usage)
+    attach_quota_status(report)
     redacted_report = dict(redact_payload_values(report, redact_pii=True))
     redacted_report["saved_output_path"] = _write_json_report(redacted_report, output_path)
     return redacted_report

@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import re
 from collections.abc import Callable, Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
 ALLOWED_HTTP_SCHEMES: frozenset[str] = frozenset({"http", "https"})
 OPENAI_COMPATIBLE_ADAPTER_TYPES: frozenset[str] = frozenset(
@@ -26,6 +26,7 @@ HTTP_NOT_FOUND = 404
 HTTP_METHOD_NOT_ALLOWED = 405
 HTTP_TIMEOUT = 408
 HTTP_TOO_MANY_REQUESTS = 429
+HTTP_SERVICE_UNAVAILABLE = 503
 HTTP_SERVER_ERROR_MIN = 500
 HTTP_GATEWAY_TIMEOUT = 504
 TOKENS_PER_MILLION = 1_000_000.0
@@ -55,6 +56,7 @@ class HttpTransportResponse:
     body: str
     headers: Mapping[str, str]
     latency_ms: int = 0
+    quota_headers: Mapping[str, str] = field(default_factory=dict)
 
 
 HttpTransportCallable = Callable[

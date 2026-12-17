@@ -43,6 +43,13 @@ def _merge_header_layers(
     return merged or None
 
 
+def _optional_limit(value: Any) -> int | None:
+    """Return a non-negative integer limit, preserving zero as unconstrained."""
+    if isinstance(value, bool) or not isinstance(value, int) or value < 0:
+        return None
+    return value
+
+
 def build_model_request_from_catalog(  # noqa: PLR0913
     model_entry: Mapping[str, Any],
     projected_slice: Mapping[str, Any],
@@ -93,6 +100,10 @@ def build_model_request_from_catalog(  # noqa: PLR0913
         cost_per_1m_input=float(model_entry.get("cost_per_1m_input", 0.0)),
         cost_per_1m_output=float(model_entry.get("cost_per_1m_output", 0.0)),
         environment=environment,
+        provider=_optional_clean_str(model_entry.get("provider")) or "",
+        rpm_limit=_optional_limit(model_entry.get("rpm_limit")),
+        tpm_limit=_optional_limit(model_entry.get("tpm_limit")),
+        quota_bucket_key=_optional_clean_str(model_entry.get("quota_bucket_key")),
     )
 
 

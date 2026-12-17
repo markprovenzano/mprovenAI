@@ -5,6 +5,7 @@ from __future__ import annotations
 from collections.abc import Mapping, Sequence
 from typing import Any
 
+from adapters.quota import format_quota_governor_lines
 from mprovenAI.harness.runtime_policy import redact_payload_values
 
 FAST_LATENCY_MS = 2500.0
@@ -213,5 +214,6 @@ def format_actionable_scoreboard(report: Mapping[str, Any]) -> str:
             lines.append(f"{label}: {', '.join(sorted(map(str, bucket)))}")
     lines.append("Actionable Findings:")
     lines.extend(f"- {item}" for item in recs[:MAX_RECOMMENDATIONS])
+    lines.extend(format_quota_governor_lines(redacted.get("quota_governor")))
     lines.extend(_format_footer_lines(redacted, summary, len(by_slot)))
     return "\n".join(lines)

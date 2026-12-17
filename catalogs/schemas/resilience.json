@@ -59,8 +59,58 @@
           },
           "pacing_mode": {
             "type": "string",
-            "enum": ["schedule_only", "sleep_enabled"],
-            "description": "Provisional retry pacing mode recording deterministic schedules only (schedule_only) or invoking an injectable sleep callable (sleep_enabled)."
+            "enum": ["schedule_only", "sleep_enabled", "aimd_adaptive"],
+            "description": "Retry pacing mode recording deterministic schedules (schedule_only), invoking an injectable sleep callable (sleep_enabled), or applying catalog AIMD concurrency (aimd_adaptive)."
+          },
+          "aimd_governor": {
+            "type": "object",
+            "description": "Catalog AIMD concurrency bounds, cooldown, and live rate-limit header patterns used when pacing_mode is aimd_adaptive.",
+            "additionalProperties": false,
+            "required": [
+              "additive_increase_step",
+              "multiplicative_decrease_factor",
+              "min_concurrency",
+              "max_concurrency",
+              "default_cooldown_seconds",
+              "header_name_patterns"
+            ],
+            "properties": {
+              "additive_increase_step": {
+                "type": "integer",
+                "minimum": 1,
+                "description": "Concurrency permits added after a clean success, bounded by max_concurrency."
+              },
+              "multiplicative_decrease_factor": {
+                "type": "number",
+                "exclusiveMinimum": 0,
+                "maximum": 1,
+                "description": "Factor applied to bucket concurrency on rate-limit, unavailable, or timeout pressure."
+              },
+              "min_concurrency": {
+                "type": "integer",
+                "minimum": 1,
+                "description": "Lower bound on in-flight cloud calls for one quota bucket."
+              },
+              "max_concurrency": {
+                "type": "integer",
+                "minimum": 1,
+                "description": "Upper bound on in-flight cloud calls for one quota bucket."
+              },
+              "default_cooldown_seconds": {
+                "type": "integer",
+                "minimum": 0,
+                "description": "Cooldown applied on pressure when the response omits a numeric retry-after or reset delay."
+              },
+              "header_name_patterns": {
+                "type": "array",
+                "minItems": 1,
+                "description": "Case-insensitive response header names or prefixes (a trailing asterisk matches a prefix) captured as live quota observations.",
+                "items": {
+                  "type": "string",
+                  "minLength": 1
+                }
+              }
+            }
           },
           "usage_update_policy": {
             "type": "object",

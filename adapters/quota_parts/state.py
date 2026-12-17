@@ -1,0 +1,102 @@
+"""Atomic, redacted persistence for runtime quota governor state."""
+
+from __future__ import annotations
+
+import json
+import os
+from collections.abc import Mapping
+from pathlib import Path
+from typing import Any
+
+from adapters.quota_parts.buckets import BucketState
+from mprovenAI.harness.runtime_policy import redact_payload_values
+
+DEFAULT_QUOTA_STATE_PATH = Path("ledger/quota_state.json")
+_TEMP_SUFFIX = ".tmp"
+
+
+def empty_quota_state() -> dict[str, Any]:
+    """Return a fresh quota-state document."""
+    return {"version": 1, "buckets": {}}
+
+
+def load_quota_state(path: Path) -> dict[str, Any]:
+    """Load quota state from ``path``, returning an empty document when absent."""
+    if not path.is_file():
+        return empty_quota_state()
+    try:
+        parsed = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError):
+        return empty_quota_state()
+    if not isinstance(parsed, Mapping) or not isinstance(parsed.get("buckets"), Mapping):
+        return empty_quota_state()
+    return {"version": 1, "buckets": dict(parsed["buckets"])}
+
+
+def atomic_write_quota_state(path: Path, payload: Mapping[str, Any]) -> None:
+    """Atomically replace ``path`` with a secret-and-PII-redacted JSON document."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    redacted = redact_payload_values(dict(payload), redact_pii=True)
+    text = json.dumps(redacted, indent=2, sort_keys=True) + "\n"
+    temporary = path.with_name(path.name + _TEMP_SUFFIX)
+    temporary.write_text(text, encoding="utf-8")
+    os.replace(temporary, path)
+
+
+def persisted_bucket(bucket: BucketState) -> dict[str, Any]:
+    """Return the durable fields of one bucket, excluding in-flight permits."""
+    return {
+        "concurrency": bucket.concurrency,
+        "cooldown_until": bucket.cooldown_until,
+        "requests_used": bucket.requests_used,
+        "tokens_used": bucket.tokens_used,
+        "window_started": bucket.window_started,
+        "quota_source": bucket.quota_source,
+        "rpm_limit": bucket.rpm_limit,
+        "tpm_limit": bucket.tpm_limit,
+        "remaining_requests": bucket.remaining_requests,
+        "remaining_tokens": bucket.remaining_tokens,
+        "success_count": bucket.success_count,
+        "pressure_count": bucket.pressure_count,
+    }
+
+
+def bucket_from_stored(raw: Mapping[str, Any], minimum: int) -> BucketState:
+    """Rebuild a bucket from a redacted quota-state object."""
+    source = str(raw.get("quota_source") or "catalog_fallback")
+    if source not in {"provider_header", "catalog_fallback"}:
+        source = "catalog_fallback"
+    return BucketState(
+        concurrency=max(minimum, _stored_int(raw, "concurrency", minimum)),
+        cooldown_until=_stored_float(raw, "cooldown_until"),
+        requests_used=max(0, _stored_int(raw, "requests_used", 0)),
+        tokens_used=max(0, _stored_int(raw, "tokens_used", 0)),
+        window_started=_stored_float(raw, "window_started"),
+        quota_source=source,
+        rpm_limit=_optional_int(raw.get("rpm_limit")),
+        tpm_limit=_optional_int(raw.get("tpm_limit")),
+        remaining_requests=_optional_int(raw.get("remaining_requests")),
+        remaining_tokens=_optional_int(raw.get("remaining_tokens")),
+        success_count=max(0, _stored_int(raw, "success_count", 0)),
+        pressure_count=max(0, _stored_int(raw, "pressure_count", 0)),
+    )
+
+
+def _optional_int(value: Any) -> int | None:
+    if isinstance(value, bool) or not isinstance(value, int):
+        return None
+    return value
+
+
+def _stored_int(raw: Mapping[str, Any], key: str, default: int) -> int:
+    value = raw.get(key, default)
+    if isinstance(value, bool) or not isinstance(value, int):
+        return default
+    return value
+
+
+def _stored_float(raw: Mapping[str, Any], key: str) -> float:
+    value = raw.get(key, 0)
+    if isinstance(value, bool) or not isinstance(value, int | float):
+        return 0.0
+    return float(value)

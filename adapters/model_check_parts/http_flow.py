@@ -7,6 +7,7 @@ from pathlib import Path
 from typing import Any
 
 from adapters.contracts import ModelInvocationRequest, SecretResolver
+from adapters.quota import run_governed_http
 from adapters.transport import GenericCatalogModelAdapter, HttpProbeCallable, HttpTransportCallable
 from adapters.transport_parts.constants import HTTP_PAYMENT_REQUIRED, HTTP_TOO_MANY_REQUESTS
 
@@ -68,7 +69,10 @@ def _execute_http_check(
         url = adapter.build_request_url(request)
         headers = adapter.build_request_headers(request, secret_resolver=secret_resolver)
         encoded = live_model_check("json").dumps(dict(payload), sort_keys=True).encode("utf-8")
-        http_resp = transport_fn(url, headers, encoded, request.timeout_seconds)
+        http_resp = run_governed_http(
+            request,
+            lambda: transport_fn(url, headers, encoded, request.timeout_seconds),
+        )
     except live_model_check("AdapterTransportError") as exc:
         return (
             "",

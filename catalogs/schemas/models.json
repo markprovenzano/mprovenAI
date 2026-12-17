@@ -188,14 +188,19 @@
             "description": "Initial selection prior weight between 0 and 1 for future RL and bandit routing."
           },
           "rpm_limit": {
-            "type": "integer",
+            "type": ["integer", "null"],
             "minimum": 0,
-            "description": "Maximum requests per minute allowed for this model slot, with zero indicating unconstrained local execution."
+            "description": "Catalog fallback requests-per-minute ceiling for this slot. Null or zero indicates unconstrained local execution; a positive integer paces the quota governor when live rate-limit headers are absent."
           },
           "tpm_limit": {
-            "type": "integer",
+            "type": ["integer", "null"],
             "minimum": 0,
-            "description": "Maximum tokens per minute allowed for this model slot, with zero indicating unconstrained local execution."
+            "description": "Catalog fallback tokens-per-minute ceiling for this slot. Null or zero indicates unconstrained local execution; a positive integer paces the quota governor when live rate-limit headers are absent."
+          },
+          "quota_bucket_key": {
+            "type": ["string", "null"],
+            "minLength": 1,
+            "description": "Optional explicit quota bucket identifier. When null or omitted, the quota governor derives the bucket from the resolved provider, endpoint host, and secret reference identifier."
           },
           "temperature": {
             "type": "number",

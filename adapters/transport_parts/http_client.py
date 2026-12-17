@@ -6,10 +6,27 @@ import time
 from collections.abc import Mapping
 
 from adapters.contracts import AdapterTransportError
+from adapters.quota_parts.headers import capture_live_rate_limit_headers
 
 from .constants import DEFAULT_PROBE_TIMEOUT_SECONDS, HTTP_OK_MIN, HttpTransportResponse
 from .namespace import live_transport
 from .parsing import _redact_raw_excerpt
+
+
+def _transport_response(
+    status_code: int,
+    body: str,
+    headers: Mapping[str, str],
+    latency_ms: int,
+) -> HttpTransportResponse:
+    """Build a transport response that keeps only catalog-matched quota headers."""
+    return HttpTransportResponse(
+        status_code=status_code,
+        body=body,
+        headers=headers,
+        latency_ms=latency_ms,
+        quota_headers=capture_live_rate_limit_headers(headers),
+    )
 
 
 def urllib_http_get_probe(
@@ -36,12 +53,7 @@ def urllib_http_get_probe(
             {str(k): str(v) for k, v in exc.headers.items()} if exc.headers is not None else {}
         )
         elapsed = max(0, int((time.monotonic() - started) * 1000))
-        return HttpTransportResponse(
-            status_code=int(exc.code),
-            body=err_body,
-            headers=err_headers,
-            latency_ms=elapsed,
-        )
+        return _transport_response(int(exc.code), err_body, err_headers, elapsed)
     except TimeoutError as exc:
         raise AdapterTransportError(
             f"endpoint reachability probe timed out after {timeout_seconds}s: {url}",
@@ -56,12 +68,7 @@ def urllib_http_get_probe(
             retryable=True,
         ) from exc
     elapsed = max(0, int((time.monotonic() - started) * 1000))
-    return HttpTransportResponse(
-        status_code=status,
-        body=raw_body,
-        headers=resp_headers,
-        latency_ms=elapsed,
-    )
+    return _transport_response(status, raw_body, resp_headers, elapsed)
 
 
 def urllib_http_transport(
@@ -94,12 +101,7 @@ def urllib_http_transport(
             {str(k): str(v) for k, v in exc.headers.items()} if exc.headers is not None else {}
         )
         elapsed = max(0, int((time.monotonic() - started) * 1000))
-        return HttpTransportResponse(
-            status_code=int(exc.code),
-            body=err_body,
-            headers=err_headers,
-            latency_ms=elapsed,
-        )
+        return _transport_response(int(exc.code), err_body, err_headers, elapsed)
     except TimeoutError as exc:
         raise AdapterTransportError(
             f"model endpoint timed out after {timeout_seconds}s: {url}",
@@ -124,9 +126,4 @@ def urllib_http_transport(
             ),
         ) from exc
     elapsed = max(0, int((time.monotonic() - started) * 1000))
-    return HttpTransportResponse(
-        status_code=status,
-        body=raw_body,
-        headers=resp_headers,
-        latency_ms=elapsed,
-    )
+    return _transport_response(status, raw_body, resp_headers, elapsed)

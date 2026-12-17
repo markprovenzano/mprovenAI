@@ -20,6 +20,7 @@ from adapters.model_check_parts.loop_fallback import _apply_secret_backend_overr
 from adapters.model_check_parts.reports import _ensure_safe_output_path, _load_optional_json_catalog
 from adapters.model_check_parts.telemetry_log import append_trajectory_jsonl
 from adapters.onboarding_parts.discovery import run_runtime_doctor
+from adapters.quota import attach_quota_status
 from adapters.transport import HttpProbeCallable, HttpTransportCallable
 from mprovenAI.harness.runtime_policy import redact_payload_values
 
@@ -315,6 +316,7 @@ def run_eval_sweep(  # noqa: PLR0913
         "feedback_output_path": None,
         "catalogs_mutated": False,
     }
+    attach_quota_status(report)
     return dict(redact_payload_values(report, redact_pii=True))
 
 
