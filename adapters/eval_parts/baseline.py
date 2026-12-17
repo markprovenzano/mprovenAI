@@ -1,0 +1,209 @@
+"""Redacted golden-benchmark baselines and deterministic regression checks."""
+
+from __future__ import annotations
+
+import json
+import os
+import re
+import sys
+import tempfile
+from collections.abc import Mapping, Sequence
+from pathlib import Path
+from typing import Any
+
+from adapters.model_check_parts.reports import _ensure_safe_output_path
+from mprovenAI.harness.runtime_policy import redact_payload_values
+
+DEFAULT_BASELINE_DIR = Path("ledger/eval_baselines")
+BASELINE_DIR_ENV = "MPROVEN_EVAL_BASELINE_DIR"
+_SAFE_ID = re.compile(r"[^a-z0-9_-]+")
+
+
+def resolve_baseline_dir(explicit: Path | None = None) -> Path:
+    """Return the baseline directory, isolating unit tests from the live ledger tree."""
+    if explicit is not None:
+        return explicit
+    override = os.environ.get(BASELINE_DIR_ENV, "").strip()
+    if override:
+        return Path(override)
+    if "unittest" in sys.modules:
+        return Path(tempfile.gettempdir()) / f"mproven-eval-baselines.{os.getpid()}"
+    return DEFAULT_BASELINE_DIR
+
+
+def baseline_file(suite_id: str, directory: Path | None = None) -> Path:
+    """Return the redacted baseline path for ``suite_id``."""
+    root = directory or resolve_baseline_dir()
+    token = _SAFE_ID.sub("-", suite_id.strip().lower()).strip("-") or "all"
+    return root / f"{token}.json"
+
+
+def _case_rows(summary: Mapping[str, Any]) -> list[dict[str, Any]]:
+    raw = summary.get("case_results")
+    if not isinstance(raw, Sequence) or isinstance(raw, str | bytes):
+        return []
+    rows: list[dict[str, Any]] = []
+    for item in raw:
+        if not isinstance(item, Mapping):
+            continue
+        rows.append(
+            {
+                "case_id": str(item.get("case_id") or ""),
+                "slot_id": str(item.get("slot_id") or ""),
+                "passed": bool(item.get("passed")),
+                "latency_ms": int(item.get("latency_ms") or 0),
+            }
+        )
+    return rows
+
+
+def redact_baseline(summary: Mapping[str, Any]) -> dict[str, Any]:
+    """Return a secret-and-PII-redacted baseline document with rubric text removed."""
+    payload: dict[str, Any] = {
+        "version": 1,
+        "suite_id": str(summary.get("suite_id") or "all"),
+        "pass_rate": float(summary.get("pass_rate") or 0),
+        "median_latency_ms": float(summary.get("median_latency_ms") or 0),
+        "latency_regression_ratio": float(summary.get("latency_regression_ratio") or 1.25),
+        "case_results": _case_rows(summary),
+    }
+    notes = str(summary.get("notes") or "").strip()
+    if notes:
+        payload["notes"] = notes
+    return dict(redact_payload_values(payload, redact_pii=True))
+
+
+def save_eval_baseline(summary: Mapping[str, Any], path: Path | str) -> Path:
+    """Atomically write a redacted baseline outside ``catalogs/``."""
+    target = _ensure_safe_output_path(path)
+    target.parent.mkdir(parents=True, exist_ok=True)
+    text = json.dumps(redact_baseline(summary), indent=2, sort_keys=True) + "\n"
+    temporary = target.with_name(f"{target.name}.{os.getpid()}.tmp")
+    temporary.write_text(text, encoding="utf-8")
+    os.replace(temporary, target)
+    return target
+
+
+def load_eval_baseline(path: Path | str) -> dict[str, Any] | None:
+    """Load a baseline document, returning None when the file is absent or unreadable."""
+    target = Path(path)
+    if not target.is_file():
+        return None
+    try:
+        parsed = json.loads(target.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError):
+        return None
+    return dict(parsed) if isinstance(parsed, dict) else None
+
+
+def _case_key(item: Mapping[str, Any]) -> str:
+    return f"{item.get('case_id')}|{item.get('slot_id') or ''}"
+
+
+def _case_regressions(current: Mapping[str, Any], baseline: Mapping[str, Any]) -> list[str]:
+    previous: dict[str, bool] = {}
+    for item in _case_rows(baseline):
+        previous[_case_key(item)] = bool(item.get("passed"))
+    found: list[str] = []
+    for item in _case_rows(current):
+        if previous.get(_case_key(item)) is True and not bool(item.get("passed")):
+            found.append(f"case {item.get('case_id')} is below its saved baseline pass")
+    return found
+
+
+def compare_eval_baseline(
+    current: Mapping[str, Any], baseline: Mapping[str, Any]
+) -> dict[str, Any]:
+    """Flag pass-rate, latency, and per-case regressions against a saved baseline."""
+    regressions: list[str] = []
+    current_rate = float(current.get("pass_rate") or 0)
+    base_rate = float(baseline.get("pass_rate") or 0)
+    if current_rate < base_rate:
+        regressions.append(
+            f"pass rate {current_rate:.0%} is below the saved baseline {base_rate:.0%}"
+        )
+    ratio = float(
+        current.get("latency_regression_ratio") or baseline.get("latency_regression_ratio") or 1.25
+    )
+    current_latency = float(current.get("median_latency_ms") or 0)
+    base_latency = float(baseline.get("median_latency_ms") or 0)
+    if base_latency > 0 and current_latency > base_latency * ratio:
+        regressions.append(
+            f"median latency {current_latency:.0f}ms exceeds the saved baseline "
+            f"{base_latency:.0f}ms by more than the catalog ratio {ratio:.2f}"
+        )
+    regressions.extend(_case_regressions(current, baseline))
+    return {
+        "baseline_status": "regressed" if regressions else "matched",
+        "regressions": regressions,
+    }
+
+
+def _median(values: Sequence[float]) -> float:
+    if not values:
+        return 0.0
+    ordered = sorted(values)
+    mid = len(ordered) // 2
+    if len(ordered) % 2:
+        return float(ordered[mid])
+    return (float(ordered[mid - 1]) + float(ordered[mid])) / 2.0
+
+
+def _column(runs: Sequence[Mapping[str, Any]], key: str, default: float) -> list[float]:
+    values: list[float] = []
+    for run in runs:
+        values.append(float(run.get(key) or default))
+    return values
+
+
+def _suite_label(graded: Sequence[Mapping[str, Any]]) -> str:
+    label = ""
+    for run in graded:
+        current = str(run.get("suite_id") or "all")
+        if label and label != current:
+            return "all"
+        label = current
+    return label or "all"
+
+
+def _graded_case_rows(graded: Sequence[Mapping[str, Any]]) -> list[dict[str, Any]]:
+    rows: list[dict[str, Any]] = []
+    for run in graded:
+        rows.append(
+            {
+                "case_id": str(run.get("case_id") or ""),
+                "slot_id": str(run.get("slot_id") or ""),
+                "passed": bool(run.get("benchmark_passed")),
+                "latency_ms": int(run.get("latency_ms") or 0),
+                "failed_checks": list(run.get("failed_checks") or []),
+            }
+        )
+    return rows
+
+
+def build_benchmark_summary(runs: Sequence[Mapping[str, Any]]) -> dict[str, Any] | None:
+    """Summarize graded benchmark runs for the scoreboard and baseline comparison."""
+    graded: list[Mapping[str, Any]] = []
+    passed = 0
+    for run in runs:
+        if "benchmark_passed" not in run:
+            continue
+        graded.append(run)
+        if run.get("benchmark_passed"):
+            passed += 1
+    if not graded:
+        return None
+    ratios = _column(graded, "latency_regression_ratio", 1.25)
+    floors = _column(graded, "pass_rate_floor", 0.0)
+    return {
+        "suite_id": _suite_label(graded),
+        "pass_rate": passed / len(graded),
+        "passed_runs": passed,
+        "total_runs": len(graded),
+        "median_latency_ms": _median(_column(graded, "latency_ms", 0.0)),
+        "latency_regression_ratio": min(ratios) if ratios else 1.25,
+        "pass_rate_floor": max(floors) if floors else 0.0,
+        "case_results": _graded_case_rows(graded),
+        "baseline_status": "absent",
+        "regressions": [],
+    }

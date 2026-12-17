@@ -13,8 +13,10 @@ from mprovenAI.harness.catalog_hygiene_checks.shard_loader import discover_catal
 from mprovenAI.harness.gate_runners import FAILURES_CATALOG_PATH, GATES_CATALOG_PATH
 from mprovenAI.harness.gate_runners.catalog_and_code import load_failures_catalog
 from mprovenAI.harness.gate_runners.scope_and_text import (
+    _emit_file_pass_summary,
     _extract_payload_text,
     _load_json_object,
+    _record_file_pass,
     _run_sample_cases,
     evaluate_regex_exclusion,
     load_gates_catalog,
@@ -140,6 +142,7 @@ def check_catalog_integrity(
         if schema_map is not None
         else _load_schema_map_from_gates(base_dir / GATES_CATALOG_PATH)
     )
+    passed_labels: list[str] = []
     for canonical_name, path in discovered:
         data, load_error = _load_json_object(path)
         if load_error is not None or data is None:
@@ -151,7 +154,8 @@ def check_catalog_integrity(
             print(f"HIT catalog_integrity_check ({path}): {error}")
             hits_found = True
             continue
-        print(f"PASS catalog_integrity_check ({path})")
+        _record_file_pass("catalog_integrity_check", str(path), passed_labels)
+    _emit_file_pass_summary("catalog_integrity_check", passed_labels)
     return hits_found
 
 
@@ -232,6 +236,7 @@ def _run_schema_validation_gate(gate: Mapping[str, Any], base_dir: Path) -> bool
         print(f"PASS {check_id} (no matching JSON files in scope)")
         return False
     hits_found = False
+    passed_labels: list[str] = []
     for path in paths:
         data, load_error = _load_json_object(path)
         if load_error is not None or data is None:
@@ -243,7 +248,8 @@ def _run_schema_validation_gate(gate: Mapping[str, Any], base_dir: Path) -> bool
             print(f"HIT {check_id} ({path}): {errors}")
             hits_found = True
         else:
-            print(f"PASS {check_id} ({path})")
+            _record_file_pass(check_id, str(path), passed_labels)
+    _emit_file_pass_summary(check_id, passed_labels)
     return hits_found
 
 

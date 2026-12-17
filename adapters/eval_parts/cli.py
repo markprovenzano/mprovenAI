@@ -10,6 +10,12 @@ from typing import Any
 
 from adapters.model_check_parts.reports import _ensure_safe_output_path
 
+from .baseline import (
+    baseline_file,
+    compare_eval_baseline,
+    load_eval_baseline,
+    save_eval_baseline,
+)
 from .cases import DEFAULT_MAX_CASES
 from .digest import (
     digest_trajectory_jsonl,
@@ -85,6 +91,21 @@ def build_eval_sweep_arg_parser() -> argparse.ArgumentParser:
         help=f"Maximum number of eval cases per pass (default: {DEFAULT_MAX_CASES}).",
     )
     parser.add_argument(
+        "--benchmark",
+        action="store_true",
+        help="Run cataloged golden benchmark cases from catalogs/eval_benchmarks.json.",
+    )
+    parser.add_argument(
+        "--suite",
+        default=None,
+        help="Golden benchmark suite_id to run. Selecting a suite enables benchmark mode.",
+    )
+    parser.add_argument(
+        "--save-baseline",
+        action="store_true",
+        help="Record a redacted baseline under ledger/eval_baselines/ for later regression checks.",
+    )
+    parser.add_argument(
         "--trajectory-log",
         default=None,
         help="Append-only redacted JSONL path outside catalogs/ for rl_trajectory_record logs.",
@@ -137,6 +158,26 @@ def _persist_feedback_if_requested(
     report["feedback_output_path"] = saved
 
 
+def _sync_benchmark_baseline(report: dict[str, Any], *, save: bool) -> None:
+    """Compare the graded summary with a saved baseline, or record one when requested."""
+    summary = report.get("benchmark")
+    if not isinstance(summary, dict):
+        return
+    path = baseline_file(str(summary.get("suite_id") or "all"))
+    if save:
+        saved_path = save_eval_baseline(summary, path)
+        summary["baseline_status"] = "saved"
+        summary["baseline_path"] = str(saved_path)
+        report["baseline_path"] = str(saved_path)
+        return
+    saved = load_eval_baseline(path)
+    summary["baseline_path"] = str(path)
+    if saved is None:
+        summary["baseline_status"] = "absent"
+        return
+    summary.update(compare_eval_baseline(summary, saved))
+
+
 def _emit_cli_output(report: dict[str, Any], *, json_output: bool) -> None:
     """Print either full redacted JSON or the compact plain-English scoreboard card."""
     if json_output:
@@ -178,9 +219,13 @@ def main(
             max_cases=int(args.max_cases),
             trajectory_log_path=args.trajectory_log,
             preferred_secret_backend=args.secret_backend,
+            benchmark=bool(args.benchmark or args.suite),
+            suite_id=args.suite,
             catalogs_dir=catalogs_dir,
         )
     )
+    if args.benchmark or args.suite:
+        _sync_benchmark_baseline(report, save=bool(args.save_baseline))
     _persist_feedback_if_requested(report, args.feedback_out, catalogs_dir=catalogs_dir)
     _emit_cli_output(report, json_output=bool(args.json_output))
     return 0 if report.get("status") == "ok" else 1

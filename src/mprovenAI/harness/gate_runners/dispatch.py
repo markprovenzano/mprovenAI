@@ -103,9 +103,26 @@ def _build_cli_parser() -> argparse.ArgumentParser:
         action="store_true",
         help="Print the resolved JSON verification plan without executing gates.",
     )
+    parser.add_argument(
+        "--verbose",
+        action="store_true",
+        help=(
+            "Print every individual PASS line. The default prints one summary line per "
+            "file-scoped check and every HIT line in full."
+        ),
+    )
     return parser
 
 
 _CLI_FLAGS: frozenset[str] = frozenset(
-    {"--changed-files", "--harness", "--profile", "--force-full", "--plan-only", "-h", "--help"}
+    {
+        "--changed-files",
+        "--harness",
+        "--profile",
+        "--force-full",
+        "--plan-only",
+        "--verbose",
+        "-h",
+        "--help",
+    }
 )

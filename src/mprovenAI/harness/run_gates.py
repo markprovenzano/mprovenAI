@@ -108,6 +108,7 @@ from mprovenAI.harness.gate_runners.scope_and_text import (
     _run_projected_prompt_history_gate,
     _run_regex_exclusion_gate,
     check_source_files,
+    configure_gate_output,
     conversation_history_check,
     evaluate_regex_exclusion,
     load_gates_catalog,
@@ -270,37 +271,38 @@ def run_gates_from_catalog(  # noqa: PLR0913
     verification_profile_id: str | None = None,
     force_full: bool = False,
     skills_path: Path | None = None,
+    verbose: bool = False,
 ) -> int:
     """Load gates and failure metadata defensively from JSON catalogs and execute active rules."""
-    gates, gate_errors = load_gates_catalog(gates_path)
-    failures, failure_errors = load_failures_catalog(failures_path)
-    failure_index = {entry["failure_id"]: entry for entry in failures}
-
-    loader_errors = gate_errors + failure_errors
-    for error in loader_errors:
-        print(f"HIT catalog_loader: {error}")
-
-    active_gates = [gate for gate in gates if gate.get("status", "active") == "active"]
-    if not active_gates:
-        print("HIT catalog_loader: zero active gates loaded")
-        return 1
-
-    resolved_skills_path = skills_path or (base_dir / SKILLS_CATALOG_PATH)
-    selected_ids, plan_failed = _resolve_selected_gate_ids(
-        only_check_ids=only_check_ids,
-        changed_files=changed_files,
-        harness_id=harness_id,
-        verification_profile_id=verification_profile_id,
-        force_full=force_full,
-        gates_path=gates_path,
-        skills_path=resolved_skills_path,
-    )
-    if plan_failed:
-        return 1
-
-    filtered_gates = _filter_active_gates(active_gates, selected_ids)
-    gate_hits = _run_gate_list(filtered_gates, failure_index, base_dir, failures_path)
-    return 1 if (bool(loader_errors) or gate_hits) else 0
+    configure_gate_output(verbose=verbose)
+    try:
+        gates, gate_errors = load_gates_catalog(gates_path)
+        failures, failure_errors = load_failures_catalog(failures_path)
+        failure_index = {entry["failure_id"]: entry for entry in failures}
+        loader_errors = gate_errors + failure_errors
+        for error in loader_errors:
+            print(f"HIT catalog_loader: {error}")
+        active_gates = [gate for gate in gates if gate.get("status", "active") == "active"]
+        if not active_gates:
+            print("HIT catalog_loader: zero active gates loaded")
+            return 1
+        resolved_skills_path = skills_path or (base_dir / SKILLS_CATALOG_PATH)
+        selected_ids, plan_failed = _resolve_selected_gate_ids(
+            only_check_ids=only_check_ids,
+            changed_files=changed_files,
+            harness_id=harness_id,
+            verification_profile_id=verification_profile_id,
+            force_full=force_full,
+            gates_path=gates_path,
+            skills_path=resolved_skills_path,
+        )
+        if plan_failed:
+            return 1
+        filtered_gates = _filter_active_gates(active_gates, selected_ids)
+        gate_hits = _run_gate_list(filtered_gates, failure_index, base_dir, failures_path)
+        return 1 if (bool(loader_errors) or gate_hits) else 0
+    finally:
+        configure_gate_output(verbose=False)
 
 
 def main(argv: Sequence[str] | None = None) -> int:
@@ -328,6 +330,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         harness_id=args.harness if args.changed_files is not None or args.profile else None,
         verification_profile_id=args.profile,
         force_full=bool(args.force_full),
+        verbose=bool(args.verbose),
     )
 
 

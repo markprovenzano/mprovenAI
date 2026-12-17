@@ -19,6 +19,28 @@ from mprovenAI.harness.gates import (
 
 HISTORY_PAYLOAD_KEYS = {"conversation_history", "messages", "transcript", "chat_log"}
 
+_GATE_OUTPUT = {"verbose": False}
+
+
+def configure_gate_output(*, verbose: bool) -> None:
+    """Select compact PASS summaries or one PASS line per file."""
+    _GATE_OUTPUT["verbose"] = verbose
+
+
+def _record_file_pass(check_id: str, label: str, passed_labels: list[str]) -> None:
+    """Record a passing file, printing it immediately when verbose output is enabled."""
+    if _GATE_OUTPUT["verbose"]:
+        print(f"PASS {check_id} ({label})")
+        return
+    passed_labels.append(label)
+
+
+def _emit_file_pass_summary(check_id: str, passed_labels: list[str]) -> None:
+    """Print one summary line for compact mode. Verbose mode already printed each file."""
+    if _GATE_OUTPUT["verbose"] or not passed_labels:
+        return
+    print(f"PASS {check_id} ({len(passed_labels)} files)")
+
 
 TEXT_DETECTORS: dict[str, Callable[[str], list[str]]] = {
     "negative_framing_detector": negative_framing_detector,
@@ -210,6 +232,7 @@ def _run_regex_exclusion_gate(gate: Mapping[str, Any], base_dir: Path) -> bool:
     check_id = str(gate.get("check_id", "regex_exclusion"))
     paths = resolve_scope_paths(gate.get("target_scope", []), base_dir=base_dir)
     hits_found = False
+    passed_labels: list[str] = []
     for path in paths:
         try:
             text = path.read_text(encoding="utf-8")
@@ -222,7 +245,8 @@ def _run_regex_exclusion_gate(gate: Mapping[str, Any], base_dir: Path) -> bool:
             print(f"HIT {check_id} ({path}): {hits}")
             hits_found = True
         else:
-            print(f"PASS {check_id} ({path})")
+            _record_file_pass(check_id, str(path), passed_labels)
+    _emit_file_pass_summary(check_id, passed_labels)
 
     if check_id == "conversation_history_check":
         sample_hit = _run_sample_cases(

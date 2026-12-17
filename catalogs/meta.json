@@ -28,6 +28,31 @@
   ],
   "catalog_registry": [
     {
+      "catalog_file": "eval_benchmarks.json",
+      "schema_path": "catalogs/schemas/eval_benchmarks.json",
+      "collection_key": "cases",
+      "entry_id_field": "case_id",
+      "retention_class": "curated_operational",
+      "allow_retirement": false,
+      "onboarding_status": "active",
+      "curation_policy": {
+        "max_recommended_lines": 400,
+        "max_recommended_entries": 40,
+        "split_strategy": "keep_unified",
+        "overlap_watch_targets": ["telemetry.json", "output_formats.json"],
+        "split_plan_note": null
+      },
+      "entry_onboarding_requirements": {
+        "require_schema_validation": true,
+        "require_unique_id": true,
+        "require_positive_framing": true,
+        "require_secret_scan": true,
+        "required_fields": ["case_id", "suite_id", "prompt", "rubric"],
+        "cross_catalog_checks": []
+      },
+      "description": "Defines catalog-driven golden eval benchmark suites, deterministic grading rubrics, and baseline comparison ratios."
+    },
+    {
       "catalog_file": "failures.json",
       "schema_path": "catalogs/schemas/failures.json",
       "collection_key": "failures",

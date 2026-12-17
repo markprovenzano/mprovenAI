@@ -24,6 +24,8 @@ from adapters.quota import attach_quota_status
 from adapters.transport import HttpProbeCallable, HttpTransportCallable
 from mprovenAI.harness.runtime_policy import redact_payload_values
 
+from . import benchmarks as _benchmarks
+from .baseline import build_benchmark_summary
 from .cases import (
     DEFAULT_MAX_CASES,
     DEFAULT_ROLES_CATALOG_PATH,
@@ -177,7 +179,8 @@ def _execute_job(
             append_trajectory_jsonl(
                 ctx["trajectory_log_path"], traj, catalogs_dir=ctx.get("catalogs_dir")
             )
-    return extract_run_metric(job, report)
+    metric = extract_run_metric(job, report)
+    return _benchmarks.attach_benchmark_grade(metric, job, report)
 
 
 def _run_jobs_concurrently(
@@ -222,6 +225,9 @@ def run_eval_sweep(  # noqa: PLR0913
     env_getter: Callable[[str], str | None] | None = None,
     http_transport: HttpTransportCallable | None = None,
     probe_transport: HttpProbeCallable | None = None,
+    benchmark: bool = False,
+    suite_id: str | None = None,
+    benchmarks_catalog: Mapping[str, Any] | None = None,
     catalogs_dir: Path | None = None,
 ) -> dict[str, Any]:
     """Run an async multi-slot eval sweep with VRAM-safe local serialization and digest."""
@@ -253,12 +259,15 @@ def run_eval_sweep(  # noqa: PLR0913
         probe_transport=probe_transport,
         doctor_runner=doctor_runner,
     )
-    cases = build_eval_cases(
+    cases = _benchmarks.select_cases(
+        benchmark,
+        suite_id,
+        benchmarks_catalog,
         include_roles,
         include_skills,
         max_cases,
-        roles_catalog=roles_catalog,
-        skills_catalog=skills_catalog,
+        roles_catalog,
+        skills_catalog,
     )
     jobs = schedule_sweep_jobs(
         discovery,
@@ -316,6 +325,10 @@ def run_eval_sweep(  # noqa: PLR0913
         "feedback_output_path": None,
         "catalogs_mutated": False,
     }
+    if benchmark:
+        benchmark_summary = build_benchmark_summary(runs)
+        if benchmark_summary is not None:
+            report["benchmark"] = benchmark_summary
     attach_quota_status(report)
     return dict(redact_payload_values(report, redact_pii=True))
 

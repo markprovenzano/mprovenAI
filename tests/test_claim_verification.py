@@ -168,8 +168,12 @@ class RoadmapRankingTests(unittest.TestCase):
         schema = load_schema(Path("catalogs/schemas/roadmap.json"))
         self.assertEqual(validate_payload(roadmap, schema), [])
         by_id = {entry["slice_id"]: entry for entry in roadmap["slices"]}
-        quota = by_id["adaptive-quota-and-concurrency-governor"]
-        self.assertEqual(quota["status"], "in_progress")
+        completed = json.loads(Path("catalogs/roadmap_completed.json").read_text(encoding="utf-8"))
+        quota = {entry["slice_id"]: entry for entry in completed["completed_slices"]}[
+            "adaptive-quota-and-concurrency-governor"
+        ]
+        self.assertEqual(quota["status"], "completed")
+        self.assertEqual(quota["pr_ref"], "#116")
         blob = json.dumps(quota)
         for token in (
             "x-ratelimit-remaining",
@@ -192,15 +196,15 @@ class RoadmapRankingTests(unittest.TestCase):
         self.assertEqual(
             ranked_ids[:4],
             [
-                "adaptive-quota-and-concurrency-governor",
                 "golden-eval-benchmark-suite",
                 "thin-local-ui-and-edge-bridge",
                 "bounded-branching-subloops",
+                "oss-pattern-scout-and-adapter-adoption",
             ],
         )
         self.assertEqual(
             [item["priority_tier"] for item in ranked[:4]],
-            ["immediate", "immediate", "near_term", "near_term"],
+            ["immediate", "near_term", "near_term", "near_term"],
         )
         self.assertEqual(ranked[0]["status"], "in_progress")
         self.assertIsInstance(selection["selected_slice"], Mapping)

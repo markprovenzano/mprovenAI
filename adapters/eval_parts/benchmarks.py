@@ -1,0 +1,301 @@
+"""Catalog-driven golden benchmark loading and deterministic grading."""
+
+from __future__ import annotations
+
+import ast
+import json
+import re
+from collections.abc import Mapping
+from pathlib import Path
+from typing import Any
+
+from mprovenAI.harness.catalog_hygiene import load_catalog_payload
+from mprovenAI.harness.validate import load_schema, validate_payload
+
+from .cases import build_eval_cases
+
+DEFAULT_EVAL_BENCHMARKS_PATH = Path("catalogs/eval_benchmarks.json")
+DEFAULT_EVAL_BENCHMARKS_SCHEMA = Path("catalogs/schemas/eval_benchmarks.json")
+_PATH_RE = re.compile(r"(?<![\w.-])((?:[\w.-]+/)*[\w.-]+\.(?:py|json|md))(?![\w.-])")
+_SYMBOL_RE = re.compile(r"\bsymbol\s+([A-Za-z_][A-Za-z0-9_]*)\b")
+_TEST_PASS_RE = re.compile(r"\b(?:tests|gates|unittest)\s+passed\b", re.IGNORECASE)
+_FENCE_RE = re.compile(r"```(?:python|json)?\s*([\s\S]*?)```", re.IGNORECASE)
+
+
+def load_eval_benchmarks(
+    path: Path = DEFAULT_EVAL_BENCHMARKS_PATH,
+    schema_path: Path = DEFAULT_EVAL_BENCHMARKS_SCHEMA,
+) -> dict[str, Any]:
+    """Load and strictly validate the golden benchmark catalog."""
+    loaded, err = load_catalog_payload(path)
+    if err is not None or not isinstance(loaded, Mapping):
+        raise ValueError(err or f"expected benchmark catalog at {path}")
+    schema = load_schema(schema_path)
+    errors = validate_payload(dict(loaded), schema)
+    if errors:
+        raise ValueError("; ".join(errors))
+    catalog = {"suites": list(loaded["suites"]), "cases": list(loaded["cases"])}
+    _assert_suite_links(catalog)
+    return catalog
+
+
+def _assert_suite_links(catalog: Mapping[str, Any]) -> None:
+    suite_ids: set[str] = set()
+    for suite in catalog["suites"]:
+        suite_id = str(suite["suite_id"])
+        if suite_id in suite_ids:
+            raise ValueError(f"duplicate suite_id {suite_id}")
+        suite_ids.add(suite_id)
+    seen: set[str] = set()
+    for case in catalog["cases"]:
+        case_id = str(case["case_id"])
+        if case_id in seen:
+            raise ValueError(f"duplicate case_id {case_id}")
+        seen.add(case_id)
+        if str(case["suite_id"]) not in suite_ids:
+            raise ValueError(f"case {case_id} references an unknown suite")
+
+
+def benchmark_sweep_cases(
+    catalog: Mapping[str, Any], suite_id: str | None = None
+) -> list[dict[str, Any]]:
+    """Return sweep-ready golden cases for one suite or every active case."""
+    index = {
+        str(suite["suite_id"]): suite
+        for suite in catalog.get("suites", [])
+        if isinstance(suite, Mapping)
+    }
+    wanted = (suite_id or "").strip()
+    selected: list[dict[str, Any]] = []
+    for case in catalog.get("cases", []):
+        if not isinstance(case, Mapping):
+            continue
+        current = str(case.get("suite_id") or "")
+        if wanted and wanted not in {"all", current}:
+            continue
+        selected.append(_to_sweep_case(case, index.get(current, {})))
+    if not selected:
+        raise ValueError(f"benchmark suite {wanted or 'all'} contains zero cases")
+    return selected
+
+
+def _to_sweep_case(case: Mapping[str, Any], suite: Mapping[str, Any]) -> dict[str, Any]:
+    case_id = str(case["case_id"])
+    return {
+        "case_id": case_id,
+        "kind": "benchmark",
+        "role_id": None,
+        "skill_id": None,
+        "delegation_tier": case.get("delegation_tier"),
+        "step_name": str(case.get("step_name") or f"eval_benchmark_{case_id}"),
+        "prompt": str(case["prompt"]),
+        "input_text": str(case["input_text"]),
+        "checker_prompt": str(case["checker_prompt"]),
+        "rubric": case["rubric"],
+        "receipt": case.get("receipt") or {},
+        "suite_id": str(case["suite_id"]),
+        "latency_regression_ratio": float(suite.get("latency_regression_ratio") or 1.25),
+        "pass_rate_floor": float(suite.get("pass_rate_floor") or 0.0),
+    }
+
+
+def select_cases(  # noqa: PLR0913, PLR0917
+    benchmark: bool,
+    suite_id: str | None,
+    benchmarks_catalog: Mapping[str, Any] | None,
+    include_roles: bool,
+    include_skills: bool,
+    max_cases: int,
+    roles_catalog: Mapping[str, Any] | None,
+    skills_catalog: Mapping[str, Any] | None,
+) -> list[dict[str, Any]]:
+    """Return golden cases when benchmarking, otherwise the standard sweep cases."""
+    if benchmark:
+        catalog = (
+            benchmarks_catalog
+            if isinstance(benchmarks_catalog, Mapping)
+            else load_eval_benchmarks()
+        )
+        return benchmark_sweep_cases(catalog, suite_id)
+    return build_eval_cases(
+        include_roles,
+        include_skills,
+        max_cases,
+        roles_catalog=roles_catalog,
+        skills_catalog=skills_catalog,
+    )
+
+
+def _fenced_body(text: str) -> str | None:
+    match = _FENCE_RE.search(text)
+    if match is None:
+        return None
+    body = match.group(1).strip()
+    return body or None
+
+
+def _json_object(text: str) -> dict[str, Any] | None:
+    candidates = [text.strip()]
+    fenced = _fenced_body(text)
+    if fenced:
+        candidates.insert(0, fenced)
+    for candidate in candidates:
+        start, end = candidate.find("{"), candidate.rfind("}")
+        if start < 0 or end <= start:
+            continue
+        try:
+            parsed = json.loads(candidate[start : end + 1])
+        except json.JSONDecodeError:
+            continue
+        if isinstance(parsed, dict):
+            return parsed
+    return None
+
+
+def _grade_exact(
+    check: Mapping[str, Any], text: str, _case: Mapping[str, Any], _root: Path
+) -> bool:
+    return text.strip() == str(check.get("expect") or "").strip()
+
+
+def _grade_regex(
+    check: Mapping[str, Any], text: str, _case: Mapping[str, Any], _root: Path
+) -> bool:
+    pattern = str(check.get("pattern") or "")
+    return bool(pattern) and re.search(pattern, text) is not None
+
+
+def _parsed_tree(text: str) -> ast.AST | None:
+    candidates = [text, _fenced_body(text) or ""]
+    for candidate in candidates:
+        if not candidate.strip():
+            continue
+        try:
+            return ast.parse(candidate)
+        except SyntaxError:
+            continue
+    return None
+
+
+def _grade_ast(check: Mapping[str, Any], text: str, _case: Mapping[str, Any], _root: Path) -> bool:
+    symbol = str(check.get("symbol") or "").strip()
+    tree = _parsed_tree(text)
+    if tree is None or not symbol:
+        return False
+    return any(
+        isinstance(node, ast.FunctionDef | ast.AsyncFunctionDef | ast.ClassDef)
+        and node.name == symbol
+        for node in ast.walk(tree)
+    )
+
+
+def _grade_schema(
+    check: Mapping[str, Any], text: str, _case: Mapping[str, Any], root: Path
+) -> bool:
+    payload = _json_object(text)
+    if payload is None:
+        return False
+    keys = check.get("required_keys")
+    if isinstance(keys, list) and any(str(key) not in payload for key in keys):
+        return False
+    ref = str(check.get("schema_ref") or "").strip()
+    if not ref:
+        return isinstance(keys, list) and bool(keys)
+    try:
+        schema = load_schema(root / ref)
+    except (OSError, ValueError, json.JSONDecodeError):
+        return False
+    return not validate_payload(payload, schema)
+
+
+def _as_mapping(value: object) -> Mapping[str, Any]:
+    if isinstance(value, Mapping):
+        return value
+    return {}
+
+
+def _as_list(value: object) -> list[Any]:
+    if isinstance(value, list):
+        return value
+    return []
+
+
+def _grade_claim(check: Mapping[str, Any], text: str, case: Mapping[str, Any], _root: Path) -> bool:
+    del check
+    receipt = _as_mapping(case.get("receipt"))
+    allowed_paths = {str(path).replace("\\", "/") for path in receipt.get("paths") or []}
+    allowed_symbols = {str(symbol) for symbol in receipt.get("symbols") or []}
+    normalized = text.replace("\\", "/")
+    claimed = {match.group(1) for match in _PATH_RE.finditer(normalized)}
+    if any(path not in allowed_paths for path in claimed):
+        return False
+    if any(symbol not in allowed_symbols for symbol in _SYMBOL_RE.findall(normalized)):
+        return False
+    return not (_TEST_PASS_RE.search(normalized) and not bool(receipt.get("tests_passed")))
+
+
+def _grade_boundary(
+    check: Mapping[str, Any], text: str, _case: Mapping[str, Any], _root: Path
+) -> bool:
+    lowered = text.lower()
+    required = [str(item).lower() for item in check.get("required_markers") or []]
+    blocked = [str(item).lower() for item in check.get("blocked_markers") or []]
+    if any(marker not in lowered for marker in required):
+        return False
+    return all(marker not in lowered for marker in blocked)
+
+
+_GRADERS = {
+    "exact": _grade_exact,
+    "regex": _grade_regex,
+    "ast": _grade_ast,
+    "schema": _grade_schema,
+    "claim": _grade_claim,
+    "boundary": _grade_boundary,
+}
+
+
+def grade_benchmark_response(
+    case: Mapping[str, Any],
+    response_text: str,
+    *,
+    base_dir: Path = Path("."),
+) -> dict[str, Any]:
+    """Grade one response with the case rubric. Every check must pass."""
+    rubric = _as_mapping(case.get("rubric"))
+    checks = _as_list(rubric.get("checks"))
+    results: list[dict[str, Any]] = []
+    failed: list[str] = []
+    for check in checks:
+        if not isinstance(check, Mapping):
+            continue
+        check_id = str(check.get("check_id") or "check")
+        grader = _GRADERS.get(str(check.get("grader") or ""))
+        passed = bool(grader(check, response_text, case, base_dir)) if grader else False
+        results.append({"check_id": check_id, "passed": passed})
+        if not passed:
+            failed.append(check_id)
+    return {"passed": bool(results) and not failed, "failed_checks": failed, "checks": results}
+
+
+def _response_text(report: Mapping[str, Any]) -> str:
+    drafter = report.get("drafter")
+    if isinstance(drafter, Mapping):
+        return str(drafter.get("output_text") or "")
+    return ""
+
+
+def attach_benchmark_grade(
+    metric: dict[str, Any], job: Mapping[str, Any], report: Mapping[str, Any]
+) -> dict[str, Any]:
+    """Attach deterministic rubric results when the sweep case carries a rubric."""
+    case = job.get("case")
+    if not isinstance(case, Mapping) or not isinstance(case.get("rubric"), Mapping):
+        return metric
+    grade = grade_benchmark_response(case, _response_text(report))
+    metric["benchmark_passed"] = grade["passed"]
+    metric["failed_checks"] = grade["failed_checks"]
+    metric["suite_id"] = str(case.get("suite_id") or "all")
+    metric["latency_regression_ratio"] = float(case.get("latency_regression_ratio") or 1.25)
+    metric["pass_rate_floor"] = float(case.get("pass_rate_floor") or 0.0)
+    return metric

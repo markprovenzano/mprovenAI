@@ -46,34 +46,6 @@
       }
     },
     {
-      "slice_id": "adaptive-quota-and-concurrency-governor",
-      "epic": "verification-gates",
-      "title": "Adaptive Quota and Concurrency Governor",
-      "status": "in_progress",
-      "objective": "Add a stdlib, catalog-driven quota and concurrency governor behind adapters/ that reads live provider rate-limit headers (x-ratelimit-remaining-*, retry-after, quota_source provider_header), falls back to cataloged rpm_limit and tpm_limit from catalogs/models/ and pacing_mode from catalogs/resilience.json, and uses AIMD adaptive concurrency plus cooldowns per provider and key with zero hardcoded concurrency caps or vendor names so eval_sweep, model_check, and dogfood use available free-tier capacity. Runtime quota awareness persists under ledger/. External routers such as litellm stay pluggable behind adapters/.",
-      "deliverables": [
-        "Stdlib quota governor behind adapters/ that records live rate-limit headers (x-ratelimit-remaining-*, retry-after) with quota_source provider_header.",
-        "Catalog fallback to rpm_limit and tpm_limit from catalogs/models/ and pacing_mode from catalogs/resilience.json, with AIMD concurrency and cooldowns per provider and key.",
-        "Runtime quota awareness persisted under ledger/ for eval_sweep, model_check, and dogfood, while external routers such as litellm stay pluggable behind adapters/."
-      ],
-      "dependencies": ["live-multimodel-drafter-checker-loop", "sandboxed-tool-execution-boundary"],
-      "exit_criteria": [
-        "The governor paces eval_sweep, model_check, and dogfood from live headers or catalog rpm_limit, tpm_limit, and pacing_mode with zero hardcoded concurrency caps or vendor names.",
-        "Quota awareness persists under ledger/ and local deterministic gates, unit tests, coverage threshold, and pre-commit checks pass."
-      ],
-      "catalog_impacts": ["catalogs/models.json", "catalogs/resilience.json", "catalogs/roadmap.json"],
-      "adaptation_hooks": [
-        "Tune AIMD increase and cooldown from persisted ledger quota observations while provider header names stay catalog-driven."
-      ],
-      "live_models_active": true,
-      "target_model_slots": ["local_gpu_default", "cloud_groq_fast"],
-      "priority_signals": {
-        "compounding_leverage": 0.95, "unblocks_count": 0.9, "risk_reduction": 0.92,
-        "readiness": 0.88, "effort_inverse": 0.82, "priority_tier": "immediate",
-        "rationale": "In progress for PR #116 and ranked first while include_in_progress is set. A catalog-driven quota and concurrency governor paces free-tier throughput across eval_sweep, model_check, and dogfood, with golden-eval-benchmark-suite next among planned slices."
-      }
-    },
-    {
       "slice_id": "bounded-branching-subloops",
       "epic": "harness-evolution",
       "title": "Bounded Branching Sub-Loops",
@@ -102,9 +74,10 @@
       "slice_id": "golden-eval-benchmark-suite",
       "epic": "verification-gates",
       "title": "Golden Eval Benchmark Suite",
-      "status": "planned",
+      "status": "in_progress",
       "objective": "Curate a deterministic golden task suite measuring pass rate, multi-judge positional and verbosity bias calibration, structured HITL disagreement surfacing, and FinOps Pareto curves (accuracy vs. token cost vs. latency) across model slots ahead of RL tuning. adapters.eval_sweep, ledger/trajectories.jsonl, and ledger/routing_feedback.json are already live as its empirical foundation.",
       "deliverables": [
+        "Catalog-driven golden benchmark catalog catalogs/eval_benchmarks.json with deterministic exact, regex, AST, and schema graders, redacted baselines under ledger/eval_baselines/, and a compact scoreboard summary.",
         "Curated golden task fixtures with multi-judge positional and verbosity bias calibration and structured HITL disagreement surfacing.",
         "Slot-level benchmark reporter emitting pass rate, drafter-versus-checker agreement, and FinOps Pareto curves (accuracy vs. token cost vs. latency) for targeted model slots.",
         "Live empirical foundation through adapters.eval_sweep, ledger/trajectories.jsonl, and ledger/routing_feedback.json recording pass rate, agreement, and routing feedback."
@@ -114,7 +87,7 @@
         "The golden suite reports pass rate, bias-calibrated multi-judge agreement, surfaced HITL disagreements, and accuracy-cost-latency Pareto curves for each targeted slot.",
         "Local deterministic gates, unit tests, coverage threshold, and pre-commit checks pass."
       ],
-      "catalog_impacts": ["catalogs/telemetry.json", "catalogs/roadmap.json"],
+      "catalog_impacts": ["catalogs/eval_benchmarks.json", "catalogs/schemas/eval_benchmarks.json", "catalogs/telemetry.json", "catalogs/roadmap.json"],
       "adaptation_hooks": [
         "Extend the golden task set as verified live trajectories accumulate.",
         "Treat adapters.eval_sweep, ledger/trajectories.jsonl, and ledger/routing_feedback.json as the live empirical foundation while curated golden fixtures grow."
@@ -124,7 +97,7 @@
       "priority_signals": {
         "compounding_leverage": 0.88, "unblocks_count": 0.82, "risk_reduction": 0.84,
         "readiness": 0.76, "effort_inverse": 0.7, "priority_tier": "immediate",
-        "rationale": "PR #117. Golden fixtures, bias calibration, HITL disagreement surfacing, and FinOps Pareto curves follow the quota governor and lead the browser UI."
+        "rationale": "In progress for PR #117 and ranked first while include_in_progress is set. The cataloged golden suite grades schema, claim, boundary, and surgical-edit cases and compares pass rate and latency with redacted baselines. thin-local-ui-and-edge-bridge is the next planned slice."
       }
     },
     {
@@ -155,7 +128,7 @@
       "priority_signals": {
         "compounding_leverage": 0.78, "unblocks_count": 0.7, "risk_reduction": 0.72,
         "readiness": 0.66, "effort_inverse": 0.6, "priority_tier": "near_term",
-        "rationale": "Thin UI Slice A (backend edge bridge) and Slice B (single-file vanilla UI) stay intact and follow engine hardening: claim verification, the adaptive quota governor, and the golden eval suite. Open WebUI and future frontends stay catalog-selectable behind adapters/."
+        "rationale": "Thin UI Slice A (backend edge bridge) and Slice B (single-file vanilla UI) are the next planned slice after the in-progress golden eval suite. Open WebUI and future frontends stay catalog-selectable behind adapters/."
       }
     },
     {

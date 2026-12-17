@@ -234,7 +234,7 @@ class TestStarterRolesAndSkillsCatalog(unittest.TestCase):
         self.assertEqual(selection["errors"], [])
         self.assertEqual(
             selection["selected_slice"]["slice_id"],
-            "adaptive-quota-and-concurrency-governor",
+            "golden-eval-benchmark-suite",
         )
 
 
