@@ -1356,6 +1356,37 @@
         "rationale": "Archived after PR #120. Wave 1 skills, roles, formats, and prompt-assembly blocks are active on the catalog-driven model_check and eval_sweep path."
       },
       "notes": "Merged to main via PR #120 (commit 24483ee13d20b2e24dd8edf0d60f4e77498ca29b)."
+    },
+    {
+      "slice_id": "sandboxed-tool-calling-and-claim-grounding",
+      "epic": "enterprise-hardening",
+      "title": "Sandboxed Tool Calling and Claim Grounding",
+      "status": "completed",
+      "branch_name": "feat/sandboxed-tool-calling-and-claim-grounding",
+      "pr_ref": "#121",
+      "merged_commit": "7fdc049fc8d458201958aa2b9b52f39553bce1c4",
+      "objective": "Activate Wave 2 sandboxed dev tools in catalogs/tools/ and benchmark live multi-step tool execution plus claim verification inside dogfood.",
+      "deliverables": [
+        "Wave 2 sandboxed dev tools activated in catalogs/tools/ behind the existing workspace-confined runner.",
+        "Live multi-step tool execution and claim verification benchmarks recorded through python -m adapters.dogfood."
+      ],
+      "dependencies": ["sandboxed-tool-execution-boundary", "claim-vs-execution-verification"],
+      "exit_criteria": [
+        "Sandboxed tool calls stay workspace-confined, and claim verification grounds tool and file claims in execution receipts.",
+        "Local deterministic gates, unit tests, coverage threshold, and pre-commit checks pass."
+      ],
+      "catalog_impacts": ["catalogs/tools.json", "catalogs/gates.json", "catalogs/roadmap.json"],
+      "adaptation_hooks": [
+        "Add further Wave 2 tools through the same sandboxed catalog contract as dogfood traces accumulate."
+      ],
+      "live_models_active": true,
+      "target_model_slots": ["local_gpu_default", "cloud_nvidia_nim_default", "cloud_groq_fast"],
+      "priority_signals": {
+        "compounding_leverage": 0.86, "unblocks_count": 0.8, "risk_reduction": 0.84,
+        "readiness": 0.76, "effort_inverse": 0.68, "priority_tier": "immediate",
+        "rationale": "Archived after PR #121. Sandboxed tool calls stay workspace-confined and claim verification grounds tool and file claims in execution receipts."
+      },
+      "notes": "Merged to main via PR #121 (commit 7fdc049fc8d458201958aa2b9b52f39553bce1c4)."
     }
   ]
 }

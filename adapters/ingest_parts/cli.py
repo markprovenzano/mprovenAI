@@ -14,6 +14,10 @@ from collections.abc import Callable, Mapping, Sequence
 from pathlib import Path
 from typing import Any
 
+from adapters.ingest_parts.contract_export import (
+    format_contract_export_summary,
+    write_ingestion_contract,
+)
 from adapters.ingest_parts.dedup import (
     DEFAULT_NEAR_DUPLICATE_THRESHOLD,
     DEFAULT_SIMILARITY_WARNING_THRESHOLD,
@@ -33,7 +37,7 @@ def build_ingest_arg_parser() -> argparse.ArgumentParser:
     )
     parser.add_argument(
         "--input",
-        required=True,
+        default=None,
         metavar="PATH",
         help="Path to the candidate batch JSON file.",
     )
@@ -79,6 +83,17 @@ def build_ingest_arg_parser() -> argparse.ArgumentParser:
         action="store_true",
         dest="json_output",
         help="Emit the full secret/PII-redacted JSON report on stdout.",
+    )
+    parser.add_argument(
+        "--export-contract",
+        action="store_true",
+        help="Write docs/INGESTION_CONTRACT.md from schemas, ingest specs, and catalog IDs.",
+    )
+    parser.add_argument(
+        "--output",
+        default=None,
+        metavar="PATH",
+        help="Optional destination for --export-contract.",
     )
     return parser
 
@@ -176,6 +191,30 @@ def format_ingest_summary(report: Mapping[str, Any]) -> str:
     return "\n".join(lines)
 
 
+def _export_contract_cli(args: argparse.Namespace) -> int:
+    """Write the ingestion contract and print a compact card or redacted JSON."""
+    destination = write_ingestion_contract(
+        Path(args.workspace),
+        Path(args.output) if args.output else None,
+    )
+    if args.json_output:
+        payload = dict(
+            redact_payload_values(
+                {
+                    "status": "written",
+                    "path": str(destination),
+                    "bytes": destination.stat().st_size,
+                    "catalogs_mutated": False,
+                },
+                redact_pii=True,
+            )
+        )
+        print(json.dumps(payload, indent=2, sort_keys=True))
+    else:
+        print(format_contract_export_summary(destination, Path(args.workspace)))
+    return 0
+
+
 def main(
     argv: Sequence[str] | None = None,
     *,
@@ -183,9 +222,15 @@ def main(
 ) -> int:
     """Execute ``python -m adapters.ingest`` and print a summary card or redacted JSON."""
     args = build_ingest_arg_parser().parse_args(list(argv) if argv is not None else None)
+    if args.export_contract:
+        return _export_contract_cli(args)
+    batch_path = args.input if isinstance(args.input, str) else ""
+    if not batch_path.strip():
+        print("Next steps: Pass --input PATH, or pass --export-contract.")
+        return 1
     runner: Callable[..., Mapping[str, Any]] = batch_runner or ingest_candidate_batch
     raw_report = runner(
-        Path(args.input),
+        Path(batch_path),
         workspace_root=Path(args.workspace),
         source=args.source,
         apply=bool(args.apply),

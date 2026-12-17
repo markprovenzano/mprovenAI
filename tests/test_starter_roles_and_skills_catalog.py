@@ -250,7 +250,7 @@ class TestStarterRolesAndSkillsCatalog(unittest.TestCase):
         self.assertEqual(selection["errors"], [])
         self.assertEqual(
             selection["selected_slice"]["slice_id"],
-            "sandboxed-tool-calling-and-claim-grounding",
+            "cli-simplification-model-health-and-contract-export",
         )
 
 

@@ -28,9 +28,11 @@ from adapters.ingest_parts import (
     main,
     normalize_label,
     normalize_source_label,
+    render_ingestion_contract,
     resolve_entity_type,
     sanitize_candidate_entry,
     tokenize_text,
+    write_ingestion_contract,
 )
 
 __all__ = [
@@ -50,9 +52,11 @@ __all__ = [
     "main",
     "normalize_label",
     "normalize_source_label",
+    "render_ingestion_contract",
     "resolve_entity_type",
     "sanitize_candidate_entry",
     "tokenize_text",
+    "write_ingestion_contract",
 ]
 
 if __name__ == "__main__":
