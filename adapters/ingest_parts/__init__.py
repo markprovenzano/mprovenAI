@@ -1,6 +1,10 @@
 """Focused helpers backing ``adapters/ingest.py``."""
 
 from adapters.ingest_parts.cli import build_ingest_arg_parser, format_ingest_summary, main
+from adapters.ingest_parts.contract_export import (
+    render_ingestion_contract,
+    write_ingestion_contract,
+)
 from adapters.ingest_parts.dedup import (
     DEFAULT_NEAR_DUPLICATE_THRESHOLD,
     DEFAULT_SIMILARITY_WARNING_THRESHOLD,
@@ -36,6 +40,8 @@ __all__ = [
     "ingest_candidate_batch",
     "load_candidate_batch",
     "main",
+    "render_ingestion_contract",
+    "write_ingestion_contract",
     "normalize_label",
     "normalize_source_label",
     "resolve_entity_type",

@@ -241,19 +241,20 @@ class TestRescoredRoadmapRanking(unittest.TestCase):
         self.assertEqual(
             ranked_ids[:4],
             [
-                "sandboxed-tool-calling-and-claim-grounding",
+                "cli-simplification-model-health-and-contract-export",
+                "notebooklm-catalog-population-and-gap-discovery",
                 "thin-local-ui-and-edge-bridge",
                 "bounded-branching-subloops",
-                "oss-pattern-scout-and-adapter-adoption",
             ],
         )
         self.assertEqual(
             selection["selected_slice"]["slice_id"],
-            "sandboxed-tool-calling-and-claim-grounding",
+            "cli-simplification-model-health-and-contract-export",
         )
         self.assertEqual(ranked[0]["priority_tier"], "immediate")
         self.assertEqual(ranked[0]["status"], "in_progress")
-        self.assertEqual(ranked[1]["priority_tier"], "near_term")
+        self.assertEqual(ranked[1]["priority_tier"], "immediate")
+        self.assertEqual(ranked[1]["status"], "planned")
         self.assertEqual(ranked[2]["priority_tier"], "near_term")
         self.assertEqual(ranked[3]["priority_tier"], "near_term")
 

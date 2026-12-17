@@ -71,31 +71,66 @@
       }
     },
     {
-      "slice_id": "sandboxed-tool-calling-and-claim-grounding",
-      "epic": "enterprise-hardening",
-      "title": "Sandboxed Tool Calling and Claim Grounding",
+      "slice_id": "cli-simplification-model-health-and-contract-export",
+      "epic": "product-separation",
+      "title": "Unified CLI, Model-Health Maintenance, and Ingestion Contract Export",
       "status": "in_progress",
-      "pr_ref": "#121",
-      "objective": "Activate Wave 2 sandboxed dev tools in catalogs/tools/ and benchmark live multi-step tool execution plus claim verification inside dogfood.",
+      "branch_name": "feat/cli-simplification-model-health-and-contract-export",
+      "pr_ref": "#122",
+      "objective": "Give non-technical users one plain CLI, a drift-free ingestion contract, automated model-health pause proposals, and dogfood context that includes existing files named in the task.",
       "deliverables": [
-        "Wave 2 sandboxed dev tools activated in catalogs/tools/ behind the existing workspace-confined runner.",
-        "Live multi-step tool execution and claim verification benchmarks recorded through python -m adapters.dogfood."
+        "Thin unified CLI python -m adapters.cli with doctor, check, ingest, build, and maintain verbs and smart defaults.",
+        "Deterministic ingestion contract exporter writing docs/INGESTION_CONTRACT.md from schemas, ingest specs, and current catalog IDs.",
+        "Catalog-driven model-health proposals that set status paused on chronically failing slots when --apply validates the shard.",
+        "Dogfood task parsing that attaches existing workspace files named in the task before drafting."
       ],
-      "dependencies": ["sandboxed-tool-execution-boundary", "claim-vs-execution-verification"],
+      "dependencies": ["modular-catalog-ingestion-pipeline", "sandboxed-tool-calling-and-claim-grounding", "autonomous-dogfood-builder-loop"],
       "exit_criteria": [
-        "Sandboxed tool calls stay workspace-confined, and claim verification grounds tool and file claims in execution receipts.",
+        "python -m adapters.cli dispatches doctor, check, ingest, build, and maintain while the existing adapters CLIs stay available.",
+        "docs/INGESTION_CONTRACT.md matches the deterministic exporter, and model-health writes occur only after --apply and schema validation.",
         "Local deterministic gates, unit tests, coverage threshold, and pre-commit checks pass."
       ],
-      "catalog_impacts": ["catalogs/tools.json", "catalogs/gates.json", "catalogs/roadmap.json"],
+      "catalog_impacts": ["catalogs/roadmap.json", "catalogs/models.json", "docs/INGESTION_CONTRACT.md"],
       "adaptation_hooks": [
-        "Add further Wave 2 tools through the same sandboxed catalog contract as dogfood traces accumulate."
+        "Regenerate docs/INGESTION_CONTRACT.md after schema or catalog ID changes.",
+        "Tune the repeated-failure threshold from live quota and routing-feedback traces."
       ],
       "live_models_active": true,
-      "target_model_slots": ["local_gpu_default", "cloud_nvidia_nim_default", "cloud_groq_fast"],
+      "target_model_slots": ["local_gpu_default", "cloud_groq_fast"],
       "priority_signals": {
-        "compounding_leverage": 0.86, "unblocks_count": 0.8, "risk_reduction": 0.84,
-        "readiness": 0.76, "effort_inverse": 0.68, "priority_tier": "immediate",
-        "rationale": "In progress for PR #121 and ranked first while include_in_progress is set. The planned-only call selects thin-local-ui-and-edge-bridge. Sandboxed tool calling plus claim grounding hardens multi-step dogfood before the thin local UI."
+        "compounding_leverage": 0.94, "unblocks_count": 0.9, "risk_reduction": 0.88,
+        "readiness": 0.86, "effort_inverse": 0.8, "priority_tier": "immediate",
+        "rationale": "In progress for PR #122 and ranked first while include_in_progress is set. The planned-only call selects notebooklm-catalog-population-and-gap-discovery. A single CLI, a live ingestion contract, and safe model-health upkeep unblock NotebookLM batches and the thin local UI."
+      }
+    },
+    {
+      "slice_id": "notebooklm-catalog-population-and-gap-discovery",
+      "epic": "catalog-ingestion",
+      "title": "NotebookLM Catalog Population and Gap Discovery",
+      "status": "planned",
+      "objective": "Curate high-leverage NotebookLM batches through adapters.ingest, benchmark the gains, and surface real schema and ingestion gaps from those batches.",
+      "deliverables": [
+        "Curated high-leverage NotebookLM batches admitted through adapters.ingest with the live ingestion contract.",
+        "Benchmark evidence of gains from the admitted batches.",
+        "Schema and ingestion gaps surfaced from real batch validation."
+      ],
+      "dependencies": ["modular-catalog-ingestion-pipeline"],
+      "exit_criteria": [
+        "Admitted NotebookLM batches pass catalog hygiene, normalization, and positive-framing gates.",
+        "A benchmark sweep records the gain from the admitted batches and names the schema or ingestion gaps the batches surfaced.",
+        "Local deterministic gates, unit tests, coverage threshold, and pre-commit checks pass."
+      ],
+      "catalog_impacts": ["catalogs/skills.json", "catalogs/tools.json", "catalogs/roles.json", "catalogs/models.json", "catalogs/roadmap.json"],
+      "adaptation_hooks": [
+        "Admit further NotebookLM batches through adapters.ingest as benchmark evidence accumulates.",
+        "Promote surfaced schema gaps into catalog schema updates in a follow-up slice."
+      ],
+      "live_models_active": true,
+      "target_model_slots": ["local_gpu_default", "cloud_groq_fast"],
+      "priority_signals": {
+        "compounding_leverage": 0.86, "unblocks_count": 0.78, "risk_reduction": 0.8,
+        "readiness": 0.74, "effort_inverse": 0.72, "priority_tier": "immediate",
+        "rationale": "Planned-only next pick. Curated NotebookLM batches populate catalogs through the live ingestion contract and surface real schema gaps ahead of the thin local UI."
       }
     },
     {
@@ -103,7 +138,7 @@
       "epic": "product-separation",
       "title": "Thin Zero-Docker Local UI and Pluggable Frontend Edge Bridge",
       "status": "planned",
-      "objective": "Give non-technical users a thin, zero-Docker local web UI first (surfacing plain-English provider setup, interactive vault-item linking such as searching and linking an existing Bitwarden entry via non-secret local config outside Git, ready-endpoint provider slots by default with template-only slots hidden behind an optional advanced view, --doctor readiness, user-selected secret backend and model slots, and the live Prod harness drafter-checker loop), while keeping frontend selection dynamic and user-configurable through a dedicated frontend catalog and pluggable edge adapters behind adapters/ (supporting Open WebUI and future frontends). Slice A delivers the backend edge bridge. Slice B delivers the single-file browser UI. Quota-aware routing, Wave 1 catalog activation, and sandboxed tool calling lead this slice.",
+      "objective": "Give non-technical users a thin, zero-Docker local web UI first (surfacing plain-English provider setup, interactive vault-item linking such as searching and linking an existing Bitwarden entry via non-secret local config outside Git, ready-endpoint provider slots by default with template-only slots hidden behind an optional advanced view, --doctor readiness, user-selected secret backend and model slots, and the live Prod harness drafter-checker loop), while keeping frontend selection dynamic and user-configurable through a dedicated frontend catalog and pluggable edge adapters behind adapters/ (supporting Open WebUI and future frontends). Slice A delivers the backend edge bridge. Slice B delivers the single-file browser UI. The unified CLI slice and NotebookLM catalog population lead this slice.",
       "deliverables": [
         "Slice A — Backend Edge Bridge: headless Ollama auto-recovery that detects stalled Ollama Desktop wrappers and starts ollama serve from --doctor and the edge bridge, plus one-click scoped Bitwarden-to-os_keyring API-key sync keeping LLM API keys available after reboot while the Bitwarden master password stays strictly outside os_keyring, plus catalogs/frontends.json with strict Draft 2020-12 schema catalogs/schemas/frontends.json registered in catalogs/meta.json.",
         "Slice B — Single-file vanilla static local browser UI consuming the Slice A JSON endpoints with zero Node, zero npm, and zero Docker, connecting non-technical users to plain-English provider setup, interactive vault-item linking (searching and linking existing Bitwarden entries via non-secret local configuration outside Git), ready-endpoint slots with template-only slots hidden by default, --doctor diagnostics, and the live Prod harness drafter-checker loop with edge-only secret:// resolution.",
@@ -118,7 +153,7 @@
       "adaptation_hooks": [
         "Deliver Slice A first: backend edge bridge, headless Ollama auto-recovery, one-click scoped Bitwarden-to-os_keyring API-key sync with the master password strictly outside os_keyring, and the catalogs/frontends.json schema.",
         "Deliver Slice B once Slice A JSON endpoints are stable: one vanilla static local browser file with zero Node, zero npm, and zero Docker.",
-        "Follow quota-aware live routing, Wave 1 catalog activation, and sandboxed tool calling so the browser UI lands on a hardened engine.",
+        "Follow the unified CLI, the ingestion contract, and NotebookLM catalog population so the browser UI lands on a hardened engine.",
         "Add Open WebUI and future desktop, browser, or chat frontends declaratively through catalogs/frontends.json and the same Prod harness edge bridge contract."
       ],
       "live_models_active": true,
@@ -126,7 +161,7 @@
       "priority_signals": {
         "compounding_leverage": 0.78, "unblocks_count": 0.7, "risk_reduction": 0.72,
         "readiness": 0.66, "effort_inverse": 0.6, "priority_tier": "near_term",
-        "rationale": "Thin UI Slice A (backend edge bridge) and Slice B (single-file vanilla UI) follow quota-aware routing, Wave 1 catalog activation, and sandboxed tool calling. Open WebUI and future frontends stay catalog-selectable behind adapters/."
+        "rationale": "Thin UI Slice A (backend edge bridge) and Slice B (single-file vanilla UI) follow the unified CLI slice and NotebookLM catalog population. Open WebUI and future frontends stay catalog-selectable behind adapters/."
       }
     },
     {

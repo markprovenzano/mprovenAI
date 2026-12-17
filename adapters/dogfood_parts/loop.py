@@ -29,6 +29,7 @@ from adapters.dogfood_parts.external_workspace import (
     record_dogfood_trajectory,
 )
 from adapters.dogfood_parts.patcher import apply_patch_set, rollback_workspace_snapshot
+from adapters.dogfood_parts.task_paths import merge_task_target_files
 from adapters.dogfood_parts.tool_receipts import execute_declared_tools
 from adapters.dogfood_parts.verifier import (
     DEFAULT_HARNESS_ID,
@@ -224,9 +225,10 @@ def run_dogfood_builder_loop(  # noqa: PLR0913
         resilience_catalog_path=cat_paths["resilience"],
         harnesses_catalog_path=cat_paths["harnesses"],
     )
+    resolved_targets = merge_task_target_files(root, task_prompt, target_files)
     ctx_report = (
-        collect_target_file_context(root, target_files, max_chars=max_context_chars)
-        if target_files
+        collect_target_file_context(root, resolved_targets, max_chars=max_context_chars)
+        if resolved_targets
         else {"violations": [], "context_text": ""}
     )
     shared = {"dry_run": dry_run, "external_workspace": ext_ws}
@@ -251,7 +253,7 @@ def run_dogfood_builder_loop(  # noqa: PLR0913
             "harness_id": harness_id,
             "max_attempts": max_attempts,
             "protect_catalogs": protect_catalogs,
-            "target_files": target_files,
+            "target_files": resolved_targets,
             "target_file_context": str(ctx_report["context_text"]),
             "drafter_callback": drafter_callback,
             "checker_loop_runner": checker_loop_runner,

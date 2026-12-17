@@ -28,6 +28,8 @@ _RESERVED_META_KEYS: frozenset[str] = frozenset(
     {"source", "staging_version", "target_status", "batch_id", "metadata", "notes"}
 )
 _BATCH_LIST_KEYS: tuple[str, ...] = ("candidates", "entries", "records")
+BATCH_META_KEYS: tuple[str, ...] = tuple(sorted(_RESERVED_META_KEYS))
+BATCH_LIST_KEYS: tuple[str, ...] = _BATCH_LIST_KEYS
 
 
 def _parse_json_batch_text(text: str, *, label: str) -> tuple[dict[str, Any] | None, str | None]:

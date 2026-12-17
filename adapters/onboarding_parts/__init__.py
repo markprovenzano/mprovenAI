@@ -6,6 +6,10 @@ from .discovery import (
     run_runtime_doctor,
 )
 from .guide import build_non_technical_onboarding_guide
+from .model_health import (
+    format_model_health_summary,
+    maintain_model_slots,
+)
 from .ollama import assess_ollama_readiness, build_end_user_setup_walkthrough
 from .setup_wizard import run_guided_setup
 from .slots import list_model_slots_by_capability, resolve_model_slot_profile
@@ -22,6 +26,8 @@ __all__ = [
     "build_live_usage_snapshot",
     "build_non_technical_onboarding_guide",
     "discover_local_runtime_models",
+    "format_model_health_summary",
+    "maintain_model_slots",
     "list_model_slots_by_capability",
     "resolve_model_slot_profile",
     "run_guided_setup",

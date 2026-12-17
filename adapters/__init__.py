@@ -11,6 +11,10 @@ from importlib import import_module
 from typing import TYPE_CHECKING, Any
 
 if TYPE_CHECKING:
+    from adapters.cli import (  # noqa: F401
+        build_unified_cli_parser,
+        run_unified_cli,
+    )
     from adapters.contracts import (  # noqa: F401
         DEFAULT_ENV_SECRET_PREFIX,
         DEFAULT_MODEL_CAPABILITIES_CATALOG_PATH,
@@ -217,6 +221,7 @@ if TYPE_CHECKING:
     )
 
 _LAZY_MODULE_EXPORTS: dict[str, str] = {
+    "adapters.cli": "build_unified_cli_parser run_unified_cli",
     "adapters.contracts": (
         "DEFAULT_ENV_SECRET_PREFIX DEFAULT_MODEL_CAPABILITIES_CATALOG_PATH "
         "DEFAULT_ONBOARDING_PROFILES_CATALOG_PATH REDACTED_SECRET_PLACEHOLDER "

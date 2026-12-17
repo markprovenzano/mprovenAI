@@ -1,0 +1,218 @@
+"""Thin plain-English entrypoint for ``python -m adapters.cli``.
+
+Verbs: ``doctor``, ``check``, ``ingest``, ``build``, and ``maintain``.
+Existing ``adapters.*`` module CLIs stay available.
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+from collections.abc import Callable, Mapping, Sequence
+from pathlib import Path
+from typing import Any
+
+from adapters.dogfood_parts.cli import main as dogfood_main
+from adapters.ingest_parts.cli import main as ingest_main
+from adapters.model_check_parts.cli import main as model_check_main
+from adapters.onboarding_parts.model_health import (
+    ModelHealthRequest,
+    format_model_health_summary,
+    maintain_model_slots,
+)
+from mprovenAI.harness.runtime_policy import redact_payload_values
+
+Handler = Callable[[argparse.Namespace], int]
+
+
+def build_unified_cli_parser() -> argparse.ArgumentParser:
+    """Create the argument parser for ``python -m adapters.cli``."""
+    parser = argparse.ArgumentParser(
+        prog="python -m adapters.cli",
+        description="Plain-English commands for health, checks, ingestion, builds, and upkeep.",
+    )
+    verbs = parser.add_subparsers(dest="verb", required=True)
+    _add_doctor(verbs)
+    _add_check(verbs)
+    _add_ingest(verbs)
+    _add_build(verbs)
+    _add_maintain(verbs)
+    return parser
+
+
+def _add_json_flag(parser: argparse.ArgumentParser) -> None:
+    """Add the shared ``--json`` flag."""
+    parser.add_argument("--json", action="store_true", dest="json_output")
+
+
+def _add_doctor(verbs: Any) -> None:
+    """Register the ``doctor`` verb."""
+    parser = verbs.add_parser("doctor", help="Run a runtime health check.")
+    parser.add_argument("--secret-backend", default=None, metavar="ADAPTER_ID")
+    _add_json_flag(parser)
+
+
+def _add_check(verbs: Any) -> None:
+    """Register the ``check`` verb."""
+    parser = verbs.add_parser("check", help="Run one unpinned drafter and checker gate loop.")
+    parser.add_argument("prompt", help="Plain-English prompt.")
+    _add_json_flag(parser)
+
+
+def _add_ingest(verbs: Any) -> None:
+    """Register the ``ingest`` verb."""
+    parser = verbs.add_parser("ingest", help="Validate a batch or export the ingestion contract.")
+    parser.add_argument("batch", nargs="?", default=None, help="Candidate batch JSON path.")
+    parser.add_argument("--apply", action="store_true")
+    parser.add_argument("--export-contract", action="store_true")
+    parser.add_argument("--workspace", default=".", metavar="PATH")
+    parser.add_argument("--output", default=None, metavar="PATH")
+    _add_json_flag(parser)
+
+
+def _add_build(verbs: Any) -> None:
+    """Register the ``build`` verb."""
+    parser = verbs.add_parser("build", help="Run the dogfood builder.")
+    parser.add_argument("task", help="Plain-English atomic task.")
+    parser.add_argument("--workspace", default=".", metavar="PATH")
+    parser.add_argument("--dry-run", action="store_true")
+    _add_json_flag(parser)
+
+
+def _add_maintain(verbs: Any) -> None:
+    """Register the ``maintain`` verb."""
+    parser = verbs.add_parser("maintain", help="Propose model-health pause updates.")
+    parser.add_argument("--apply", action="store_true")
+    parser.add_argument("--workspace", default=".", metavar="PATH")
+    _add_json_flag(parser)
+
+
+def doctor_argv(args: argparse.Namespace) -> list[str]:
+    """Build ``model_check`` arguments for ``doctor`` with auto-probe."""
+    argv = ["--doctor", "--auto-probe"]
+    if args.secret_backend:
+        argv.extend(["--secret-backend", str(args.secret_backend)])
+    if args.json_output:
+        argv.append("--json")
+    return argv
+
+
+def check_argv(args: argparse.Namespace) -> list[str]:
+    """Build an unpinned gate-loop argv with auto-probe and audit-verdict checks."""
+    argv = [
+        "--gate-loop",
+        "--auto-probe",
+        "--expect-audit-verdict",
+        "--prompt",
+        str(args.prompt),
+        "--input-text",
+        str(args.prompt),
+    ]
+    if args.json_output:
+        argv.append("--json")
+    return argv
+
+
+def ingest_argv(args: argparse.Namespace) -> list[str] | None:
+    """Build ``ingest`` arguments, or None when the verb needs a batch or export flag."""
+    if args.export_contract:
+        argv = ["--export-contract", "--workspace", str(args.workspace)]
+        if args.output:
+            argv.extend(["--output", str(args.output)])
+        if args.json_output:
+            argv.append("--json")
+        return argv
+    if not args.batch:
+        return None
+    argv = ["--input", str(args.batch), "--workspace", str(args.workspace)]
+    if args.apply:
+        argv.append("--apply")
+    if args.json_output:
+        argv.append("--json")
+    return argv
+
+
+def build_argv(args: argparse.Namespace) -> list[str]:
+    """Build ``dogfood`` arguments with auto-probe."""
+    argv = ["--task", str(args.task), "--workspace", str(args.workspace), "--auto-probe"]
+    if args.dry_run:
+        argv.append("--dry-run")
+    if args.json_output:
+        argv.append("--json")
+    return argv
+
+
+def _handle_doctor(args: argparse.Namespace) -> int:
+    """Dispatch ``doctor`` to the model-check CLI."""
+    return int(model_check_main(doctor_argv(args)))
+
+
+def _handle_check(args: argparse.Namespace) -> int:
+    """Dispatch ``check`` to the model-check gate loop."""
+    return int(model_check_main(check_argv(args)))
+
+
+def _handle_ingest(args: argparse.Namespace) -> int:
+    """Dispatch ``ingest`` to the catalog ingestion CLI."""
+    argv = ingest_argv(args)
+    if argv is None:
+        print("Next steps: Pass a batch JSON path, or pass --export-contract.")
+        return 1
+    return int(ingest_main(argv))
+
+
+def _handle_build(args: argparse.Namespace) -> int:
+    """Dispatch ``build`` to the dogfood CLI."""
+    return int(dogfood_main(build_argv(args)))
+
+
+def _handle_maintain(args: argparse.Namespace) -> int:
+    """Run model-health maintenance and print a compact card."""
+    report = maintain_model_slots(
+        ModelHealthRequest(
+            workspace_root=Path(args.workspace),
+            apply=bool(args.apply),
+            probe=True,
+        )
+    )
+    redacted = dict(redact_payload_values(report, redact_pii=True))
+    if args.json_output:
+        print(json.dumps(redacted, indent=2, sort_keys=True))
+    else:
+        print(format_model_health_summary(redacted))
+    return 0 if redacted.get("status") in {"dry_run", "applied"} else 1
+
+
+def _default_handlers() -> dict[str, Handler]:
+    """Return the live verb handlers."""
+    return {
+        "doctor": _handle_doctor,
+        "check": _handle_check,
+        "ingest": _handle_ingest,
+        "build": _handle_build,
+        "maintain": _handle_maintain,
+    }
+
+
+def run_unified_cli(
+    argv: Sequence[str] | None = None,
+    *,
+    handlers: Mapping[str, Handler] | None = None,
+) -> int:
+    """Parse ``argv`` and dispatch one unified CLI verb."""
+    args = build_unified_cli_parser().parse_args(list(argv) if argv is not None else None)
+    table = dict(handlers) if handlers is not None else _default_handlers()
+    handler = table.get(str(args.verb))
+    if handler is None:
+        print(f"Next steps: Choose one of {', '.join(sorted(_default_handlers()))}.")
+        return 1
+    return int(handler(args))
+
+
+def main(argv: Sequence[str] | None = None) -> int:
+    """Entrypoint for ``python -m adapters.cli``."""
+    return run_unified_cli(argv)
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

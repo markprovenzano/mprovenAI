@@ -317,11 +317,11 @@ class Wave1CatalogActivationTests(unittest.TestCase):
         planned = select_next_roadmap_slice(Path("."))
         self.assertEqual(
             selected["selected_slice"]["slice_id"],
-            "sandboxed-tool-calling-and-claim-grounding",
+            "cli-simplification-model-health-and-contract-export",
         )
         self.assertEqual(
             planned["selected_slice"]["slice_id"],
-            "thin-local-ui-and-edge-bridge",
+            "notebooklm-catalog-population-and-gap-discovery",
         )
 
 

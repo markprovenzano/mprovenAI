@@ -30,9 +30,7 @@ def execute_declared_tools(
         if not tool_id:
             continue
         receipts.append(
-            dispatch_catalog_tool(
-                tool_id, arguments, workspace_root, tools_catalog=tools_catalog
-            )
+            dispatch_catalog_tool(tool_id, arguments, workspace_root, tools_catalog=tools_catalog)
         )
     return receipts
 
