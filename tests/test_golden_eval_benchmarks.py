@@ -282,9 +282,9 @@ class GateOutputAndRoadmapTests(unittest.TestCase):
         planned = select_next_roadmap_slice(Path("."))
         self.assertEqual(
             selected["selected_slice"]["slice_id"],
-            "cli-simplification-model-health-and-contract-export",
+            "notebooklm-catalog-population-and-gap-discovery",
         )
         self.assertEqual(
             planned["selected_slice"]["slice_id"],
-            "notebooklm-catalog-population-and-gap-discovery",
+            "thin-local-ui-and-edge-bridge",
         )

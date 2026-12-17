@@ -71,43 +71,12 @@
       }
     },
     {
-      "slice_id": "cli-simplification-model-health-and-contract-export",
-      "epic": "product-separation",
-      "title": "Unified CLI, Model-Health Maintenance, and Ingestion Contract Export",
-      "status": "in_progress",
-      "branch_name": "feat/cli-simplification-model-health-and-contract-export",
-      "pr_ref": "#122",
-      "objective": "Give non-technical users one plain CLI, a drift-free ingestion contract, automated model-health pause proposals, and dogfood context that includes existing files named in the task.",
-      "deliverables": [
-        "Thin unified CLI python -m adapters.cli with doctor, check, ingest, build, and maintain verbs and smart defaults.",
-        "Deterministic ingestion contract exporter writing docs/INGESTION_CONTRACT.md from schemas, ingest specs, and current catalog IDs.",
-        "Catalog-driven model-health proposals that set status paused on chronically failing slots when --apply validates the shard.",
-        "Dogfood task parsing that attaches existing workspace files named in the task before drafting."
-      ],
-      "dependencies": ["modular-catalog-ingestion-pipeline", "sandboxed-tool-calling-and-claim-grounding", "autonomous-dogfood-builder-loop"],
-      "exit_criteria": [
-        "python -m adapters.cli dispatches doctor, check, ingest, build, and maintain while the existing adapters CLIs stay available.",
-        "docs/INGESTION_CONTRACT.md matches the deterministic exporter, and model-health writes occur only after --apply and schema validation.",
-        "Local deterministic gates, unit tests, coverage threshold, and pre-commit checks pass."
-      ],
-      "catalog_impacts": ["catalogs/roadmap.json", "catalogs/models.json", "docs/INGESTION_CONTRACT.md"],
-      "adaptation_hooks": [
-        "Regenerate docs/INGESTION_CONTRACT.md after schema or catalog ID changes.",
-        "Tune the repeated-failure threshold from live quota and routing-feedback traces."
-      ],
-      "live_models_active": true,
-      "target_model_slots": ["local_gpu_default", "cloud_groq_fast"],
-      "priority_signals": {
-        "compounding_leverage": 0.94, "unblocks_count": 0.9, "risk_reduction": 0.88,
-        "readiness": 0.86, "effort_inverse": 0.8, "priority_tier": "immediate",
-        "rationale": "In progress for PR #122 and ranked first while include_in_progress is set. The planned-only call selects notebooklm-catalog-population-and-gap-discovery. A single CLI, a live ingestion contract, and safe model-health upkeep unblock NotebookLM batches and the thin local UI."
-      }
-    },
-    {
       "slice_id": "notebooklm-catalog-population-and-gap-discovery",
       "epic": "catalog-ingestion",
       "title": "NotebookLM Catalog Population and Gap Discovery",
-      "status": "planned",
+      "status": "in_progress",
+      "branch_name": "feat/sync-ingestion-contract-gdoc",
+      "pr_ref": "#123",
       "objective": "Curate high-leverage NotebookLM batches through adapters.ingest, benchmark the gains, and surface real schema and ingestion gaps from those batches.",
       "deliverables": [
         "Curated high-leverage NotebookLM batches admitted through adapters.ingest with the live ingestion contract.",
@@ -130,7 +99,7 @@
       "priority_signals": {
         "compounding_leverage": 0.86, "unblocks_count": 0.78, "risk_reduction": 0.8,
         "readiness": 0.74, "effort_inverse": 0.72, "priority_tier": "immediate",
-        "rationale": "Planned-only next pick. Curated NotebookLM batches populate catalogs through the live ingestion contract and surface real schema gaps ahead of the thin local UI."
+        "rationale": "In progress for PR #123 and ranked first while include_in_progress is set. The planned-only call selects thin-local-ui-and-edge-bridge. Publishing the ingestion contract and admitting NotebookLM batches surfaces schema gaps ahead of the thin local UI."
       }
     },
     {

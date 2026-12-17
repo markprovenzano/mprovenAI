@@ -1,0 +1,39 @@
+name: Sync ingestion contract
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "catalogs/**"
+      - "adapters/ingest_parts/**"
+      - "docs/INGESTION_CONTRACT.md"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  publish-ingestion-contract:
+    runs-on: ubuntu-latest
+    env:
+      PYTHONUTF8: "1"
+      PYTHONPATH: src
+      GOOGLE_SERVICE_ACCOUNT_JSON: ${{ secrets.GOOGLE_SERVICE_ACCOUNT_JSON }}
+      INGESTION_CONTRACT_DOC_ID: ${{ secrets.INGESTION_CONTRACT_DOC_ID }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.11"
+      - name: Install the Google Docs client when secrets are present
+        run: |
+          if [ -n "${GOOGLE_SERVICE_ACCOUNT_JSON}" ] && [ -n "${INGESTION_CONTRACT_DOC_ID}" ]; then
+            python -m pip install --upgrade pip
+            pip install google-auth google-api-python-client
+          fi
+      - name: Publish the ingestion contract
+        run: |
+          if [ -n "${GOOGLE_SERVICE_ACCOUNT_JSON}" ] && [ -n "${INGESTION_CONTRACT_DOC_ID}" ]; then
+            PYTHONPATH=src PYTHONUTF8=1 python -m adapters.ingest --export-contract
+          fi
+          PYTHONPATH=src PYTHONUTF8=1 python -m adapters.ingest_parts.gdoc_sync

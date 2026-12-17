@@ -340,19 +340,19 @@ class RoadmapArchiveTests(unittest.TestCase):
         selected = select_next_roadmap_slice(Path("."), include_in_progress=True)
         self.assertEqual(
             selected["selected_slice"]["slice_id"],
-            "cli-simplification-model-health-and-contract-export",
+            "notebooklm-catalog-population-and-gap-discovery",
         )
         ranked = [item["slice_id"] for item in selected["ranked_slices"]]
         self.assertEqual(
             ranked[:3],
             [
-                "cli-simplification-model-health-and-contract-export",
                 "notebooklm-catalog-population-and-gap-discovery",
                 "thin-local-ui-and-edge-bridge",
+                "bounded-branching-subloops",
             ],
         )
         planned = select_next_roadmap_slice(Path("."))
         self.assertEqual(
             planned["selected_slice"]["slice_id"],
-            "notebooklm-catalog-population-and-gap-discovery",
+            "thin-local-ui-and-edge-bridge",
         )
