@@ -291,7 +291,7 @@
       "preferred_context_tier": "small",
       "min_privacy_tier": "local_only",
       "delegation_tier": "routine_local",
-      "default_input_format_id": "compact_phase_slice",
+      "default_input_format_id": "artifact_diff_slice",
       "default_output_format_id": "compact_ledger_delta",
       "default_skills": [
         "scoped-verification-checks",
@@ -303,7 +303,7 @@
         "lint_and_format"
       ],
       "schema_maturity": "provisional",
-      "status": "planned"
+      "status": "active"
     },
     {
       "role_id": "structured_critic_checker",
@@ -336,8 +336,8 @@
       "preferred_context_tier": "medium",
       "min_privacy_tier": "local_only",
       "delegation_tier": "standard_balanced",
-      "default_input_format_id": "minimal_ledger_slice",
-      "default_output_format_id": "step_decision_card",
+      "default_input_format_id": "artifact_diff_slice",
+      "default_output_format_id": "audit_verdict",
       "default_skills": [
         "structured-diff-review",
         "surface-disagreement",
@@ -349,7 +349,7 @@
         "sandboxed_verification"
       ],
       "schema_maturity": "provisional",
-      "status": "planned"
+      "status": "active"
     }
   ]
 }

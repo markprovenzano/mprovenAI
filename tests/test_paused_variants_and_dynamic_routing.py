@@ -248,7 +248,9 @@ class TestPausedVariantsAndDynamicRouting(unittest.TestCase):
             self.assertTrue(out["routing_feedback_applied"])
             self.assertEqual(out["drafter"]["model_id"], "light")
             self.assertEqual(out["mismatch_checker"]["model_id"], "heavy")
-            self.assertIn("Routing feedback: applied", model_check.format_model_check_summary(out))
+            summary = model_check.format_model_check_summary(out)
+            self.assertIn("Routing:", summary)
+            self.assertIn("feedback=applied", summary)
             ws = Path(tmp) / "ws"
             ws.mkdir()
             (ws / "a.txt").write_text("hi\n", encoding="utf-8")

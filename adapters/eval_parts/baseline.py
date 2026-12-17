@@ -14,6 +14,8 @@ from typing import Any
 from adapters.model_check_parts.reports import _ensure_safe_output_path
 from mprovenAI.harness.runtime_policy import redact_payload_values
 
+from .pareto import declared_viability_floor
+
 DEFAULT_BASELINE_DIR = Path("ledger/eval_baselines")
 BASELINE_DIR_ENV = "MPROVEN_EVAL_BASELINE_DIR"
 _SAFE_ID = re.compile(r"[^a-z0-9_-]+")
@@ -195,7 +197,7 @@ def build_benchmark_summary(runs: Sequence[Mapping[str, Any]]) -> dict[str, Any]
         return None
     ratios = _column(graded, "latency_regression_ratio", 1.25)
     floors = _column(graded, "pass_rate_floor", 0.0)
-    return {
+    summary: dict[str, Any] = {
         "suite_id": _suite_label(graded),
         "pass_rate": passed / len(graded),
         "passed_runs": passed,
@@ -207,3 +209,7 @@ def build_benchmark_summary(runs: Sequence[Mapping[str, Any]]) -> dict[str, Any]
         "baseline_status": "absent",
         "regressions": [],
     }
+    declared = declared_viability_floor(graded)
+    if declared is not None:
+        summary["pareto_viability_floor"] = declared
+    return summary

@@ -55,6 +55,17 @@ def _positive_unit(value: Any) -> float | None:
     return number if number > 0.0 else None
 
 
+def declared_viability_floor(runs: Sequence[Mapping[str, Any]]) -> float | None:
+    """Return the strictest suite-declared Pareto floor present on ``runs``."""
+    found = [
+        floor
+        for run in runs
+        if isinstance(run, Mapping)
+        and (floor := _positive_unit(run.get("pareto_viability_floor"))) is not None
+    ]
+    return min(found) if found else None
+
+
 def resolve_viability_floor(
     rows: Sequence[Mapping[str, Any]],
     runs: Sequence[Mapping[str, Any]] = (),
@@ -271,6 +282,9 @@ def attach_finops_profile(
 ) -> dict[str, Any]:
     """Add domain scores, Pareto flags, and bias calibration to a sweep summary."""
     profile = dict(summary)
+    declared = declared_viability_floor(runs)
+    if declared is not None and _positive_unit(profile.get("pareto_viability_floor")) is None:
+        profile["pareto_viability_floor"] = declared
     rows = finops_rows(profile, runs)
     frontier = pareto_frontier(
         rows, viability_floor=profile.get("pareto_viability_floor"), runs=runs

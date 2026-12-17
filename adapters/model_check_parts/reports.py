@@ -13,6 +13,7 @@ from mprovenAI.harness.runtime_policy import redact_payload_values
 
 from .constants import MAX_MODEL_CHECK_OUTPUT_CHARS
 from .namespace import live_model_check
+from .summary_card import card_routing_and_errors
 
 
 def _load_json_catalog(path: Path) -> dict[str, Any]:
@@ -333,13 +334,7 @@ def format_model_check_summary(report: Mapping[str, Any], *, max_excerpt_chars: 
         lines.append(f"Saved report: {saved}")
     if traj := str(redacted.get("trajectory_log_path") or "").strip():
         lines.append(f"Trajectory log: {traj}")
-    routing_map = redacted.get("routing")
-    fb_applied = bool(
-        redacted.get("routing_feedback_applied")
-        or (isinstance(routing_map, Mapping) and routing_map.get("routing_feedback_applied"))
-    )
-    if fb_applied:
-        lines.append("Routing feedback: applied")
+    lines.extend(card_routing_and_errors(redacted))
     lines.extend(format_quota_governor_lines(redacted.get("quota_governor")))
     lines.append("Run with --json for full redacted JSON output.")
     return "\n".join(lines)

@@ -71,41 +71,11 @@
       }
     },
     {
-      "slice_id": "quota-and-pareto-aware-live-routing",
-      "epic": "verification-gates",
-      "title": "Quota and Pareto Aware Live Routing",
-      "status": "in_progress",
-      "pr_ref": "#119",
-      "objective": "Close the live routing loop so dynamic slot selection reads open quota cooldowns and fresh FinOps Pareto plus per-domain scores before an HTTP request, keeping each Gemini free-tier model on its own quota bucket.",
-      "deliverables": [
-        "Pareto frontier membership limited to slots at or above the catalog viability floor, with median latency taken from passing responses.",
-        "Distinct quota_bucket_key values and free-tier rpm_limit ceilings on each Gemini slot in catalogs/models/.",
-        "Dynamic drafter and checker selection that skips slots in an active bucket or per-slot cooldown and boosts fresh Pareto-optimal, high-domain-pass slots."
-      ],
-      "dependencies": ["adaptive-quota-and-concurrency-governor", "golden-eval-benchmark-suite"],
-      "exit_criteria": [
-        "Sub-floor, zero-pass, and zero-millisecond timeout slots stay off the Pareto frontier, and cooled slots stay unselected while an open slot remains.",
-        "select_next_roadmap_slice ranks this slice first while include_in_progress is set, and the planned-only call selects catalog-wave1-skills-roles-and-formats.",
-        "Local deterministic gates, unit tests, coverage threshold, and pre-commit checks pass."
-      ],
-      "catalog_impacts": ["catalogs/models.json", "catalogs/eval_benchmarks.json", "catalogs/resilience.json", "catalogs/roadmap.json"],
-      "adaptation_hooks": [
-        "Tune pareto_viability_floor and routing_feedback_max_age_seconds from the next live benchmark sweep.",
-        "Archive this slice after a live sweep confirms cooldown skips and Pareto-aware slot choice."
-      ],
-      "live_models_active": true,
-      "target_model_slots": ["local_gpu_default", "cloud_gemini_free", "cloud_gemini_flash_lite", "cloud_groq_fast"],
-      "priority_signals": {
-        "compounding_leverage": 0.97, "unblocks_count": 0.94, "risk_reduction": 0.93,
-        "readiness": 0.92, "effort_inverse": 0.88, "priority_tier": "immediate",
-        "rationale": "In progress for PR #119 and ranked first while include_in_progress is set. Live routing now consults quota cooldowns and fresh Pareto plus domain scores. catalog-wave1-skills-roles-and-formats is the next planned slice."
-      }
-    },
-    {
       "slice_id": "catalog-wave1-skills-roles-and-formats",
       "epic": "catalog-ingestion",
       "title": "Activate Wave 1 Skills, Roles, Formats, and Prompt Templates",
-      "status": "planned",
+      "status": "in_progress",
+      "pr_ref": "#120",
       "objective": "Populate and activate Wave 1 skills, roles, input and output formats, and prompt templates through adapters.ingest, then verify token-bloat reduction and audit_verdict_contract gains with eval_sweep --benchmark.",
       "deliverables": [
         "Wave 1 skills, roles, input formats, output formats, and prompt templates admitted through adapters.ingest with strict schema validation.",
@@ -126,7 +96,7 @@
       "priority_signals": {
         "compounding_leverage": 0.92, "unblocks_count": 0.88, "risk_reduction": 0.86,
         "readiness": 0.84, "effort_inverse": 0.78, "priority_tier": "immediate",
-        "rationale": "Next planned slice after quota-and-pareto-aware-live-routing. Activating Wave 1 skills, roles, formats, and prompt templates compounds every later drafter-checker and benchmark run."
+        "rationale": "In progress for PR #120 and ranked first while include_in_progress is set. The planned-only call selects sandboxed-tool-calling-and-claim-grounding. Activating Wave 1 skills, roles, formats, and prompt templates compounds every later drafter-checker and benchmark run."
       }
     },
     {

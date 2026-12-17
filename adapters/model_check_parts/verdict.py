@@ -8,6 +8,8 @@ from typing import Any
 
 from mprovenAI.harness.validate import load_schema, validate_payload
 
+from .prompt_assembly import assemble_workflow_preamble
+
 AUDIT_VERDICT_SCHEMA_PATH = Path("catalogs/schemas/audit_verdict.json")
 
 AUDIT_VERDICT_REQUIRED_KEYS: frozenset[str] = frozenset(
@@ -70,9 +72,15 @@ def resolve_audit_verdict_checker_config(
     """Return effective checker prompt and system instruction for ``AuditVerdict`` runs."""
     if not expect_audit_verdict:
         return checker_prompt, None
+    preamble = assemble_workflow_preamble("mismatch_checker")
+    instruction = (
+        f"{preamble}\n\n{AUDIT_VERDICT_SYSTEM_INSTRUCTION}"
+        if preamble
+        else AUDIT_VERDICT_SYSTEM_INSTRUCTION
+    )
     return (
         f"{checker_prompt.strip()}\n\n{AUDIT_VERDICT_CHECKER_PROMPT}",
-        AUDIT_VERDICT_SYSTEM_INSTRUCTION,
+        instruction,
     )
 
 

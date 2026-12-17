@@ -86,50 +86,6 @@
       ]
     },
     {
-      "skill_id": "structured-diff-review",
-      "description": "Review a pull request diff against repository invariants including module boundaries, 400-line caps, McCabe <= 10, catalog normalization, and positive framing.",
-      "file_path": null,
-      "is_core": false,
-      "purpose": "Inspect a candidate pull request diff systematically against module boundaries, 400-line module limits, McCabe <= 10 complexity ceilings, catalog normalization, and affirmative framing.",
-      "context_requirements": [
-        "Read only the projected unified diff, changed file line counts, and applicable catalog contracts.",
-        "Cite exact file paths and line numbers for every surfaced finding or verification pass."
-      ],
-      "output_contract": [
-        "Emit a structured review verdict recording invariant check results, concrete file-level findings, and explicit approval or block status.",
-        "Keep all review commentary concise, evidence-based, and affirmatively framed."
-      ],
-      "exit_condition": "Every invariant in the projected diff is verified with concrete file references and an explicit structured verdict.",
-      "applies_to_harnesses": [
-        "dev",
-        "ci_review",
-        "council_review"
-      ],
-      "status": "planned",
-      "version": "0.1.0",
-      "output_schema": "catalogs/schemas/step_decision.json",
-      "min_context_tokens": 2048,
-      "rl_priority_weight": 0.88,
-      "required_capabilities": [
-        "adversarial_critique",
-        "json_schema_strict"
-      ],
-      "preferred_context_tier": "medium",
-      "min_privacy_tier": "local_only",
-      "delegation_tier": "standard_balanced",
-      "domain_tags": [
-        "review",
-        "git",
-        "quality_gates",
-        "architecture"
-      ],
-      "schema_maturity": "provisional",
-      "steps": [
-        "review",
-        "diff_review"
-      ]
-    },
-    {
       "skill_id": "task-decomposition-plan",
       "description": "Break a broad request into ordered microsteps small enough for 8B to 32B local models to complete reliably in a single pass.",
       "file_path": null,
@@ -169,46 +125,6 @@
       "steps": [
         "planning",
         "decomposition"
-      ]
-    },
-    {
-      "skill_id": "strict-json-self-repair",
-      "description": "Single-turn repair skill invoked on retry when a model omits a required schema field or emits extra properties.",
-      "file_path": null,
-      "is_core": false,
-      "purpose": "Repair a rejected candidate JSON payload in one bounded retry turn using deterministic schema validation errors so every required field is populated and extra properties are removed.",
-      "context_requirements": [
-        "Read only the rejected candidate JSON payload, target Draft 2020-12 schema constraints, and deterministic validation error messages.",
-        "Preserve all valid semantic values from the prior attempt while aligning keys strictly to the target schema."
-      ],
-      "output_contract": [
-        "Emit a single strict JSON object matching the target Draft 2020-12 schema with zero markdown prose preamble and zero extra properties.",
-        "Populate every required schema property with valid typed values."
-      ],
-      "exit_condition": "The repaired JSON payload passes strict Draft 2020-12 schema validation with zero missing or additional properties.",
-      "applies_to_harnesses": [
-        "all"
-      ],
-      "status": "planned",
-      "version": "0.1.0",
-      "output_schema": "catalogs/schemas/step_decision.json",
-      "min_context_tokens": 1024,
-      "rl_priority_weight": 0.9,
-      "required_capabilities": [
-        "json_schema_strict"
-      ],
-      "preferred_context_tier": "small",
-      "min_privacy_tier": "local_only",
-      "delegation_tier": "routine_local",
-      "domain_tags": [
-        "json_repair",
-        "resilience",
-        "schema_validation"
-      ],
-      "schema_maturity": "provisional",
-      "steps": [
-        "retry",
-        "schema_repair"
       ]
     }
   ]

@@ -8,7 +8,9 @@ from collections.abc import Sequence
 from pathlib import Path
 from typing import Any
 
+from adapters.model_check_parts.feedback_routing import DEFAULT_ROUTING_FEEDBACK_PATH
 from adapters.model_check_parts.reports import _ensure_safe_output_path
+from adapters.model_check_parts.routing_signals import isolated_default_feedback_path
 
 from .baseline import (
     baseline_file,
@@ -141,6 +143,14 @@ def build_eval_sweep_arg_parser() -> argparse.ArgumentParser:
     return parser
 
 
+def _benchmark_feedback_target(explicit: str | None) -> str | None:
+    """Prefer an explicit path, otherwise the isolated live routing-feedback ledger."""
+    if explicit:
+        return explicit
+    live = isolated_default_feedback_path(DEFAULT_ROUTING_FEEDBACK_PATH)
+    return None if live is None else str(live)
+
+
 def _persist_feedback_if_requested(
     report: dict[str, Any],
     feedback_out: str | None,
@@ -224,9 +234,13 @@ def main(
             catalogs_dir=catalogs_dir,
         )
     )
-    if args.benchmark or args.suite:
+    benchmarking = bool(args.benchmark or args.suite)
+    if benchmarking:
         _sync_benchmark_baseline(report, save=bool(args.save_baseline))
-    _persist_feedback_if_requested(report, args.feedback_out, catalogs_dir=catalogs_dir)
+    feedback_target = (
+        _benchmark_feedback_target(args.feedback_out) if benchmarking else args.feedback_out
+    )
+    _persist_feedback_if_requested(report, feedback_target, catalogs_dir=catalogs_dir)
     _emit_cli_output(report, json_output=bool(args.json_output))
     return 0 if report.get("status") == "ok" else 1
 

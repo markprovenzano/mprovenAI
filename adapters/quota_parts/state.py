@@ -6,11 +6,12 @@ import json
 import os
 import sys
 import tempfile
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from pathlib import Path
 from typing import Any
 
-from adapters.quota_parts.buckets import BucketState
+from adapters.quota_parts.buckets import BucketState, derive_bucket_key
+from mprovenAI.harness.catalog_hygiene import load_catalog_payload
 from mprovenAI.harness.runtime_policy import redact_payload_values
 
 DEFAULT_QUOTA_STATE_PATH = Path("ledger/quota_state.json")
@@ -112,6 +113,53 @@ def _stored_int(raw: Mapping[str, Any], key: str, default: int) -> int:
     if isinstance(value, bool) or not isinstance(value, int):
         return default
     return value
+
+
+def current_catalog_bucket_keys(
+    models_catalog: Mapping[str, Any] | None = None,
+) -> set[str]:
+    """Return bucket keys derived from the live model catalog."""
+    payload = models_catalog
+    if payload is None:
+        loaded, err = load_catalog_payload(Path("catalogs/models.json"))
+        payload = loaded if err is None and isinstance(loaded, dict) else None
+    models = payload.get("models") if isinstance(payload, Mapping) else None
+    if not isinstance(models, Sequence) or isinstance(models, str | bytes):
+        return set()
+    keys: set[str] = set()
+    for model in models:
+        if not isinstance(model, Mapping):
+            continue
+        endpoint = model.get("endpoint_url")
+        secret = model.get("secret_ref")
+        explicit = model.get("quota_bucket_key")
+        keys.add(
+            derive_bucket_key(
+                provider=str(model.get("provider") or ""),
+                endpoint_url=endpoint if isinstance(endpoint, str) else None,
+                secret_ref=secret if isinstance(secret, str) else None,
+                quota_bucket_key=explicit if isinstance(explicit, str) else None,
+            )
+        )
+    return keys
+
+
+def bucket_matches_summary(item: Mapping[str, Any], catalog_keys: set[str]) -> bool:
+    """Keep active-pressure, cooldown, and current-catalog buckets on the summary card."""
+    key = str(item.get("bucket_key") or "").strip()
+    if key and key in catalog_keys:
+        return True
+    try:
+        cooling = float(item.get("cooldown_seconds") or 0) > 0
+    except (TypeError, ValueError):
+        cooling = False
+    if cooling:
+        return True
+    try:
+        pressure = int(item.get("pressure_count") or 0) > 0
+    except (TypeError, ValueError):
+        pressure = False
+    return pressure
 
 
 def _stored_float(raw: Mapping[str, Any], key: str) -> float:
