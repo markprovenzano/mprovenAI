@@ -19,10 +19,10 @@ from mprovenAI.harness.runtime_policy import select_next_roadmap_slice
 
 _GEMINI_IDS = ("cloud_gemini_flash_lite", "cloud_gemini_free", "cloud_gemini_hydrogen")
 _RANKED = (
-    "cli-simplification-model-health-and-contract-export",
     "notebooklm-catalog-population-and-gap-discovery",
     "thin-local-ui-and-edge-bridge",
     "bounded-branching-subloops",
+    "oss-pattern-scout-and-adapter-adoption",
 )
 _NOW = datetime(2026, 12, 17, tzinfo=UTC).timestamp()
 _FRESH = "2026-12-16T00:00:00Z"
@@ -261,7 +261,7 @@ class RoadmapSyncTests(unittest.TestCase):
         planned = select_next_roadmap_slice(Path("."))
         self.assertEqual(
             planned["selected_slice"]["slice_id"],
-            "notebooklm-catalog-population-and-gap-discovery",
+            "thin-local-ui-and-edge-bridge",
         )
 
 

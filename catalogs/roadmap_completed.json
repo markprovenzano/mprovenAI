@@ -1387,6 +1387,41 @@
         "rationale": "Archived after PR #121. Sandboxed tool calls stay workspace-confined and claim verification grounds tool and file claims in execution receipts."
       },
       "notes": "Merged to main via PR #121 (commit 7fdc049fc8d458201958aa2b9b52f39553bce1c4)."
+    },
+    {
+      "slice_id": "cli-simplification-model-health-and-contract-export",
+      "epic": "product-separation",
+      "title": "Unified CLI, Model-Health Maintenance, and Ingestion Contract Export",
+      "status": "completed",
+      "branch_name": "feat/cli-simplification-model-health-and-contract-export",
+      "pr_ref": "#122",
+      "merged_commit": "12e865144cc4f3adf399e9d835971e7a78d07006",
+      "objective": "Give non-technical users one plain CLI, a drift-free ingestion contract, automated model-health pause proposals, and dogfood context that includes existing files named in the task.",
+      "deliverables": [
+        "Thin unified CLI python -m adapters.cli with doctor, check, ingest, build, and maintain verbs and smart defaults.",
+        "Deterministic ingestion contract exporter writing docs/INGESTION_CONTRACT.md from schemas, ingest specs, and current catalog IDs.",
+        "Catalog-driven model-health proposals that set status paused on chronically failing slots when --apply validates the shard.",
+        "Dogfood task parsing that attaches existing workspace files named in the task before drafting."
+      ],
+      "dependencies": ["modular-catalog-ingestion-pipeline", "sandboxed-tool-calling-and-claim-grounding", "autonomous-dogfood-builder-loop"],
+      "exit_criteria": [
+        "python -m adapters.cli dispatches doctor, check, ingest, build, and maintain while the existing adapters CLIs stay available.",
+        "docs/INGESTION_CONTRACT.md matches the deterministic exporter, and model-health writes occur only after --apply and schema validation.",
+        "Local deterministic gates, unit tests, coverage threshold, and pre-commit checks pass."
+      ],
+      "catalog_impacts": ["catalogs/roadmap.json", "catalogs/models.json", "docs/INGESTION_CONTRACT.md"],
+      "adaptation_hooks": [
+        "Regenerate docs/INGESTION_CONTRACT.md after schema or catalog ID changes.",
+        "Tune the repeated-failure threshold from live quota and routing-feedback traces."
+      ],
+      "live_models_active": true,
+      "target_model_slots": ["local_gpu_default", "cloud_groq_fast"],
+      "priority_signals": {
+        "compounding_leverage": 0.94, "unblocks_count": 0.9, "risk_reduction": 0.88,
+        "readiness": 0.86, "effort_inverse": 0.8, "priority_tier": "immediate",
+        "rationale": "Archived after PR #122. The unified CLI, the live ingestion contract, and model-health proposals are on main."
+      },
+      "notes": "Merged to main via PR #122 (commit 12e865144cc4f3adf399e9d835971e7a78d07006)."
     }
   ]
 }

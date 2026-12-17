@@ -132,9 +132,27 @@ def ingest_argv(args: argparse.Namespace) -> list[str] | None:
     return argv
 
 
+def repository_root() -> Path:
+    """Return the mprovenAI repository root that contains this adapter package."""
+    return Path(__file__).resolve().parents[1]
+
+
+def workspace_is_external(workspace: str, repo_root: Path | None = None) -> bool:
+    """Return True when ``workspace`` resolves outside the repository root."""
+    root = (repo_root or repository_root()).resolve()
+    target = Path(workspace).expanduser().resolve()
+    try:
+        target.relative_to(root)
+    except ValueError:
+        return True
+    return False
+
+
 def build_argv(args: argparse.Namespace) -> list[str]:
-    """Build ``dogfood`` arguments with auto-probe."""
+    """Build ``dogfood`` arguments with auto-probe and external-workspace detection."""
     argv = ["--task", str(args.task), "--workspace", str(args.workspace), "--auto-probe"]
+    if workspace_is_external(str(args.workspace)):
+        argv.append("--external-workspace")
     if args.dry_run:
         argv.append("--dry-run")
     if args.json_output:

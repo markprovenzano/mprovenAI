@@ -6,6 +6,7 @@ import json
 import shutil
 import tempfile
 import unittest
+from collections.abc import Mapping, Sequence
 from pathlib import Path
 from typing import Any
 
@@ -24,10 +25,11 @@ from adapters.onboarding_parts.model_health import ModelHealthRequest, maintain_
 from mprovenAI.harness.runtime_policy import select_next_roadmap_slice
 
 _SHA = "7fdc049fc8d458201958aa2b9b52f39553bce1c4"
+_CLI_SHA = "12e865144cc4f3adf399e9d835971e7a78d07006"
 _TOP = (
-    "cli-simplification-model-health-and-contract-export",
     "notebooklm-catalog-population-and-gap-discovery",
     "thin-local-ui-and-edge-bridge",
+    "bounded-branching-subloops",
 )
 
 
@@ -99,7 +101,7 @@ class ModelHealthTests(unittest.TestCase):
             shard, slot_id = self._workspace(root)
             before = shard.read_bytes()
 
-            def _probe(_slot: dict[str, Any]) -> list[str]:
+            def _probe(_slot: Mapping[str, Any]) -> Sequence[str]:
                 return ["replacement-upstream"]
 
             dry = maintain_model_slots(self._request(root, apply=False), probe_fn=_probe)
@@ -178,7 +180,10 @@ class UnifiedCliTests(unittest.TestCase):
         self.assertIn("--expect-audit-verdict", check)
         self.assertIn("Summarize the ledger.", check)
         self.assertEqual(ingest_argv(seen[2][1]), ["--input", "batch.json", "--workspace", "."])
-        self.assertEqual(ingest_argv(seen[3][1])[:2], ["--export-contract", "--workspace"])
+        exported = ingest_argv(seen[3][1])
+        self.assertIsNotNone(exported)
+        assert exported is not None
+        self.assertEqual(exported[:2], ["--export-contract", "--workspace"])
         built = build_argv(seen[4][1])
         self.assertIn("--auto-probe", built)
         self.assertIn("--dry-run", built)
@@ -194,7 +199,7 @@ class DogfoodTaskFileTests(unittest.TestCase):
             target.write_text("def helper():\n    return 1\n", encoding="utf-8")
             seen: list[str] = []
 
-            def _draft(ctx: dict[str, Any]) -> dict[str, str]:
+            def _draft(ctx: Mapping[str, Any]) -> Mapping[str, Any]:
                 seen.append(str(ctx.get("target_file_context", "")))
                 return {"error": "recorded"}
 
@@ -219,18 +224,24 @@ class RoadmapRankTests(unittest.TestCase):
         self.assertEqual(selected["selected_slice"]["status"], "in_progress")
         self.assertEqual(selected["selected_slice"]["priority_tier"], "immediate")
         self.assertEqual(planned["selected_slice"]["slice_id"], _TOP[1])
-        self.assertEqual(planned["selected_slice"]["priority_tier"], "immediate")
+        self.assertEqual(planned["selected_slice"]["priority_tier"], "near_term")
         completed = json.loads(Path("catalogs/roadmap_completed.json").read_text(encoding="utf-8"))
         archived = {item["slice_id"]: item for item in completed["completed_slices"]}
         done = archived["sandboxed-tool-calling-and-claim-grounding"]
         self.assertEqual(
             (done["status"], done["pr_ref"], done["merged_commit"]), ("completed", "#121", _SHA)
         )
+        archived_cli = archived["cli-simplification-model-health-and-contract-export"]
+        self.assertEqual(
+            (archived_cli["status"], archived_cli["pr_ref"], archived_cli["merged_commit"]),
+            ("completed", "#122", _CLI_SHA),
+        )
         forward = json.loads(Path("catalogs/roadmap.json").read_text(encoding="utf-8"))
         open_ids = {item["slice_id"] for item in forward["slices"]}
         self.assertNotIn("sandboxed-tool-calling-and-claim-grounding", open_ids)
+        self.assertNotIn("cli-simplification-model-health-and-contract-export", open_ids)
         current = next(item for item in forward["slices"] if item["slice_id"] == _TOP[0])
-        self.assertEqual(current["pr_ref"], "#122")
+        self.assertEqual((current["status"], current["pr_ref"]), ("in_progress", "#123"))
         ui = next(item for item in forward["slices"] if item["slice_id"] == _TOP[2])
         self.assertEqual(ui["priority_signals"]["priority_tier"], "near_term")
 

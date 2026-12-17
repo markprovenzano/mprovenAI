@@ -196,15 +196,15 @@ class RoadmapRankingTests(unittest.TestCase):
         self.assertEqual(
             ranked_ids[:4],
             [
-                "cli-simplification-model-health-and-contract-export",
                 "notebooklm-catalog-population-and-gap-discovery",
                 "thin-local-ui-and-edge-bridge",
                 "bounded-branching-subloops",
+                "oss-pattern-scout-and-adapter-adoption",
             ],
         )
         self.assertEqual(
             [item["priority_tier"] for item in ranked[:4]],
-            ["immediate", "immediate", "near_term", "near_term"],
+            ["immediate", "near_term", "near_term", "near_term"],
         )
         self.assertEqual(ranked[0]["status"], "in_progress")
         self.assertIsInstance(selection["selected_slice"], Mapping)
