@@ -86,7 +86,7 @@
       "max_repair_attempts": 2,
       "hard_bound": false,
       "context_tier": "small",
-      "max_output_tokens": 1024,
+      "max_output_tokens": 512,
       "status": "active",
       "milestone": 5
     },
@@ -104,8 +104,8 @@
       "max_repair_attempts": 2,
       "hard_bound": false,
       "context_tier": "medium",
-      "max_output_tokens": 2048,
-      "status": "planned",
+      "max_output_tokens": 1024,
+      "status": "active",
       "milestone": 5
     },
     {
@@ -122,8 +122,8 @@
       "max_repair_attempts": 1,
       "hard_bound": false,
       "context_tier": "medium",
-      "max_output_tokens": 2048,
-      "status": "planned",
+      "max_output_tokens": 1024,
+      "status": "active",
       "milestone": 5
     }
   ]

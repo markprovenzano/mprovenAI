@@ -12,6 +12,7 @@ from adapters.transport import HttpProbeCallable, HttpTransportCallable
 
 from .http_flow import _decode_check_response, _execute_http_check, _run_optional_probe
 from .namespace import live_model_check
+from .prompt_assembly import assemble_workflow_preamble
 from .reports import (
     _base_report,
     _build_check_payload,
@@ -54,7 +55,9 @@ def _resolve_system_text(role: str, system_instruction: str | None) -> str:
     if isinstance(system_instruction, str) and system_instruction.strip():
         return system_instruction.strip()
     instructions = live_model_check("DEFAULT_ROLE_SYSTEM_INSTRUCTIONS")
-    return instructions.get(role, instructions["drafter"])
+    base = instructions.get(role, instructions["drafter"])
+    preamble = assemble_workflow_preamble(role)
+    return f"{preamble}\n\n{base}" if preamble else base
 
 
 def run_model_check(  # noqa: PLR0913

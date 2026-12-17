@@ -1,0 +1,171 @@
+"""Catalog-driven compact prompt blocks for model checks and eval sweeps."""
+
+from __future__ import annotations
+
+from collections.abc import Mapping, Sequence
+from pathlib import Path
+from typing import Any
+
+from mprovenAI.harness.catalog_hygiene import load_catalog_payload
+from mprovenAI.harness.validate import load_schema
+
+_TEMPLATES_PATH = Path("catalogs/templates.json")
+_ROLES_PATH = Path("catalogs/roles.json")
+_SKILLS_PATH = Path("catalogs/skills.json")
+_AUDIT_SCHEMA = Path("catalogs/schemas/audit_verdict.json")
+_FIELD_LIMIT = 180
+_MAX_SKILLS = 2
+
+
+def _clip(text: str, limit: int = _FIELD_LIMIT) -> str:
+    """Collapse whitespace and bound ``text`` so assembled prompts stay compact."""
+    clean = " ".join(text.split())
+    if len(clean) <= limit:
+        return clean
+    return f"{clean[: limit - 3].rstrip()}..."
+
+
+def _as_entries(payload: Mapping[str, Any] | None, key: str) -> list[Mapping[str, Any]]:
+    raw = payload.get(key) if isinstance(payload, Mapping) else None
+    if not isinstance(raw, Sequence) or isinstance(raw, str | bytes):
+        return []
+    return [item for item in raw if isinstance(item, Mapping)]
+
+
+def _load(path: Path) -> dict[str, Any] | None:
+    loaded, err = load_catalog_payload(path)
+    return loaded if err is None and isinstance(loaded, dict) else None
+
+
+def _active_blocks() -> list[Mapping[str, Any]]:
+    return [
+        item
+        for item in _as_entries(_load(_TEMPLATES_PATH), "templates")
+        if item.get("status") == "active" and item.get("template_kind") == "prompt_block"
+    ]
+
+
+def _fill(template: str, values: Mapping[str, str]) -> str:
+    rendered = template
+    for key, value in values.items():
+        rendered = rendered.replace("{" + key + "}", value)
+    return "\n".join(line.strip() for line in rendered.splitlines() if line.strip())
+
+
+def render_prompt_block(block_id: str, values: Mapping[str, str]) -> str:
+    """Render one active prompt-assembly block, or an empty string when it is inactive."""
+    match = next((item for item in _active_blocks() if str(item.get("id")) == block_id), None)
+    if match is None:
+        return ""
+    path = Path(str(match.get("path") or ""))
+    if not path.is_file():
+        return ""
+    return _fill(path.read_text(encoding="utf-8"), values)
+
+
+def _join_field(raw: Any) -> str:
+    if isinstance(raw, str):
+        return _clip(raw)
+    if isinstance(raw, Sequence) and not isinstance(raw, str | bytes):
+        parts = [str(item).strip() for item in raw if str(item).strip()]
+        return _clip("; ".join(parts))
+    return ""
+
+
+def _role_for_workflow(workflow_role: str) -> Mapping[str, Any] | None:
+    active = [
+        role for role in _as_entries(_load(_ROLES_PATH), "roles") if role.get("status") == "active"
+    ]
+    if workflow_role == "mismatch_checker":
+        return next(
+            (role for role in active if role.get("default_output_format_id") == "audit_verdict"),
+            None,
+        )
+    return next(
+        (
+            role
+            for role in active
+            if role.get("verbosity_level") == "compact"
+            and role.get("delegation_tier") == "routine_local"
+        ),
+        None,
+    )
+
+
+def _skills_for_role(role: Mapping[str, Any]) -> list[Mapping[str, Any]]:
+    wanted = [str(item).strip() for item in role.get("default_skills") or [] if str(item).strip()]
+    by_id = {
+        str(item.get("skill_id")): item
+        for item in _as_entries(_load(_SKILLS_PATH), "skills")
+        if item.get("status") == "active"
+    }
+    return [by_id[skill_id] for skill_id in wanted if skill_id in by_id][:_MAX_SKILLS]
+
+
+def _required_verdict_fields() -> str:
+    try:
+        schema = load_schema(_AUDIT_SCHEMA)
+    except (OSError, ValueError):
+        return ""
+    required = schema.get("required") if isinstance(schema, Mapping) else None
+    if not isinstance(required, Sequence) or isinstance(required, str | bytes):
+        return ""
+    return ", ".join(str(item) for item in required)
+
+
+def assemble_workflow_preamble(
+    workflow_role: str,
+    *,
+    checked_files: str = "",
+    kickoff: Mapping[str, str] | None = None,
+) -> str:
+    """Build the compact role, skill, and audit-verdict blocks for ``workflow_role``."""
+    role = _role_for_workflow(workflow_role)
+    parts: list[str] = []
+    if role is not None:
+        preamble = render_prompt_block(
+            "role_preamble_block",
+            {
+                "role_name": _clip(str(role.get("role_name") or "")),
+                "perspective": _clip(str(role.get("perspective") or "")),
+                "tone_profile": _clip(str(role.get("tone_profile") or "")),
+                "thinking_protocol": _clip(str(role.get("thinking_protocol") or "")),
+                "bias_mitigations": _join_field(role.get("bias_mitigations")),
+            },
+        )
+        if preamble:
+            parts.append(preamble)
+        for skill in _skills_for_role(role):
+            contract = render_prompt_block(
+                "skill_contract_block",
+                {
+                    "skill_id": str(skill.get("skill_id") or ""),
+                    "purpose": _clip(str(skill.get("purpose") or "")),
+                    "context_requirements": _join_field(skill.get("context_requirements")),
+                    "output_contract": _join_field(skill.get("output_contract")),
+                    "exit_condition": _clip(str(skill.get("exit_condition") or "")),
+                },
+            )
+            if contract:
+                parts.append(contract)
+    if workflow_role == "mismatch_checker":
+        envelope = render_prompt_block(
+            "audit_verdict_envelope_block",
+            {
+                "schema_ref": "catalogs/schemas/audit_verdict.json",
+                "checked_files": _clip(checked_files) or "the supplied draft",
+                "required_verdict_fields": _required_verdict_fields(),
+            },
+        )
+        if envelope:
+            parts.append(envelope)
+    if kickoff:
+        brief = assemble_session_kickoff({key: _clip(value) for key, value in kickoff.items()})
+        if brief:
+            parts.append(brief)
+    return "\n\n".join(parts)
+
+
+def assemble_session_kickoff(values: Mapping[str, str]) -> str:
+    """Render the active session-kickoff block when the caller supplies live values."""
+    return render_prompt_block("session_kickoff_brief_block", values)

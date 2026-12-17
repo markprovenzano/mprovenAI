@@ -304,4 +304,7 @@ def attach_benchmark_grade(
     metric["domain"] = str(case.get("domain") or case.get("suite_id") or "all")
     metric["latency_regression_ratio"] = float(case.get("latency_regression_ratio") or 1.25)
     metric["pass_rate_floor"] = float(case.get("pass_rate_floor") or 0.0)
+    floor = case.get("pareto_viability_floor")
+    if isinstance(floor, int | float) and not isinstance(floor, bool):
+        metric["pareto_viability_floor"] = float(floor)
     return metric

@@ -1292,6 +1292,38 @@
         "rationale": "Archived after PR #117 and PR #118. The golden suite grades cataloged cases, compares redacted baselines, and records per-domain scores, bias calibration, and the FinOps Pareto frontier."
       },
       "notes": "Merged to main via PR #117 (commit 252b563a7528b142c83b16bd492162b4fe3ec31d; golden benchmark catalog, graders, and redacted baselines) and PR #118 (commit 1d584c4356219a4f3e389e62097486c528672f4f; slot-level fault isolation, one drafter job per (slot, case), checker-infra reward exclusion, bias calibration, and the FinOps Pareto frontier)."
+    },
+    {
+      "slice_id": "quota-and-pareto-aware-live-routing",
+      "epic": "verification-gates",
+      "title": "Quota and Pareto Aware Live Routing",
+      "status": "completed",
+      "branch_name": "feat/quota-pareto-routing-and-roadmap-sync",
+      "pr_ref": "#119",
+      "merged_commit": "17cceacd5d1ac20554e118bdf06bb005ff640c8b",
+      "objective": "Close the live routing loop so dynamic slot selection reads open quota cooldowns and fresh FinOps Pareto plus per-domain scores before an HTTP request, keeping each Gemini free-tier model on its own quota bucket.",
+      "deliverables": [
+        "Pareto frontier membership limited to slots at or above the catalog viability floor, with median latency taken from passing responses.",
+        "Distinct quota_bucket_key values and free-tier rpm_limit ceilings on each Gemini slot in catalogs/models/.",
+        "Dynamic drafter and checker selection that skips slots in an active bucket or per-slot cooldown and boosts fresh Pareto-optimal, high-domain-pass slots."
+      ],
+      "dependencies": ["adaptive-quota-and-concurrency-governor", "golden-eval-benchmark-suite"],
+      "exit_criteria": [
+        "Sub-floor, zero-pass, and zero-millisecond timeout slots stay off the Pareto frontier, and cooled slots stay unselected while an open slot remains.",
+        "Local deterministic gates, unit tests, coverage threshold, and pre-commit checks pass."
+      ],
+      "catalog_impacts": ["catalogs/models.json", "catalogs/eval_benchmarks.json", "catalogs/resilience.json", "catalogs/roadmap.json"],
+      "adaptation_hooks": [
+        "Tune pareto_viability_floor and routing_feedback_max_age_seconds from the next live benchmark sweep."
+      ],
+      "live_models_active": true,
+      "target_model_slots": ["local_gpu_default", "cloud_gemini_free", "cloud_gemini_flash_lite", "cloud_groq_fast"],
+      "priority_signals": {
+        "compounding_leverage": 0.97, "unblocks_count": 0.94, "risk_reduction": 0.93,
+        "readiness": 0.92, "effort_inverse": 0.88, "priority_tier": "immediate",
+        "rationale": "Archived after PR #119. Live routing consults quota cooldowns and fresh Pareto plus domain scores before an HTTP request."
+      },
+      "notes": "Merged to main via PR #119 (commit 17cceacd5d1ac20554e118bdf06bb005ff640c8b)."
     }
   ]
 }

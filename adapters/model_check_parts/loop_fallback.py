@@ -13,6 +13,10 @@ from .slot_resolution import resolve_slots_with_optional_feedback
 from .verdict_repair import RoleAttemptHooks, run_role_with_bounded_verdict_repair
 
 RECOVERABLE_HTTP_STATUS_CODES: frozenset[int] = frozenset({402, 404, 410, 429, 500, 502, 503, 504})
+_TRANSPORT_FAILURE_IDS: frozenset[str] = frozenset(
+    {"model_unavailable", "provider_timeout", "rate_limit_exceeded", "billing_required"}
+)
+_FAST_FAIL_FAILURE_IDS: frozenset[str] = frozenset({"invalid_input"})
 _PROBE_DOCTOR_KEYS: tuple[str, ...] = (
     "secrets_catalog",
     "onboarding_profiles",
@@ -144,10 +148,13 @@ def is_recoverable_slot_failure(report: Mapping[str, Any] | None) -> bool:
     error = report.get("error")
     if not isinstance(error, Mapping):
         return False
+    failure_id = str(error.get("failure_id") or "").strip()
+    if failure_id in _FAST_FAIL_FAILURE_IDS:
+        return False
     status_code = error.get("status_code")
-    if isinstance(status_code, int) and not isinstance(status_code, bool):
+    if isinstance(status_code, int) and not isinstance(status_code, bool) and status_code > 0:
         return status_code in RECOVERABLE_HTTP_STATUS_CODES
-    return str(error.get("failure_id", "")).strip() == "model_unavailable"
+    return failure_id in _TRANSPORT_FAILURE_IDS
 
 
 def mark_slot_degraded(

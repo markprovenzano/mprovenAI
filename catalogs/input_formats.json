@@ -109,7 +109,7 @@
       "max_list_items": 15,
       "rl_prior_weight": 0.65,
       "schema_maturity": "provisional",
-      "status": "planned"
+      "status": "active"
     }
   ]
 }

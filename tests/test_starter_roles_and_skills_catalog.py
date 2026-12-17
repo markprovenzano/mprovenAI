@@ -28,6 +28,10 @@ STARTER_SKILL_IDS: tuple[str, ...] = (
     "task-decomposition-plan",
     "strict-json-self-repair",
 )
+ACTIVATED_SKILL_IDS: frozenset[str] = frozenset(
+    {"structured-diff-review", "strict-json-self-repair"}
+)
+ACTIVATED_ROLE_IDS: frozenset[str] = frozenset({"scoped_code_worker", "structured_critic_checker"})
 
 EXPECTED_CORE_SKILLS: tuple[str, ...] = (
     "compact-handoff",
@@ -114,7 +118,7 @@ class TestStarterRolesAndSkillsCatalog(unittest.TestCase):
         )
 
     def test_starter_roles_load_stay_planned_and_reference_valid_catalog_ids(self) -> None:
-        """All 5 starter roles load cleanly, stay planned, join valid formats/skills, and frame."""
+        """Starter roles load, join valid formats and skills, and keep affirmative framing."""
         roles_data = _load_catalog("catalogs/roles.json")
         input_formats = {
             item["format_id"]
@@ -133,7 +137,8 @@ class TestStarterRolesAndSkillsCatalog(unittest.TestCase):
         for role_id in STARTER_ROLE_IDS:
             self.assertIn(role_id, roles_by_id)
             role = roles_by_id[role_id]
-            self.assertEqual(role["status"], "planned")
+            expected_status = "active" if role_id in ACTIVATED_ROLE_IDS else "planned"
+            self.assertEqual(role["status"], expected_status)
             self.assertEqual(role["schema_maturity"], "provisional")
             self.assertIn(
                 role["delegation_tier"],
@@ -150,7 +155,7 @@ class TestStarterRolesAndSkillsCatalog(unittest.TestCase):
             self.assertEqual(stateful_drift_detector(serialized), [], role_id)
 
     def test_starter_skills_load_stay_planned_non_core_and_preserve_four_core_skills(self) -> None:
-        """All 5 starter skills live in 99_planned_candidates.json as planned non-core entries."""
+        """Wave 1 skills are active in the scoped shard; remaining starters stay planned."""
         skills_data = _load_catalog("catalogs/skills.json")
         self.assertEqual(
             validate_payload(skills_data, load_schema(Path("catalogs/schemas/skills.json"))), []
@@ -171,11 +176,22 @@ class TestStarterRolesAndSkillsCatalog(unittest.TestCase):
         planned_by_id = {entry["skill_id"]: entry for entry in planned_shard["skills"]}
         all_by_id = {entry["skill_id"]: entry for entry in skills_data["skills"]}
 
+        scoped_ids = {
+            entry["skill_id"]
+            for entry in json.loads(
+                Path("catalogs/skills/02_scoped_skills.json").read_text("utf-8")
+            )["skills"]
+        }
         for skill_id in STARTER_SKILL_IDS:
-            self.assertIn(skill_id, planned_by_id)
             self.assertIn(skill_id, all_by_id)
             entry = all_by_id[skill_id]
-            self.assertEqual(entry["status"], "planned")
+            if skill_id in ACTIVATED_SKILL_IDS:
+                self.assertIn(skill_id, scoped_ids)
+                self.assertNotIn(skill_id, planned_by_id)
+                self.assertEqual(entry["status"], "active")
+            else:
+                self.assertIn(skill_id, planned_by_id)
+                self.assertEqual(entry["status"], "planned")
             self.assertIs(entry["is_core"], False)
             self.assertIsNone(entry["file_path"])
             self.assertEqual(entry["schema_maturity"], "provisional")
@@ -234,7 +250,7 @@ class TestStarterRolesAndSkillsCatalog(unittest.TestCase):
         self.assertEqual(selection["errors"], [])
         self.assertEqual(
             selection["selected_slice"]["slice_id"],
-            "quota-and-pareto-aware-live-routing",
+            "catalog-wave1-skills-roles-and-formats",
         )
 
 

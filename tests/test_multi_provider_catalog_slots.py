@@ -241,20 +241,20 @@ class TestRescoredRoadmapRanking(unittest.TestCase):
         self.assertEqual(
             ranked_ids[:4],
             [
-                "quota-and-pareto-aware-live-routing",
                 "catalog-wave1-skills-roles-and-formats",
                 "sandboxed-tool-calling-and-claim-grounding",
                 "thin-local-ui-and-edge-bridge",
+                "bounded-branching-subloops",
             ],
         )
         self.assertEqual(
             selection["selected_slice"]["slice_id"],
-            "quota-and-pareto-aware-live-routing",
+            "catalog-wave1-skills-roles-and-formats",
         )
         self.assertEqual(ranked[0]["priority_tier"], "immediate")
         self.assertEqual(ranked[0]["status"], "in_progress")
         self.assertEqual(ranked[1]["priority_tier"], "immediate")
-        self.assertEqual(ranked[2]["priority_tier"], "immediate")
+        self.assertEqual(ranked[2]["priority_tier"], "near_term")
         self.assertEqual(ranked[3]["priority_tier"], "near_term")
 
 

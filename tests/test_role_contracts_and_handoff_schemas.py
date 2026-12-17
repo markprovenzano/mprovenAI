@@ -157,7 +157,7 @@ class TestHandoffSchemasAndCatalogs(unittest.TestCase):
         in_schema = load_schema(Path("catalogs/schemas/input_formats.json"))
         self.assertEqual(validate_payload(input_data, in_schema), [])
         diff = {e["format_id"]: e for e in input_data["input_formats"]}["artifact_diff_slice"]
-        self.assertEqual((diff["status"], diff["schema_maturity"]), ("planned", "provisional"))
+        self.assertEqual((diff["status"], diff["schema_maturity"]), ("active", "provisional"))
         self.assertLessEqual(diff["max_context_tokens"], 8192)
 
         tpl_data = _load_catalog("catalogs/templates.json")
@@ -170,7 +170,7 @@ class TestHandoffSchemasAndCatalogs(unittest.TestCase):
             "audit_verdict_envelope_block",
             "session_kickoff_brief_block",
         ):
-            self.assertEqual(tpl_by_id[tpl_id]["status"], "planned")
+            self.assertEqual(tpl_by_id[tpl_id]["status"], "active")
             self.assertEqual(tpl_by_id[tpl_id]["template_kind"], "prompt_block")
 
         mem_data = _load_catalog("catalogs/memory.json")

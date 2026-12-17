@@ -281,8 +281,8 @@ class GateOutputAndRoadmapTests(unittest.TestCase):
         selected = select_next_roadmap_slice(Path("."), include_in_progress=True)
         planned = select_next_roadmap_slice(Path("."))
         self.assertEqual(
-            selected["selected_slice"]["slice_id"], "quota-and-pareto-aware-live-routing"
+            selected["selected_slice"]["slice_id"], "catalog-wave1-skills-roles-and-formats"
         )
         self.assertEqual(
-            planned["selected_slice"]["slice_id"], "catalog-wave1-skills-roles-and-formats"
+            planned["selected_slice"]["slice_id"], "sandboxed-tool-calling-and-claim-grounding"
         )
