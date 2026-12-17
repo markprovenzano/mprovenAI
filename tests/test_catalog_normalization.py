@@ -130,7 +130,15 @@ class TestCatalogNormalizationAndOnboardingSplit(unittest.TestCase):
         vision_candidates = list_model_slots_by_capability(
             models_catalog, provider_family="nvidia_nim"
         )
-        self.assertEqual(len(vision_candidates), 1)
+        self.assertEqual(
+            [item["model_id"] for item in vision_candidates],
+            [
+                "cloud_nvidia_nim_default",
+                "cloud_nvidia_nim_ultra",
+                "cloud_nvidia_nim_minimax",
+                "cloud_nvidia_nim_lightning",
+            ],
+        )
         self.assertEqual(
             vision_candidates[0]["default_upstream_model"],
             "nvidia/nemotron-3.5-super-vl-120b-a12b",

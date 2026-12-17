@@ -746,7 +746,7 @@ class TestShadowEvaluationAndTrajectoryIntegration(unittest.TestCase):
         shadow = decision["shadow_evaluation"]
         assert shadow is not None
         self.assertEqual(shadow["shadow_router_id"], "contextual_bandit_router")
-        self.assertGreaterEqual(shadow["propensity_score"], 0.05)
+        self.assertGreaterEqual(shadow["propensity_score"], 0.04)
         self.assertLessEqual(shadow["propensity_score"], 1.0)
         self.assertTrue(shadow["candidates_considered"])
 

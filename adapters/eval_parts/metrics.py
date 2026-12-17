@@ -9,6 +9,7 @@ from adapters.model_check_parts.verdict import validate_audit_verdict
 
 RATE_LIMIT_STATUS_CODE = 429
 BILLING_REQUIRED_STATUS_CODE = 402
+VARIANT_STEP_PREFIX = "eval_variant_"
 _TRANSPORT_FAILURE_IDS: frozenset[str] = frozenset(
     {"rate_limit_exceeded", "billing_required", "model_unavailable", "provider_timeout"}
 )
@@ -22,6 +23,28 @@ def _num_int(value: Any) -> int:
 
 def _num_float(value: Any) -> float:
     return float(value) if isinstance(value, int | float) and not isinstance(value, bool) else 0.0
+
+
+def variant_step_name(step_name: str) -> str:
+    """Prefix a sweep step so variant trajectories stay distinct from the base slot."""
+    clean = step_name.strip() or "trajectory_step"
+    if clean.startswith(VARIANT_STEP_PREFIX):
+        return clean
+    return f"{VARIANT_STEP_PREFIX}{clean}"
+
+
+def _case_step_name(step_name: str) -> str:
+    """Strip the variant prefix so case, role, and skill ids still parse."""
+    if step_name.startswith(VARIANT_STEP_PREFIX):
+        return step_name[len(VARIANT_STEP_PREFIX) :]
+    return step_name
+
+
+def _isolate_variant_slot(slot_id: str, step_name: str) -> str:
+    """Keep variant samples off the base slot id used for empirical pass_rate."""
+    if step_name.startswith(VARIANT_STEP_PREFIX) and slot_id:
+        return f"{slot_id}[eval_variant]"
+    return slot_id
 
 
 def _parse_step_case_fields(step_name: str) -> tuple[str, str | None, str | None]:
@@ -57,10 +80,12 @@ def _trajectory_failure_reason(
 def trajectory_to_run_record(record: Mapping[str, Any]) -> dict[str, Any]:
     """Normalize one ``rl_trajectory_record`` mapping into a digestable run metric dict."""
     ce = _as_map(record.get("checker_evaluation"))
-    slot_id = str(
-        record.get("selected_model_id") or ce.get("drafter_model_id") or "unknown"
-    ).strip()
-    case_id, role_id, skill_id = _parse_step_case_fields(str(record.get("step_name") or ""))
+    raw_step = str(record.get("step_name") or "")
+    slot_id = _isolate_variant_slot(
+        str(record.get("selected_model_id") or ce.get("drafter_model_id") or "unknown").strip(),
+        raw_step,
+    )
+    case_id, role_id, skill_id = _parse_step_case_fields(_case_step_name(raw_step))
     traj_status = str(record.get("status") or "blocked").strip()
     agreement = str(
         ce.get("agreement_status")
@@ -79,6 +104,8 @@ def trajectory_to_run_record(record: Mapping[str, Any]) -> dict[str, Any]:
     drafter_lat = _num_int(ce.get("drafter_latency_ms"))
     return {
         "slot_id": slot_id,
+        "step_name": raw_step,
+        "variant_run": raw_step.startswith(VARIANT_STEP_PREFIX),
         "checker_slot_id": str(ce.get("checker_model_id") or "").strip() or None,
         "case_id": case_id,
         "role_id": role_id,

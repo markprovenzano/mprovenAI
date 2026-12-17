@@ -144,6 +144,45 @@
       "status": "active"
     },
     {
+      "profile_id": "models:cloud_nvidia_nim_ultra",
+      "entity_catalog": "models.json",
+      "entity_id": "cloud_nvidia_nim_ultra",
+      "entity_kind": "model",
+      "deployment_mode": "cloud_direct",
+      "requires_api_key": true,
+      "endpoint_template": "https://integrate.api.nvidia.com/v1",
+      "default_upstream_model": "nvidia/nemotron-3-ultra-550b-a55b",
+      "local_runtime_hint": null,
+      "schema_maturity": "provisional",
+      "status": "active"
+    },
+    {
+      "profile_id": "models:cloud_nvidia_nim_minimax",
+      "entity_catalog": "models.json",
+      "entity_id": "cloud_nvidia_nim_minimax",
+      "entity_kind": "model",
+      "deployment_mode": "cloud_direct",
+      "requires_api_key": true,
+      "endpoint_template": "https://integrate.api.nvidia.com/v1",
+      "default_upstream_model": "minimaxai/minimax-m3.1-flash",
+      "local_runtime_hint": null,
+      "schema_maturity": "provisional",
+      "status": "active"
+    },
+    {
+      "profile_id": "models:cloud_nvidia_nim_lightning",
+      "entity_catalog": "models.json",
+      "entity_id": "cloud_nvidia_nim_lightning",
+      "entity_kind": "model",
+      "deployment_mode": "cloud_direct",
+      "requires_api_key": true,
+      "endpoint_template": "https://integrate.api.nvidia.com/v1",
+      "default_upstream_model": "nvidia/nemotron-3.5-lightning-30b-a3b",
+      "local_runtime_hint": null,
+      "schema_maturity": "provisional",
+      "status": "active"
+    },
+    {
       "profile_id": "models:cloud_groq_fast",
       "entity_catalog": "models.json",
       "entity_id": "cloud_groq_fast",

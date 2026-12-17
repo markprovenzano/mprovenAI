@@ -1,10 +1,4 @@
-"""Patch operation normalization and surgical ``replace`` rendering helpers.
-
-Validates ``write``, ``replace``, and ``delete`` patch operations ahead of touching
-disk so targeted single-match ``old_text`` -> ``new_text`` substitutions succeed
-atomically while missing files, unreadable UTF-8 targets, and zero- or multi-match
-anchors return clear, actionable policy violations for bounded self-repair retries.
-"""
+"""Normalize patch operations and render ordered same-file surgical ``replace`` hunks."""
 
 from __future__ import annotations
 
@@ -112,21 +106,32 @@ def _has_mid_line_boundary_violation(original_text: str, match_old: str, match_n
     return starts_ok and match_old.lstrip().startswith(_STRUCTURAL_PREFIXES)
 
 
-def render_replace_content(
-    target: Path, rel_posix: str, op: PatchOperation
+def _load_replace_text(
+    target: Path, rel_posix: str, source_text: str | None
 ) -> tuple[str | None, str | None]:
-    """Validate and render one surgical ``replace`` operation ahead of touching disk."""
-    if not target.exists() or not target.is_file():
+    """Return buffered text, or read the UTF-8 target when this is the first hunk."""
+    if source_text is not None:
+        return source_text, None
+    if not target.is_file():
         return None, (
             f"patch: replace target file missing ({rel_posix!r}); "
             "confirm the path or use action 'write' for new files"
         )
     try:
-        original_text = target.read_bytes().decode("utf-8")
+        return target.read_bytes().decode("utf-8"), None
     except (OSError, UnicodeDecodeError) as exc:
         return None, (
             f"patch: replace target unreadable as UTF-8 text ({rel_posix!r}: {type(exc).__name__})"
         )
+
+
+def render_replace_content(
+    target: Path, rel_posix: str, op: PatchOperation, *, source_text: str | None = None
+) -> tuple[str | None, str | None]:
+    """Validate and render one surgical ``replace`` operation ahead of touching disk."""
+    original_text, read_err = _load_replace_text(target, rel_posix, source_text)
+    if read_err is not None or original_text is None:
+        return None, read_err
     old_anchor, new_repl = op.old_text or "", op.new_text if op.new_text is not None else ""
     match_old, match_new = _adapt_newlines(original_text, old_anchor, new_repl)
     match_count = original_text.count(match_old)
@@ -148,23 +153,41 @@ def render_replace_content(
     return original_text.replace(match_old, match_new, 1), None
 
 
+def _remember_render(
+    rendered: list[tuple[PatchOperation, Path, str, str | None]],
+    indexes: dict[str, int],
+    item: tuple[PatchOperation, Path, str, str | None],
+) -> None:
+    """Keep one in-memory buffer per path so later replace hunks chain in order."""
+    prior = indexes.get(item[2])
+    if prior is None:
+        indexes[item[2]] = len(rendered)
+        rendered.append(item)
+    else:
+        rendered[prior] = item
+
+
 def resolve_batch_contents(
     validated: Sequence[tuple[PatchOperation, Path, str]],
 ) -> tuple[list[tuple[PatchOperation, Path, str, str | None]], list[str]]:
-    """Pre-flight render all target file contents ahead of touching disk."""
+    """Pre-flight render every target, chaining same-file replace hunks in memory."""
     rendered: list[tuple[PatchOperation, Path, str, str | None]] = []
     errors: list[str] = []
+    buffers: dict[str, str] = {}
+    indexes: dict[str, int] = {}
     for op, target, rel_posix in validated:
-        if op.action == "delete":
-            rendered.append((op, target, rel_posix, None))
-        elif op.action == "write":
-            rendered.append((op, target, rel_posix, op.content))
-        else:
-            updated, err = render_replace_content(target, rel_posix, op)
-            if err is not None:
-                errors.append(err)
-            else:
-                rendered.append((op, target, rel_posix, updated))
+        if op.action in {"delete", "write"}:
+            text = None if op.action == "delete" else op.content
+            _remember_render(rendered, indexes, (op, target, rel_posix, text))
+            continue
+        updated, err = render_replace_content(
+            target, rel_posix, op, source_text=buffers.get(rel_posix)
+        )
+        if err is not None or updated is None:
+            errors.append(err or f"patch: replace rendering failed ({rel_posix!r})")
+            continue
+        buffers[rel_posix] = updated
+        _remember_render(rendered, indexes, (op, target, rel_posix, updated))
     return rendered, errors
 
 

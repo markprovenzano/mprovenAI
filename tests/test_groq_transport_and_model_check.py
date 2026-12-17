@@ -251,7 +251,15 @@ class TestCapabilityLabelsAndModelCheckUtility(unittest.TestCase):
         groq_slots = list_model_slots_by_capability(models_catalog, provider_family="groq")
         self.assertEqual([item["model_id"] for item in groq_slots], ["cloud_groq_fast"])
         nim_slots = list_model_slots_by_capability(models_catalog, provider_family="nvidia_nim")
-        self.assertEqual([item["model_id"] for item in nim_slots], ["cloud_nvidia_nim_default"])
+        self.assertEqual(
+            [item["model_id"] for item in nim_slots],
+            [
+                "cloud_nvidia_nim_default",
+                "cloud_nvidia_nim_ultra",
+                "cloud_nvidia_nim_minimax",
+                "cloud_nvidia_nim_lightning",
+            ],
+        )
 
         # Resolving defaults removes manual override ceremony across Ollama, NIM, and Groq.
         ollama_profile = resolve_model_slot_profile(models_catalog, "local_gpu_default")

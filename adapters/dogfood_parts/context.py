@@ -28,7 +28,8 @@ _DRAFTER_INSTRUCTION = (
     "Emit JSON {'plan': str, 'patches': [...]} for the atomic workspace slice. "
     "Prefer {'path': str, 'action': 'replace', 'old_text': str, 'new_text': str} "
     "with a unique exact old_text anchor including complete source line(s) from start to end "
-    "when inserting or modifying lines in existing files; "
+    "when inserting or modifying lines in existing files. "
+    "Ordered replace operations on one path apply sequentially in memory before one atomic write. "
     "use {'path': str, 'action': 'write', 'content': str} when creating new files."
 )
 _TRUNC_MARKER = "\n...[truncated]"

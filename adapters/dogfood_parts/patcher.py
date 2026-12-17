@@ -2,7 +2,8 @@
 
 Confines every write, surgical replace, and delete strictly inside ``workspace_root``
 via ``resolve_confined_path``, blocks ``.git/`` and symlink escapes ahead of any disk
-mutation, snapshots original bytes, and restores clean state on failure or rollback.
+mutation, applies ordered same-file ``replace`` hunks to one in-memory buffer, snapshots
+original bytes, and restores clean state on failure or rollback.
 """
 
 from __future__ import annotations
@@ -206,16 +207,28 @@ def rollback_workspace_snapshot(snapshot: WorkspaceSnapshot | None) -> bool:
     return True
 
 
+def _blocks_repeated_target(prior_actions: set[str], action: str) -> bool:
+    """Allow a repeated path only when every operation on it is surgical ``replace``."""
+    if not prior_actions:
+        return False
+    return not (action == "replace" and prior_actions == {"replace"})
+
+
+def _duplicate_batch_retryable(violations: Sequence[str]) -> bool:
+    """Return True when every batch violation is a duplicate path the drafter can repair."""
+    return bool(violations) and all("duplicate target path" in item for item in violations)
+
+
 def _validate_batch_targets(
     root: Path,
     operations: Sequence[PatchOperation],
     *,
     protect_catalogs: bool,
 ) -> tuple[list[tuple[PatchOperation, Path, str]], list[str]]:
-    """Validate every operation path ahead of touching disk and reject duplicate targets."""
+    """Validate paths ahead of disk writes and allow ordered same-file replaces."""
     validated: list[tuple[PatchOperation, Path, str]] = []
     violations: list[str] = []
-    seen: set[str] = set()
+    actions_by_path: dict[str, set[str]] = {}
     for op in operations:
         resolved, rel_posix, err = validate_patch_path(
             root, op.path, protect_catalogs=protect_catalogs
@@ -223,10 +236,11 @@ def _validate_batch_targets(
         if err is not None or resolved is None or rel_posix is None:
             violations.append(err or f"patch: invalid target ({op.path!r})")
             continue
-        if rel_posix in seen:
+        prior = actions_by_path.get(rel_posix, set())
+        if _blocks_repeated_target(prior, op.action):
             violations.append(f"patch: duplicate target path in batch ({rel_posix!r})")
             continue
-        seen.add(rel_posix)
+        actions_by_path.setdefault(rel_posix, set()).add(op.action)
         validated.append((op, resolved, rel_posix))
     return validated, violations
 
@@ -281,7 +295,14 @@ def apply_patch_set(
         resolved_root, normalized, protect_catalogs=protect_catalogs
     )
     if path_errors:
-        return PatchApplyResult(False, (), None, tuple(path_errors), "")
+        return PatchApplyResult(
+            False,
+            (),
+            None,
+            tuple(path_errors),
+            "",
+            retryable=_duplicate_batch_retryable(path_errors),
+        )
     rendered, content_errors = resolve_batch_contents(validated)
     if content_errors:
         return PatchApplyResult(False, (), None, tuple(content_errors), "", retryable=True)
