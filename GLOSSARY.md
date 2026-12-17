@@ -142,6 +142,9 @@ A pure function (`src/mprovenAI/projection/project.py`) that, given the **Ledger
 **Deterministic gate**:
 A zero-token check (schema validator, linter, type checker, unit test, AST rule, glossary-compliance check, source-of-truth drift check, negative-framing detector, secret scan, etc.) that runs on every candidate output ahead of any model gate and ahead of committing to the **Ledger**. Gates are themselves assumed fallible and are kept in sync with the source of truth; stale or disagreeing gates are surfaced for review. Negative constraints live here rather than in prompts. Gates consult the **Failure catalog** for known failure patterns. Deterministic-gates-first is a Harness runtime invariant, not an agent skill.
 
+**Claim verification**:
+The active zero-token **Deterministic gate** (`claim_vs_execution_verification` in `catalogs/gates.json`, implemented by `verify_execution_claims` in `adapters/dogfood_parts/claim_verification.py` and wired from `adapters/dogfood_parts/loop.py`) that cross-checks explicit drafter file, symbol, and command claims against the applied file set, `ast` symbols in changed Python files, and sandboxed verification receipts. Ungrounded claims surface redacted `unverified_claims` and roll the workspace back ahead of human approval.
+
 **Harness topology parity check**:
 An active blocking **Deterministic gate** (`harness_topology_parity_check` in `catalogs/gates.json`, `src/mprovenAI/harness/catalog_hygiene.py`, and `run_gates.py`) enforcing that `catalogs/harnesses.json` omits retired inline `execution_stages` and resolves base stage sequences solely through `default_loop_topology_id` into `catalogs/loop_topologies.json`, while verifying active status alignment, `commits_state` parity, approval-policy alignment, and locked core safety stages.
 
