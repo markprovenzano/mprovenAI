@@ -10,6 +10,7 @@ from adapters.contracts import parse_secret_ref
 
 from .namespace import live_model_check
 from .slot_resolution import resolve_slots_with_optional_feedback
+from .verdict_repair import RoleAttemptHooks, run_role_with_bounded_verdict_repair
 
 RECOVERABLE_HTTP_STATUS_CODES: frozenset[int] = frozenset({402, 404, 410, 429, 500, 502, 503, 504})
 _PROBE_DOCTOR_KEYS: tuple[str, ...] = (
@@ -258,29 +259,19 @@ def _invoke_role_slot(
 def _run_role_with_failover(
     role: str, initial_slot: str, state: dict[str, Any], ctx: Mapping[str, Any]
 ) -> tuple[str, dict[str, Any]]:
-    """Run one role with reactive failover across remaining healthy catalog candidates."""
-    current_slot = initial_slot
-    is_drafter = role == "drafter"
-    pinned = ctx["drafter_slot_id"] if is_drafter else ctx["checker_slot_id"]
-    prompt_text = ctx["prompt"] if is_drafter else ctx["checker_prompt"]
-    input_payload = ctx["input_text"] if is_drafter else state["checker_input"]
-    routing_key = "drafter" if is_drafter else "checker"
-    while True:
-        clean_id = current_slot.strip()
-        if clean_id and clean_id not in state["attempted_models"]:
-            state["attempted_models"].append(clean_id)
-        report = _invoke_role_slot(current_slot, role, prompt_text, input_payload, ctx)
-        if report.get("status") == "ok" or pinned is not None:
-            return current_slot, report
-        if not is_recoverable_slot_failure(report):
-            return current_slot, report
-        state["failed_slots"].add(current_slot)
-        state["working_usage"] = mark_slot_degraded(state["working_usage"], current_slot)
-        candidate = _resolve_next_candidate(role, state, ctx)
-        if candidate is None:
-            return current_slot, report
-        current_slot, state["routing"][routing_key] = candidate
-        state["failover_occurred"] = True
+    """Run one role with reactive failover and one bounded AuditVerdict repair."""
+    return run_role_with_bounded_verdict_repair(
+        role,
+        initial_slot,
+        state,
+        ctx,
+        RoleAttemptHooks(
+            invoke_slot=_invoke_role_slot,
+            resolve_next=_resolve_next_candidate,
+            recoverable=is_recoverable_slot_failure,
+            degrade=mark_slot_degraded,
+        ),
+    )
 
 
 def _select_initial_checker(

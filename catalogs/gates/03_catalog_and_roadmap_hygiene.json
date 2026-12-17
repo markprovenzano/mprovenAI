@@ -171,8 +171,7 @@
       },
       "schema_maturity": "stable",
       "status": "active",
-      "description": "Validates catalog registry completeness, deterministic catalog and entry onboarding contracts, long-term retention protection for core and foundational catalogs, curation split metadata for oversized catalogs, and a recorded line-cap ratchet for catalogs above max_recommended_lines.",
-      "grandfathered_catalog_line_caps": {}
+      "description": "Validates catalog registry completeness, deterministic catalog and entry onboarding contracts, long-term retention protection for core and foundational catalogs, curation split metadata for oversized catalogs, and unconditional per-shard line caps at max_recommended_lines."
     },
     {
       "check_id": "roadmap_archiving_gate",

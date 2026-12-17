@@ -116,19 +116,10 @@ def _positive_line_count(value: Any) -> bool:
     return isinstance(value, int) and not isinstance(value, bool) and value > 0
 
 
-def _line_cap_settings(gate: Mapping[str, Any]) -> tuple[int, dict[str, int] | None]:
-    """Read max_file_lines and grandfathered_line_caps from a complexity_cap gate entry."""
+def _max_file_lines(gate: Mapping[str, Any]) -> int:
+    """Read the unconditional max_file_lines cap from a complexity_cap gate entry."""
     raw_max = gate.get("max_file_lines", 400)
-    max_lines = raw_max if _positive_line_count(raw_max) else 400
-    raw_caps = gate.get("grandfathered_line_caps")
-    if not isinstance(raw_caps, Mapping):
-        return max_lines, None
-    caps = {
-        key: value
-        for key, value in raw_caps.items()
-        if isinstance(key, str) and _positive_line_count(value)
-    }
-    return max_lines, caps
+    return raw_max if _positive_line_count(raw_max) else 400
 
 
 def _run_complexity_cap_gate(
@@ -136,11 +127,10 @@ def _run_complexity_cap_gate(
     base_dir: Path,
     _failures_path: Path,
 ) -> bool:
-    """Verify McCabe complexity and the max_file_lines ratchet across scoped Python files."""
+    """Verify McCabe complexity and the unconditional max_file_lines cap across scoped files."""
     paths = resolve_scope_paths(gate.get("target_scope", []), base_dir=base_dir)
     violations = complexity_cap_check(paths, max_complexity=10)
-    max_lines, caps = _line_cap_settings(gate)
-    violations.extend(module_size_cap_check(paths, max_lines, caps, base_dir=base_dir))
+    violations.extend(module_size_cap_check(paths, _max_file_lines(gate), base_dir=base_dir))
     if violations:
         print(f"HIT complexity_cap: {violations}")
         return True
@@ -280,15 +270,13 @@ def _sample_onboarding_checks(base_dir: Path) -> bool:
 
 
 def _run_catalog_onboarding_and_retention_gate(
-    gate: Mapping[str, Any],
+    _gate: Mapping[str, Any],
     base_dir: Path,
     _failures_path: Path,
 ) -> bool:
-    """Verify catalog registry hygiene, retention protection, and the catalog line ratchet."""
+    """Verify registry hygiene, retention protection, and unconditional catalog line caps."""
     report = audit_catalog_hygiene(base_dir)
-    raw_caps = gate.get("grandfathered_catalog_line_caps")
-    caps = raw_caps if isinstance(raw_caps, Mapping) else None
-    errors = [*report["errors"], *catalog_line_cap_check(base_dir, caps)]
+    errors = [*report["errors"], *catalog_line_cap_check(base_dir)]
     if errors:
         print(f"HIT catalog_onboarding_and_retention_gate: {errors}")
         return True

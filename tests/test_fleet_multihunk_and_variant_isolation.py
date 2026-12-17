@@ -82,7 +82,7 @@ class FleetMultihunkAndVariantIsolationTests(unittest.TestCase):
             (profiles, "catalogs/schemas/onboarding_profiles.json"),
         ):
             self.assertEqual(validate_payload(payload, load_schema(Path(schema))), [])
-        self.assertEqual(catalog_line_cap_check(Path("."), {}), [])
+        self.assertEqual(catalog_line_cap_check(Path(".")), [])
         by_id = {item["model_id"]: item for item in models["models"]}
         cap_ids = {item["model_id"] for item in caps["model_capabilities"]}
         profile_ids = {item["entity_id"] for item in profiles["profiles"]}

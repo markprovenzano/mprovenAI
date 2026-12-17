@@ -103,9 +103,8 @@
       "failure_id": "complexity_cap_exceeded",
       "rl_penalty_weight": -0.5,
       "status": "active",
-      "description": "Enforces McCabe cyclomatic complexity limits (<= 10) and a max_file_lines ratchet across core and adapter Python modules.",
-      "max_file_lines": 400,
-      "grandfathered_line_caps": {}
+      "description": "Enforces McCabe cyclomatic complexity limits (<= 10) and an unconditional max_file_lines cap across core and adapter Python modules.",
+      "max_file_lines": 400
     },
     {
       "check_id": "module_boundary_check",

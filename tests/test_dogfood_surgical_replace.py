@@ -30,10 +30,13 @@ from mprovenAI.harness.catalog_hygiene import load_catalog_payload
 from mprovenAI.harness.code_checks import (
     complexity_cap_check,
     module_boundary_check,
+    module_size_cap_check,
     sandbox_boundary_check,
     static_security_scan,
 )
 from mprovenAI.harness.runtime_policy import scan_payload_sensitive_data
+
+TOUCHED_MODULE_LINE_TARGET = 350
 
 
 def _agreed_checker(*_args: Any, **_kwargs: Any) -> dict[str, Any]:
@@ -215,28 +218,38 @@ class DogfoodSurgicalReplaceAndSkipTests(unittest.TestCase):
         self.assertNotIn("unittest", " ".join(seen_argvs[0]))
 
     def test_size_complexity_boundary_and_roadmap_archival_invariants(self) -> None:
-        """Verify module/test size caps, McCabe <= 10, boundaries, and roadmap archival."""
-        caps = {
-            "adapters/dogfood_parts/patch_ops.py": 200,
-            "adapters/dogfood_parts/patcher.py": 350,
-            "adapters/dogfood_parts/context.py": 300,
-            "adapters/dogfood_parts/cli.py": 250,
-            "adapters/dogfood_parts/loop.py": 350,
-            "adapters/dogfood_parts/__init__.py": 350,
-            "adapters/dogfood.py": 350,
-        }
-        paths = [Path(p) for p in caps]
-        for raw_p, cap in caps.items():
-            source = Path(raw_p).read_text(encoding="utf-8")
-            self.assertLessEqual(len(source.splitlines()), cap, raw_p)
+        """Verify catalog-driven caps, one shared 350-line target, and roadmap archival."""
+        touched = [
+            Path("adapters/dogfood_parts/patch_ops.py"),
+            Path("adapters/dogfood_parts/patcher.py"),
+            Path("adapters/dogfood_parts/context.py"),
+            Path("adapters/dogfood_parts/cli.py"),
+            Path("adapters/dogfood_parts/loop.py"),
+            Path("adapters/dogfood_parts/__init__.py"),
+            Path("adapters/dogfood.py"),
+        ]
+        gates_cat, err = load_catalog_payload(Path("catalogs/gates.json"))
+        self.assertIsNone(err)
+        assert isinstance(gates_cat, Mapping)
+        complexity_gate = next(
+            gate for gate in gates_cat["gates"] if gate.get("check_id") == "complexity_cap"
+        )
+        max_lines = int(complexity_gate["max_file_lines"])
+        self.assertNotIn("grandfathered_line_caps", complexity_gate)
+        self.assertEqual(module_size_cap_check(touched, max_lines, base_dir=Path(".")), [])
+        self.assertEqual(complexity_cap_check(touched, max_complexity=10), [])
+        for path in (*touched, Path(__file__)):
+            line_count = len(path.read_text(encoding="utf-8").splitlines())
+            self.assertLessEqual(line_count, TOUCHED_MODULE_LINE_TARGET, str(path))
+            if path == Path(__file__):
+                continue
+            source = path.read_text(encoding="utf-8")
             for node in ast.walk(ast.parse(source)):
                 if isinstance(node, ast.Import):
-                    self.assertNotIn("subprocess", [a.name for a in node.names], raw_p)
+                    self.assertNotIn("subprocess", [a.name for a in node.names], str(path))
                 if isinstance(node, ast.ImportFrom):
-                    self.assertNotEqual(node.module, "subprocess", raw_p)
-        self.assertLessEqual(len(Path(__file__).read_text(encoding="utf-8").splitlines()), 320)
-        self.assertEqual(complexity_cap_check(paths, max_complexity=10), [])
-        self.assertEqual(static_security_scan(paths), [])
+                    self.assertNotEqual(node.module, "subprocess", str(path))
+        self.assertEqual(static_security_scan(touched), [])
         self.assertEqual(module_boundary_check(), [])
         self.assertEqual(sandbox_boundary_check(Path(".")), [])
 

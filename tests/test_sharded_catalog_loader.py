@@ -273,12 +273,7 @@ class TestShardedCatalogLoader(unittest.TestCase):
         )
 
         # Each shard is 8 lines (<= 10) even though combined lines are 16 (> 10).
-        self.assertEqual(catalog_line_cap_check(root, None), [])
-
-        # A grandfathered entry on a now-compliant sharded catalog prompts tightening removal.
-        tighten = catalog_line_cap_check(root, {"widgets.json": 50})
-        self.assertEqual(len(tighten), 1)
-        self.assertIn("within max_recommended_lines 10", tighten[0])
+        self.assertEqual(catalog_line_cap_check(root), [])
 
         # Schema integrity check discovers the sharded folder and validates the merged payload.
         self.assertFalse(
@@ -308,7 +303,7 @@ class TestShardedCatalogLoader(unittest.TestCase):
                 ]
             },
         )
-        overage = catalog_line_cap_check(root, None)
+        overage = catalog_line_cap_check(root)
         self.assertEqual(len(overage), 1)
         self.assertIn("widgets/02_extra.json", overage[0])
         self.assertIn("exceeds max_recommended_lines 10", overage[0])

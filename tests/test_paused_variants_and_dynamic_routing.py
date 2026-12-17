@@ -73,7 +73,7 @@ class TestPausedVariantsAndDynamicRouting(unittest.TestCase):
         status_enum = schema["properties"]["models"]["items"]["properties"]["status"]["enum"]
         self.assertIn("paused", status_enum)
         self.assertEqual(validate.validate_payload(m_cat, schema), [])
-        self.assertEqual(catalog_line_cap_check(Path("."), {}), [])
+        self.assertEqual(catalog_line_cap_check(Path(".")), [])
         by_id = {m["model_id"]: m for m in m_cat["models"]}
         paused = ("cloud_mistral_free", "cloud_sambanova_fast", "local_cpu_fast")
         self.assertEqual(
