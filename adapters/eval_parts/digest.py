@@ -14,7 +14,7 @@ from typing import Any
 from adapters.model_check_parts.reports import _ensure_safe_output_path
 from mprovenAI.harness.runtime_policy import redact_payload_values
 
-from .metrics import trajectory_to_run_record
+from .metrics import VARIANT_STEP_PREFIX, trajectory_to_run_record
 from .scoreboard import (
     UNRELIABLE_PASS_FLOOR,
     derive_actionable_recommendations,
@@ -261,12 +261,14 @@ def build_routing_feedback_snapshot(
     return dict(redact_payload_values(payload, redact_pii=True))
 
 
-def digest_trajectory_jsonl(log_path: Path | str) -> dict[str, Any]:
+def digest_trajectory_jsonl(
+    log_path: Path | str, *, include_variants: bool = False
+) -> dict[str, Any]:
     """Read an existing JSONL trajectory log offline and build scoreboard + routing feedback."""
     started, target = time.monotonic(), Path(log_path)
     if not target.exists():
         raise FileNotFoundError(f"trajectory log path not found: {target}")
-    runs, malformed = [], 0
+    runs, malformed, excluded_variants = [], 0, 0
     for raw_line in target.read_text(encoding="utf-8").splitlines():
         if not (clean := raw_line.strip()):
             continue
@@ -275,16 +277,21 @@ def digest_trajectory_jsonl(log_path: Path | str) -> dict[str, Any]:
         except json.JSONDecodeError:
             malformed += 1
             continue
-        if isinstance(parsed, Mapping):
-            runs.append(trajectory_to_run_record(parsed))
-        else:
+        if not isinstance(parsed, Mapping):
             malformed += 1
+            continue
+        step_name = str(parsed.get("step_name") or "")
+        if step_name.startswith(VARIANT_STEP_PREFIX) and not include_variants:
+            excluded_variants += 1
+            continue
+        runs.append(trajectory_to_run_record(parsed))
     summary = summarize_sweep_results(runs)
     report: dict[str, Any] = {
         "status": "ok" if runs else "empty",
         "mode": "digest_only",
         "elapsed_ms": max(0, int((time.monotonic() - started) * 1000)),
         "total_runs": len(runs),
+        "excluded_variant_runs": excluded_variants,
         "malformed_lines": malformed,
         "runs": runs,
         "summary": summary,

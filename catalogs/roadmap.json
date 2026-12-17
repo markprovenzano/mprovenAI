@@ -103,10 +103,11 @@
       "epic": "verification-gates",
       "title": "Golden Eval Benchmark Suite",
       "status": "planned",
-      "objective": "Curate a deterministic golden task suite measuring pass rate, multi-judge positional and verbosity bias calibration, structured HITL disagreement surfacing, and FinOps Pareto curves (accuracy vs. token cost vs. latency) across model slots ahead of RL tuning.",
+      "objective": "Curate a deterministic golden task suite measuring pass rate, multi-judge positional and verbosity bias calibration, structured HITL disagreement surfacing, and FinOps Pareto curves (accuracy vs. token cost vs. latency) across model slots ahead of RL tuning. adapters.eval_sweep, ledger/trajectories.jsonl, and ledger/routing_feedback.json are already live as its empirical foundation.",
       "deliverables": [
         "Curated golden task fixtures with multi-judge positional and verbosity bias calibration and structured HITL disagreement surfacing.",
-        "Slot-level benchmark reporter emitting pass rate, drafter-versus-checker agreement, and FinOps Pareto curves (accuracy vs. token cost vs. latency) for targeted model slots."
+        "Slot-level benchmark reporter emitting pass rate, drafter-versus-checker agreement, and FinOps Pareto curves (accuracy vs. token cost vs. latency) for targeted model slots.",
+        "Live empirical foundation through adapters.eval_sweep, ledger/trajectories.jsonl, and ledger/routing_feedback.json recording pass rate, agreement, and routing feedback."
       ],
       "dependencies": ["live-multimodel-drafter-checker-loop"],
       "exit_criteria": [
@@ -114,7 +115,10 @@
         "Local deterministic gates, unit tests, coverage threshold, and pre-commit checks pass."
       ],
       "catalog_impacts": ["catalogs/telemetry.json", "catalogs/roadmap.json"],
-      "adaptation_hooks": ["Extend the golden task set as verified live trajectories accumulate."],
+      "adaptation_hooks": [
+        "Extend the golden task set as verified live trajectories accumulate.",
+        "Treat adapters.eval_sweep, ledger/trajectories.jsonl, and ledger/routing_feedback.json as the live empirical foundation while curated golden fixtures grow."
+      ],
       "live_models_active": true,
       "target_model_slots": ["local_gpu_default", "local_gpu_reasoning", "cloud_nvidia_nim_default", "cloud_groq_fast"],
       "priority_signals": {
@@ -132,7 +136,7 @@
       "deliverables": [
         "Thin zero-Docker local web UI adapter behind adapters/ connecting non-technical users directly to plain-English provider setup, interactive vault-item linking (searching and linking existing Bitwarden entries via non-secret local configuration outside Git), ready-endpoint slot presentation with template-only slots hidden by default, --doctor diagnostics, and the live Prod harness drafter-checker loop with edge-only secret:// resolution.",
         "Optional one-click scoped API-key sync from Bitwarden to os_keyring (Windows Credential Manager / OS keychain) keeping LLM API keys available zero-prompt after reboot while keeping the Bitwarden master password strictly outside os_keyring.",
-        "Seamless headless local runtime startup and recovery detecting stalled Ollama Desktop wrappers and launching headless ollama serve cleanly from --doctor and the Thin UI.",
+        "Headless Ollama auto-recovery detecting stalled Ollama Desktop wrappers and starting ollama serve cleanly from --doctor and the Thin UI.",
         "Declarative frontend selection catalog (catalogs/frontends.json with strict Draft 2020-12 schema catalogs/schemas/frontends.json registered in catalogs/meta.json) and pluggable edge bridge contract so Open WebUI and future frontends remain dynamically user-selectable outside src/mprovenAI/."
       ],
       "dependencies": ["live-multimodel-drafter-checker-loop", "zero-prereq-onboarding-and-runtime-discovery"],

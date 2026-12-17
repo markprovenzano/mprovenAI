@@ -76,6 +76,22 @@ def _build_role_cases(roles_catalog: Mapping[str, Any]) -> list[dict[str, Any]]:
     return cases
 
 
+def _skill_eval_prompt(skill_id: str, output_schema: str) -> tuple[str, bool]:
+    """Return a skill eval prompt aligned to the cataloged output schema."""
+    schema = output_schema.strip().replace("\\", "/")
+    if schema.endswith("step_decision.json"):
+        return (
+            f"Apply cataloged skill {skill_id}. Emit one compact JSON object with keys "
+            "phase_delta, artifacts_added, and handoff_summary matching step_decision. "
+            "artifacts_added is an array of strings. Optional disagreement_flags entries "
+            "use source, summary, severity, and requires_ratchet."
+        ), True
+    return (
+        f"Apply cataloged skill {skill_id}. Emit one compact JSON object with keys "
+        "outcome and artifacts matching the skill purpose."
+    ), False
+
+
 def _build_skill_cases(skills_catalog: Mapping[str, Any]) -> list[dict[str, Any]]:
     """Build deterministic eval cases from non-core and planned ``catalogs/skills.json`` items."""
     raw = skills_catalog.get("skills")
@@ -97,6 +113,9 @@ def _build_skill_cases(skills_catalog: Mapping[str, Any]) -> list[dict[str, Any]
         purpose = str(entry.get("purpose") or entry.get("description") or "").strip()
         exit_cond = str(entry.get("exit_condition") or "").strip()
         tier = str(entry.get("delegation_tier") or "").strip() or None
+        prompt, expect_decision = _skill_eval_prompt(
+            skill_id, str(entry.get("output_schema") or "")
+        )
         cases.append(
             {
                 "case_id": f"skill:{skill_id}",
@@ -105,10 +124,8 @@ def _build_skill_cases(skills_catalog: Mapping[str, Any]) -> list[dict[str, Any]
                 "skill_id": skill_id,
                 "delegation_tier": tier,
                 "step_name": f"eval_skill_{skill_id.replace('-', '_')}",
-                "prompt": (
-                    f"Apply cataloged skill {skill_id}. Emit one compact JSON object with keys "
-                    "outcome, artifacts, and handoff_summary matching the skill purpose."
-                ),
+                "expect_step_decision": expect_decision,
+                "prompt": prompt,
                 "input_text": f"Skill purpose: {purpose} Exit condition: {exit_cond}",
                 "checker_prompt": (
                     f"Verify the draft satisfies skill {skill_id} exit condition accurately and "

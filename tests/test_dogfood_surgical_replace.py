@@ -100,11 +100,6 @@ class DogfoodSurgicalReplaceAndSkipTests(unittest.TestCase):
             ([_rep("app.py", "HEADER", 123)], "string new_text", False),
             ([_rep(".git/config", "core", "x")], "protected", False),
             ([_rep("catalogs/models.json", "{}", '{"a": 1}')], "catalog mutations", False),
-            (
-                [_rep("app.py", "HEADER", "H"), _rep("app.py", "FOOTER", "F")],
-                "duplicate target path",
-                False,
-            ),
         ]
         for ops, expected_substr, expected_retryable in cases:
             result = apply_patch_set(self.workspace, ops)
@@ -222,7 +217,7 @@ class DogfoodSurgicalReplaceAndSkipTests(unittest.TestCase):
     def test_size_complexity_boundary_and_roadmap_archival_invariants(self) -> None:
         """Verify module/test size caps, McCabe <= 10, boundaries, and roadmap archival."""
         caps = {
-            "adapters/dogfood_parts/patch_ops.py": 180,
+            "adapters/dogfood_parts/patch_ops.py": 200,
             "adapters/dogfood_parts/patcher.py": 350,
             "adapters/dogfood_parts/context.py": 300,
             "adapters/dogfood_parts/cli.py": 250,

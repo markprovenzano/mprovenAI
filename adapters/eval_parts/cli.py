@@ -100,6 +100,13 @@ def build_eval_sweep_arg_parser() -> argparse.ArgumentParser:
         help="Read an existing JSONL trajectory log offline with zero network calls.",
     )
     parser.add_argument(
+        "--include-variants",
+        action="store_true",
+        help=(
+            "Include eval_variant_ trajectories in digest aggregation under distinct slot labels."
+        ),
+    )
+    parser.add_argument(
         "--secret-backend",
         default=None,
         help="Preferred active secret backend adapter ID from catalogs/secrets.json.",
@@ -149,7 +156,9 @@ def main(
     if args.feedback_out:
         _ensure_safe_output_path(args.feedback_out, catalogs_dir=catalogs_dir)
     if args.digest_only:
-        report = digest_trajectory_jsonl(args.digest_only)
+        report = digest_trajectory_jsonl(
+            args.digest_only, include_variants=bool(args.include_variants)
+        )
         _persist_feedback_if_requested(report, args.feedback_out, catalogs_dir=catalogs_dir)
         _emit_cli_output(report, json_output=bool(args.json_output))
         return 0 if report.get("status") == "ok" else 1

@@ -39,7 +39,7 @@ from .digest import (
     derive_actionable_recommendations,
     summarize_sweep_results,
 )
-from .metrics import RATE_LIMIT_STATUS_CODE, extract_run_metric
+from .metrics import RATE_LIMIT_STATUS_CODE, extract_run_metric, variant_step_name
 from .variants import (
     exclude_paused_defaults,
     parse_variant_specs,
@@ -150,12 +150,14 @@ def _execute_job(
     ovr_args = (ctx["models_catalog"], ctx["preferred_secret_backend"], ctx["backends"])
     upstream_ovr = job.get("upstream_model_override")
     base_d_ovr = {"upstream_model": str(upstream_ovr)} if upstream_ovr else None
+    step_name = str(case["step_name"])
     kw: dict[str, Any] = {
         **ctx["shared_loop_kwargs"],
         "drafter_slot_id": slot_id,
         "checker_slot_id": checker_id,
         "checker_prompt": str(case["checker_prompt"]),
-        "step_name": str(case["step_name"]),
+        "step_name": variant_step_name(step_name) if upstream_ovr else step_name,
+        "expect_step_decision": bool(case.get("expect_step_decision")),
         "goal": goal,
         "drafter_overrides": _apply_secret_backend_override(slot_id, base_d_ovr, *ovr_args),
         "checker_overrides": _apply_secret_backend_override(checker_id, None, *ovr_args),
