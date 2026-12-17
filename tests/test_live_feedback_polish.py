@@ -95,7 +95,6 @@ class TestLiveFeedbackPolish(unittest.TestCase):
         self.policy = build_dogfood_sandbox_policy(self.workspace, python_executable=sys.executable)
 
     def test_replace_whole_line_guard_blocks_partial_splices_and_allows_clean_edits(self) -> None:
-        """Partial-line splices fail retryably while whole-line and inline value edits succeed."""
         handoff = "## Housekeeping items for the next builder\n- Existing item.\n"
         (self.workspace / "HANDOFF.md").write_text(handoff, encoding="utf-8")
         (self.workspace / "crlf.md").write_bytes(handoff.replace("\n", "\r\n").encode("utf-8"))
@@ -151,7 +150,6 @@ class TestLiveFeedbackPolish(unittest.TestCase):
         self.assertIn("complete source line(s)", seen_prev[1])
 
     def test_dogfood_wires_expect_audit_verdict_rolls_back_and_surfaces_summary(self) -> None:
-        """Dogfood passes expect_audit_verdict=True and rolls back on non-approved verdicts."""
         (self.workspace / "app.py").write_text("VALUE = 1\n", encoding="utf-8")
         models, patch_op = _two_slot_models(), [_rep("app.py", "VALUE = 1", "VALUE = 2")]
         seen_kw: dict[str, Any] = {}
@@ -209,7 +207,6 @@ class TestLiveFeedbackPolish(unittest.TestCase):
             self.assertIn(exp_summary, format_dogfood_summary(res))
 
     def test_model_check_cli_compact_summary_default_and_json_flag(self) -> None:
-        """model_check prints a compact redacted summary card by default and JSON with --json."""
         secret, email = "gsk_" + "P" * 30, "dev@example.com"
         single = {
             "status": "ok",
@@ -320,11 +317,14 @@ class TestLiveFeedbackPolish(unittest.TestCase):
         thin_ui = " ".join(open_by_id["thin-local-ui-and-edge-bridge"]["deliverables"]).lower()
         for token in ("bitwarden", "os_keyring", "master password"):
             self.assertIn(token, thin_ui)
-        ranked_ids = [s["slice_id"] for s in select_next_roadmap_slice(Path("."))["ranked_slices"]]
-        self.assertEqual(ranked_ids[0], "thin-local-ui-and-edge-bridge")
-        self.assertEqual(
-            set(ranked_ids[1:3]), {"claim-vs-execution-verification", "golden-eval-benchmark-suite"}
-        )
+        ranked_ids = [
+            s["slice_id"]
+            for s in select_next_roadmap_slice(Path("."), include_in_progress=True)["ranked_slices"]
+        ]
+        self.assertEqual(ranked_ids[0], "claim-vs-execution-verification")
+        self.assertEqual(ranked_ids[1], "adaptive-quota-and-concurrency-governor")
+        self.assertEqual(ranked_ids[2], "golden-eval-benchmark-suite")
+        self.assertEqual(ranked_ids[3], "thin-local-ui-and-edge-bridge")
 
         checked = [
             Path(p)

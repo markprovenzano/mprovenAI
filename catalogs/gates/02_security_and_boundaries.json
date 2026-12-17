@@ -171,6 +171,30 @@
       "description": "Verifies active sandboxed_command_runner catalog bounds and confirms sandbox adapter modules remain free of shell=True, os.system, eval, and exec AST calls."
     },
     {
+      "check_id": "claim_vs_execution_verification",
+      "gate_type": "python_check",
+      "execution_phase": "post_call",
+      "blocking": true,
+      "target_scope": [
+        "adapters/dogfood_parts/claim_verification.py",
+        "adapters/dogfood_parts/loop.py"
+      ],
+      "command_template": "python -m mprovenAI.harness.run_gates",
+      "on_fail_action": "block_step",
+      "max_gate_retries": 0,
+      "failure_id": "hallucination",
+      "rl_penalty_weight": -1.25,
+      "applies_to_harnesses": [
+        "all"
+      ],
+      "provenance": {
+        "origin": "core"
+      },
+      "schema_maturity": "stable",
+      "status": "active",
+      "description": "Cross-checks explicit drafter file, symbol, and command claims against applied files, AST symbols, and sandboxed verification receipts, and confirms that wiring stays present in the dogfood loop."
+    },
+    {
       "check_id": "build_and_artifact_verification",
       "gate_type": "cli_tool",
       "execution_phase": "pre_commit",

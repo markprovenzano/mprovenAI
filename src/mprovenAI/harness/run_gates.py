@@ -21,6 +21,7 @@ from mprovenAI.harness.gate_runners import (
 from mprovenAI.harness.gate_runners.catalog_and_code import (
     _run_catalog_normalization_gate,
     _run_catalog_onboarding_and_retention_gate,
+    _run_claim_vs_execution_gate,
     _run_complexity_cap_gate,
     _run_dev_preflight_gate,
     _run_harness_topology_parity_gate,
@@ -194,6 +195,7 @@ GATE_RUNNERS: dict[str, GateRunner] = {
     "secret_scan": _run_secret_scan_gate,
     "lockfile_check": _run_lockfile_gate,
     "module_boundary_check": _run_module_boundary_gate,
+    "claim_vs_execution_verification": _run_claim_vs_execution_gate,
     "sandbox_boundary_check": _run_sandbox_boundary_gate,
     "complexity_cap": _run_complexity_cap_gate,
     "static_security_scan": _run_static_security_gate,

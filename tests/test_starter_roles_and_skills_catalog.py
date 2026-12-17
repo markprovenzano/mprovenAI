@@ -232,7 +232,7 @@ class TestStarterRolesAndSkillsCatalog(unittest.TestCase):
 
         selection = select_next_roadmap_slice(Path("."), include_in_progress=True)
         self.assertEqual(selection["errors"], [])
-        self.assertEqual(selection["selected_slice"]["slice_id"], "thin-local-ui-and-edge-bridge")
+        self.assertEqual(selection["selected_slice"]["slice_id"], "claim-vs-execution-verification")
 
 
 if __name__ == "__main__":

@@ -211,7 +211,8 @@
       "resilience_policy_id": "adversarial_disagreement_escalation",
       "rl_penalty": -1.25,
       "enforcing_gate_ids": [
-        "disagreeable_harness_check"
+        "disagreeable_harness_check",
+        "claim_vs_execution_verification"
       ],
       "ratchet_eligible": true,
       "retryable": true,

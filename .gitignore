@@ -10,6 +10,5 @@ __pycache__/
 .coverage
 coverage.xml
 
-# Runtime Ledger state and companion roadblock logs persisted during local harness runs
-ledger/current.json
-ledger/*.jsonl
+# Runtime Ledger state, trajectories, routing feedback, and quota awareness
+ledger/

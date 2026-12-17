@@ -1,10 +1,4 @@
-"""Plain-English CLI runner for ``python -m adapters.dogfood``.
-
-Executes one bounded, workspace-confined dogfood builder loop with optional
-target-file context injection, catalog auto-probe, dry-run rollback preview,
-and explicit catalog-edit opt-in while keeping all Git commit, push, and pull
-request actions strictly outside the CLI for human review.
-"""
+"""Plain-English CLI runner for ``python -m adapters.dogfood``."""
 
 from __future__ import annotations
 
@@ -93,20 +87,17 @@ def build_dogfood_arg_parser() -> argparse.ArgumentParser:
 
 
 def _append_unique(items: list[str], value: Any) -> None:
-    """Append trimmed non-blank string ``value`` into ``items`` preserving first-seen order."""
     if isinstance(value, str) and value.strip() and value.strip() not in items:
         items.append(value.strip())
 
 
 def _extend_unique(items: list[str], raw_values: Any) -> None:
-    """Extend ``items`` with unique non-blank strings from sequence ``raw_values``."""
     if isinstance(raw_values, Sequence) and not isinstance(raw_values, str | bytes):
         for val in raw_values:
             _append_unique(items, val)
 
 
 def _collect_models_summary(result: Mapping[str, Any]) -> tuple[list[str], list[str]]:
-    """Collect deduplicated selected and attempted model slot IDs across attempts and review."""
     selected: list[str] = []
     attempted: list[str] = []
     raw_attempts = result.get("attempts")
@@ -126,6 +117,15 @@ def _collect_models_summary(result: Mapping[str, Any]) -> tuple[list[str], list[
         if isinstance(metrics, Mapping):
             _extend_unique(attempted, metrics.get("attempted_models"))
     return selected, attempted
+
+
+def _format_claim_line(result: Mapping[str, Any]) -> str:
+    claim = result.get("claim_verification")
+    if not isinstance(claim, Mapping):
+        return "not executed"
+    state = "verified" if claim.get("passed") else "unverified"
+    summary = str(claim.get("summary", "")).strip()
+    return f"{state} — {summary}" if summary else state
 
 
 def _format_verification_line(result: Mapping[str, Any]) -> str:
@@ -178,6 +178,7 @@ def format_dogfood_summary(
         f"Models selected: {', '.join(selected) or 'custom callback / none'}",
         f"Models attempted: {', '.join(attempted) or 'none recorded'}",
         f"Verification: {_format_verification_line(redacted)}",
+        f"Claim verification: {_format_claim_line(redacted)}",
         f"Checker agreement: {_format_checker_line(redacted)}",
         f"Changed files: {', '.join(changed_files) or 'none'}",
         "Diff preview:",

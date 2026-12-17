@@ -15,6 +15,7 @@ from mprovenAI.harness.catalog_hygiene import (
     validate_roadmap_archiving,
 )
 from mprovenAI.harness.catalog_hygiene_checks.curation import catalog_line_cap_check
+from mprovenAI.harness.code_check_rules.claim_wiring import claim_vs_execution_wiring_check
 from mprovenAI.harness.code_checks import (
     complexity_cap_check,
     dev_preflight_check,
@@ -109,6 +110,18 @@ def _run_sandbox_boundary_gate(
 ) -> bool:
     """Verify active sandbox tool bounds and confirm sandbox modules stay free of unsafe calls."""
     return _run_error_list_gate("sandbox_boundary_check", sandbox_boundary_check(base_dir))
+
+
+def _run_claim_vs_execution_gate(
+    _gate: Mapping[str, Any],
+    base_dir: Path,
+    _failures_path: Path,
+) -> bool:
+    """Verify dogfood claim verification stays wired for zero-token receipt cross-checks."""
+    return _run_error_list_gate(
+        "claim_vs_execution_verification",
+        claim_vs_execution_wiring_check(base_dir),
+    )
 
 
 def _positive_line_count(value: Any) -> bool:

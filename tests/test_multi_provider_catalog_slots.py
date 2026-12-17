@@ -214,10 +214,10 @@ class TestMultiProviderCatalogSlots(unittest.TestCase):
 
 
 class TestRescoredRoadmapRanking(unittest.TestCase):
-    """Verify post-archive roadmap ranking places thin local UI #1 and role contracts #2."""
+    """Verify roadmap ranking leads with engine hardening ahead of the thin local UI."""
 
-    def test_select_next_roadmap_slice_ranks_thin_ui_first_and_role_contracts_second(self) -> None:
-        """select_next_roadmap_slice ranks top four open slices cleanly with unit signals."""
+    def test_select_next_roadmap_slice_ranks_engine_hardening_ahead_of_thin_ui(self) -> None:
+        """select_next_roadmap_slice ranks claim, quota, golden eval, then thin UI."""
         roadmap = _load_catalog("catalogs/roadmap.json")
         signal_keys = (
             "compounding_leverage",
@@ -238,15 +238,21 @@ class TestRescoredRoadmapRanking(unittest.TestCase):
         ranked = selection["ranked_slices"]
         ranked_ids = [item["slice_id"] for item in ranked]
 
-        self.assertEqual(selection["selected_slice"]["slice_id"], "thin-local-ui-and-edge-bridge")
-        self.assertEqual(ranked_ids[0], "thin-local-ui-and-edge-bridge")
-        self.assertEqual(ranked[0]["priority_tier"], "immediate")
         self.assertEqual(
-            set(ranked_ids[1:3]),
-            {"claim-vs-execution-verification", "golden-eval-benchmark-suite"},
+            ranked_ids[:4],
+            [
+                "claim-vs-execution-verification",
+                "adaptive-quota-and-concurrency-governor",
+                "golden-eval-benchmark-suite",
+                "thin-local-ui-and-edge-bridge",
+            ],
         )
-        self.assertEqual(ranked[1]["priority_tier"], "near_term")
-        self.assertEqual(ranked[2]["priority_tier"], "near_term")
+        self.assertEqual(selection["selected_slice"]["slice_id"], "claim-vs-execution-verification")
+        self.assertEqual(ranked[0]["priority_tier"], "immediate")
+        self.assertEqual(ranked[0]["status"], "in_progress")
+        self.assertEqual(ranked[1]["priority_tier"], "immediate")
+        self.assertEqual(ranked[2]["priority_tier"], "immediate")
+        self.assertEqual(ranked[3]["priority_tier"], "near_term")
 
 
 if __name__ == "__main__":
