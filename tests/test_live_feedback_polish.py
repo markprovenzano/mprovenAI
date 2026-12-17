@@ -192,7 +192,7 @@ class TestLiveFeedbackPolish(unittest.TestCase):
             (c2, "blocked", "Boundary block."),
             ('{"agreed": true}', "blocked", "AuditVerdict"),
         ):
-            replies = iter([_chat_ok("Reviewed diff cleanly."), _chat_ok(reply)])
+            replies = iter([_chat_ok("Reviewed diff cleanly."), _chat_ok(reply), _chat_ok(reply)])
             res = run_dogfood_builder_loop(
                 "Update VALUE to 2.",
                 self.workspace,

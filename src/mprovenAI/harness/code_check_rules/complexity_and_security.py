@@ -1,7 +1,7 @@
 """Cyclomatic complexity, module size ratchet, and static security scans."""
 
 import ast
-from collections.abc import Mapping, Sequence
+from collections.abc import Sequence
 from pathlib import Path
 
 UNSAFE_CALL_NAMES: frozenset[str] = frozenset({"eval", "exec"})
@@ -79,84 +79,22 @@ def _relative_posix(path: Path, base_dir: Path) -> str:
         return path.as_posix()
 
 
-def _line_cap_issue(
-    rel: str,
-    line_count: int,
-    max_lines: int,
-    recorded_cap: int | None,
-) -> str | None:
-    """Return a size-ratchet finding for one module, or None when the file is within cap."""
-    if recorded_cap is None:
-        if line_count > max_lines:
-            return f"{rel}: {line_count} lines exceeds max_file_lines {max_lines}"
-        return None
-    if line_count <= max_lines:
-        return (
-            f"{rel}: {line_count} lines is within max_file_lines {max_lines}; "
-            "remove this path from grandfathered_line_caps so the ratchet only tightens"
-        )
-    if line_count > recorded_cap:
-        return f"{rel}: {line_count} lines exceeds grandfathered cap {recorded_cap}"
-    return None
-
-
-def _missing_grandfather_issue(
-    rel: str,
-    recorded_cap: int,
-    *,
-    seen: set[str],
-    base_dir: Path,
-    max_lines: int,
-) -> str | None:
-    """Return a finding when a grandfathered path is absent or now within the line cap."""
-    if rel in seen:
-        return None
-    target = base_dir / rel
-    if not target.is_file():
-        return (
-            f"{rel}: grandfathered path is absent; "
-            "remove it from grandfathered_line_caps so the ratchet only tightens"
-        )
-    return _line_cap_issue(rel, _count_source_lines(target), max_lines, recorded_cap)
-
-
 def module_size_cap_check(
     paths: Sequence[Path],
     max_lines: int = 400,
-    grandfathered_caps: Mapping[str, int] | None = None,
     *,
     base_dir: Path | None = None,
 ) -> list[str]:
-    """Return size-ratchet findings for scoped Python modules.
-
-    A file above ``max_lines`` passes only when ``grandfathered_caps`` records a cap
-    at least as large as its current line count. Recorded paths that are absent or
-    now within ``max_lines`` surface a finding so the recorded map only tightens.
-    """
+    """Return modules whose source line count exceeds the unconditional ``max_lines`` cap."""
     root = (base_dir or Path(".")).resolve()
-    caps = dict(grandfathered_caps or {})
-    seen: set[str] = set()
     findings: list[str] = []
     for path in paths:
-        if not path.is_file():
+        if not path.is_file() or path.suffix != ".py":
             continue
-        if path.suffix != ".py":
-            continue
-        rel = _relative_posix(path, root)
-        seen.add(rel)
-        issue = _line_cap_issue(rel, _count_source_lines(path), max_lines, caps.get(rel))
-        if issue is not None:
-            findings.append(issue)
-    for rel in sorted(caps):
-        issue = _missing_grandfather_issue(
-            rel,
-            caps[rel],
-            seen=seen,
-            base_dir=root,
-            max_lines=max_lines,
-        )
-        if issue is not None:
-            findings.append(issue)
+        line_count = _count_source_lines(path)
+        if line_count > max_lines:
+            rel = _relative_posix(path, root)
+            findings.append(f"{rel}: {line_count} lines exceeds max_file_lines {max_lines}")
     return findings
 
 

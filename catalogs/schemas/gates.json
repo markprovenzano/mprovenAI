@@ -231,23 +231,7 @@
           "max_file_lines": {
             "type": "integer",
             "minimum": 1,
-            "description": "Optional maximum source line count enforced alongside cyclomatic complexity for each scoped Python module."
-          },
-          "grandfathered_line_caps": {
-            "type": "object",
-            "description": "Optional map of relative POSIX paths to the recorded line count for modules already above max_file_lines. Later edits stay at or under that recorded count, and a path leaves the map once the file is within max_file_lines.",
-            "additionalProperties": {
-              "type": "integer",
-              "minimum": 1
-            }
-          },
-          "grandfathered_catalog_line_caps": {
-            "type": "object",
-            "description": "Optional map of catalog file names to the recorded line count for catalogs already above curation_policy.max_recommended_lines. Later edits stay at or under that recorded count, and a catalog leaves the map once it is within max_recommended_lines.",
-            "additionalProperties": {
-              "type": "integer",
-              "minimum": 1
-            }
+            "description": "Unconditional maximum source line count enforced alongside cyclomatic complexity for each scoped Python module."
           },
           "schema_maturity": {
             "type": "string",

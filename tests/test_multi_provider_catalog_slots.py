@@ -116,7 +116,7 @@ class TestMultiProviderCatalogSlots(unittest.TestCase):
         self.assertEqual(model_activation_check(Path(".")), [])
         self.assertEqual(validate_catalog_normalization(Path(".")), [])
         self.assertEqual(find_fallback_chain_issues(models_data["models"]), [])
-        self.assertEqual(catalog_line_cap_check(Path("."), {}), [])
+        self.assertEqual(catalog_line_cap_check(Path(".")), [])
 
         hygiene = audit_catalog_hygiene(Path("."))
         self.assertEqual(hygiene["errors"], [])

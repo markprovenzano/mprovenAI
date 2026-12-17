@@ -746,9 +746,12 @@ class TestShadowEvaluationAndTrajectoryIntegration(unittest.TestCase):
         shadow = decision["shadow_evaluation"]
         assert shadow is not None
         self.assertEqual(shadow["shadow_router_id"], "contextual_bandit_router")
-        self.assertGreaterEqual(shadow["propensity_score"], 0.04)
+        candidates = shadow["candidates_considered"]
+        self.assertTrue(candidates)
+        dynamic_floor = 1.0 / (len(candidates) * 2)
+        self.assertGreater(shadow["propensity_score"], 0.0)
+        self.assertGreaterEqual(shadow["propensity_score"], dynamic_floor)
         self.assertLessEqual(shadow["propensity_score"], 1.0)
-        self.assertTrue(shadow["candidates_considered"])
 
         # Direct evaluate_shadow_routing without alternate router uses RL-prior shadow scorer.
         direct_shadow = evaluate_shadow_routing(

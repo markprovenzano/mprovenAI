@@ -227,8 +227,8 @@ class ShardedGateLoopRollbackAndCliTests(unittest.TestCase):
         self.assertEqual(parsed_json["status"], "ready_local_and_cloud")
         self.assertFalse(parsed_json["catalogs_mutated"])
 
-    def test_size_complexity_boundary_and_empty_grandfather_invariants(self) -> None:
-        """Modified modules obey <= 350 lines, McCabe <= 10, boundary checks, and empty caps."""
+    def test_size_complexity_boundary_and_unconditional_line_caps(self) -> None:
+        """Modified modules obey <= 350 lines, McCabe <= 10, and unconditional line caps."""
         modified = [
             Path("adapters/model_check_parts/gate_loop.py"),
             Path("adapters/model_check_parts/reports.py"),
@@ -249,9 +249,9 @@ class ShardedGateLoopRollbackAndCliTests(unittest.TestCase):
         self.assertIsNone(err)
         assert isinstance(gates_cat, Mapping)
         by_id = {g["check_id"]: g for g in gates_cat["gates"]}
-        self.assertEqual(by_id["complexity_cap"].get("grandfathered_line_caps", {}), {})
+        self.assertNotIn("grandfathered_line_caps", by_id["complexity_cap"])
         gate_key = "catalog_onboarding_and_retention_gate"
-        self.assertEqual(by_id[gate_key].get("grandfathered_catalog_line_caps", {}), {})
+        self.assertNotIn("grandfathered_catalog_line_caps", by_id[gate_key])
 
 
 if __name__ == "__main__":
