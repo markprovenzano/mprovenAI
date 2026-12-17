@@ -1190,6 +1190,38 @@
         "rationale": "Typed inter-role handoff schemas, structured AuditVerdict parsing, diff projection, prompt templates, and zero-Docker local memory scopes turn starter roles and skills into deterministic multi-role workflows."
       },
       "notes": "Merged to main via PR #108 (commit 6f68b7ed140e7e8531928495da11c4962f649f58); delivered strict Draft 2020-12 inter-role handoff schemas (audit_verdict.json, execution_plan.json, session_kickoff_card.json), minItems support in validate.py, fail-closed AuditVerdict evaluation in adapters/model_check_parts/verdict.py, artifact_diff_slice, modular prompt-assembly templates, and zero-Docker planned local memory scopes."
+    },
+    {
+      "slice_id": "claim-vs-execution-verification",
+      "epic": "verification-gates",
+      "title": "Deeper Claim-vs.-Execution and Hallucination Verification Gates",
+      "status": "completed",
+      "branch_name": "feat/claim-vs-execution-verification-and-roadmap-sync",
+      "pr_ref": "#115",
+      "merged_commit": "abebbe2e6e0b0ed5918bf524639b91ce0bbeba9d",
+      "objective": "Cross-check drafter plan and summary claims against actual execution receipts with a zero-token deterministic gate before human approval: explicit file paths, Python symbols via AST, and test or gate pass claims grounded in sandboxed verification receipts.",
+      "deliverables": [
+        "Zero-token claim verification in adapters/dogfood_parts/claim_verification.py cross-checking explicit file, symbol, and command claims against applied files, AST symbols, and sandboxed verification receipts.",
+        "Dogfood loop wiring that rolls the workspace back and surfaces redacted unverified_claims ahead of human approval when a claim contradicts execution receipts.",
+        "Active claim_vs_execution_verification gate in catalogs/gates/ plus unit tests for verified claims, unverified claims, and dynamic roadmap ranking."
+      ],
+      "dependencies": ["live-multimodel-drafter-checker-loop"],
+      "exit_criteria": [
+        "Claim-vs.-execution verification flags unsupported or mismatched output claims deterministically across test and live run scenarios.",
+        "All local .venv pre-commit hooks, deterministic gates, module_boundary_check, pure projection isolation, and >= 80% coverage checks pass."
+      ],
+      "catalog_impacts": ["catalogs/gates.json", "catalogs/skills.json", "catalogs/roadmap.json", "catalogs/roadmap_completed.json"],
+      "adaptation_hooks": [
+        "Extend model-assisted claim checks from observed dogfood mismatches."
+      ],
+      "live_models_active": true,
+      "target_model_slots": ["local_gpu_reasoning", "cloud_nvidia_nim_default", "cloud_groq_fast"],
+      "priority_signals": {
+        "compounding_leverage": 0.98, "unblocks_count": 0.94, "risk_reduction": 0.97,
+        "readiness": 0.96, "effort_inverse": 0.9, "priority_tier": "immediate",
+        "rationale": "Merged in PR #115. Zero-token claim verification grounds dogfood outcomes in execution receipts ahead of the quota governor, golden eval suite, and browser UI."
+      },
+      "notes": "Merged to main via PR #115 (commit abebbe2e6e0b0ed5918bf524639b91ce0bbeba9d); zero-token claim verification cross-checks explicit file, symbol, and command claims against execution receipts and rolls the workspace back when a claim is unverified."
     }
   ]
 }

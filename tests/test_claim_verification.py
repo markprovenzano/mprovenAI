@@ -123,15 +123,23 @@ class ClaimVerificationTests(unittest.TestCase):
             ("Modified app.py. Unit tests passed.", "VALUE = 4\n", _receipt(tests=False)),
         )
         for plan, content, receipt in cases:
+
+            def _draft(
+                _ctx: Mapping[str, Any],
+                bound_plan: str = plan,
+                bound_content: str = content,
+            ) -> dict[str, Any]:
+                return {
+                    "plan": bound_plan,
+                    "patches": [{"path": "app.py", "content": bound_content}],
+                }
+
             with self.subTest(plan=plan):
                 (self.root / "app.py").write_text("VALUE = 1\n", encoding="utf-8")
                 result = run_dogfood_builder_loop(
                     "Apply the claimed edit.",
                     self.root,
-                    drafter_callback=lambda _ctx, plan=plan, content=content: {
-                        "plan": plan,
-                        "patches": [{"path": "app.py", "content": content}],
-                    },
+                    drafter_callback=_draft,
                     max_retries=0,
                     verification_runner=lambda *_a, receipt=receipt, **_k: receipt,
                     checker_loop_runner=_checker,
@@ -155,13 +163,13 @@ class RoadmapRankingTests(unittest.TestCase):
     """Roadmap schema stays valid and engine hardening leads the browser UI."""
 
     def test_schema_and_dynamic_ranking_order(self) -> None:
-        """select_next_roadmap_slice ranks claim, quota, golden eval, then thin UI."""
+        """select_next_roadmap_slice ranks quota, golden eval, then thin UI."""
         roadmap = json.loads(Path("catalogs/roadmap.json").read_text(encoding="utf-8"))
         schema = load_schema(Path("catalogs/schemas/roadmap.json"))
         self.assertEqual(validate_payload(roadmap, schema), [])
         by_id = {entry["slice_id"]: entry for entry in roadmap["slices"]}
         quota = by_id["adaptive-quota-and-concurrency-governor"]
-        self.assertEqual(quota["status"], "planned")
+        self.assertEqual(quota["status"], "in_progress")
         blob = json.dumps(quota)
         for token in (
             "x-ratelimit-remaining",
@@ -184,15 +192,15 @@ class RoadmapRankingTests(unittest.TestCase):
         self.assertEqual(
             ranked_ids[:4],
             [
-                "claim-vs-execution-verification",
                 "adaptive-quota-and-concurrency-governor",
                 "golden-eval-benchmark-suite",
                 "thin-local-ui-and-edge-bridge",
+                "bounded-branching-subloops",
             ],
         )
         self.assertEqual(
             [item["priority_tier"] for item in ranked[:4]],
-            ["immediate", "immediate", "immediate", "near_term"],
+            ["immediate", "immediate", "near_term", "near_term"],
         )
         self.assertEqual(ranked[0]["status"], "in_progress")
         self.assertIsInstance(selection["selected_slice"], Mapping)

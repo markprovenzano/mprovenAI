@@ -512,11 +512,13 @@ class TestSkillsRemovalAndDocumentationAlignment(unittest.TestCase):
         self.assertEqual(completed_by_id["5.8"]["pr_ref"], "#64")
         self.assertIn("Onboarding", completed_by_id["5.8"]["title"])
         self.assertIn("Labeling", completed_by_id["5.8"]["title"])
-        claim = forward_by_id["claim-vs-execution-verification"]
-        self.assertEqual(claim["status"], "in_progress")
+        claim = completed_by_id["claim-vs-execution-verification"]
+        self.assertEqual(claim["status"], "completed")
+        self.assertEqual(claim["pr_ref"], "#115")
         self.assertIn("Claim-vs.-Execution", claim["title"])
         self.assertIn("Hallucination", claim["title"])
-        self.assertIn("adaptive-quota-and-concurrency-governor", forward_by_id)
+        quota = forward_by_id["adaptive-quota-and-concurrency-governor"]
+        self.assertEqual(quota["status"], "in_progress")
 
         self.assertFalse(check_catalog_integrity())
         self.assertEqual(model_activation_check(Path(".")), [])

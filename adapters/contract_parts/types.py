@@ -33,6 +33,7 @@ class AdapterTransportError(RuntimeError):
         plain_english_guidance: str = "",
         retry_after_seconds: int | None = None,
         attempt_records: Sequence[Mapping[str, Any]] = (),
+        quota_observation: Mapping[str, Any] | None = None,
     ) -> None:
         super().__init__(message)
         self.failure_id = failure_id.strip() or "model_unavailable"
@@ -54,6 +55,9 @@ class AdapterTransportError(RuntimeError):
         )
         self.attempt_records = tuple(
             dict(rec) for rec in attempt_records if isinstance(rec, Mapping)
+        )
+        self.quota_observation = (
+            dict(quota_observation) if isinstance(quota_observation, Mapping) else None
         )
 
 
@@ -174,6 +178,10 @@ class ModelInvocationRequest:
     cost_per_1m_input: float = 0.0
     cost_per_1m_output: float = 0.0
     environment: str = "local"
+    provider: str = ""
+    rpm_limit: int | None = None
+    tpm_limit: int | None = None
+    quota_bucket_key: str | None = None
 
     @property
     def effective_model_name(self) -> str:
@@ -194,6 +202,7 @@ class ModelInvocationResponse:
     latency_ms: int = 0
     estimated_cost_usd: float = 0.0
     raw_text_redacted: str = ""
+    quota_observation: dict[str, Any] | None = None
 
 
 @runtime_checkable

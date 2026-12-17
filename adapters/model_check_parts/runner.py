@@ -7,6 +7,7 @@ from pathlib import Path
 from typing import Any
 
 from adapters.contracts import SecretResolver
+from adapters.quota import attach_quota_status, record_exchange_tokens
 from adapters.transport import HttpProbeCallable, HttpTransportCallable
 
 from .http_flow import _decode_check_response, _execute_http_check, _run_optional_probe
@@ -183,6 +184,8 @@ def run_model_check(  # noqa: PLR0913
     report["input_tokens"] = in_tokens
     report["output_tokens"] = out_tokens
     report["estimated_cost_usd"] = _estimate_cost(request, in_tokens, out_tokens)
+    record_exchange_tokens(request, in_tokens + out_tokens)
+    attach_quota_status(report)
     if parse_err is not None:
         return _finalize_error_report(
             report,

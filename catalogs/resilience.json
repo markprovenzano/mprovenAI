@@ -204,6 +204,52 @@
       "schema_maturity": "provisional",
       "status": "planned",
       "description": "Planned mid-run checkpoint recovery policy resuming interrupted executions from Postgres or disk Ledger checkpoints."
+    },
+    {
+      "policy_id": "adaptive_quota_pacing",
+      "retry_triggers": [
+        "rate_limit_exceeded",
+        "model_unavailable",
+        "provider_timeout"
+      ],
+      "escalation_sequence": [
+        "apply_cooldown",
+        "reduce_concurrency",
+        "retry_with_backoff"
+      ],
+      "max_retries": 3,
+      "backoff_strategy": "jittered_exponential",
+      "base_delay_ms": 500,
+      "pacing_mode": "aimd_adaptive",
+      "aimd_governor": {
+        "additive_increase_step": 1,
+        "multiplicative_decrease_factor": 0.5,
+        "min_concurrency": 1,
+        "max_concurrency": 4,
+        "default_cooldown_seconds": 30,
+        "header_name_patterns": [
+          "x-ratelimit-remaining-*",
+          "x-ratelimit-reset-*",
+          "retry-after"
+        ]
+      },
+      "usage_update_policy": {
+        "mode": "in_memory_retry",
+        "rate_limit_cooldown_seconds": 30,
+        "offline_cooldown_seconds": 15,
+        "mark_degraded_on_timeout": true
+      },
+      "circuit_breaker_threshold": 5,
+      "idempotency_required": true,
+      "rl_reward_penalty": -0.2,
+      "inject_error_trace": false,
+      "expand_context_on_retry": false,
+      "temperature_bump": 0.0,
+      "retry_input_format_id": null,
+      "emit_roadblock_on_trip": true,
+      "schema_maturity": "provisional",
+      "status": "active",
+      "description": "Active catalog AIMD quota governor pacing cloud calls from live rate-limit headers, with catalog rpm_limit, tpm_limit, and cooldown fallback when those headers are absent."
     }
   ]
 }

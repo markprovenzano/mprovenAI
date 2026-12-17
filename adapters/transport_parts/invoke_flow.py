@@ -12,6 +12,7 @@ from adapters.contracts import (
     ModelInvocationResponse,
     SecretResolver,
 )
+from adapters.quota import latest_quota_observation, record_exchange_tokens, run_governed_http
 
 from .constants import HTTP_OK_MAX, HTTP_OK_MIN
 from .namespace import live_transport
@@ -120,9 +121,14 @@ def invoke(
     encoded = json.dumps(payload, sort_keys=True).encode("utf-8")
 
     try:
-        http_resp = adapter._http_transport(url, headers, encoded, request.timeout_seconds)
+        http_resp = run_governed_http(
+            request,
+            lambda: adapter._http_transport(url, headers, encoded, request.timeout_seconds),
+        )
     except AdapterTransportError as exc:
+        observation = exc.quota_observation or latest_quota_observation()
         if exc.model_id:
+            exc.quota_observation = observation
             raise
         raise AdapterTransportError(
             str(exc),
@@ -132,6 +138,8 @@ def invoke(
             status_code=exc.status_code,
             attempted_models=(request.model_id,),
             plain_english_guidance=exc.plain_english_guidance,
+            retry_after_seconds=exc.retry_after_seconds,
+            quota_observation=observation,
         ) from exc
     except TimeoutError as exc:
         raise AdapterTransportError(
@@ -144,6 +152,7 @@ def invoke(
                 f"Model slot '{request.model_id}' timed out. Verify endpoint availability "
                 "or switch to another selectable slot in catalogs/models.json."
             ),
+            quota_observation=latest_quota_observation(),
         ) from exc
     except (ConnectionError, OSError) as exc:
         safe_detail = _redact_raw_excerpt(str(exc))
@@ -158,18 +167,22 @@ def invoke(
                 "Start the configured local runtime or use a fallback slot in "
                 "catalogs/models.json."
             ),
+            quota_observation=latest_quota_observation(),
         ) from exc
     if not (HTTP_OK_MIN <= http_resp.status_code <= HTTP_OK_MAX):
         safe_detail = _redact_raw_excerpt(http_resp.body)
         retry_after = _parse_retry_after_seconds(http_resp.headers)
-        raise live_transport("classify_http_status_error")(
+        error = live_transport("classify_http_status_error")(
             http_resp.status_code,
             model_id=request.model_id,
             safe_detail=safe_detail,
             retry_after_seconds=retry_after,
         )
+        error.quota_observation = latest_quota_observation()
+        raise error
 
     delta, in_tokens, out_tokens, excerpt = adapter.parse_response_body(http_resp.body)
+    record_exchange_tokens(request, in_tokens + out_tokens)
     return ModelInvocationResponse(
         model_id=request.model_id,
         delta=delta,
@@ -178,4 +191,5 @@ def invoke(
         latency_ms=http_resp.latency_ms,
         estimated_cost_usd=_estimate_response_cost(request, in_tokens, out_tokens),
         raw_text_redacted=excerpt,
+        quota_observation=latest_quota_observation(),
     )

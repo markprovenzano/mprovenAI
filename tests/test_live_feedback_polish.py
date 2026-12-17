@@ -321,10 +321,10 @@ class TestLiveFeedbackPolish(unittest.TestCase):
             s["slice_id"]
             for s in select_next_roadmap_slice(Path("."), include_in_progress=True)["ranked_slices"]
         ]
-        self.assertEqual(ranked_ids[0], "claim-vs-execution-verification")
-        self.assertEqual(ranked_ids[1], "adaptive-quota-and-concurrency-governor")
-        self.assertEqual(ranked_ids[2], "golden-eval-benchmark-suite")
-        self.assertEqual(ranked_ids[3], "thin-local-ui-and-edge-bridge")
+        self.assertEqual(ranked_ids[0], "adaptive-quota-and-concurrency-governor")
+        self.assertEqual(ranked_ids[1], "golden-eval-benchmark-suite")
+        self.assertEqual(ranked_ids[2], "thin-local-ui-and-edge-bridge")
+        self.assertEqual(ranked_ids[3], "bounded-branching-subloops")
 
         checked = [
             Path(p)

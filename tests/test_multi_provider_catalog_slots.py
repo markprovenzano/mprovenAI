@@ -217,7 +217,7 @@ class TestRescoredRoadmapRanking(unittest.TestCase):
     """Verify roadmap ranking leads with engine hardening ahead of the thin local UI."""
 
     def test_select_next_roadmap_slice_ranks_engine_hardening_ahead_of_thin_ui(self) -> None:
-        """select_next_roadmap_slice ranks claim, quota, golden eval, then thin UI."""
+        """select_next_roadmap_slice ranks quota, golden eval, then thin UI."""
         roadmap = _load_catalog("catalogs/roadmap.json")
         signal_keys = (
             "compounding_leverage",
@@ -241,17 +241,20 @@ class TestRescoredRoadmapRanking(unittest.TestCase):
         self.assertEqual(
             ranked_ids[:4],
             [
-                "claim-vs-execution-verification",
                 "adaptive-quota-and-concurrency-governor",
                 "golden-eval-benchmark-suite",
                 "thin-local-ui-and-edge-bridge",
+                "bounded-branching-subloops",
             ],
         )
-        self.assertEqual(selection["selected_slice"]["slice_id"], "claim-vs-execution-verification")
+        self.assertEqual(
+            selection["selected_slice"]["slice_id"],
+            "adaptive-quota-and-concurrency-governor",
+        )
         self.assertEqual(ranked[0]["priority_tier"], "immediate")
         self.assertEqual(ranked[0]["status"], "in_progress")
         self.assertEqual(ranked[1]["priority_tier"], "immediate")
-        self.assertEqual(ranked[2]["priority_tier"], "immediate")
+        self.assertEqual(ranked[2]["priority_tier"], "near_term")
         self.assertEqual(ranked[3]["priority_tier"], "near_term")
 
 
