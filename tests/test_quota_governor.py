@@ -128,8 +128,8 @@ class HeaderCaptureTests(unittest.TestCase):
             def __enter__(self) -> _Resp:
                 return self
 
-            def __exit__(self, *_args: object) -> bool:
-                return False
+            def __exit__(self, *_args: object) -> None:
+                return None
 
         with patch("adapters.transport.urllib_request.urlopen", return_value=_Resp()):
             ok = urllib_http_transport("https://api.example.test/v1", {}, b"{}", 5)
@@ -280,10 +280,14 @@ class GovernorBehaviorTests(unittest.TestCase):
             self.assertIn("provider_header", card)
 
     def test_permit_blocks_until_release_and_hook_stays_redacted(self) -> None:
-        seen: list[dict[str, object]] = []
-        register_quota_observation_hook(
-            type("Hook", (), {"publish_quota_observation": staticmethod(seen.append)})
-        )
+        seen: list[object] = []
+
+        class _Hook:
+            @staticmethod
+            def publish_quota_observation(observation: object) -> None:
+                seen.append(observation)
+
+        register_quota_observation_hook(_Hook())
         with tempfile.TemporaryDirectory() as tmp:
             governor = QuotaGovernor(
                 _policy(),
@@ -329,21 +333,20 @@ class RoadmapArchiveTests(unittest.TestCase):
         claim = archived["claim-vs-execution-verification"]
         self.assertEqual((claim["status"], claim["pr_ref"]), ("completed", "#115"))
         self.assertIn("abebbe2", claim["merged_commit"])
-        self.assertEqual(
-            forward["adaptive-quota-and-concurrency-governor"]["status"], "in_progress"
-        )
+        self.assertNotIn("adaptive-quota-and-concurrency-governor", forward)
+        quota = archived["adaptive-quota-and-concurrency-governor"]
+        self.assertEqual((quota["status"], quota["pr_ref"]), ("completed", "#116"))
+        self.assertIn("e04afd7", quota["merged_commit"])
         selected = select_next_roadmap_slice(Path("."), include_in_progress=True)
-        self.assertEqual(
-            selected["selected_slice"]["slice_id"], "adaptive-quota-and-concurrency-governor"
-        )
+        self.assertEqual(selected["selected_slice"]["slice_id"], "golden-eval-benchmark-suite")
         ranked = [item["slice_id"] for item in selected["ranked_slices"]]
         self.assertEqual(
             ranked[:3],
             [
-                "adaptive-quota-and-concurrency-governor",
                 "golden-eval-benchmark-suite",
                 "thin-local-ui-and-edge-bridge",
+                "bounded-branching-subloops",
             ],
         )
         planned = select_next_roadmap_slice(Path("."))
-        self.assertEqual(planned["selected_slice"]["slice_id"], "golden-eval-benchmark-suite")
+        self.assertEqual(planned["selected_slice"]["slice_id"], "thin-local-ui-and-edge-bridge")

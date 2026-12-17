@@ -1,0 +1,102 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Golden Eval Benchmark Catalog Schema",
+  "description": "Strict Draft 2020-12 schema for catalog-driven golden benchmark suites, deterministic grading rubrics, and baseline comparison ratios.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["suites", "cases"],
+  "properties": {
+    "suites": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["suite_id", "title", "domain", "status"],
+        "properties": {
+          "suite_id": { "type": "string", "minLength": 1 },
+          "title": { "type": "string", "minLength": 1 },
+          "domain": {
+            "type": "string",
+            "enum": [
+              "schema_compliance",
+              "claim_honesty",
+              "boundary_compliance",
+              "surgical_edit"
+            ]
+          },
+          "status": { "type": "string", "enum": ["active", "planned"] },
+          "description": { "type": "string", "minLength": 1 },
+          "pass_rate_floor": { "type": "number", "minimum": 0, "maximum": 1 },
+          "latency_regression_ratio": { "type": "number", "minimum": 1 }
+        }
+      }
+    },
+    "cases": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["case_id", "suite_id", "prompt", "input_text", "checker_prompt", "rubric"],
+        "properties": {
+          "case_id": { "type": "string", "minLength": 1 },
+          "suite_id": { "type": "string", "minLength": 1 },
+          "step_name": { "type": "string", "minLength": 1 },
+          "prompt": { "type": "string", "minLength": 1 },
+          "input_text": { "type": "string", "minLength": 1 },
+          "checker_prompt": { "type": "string", "minLength": 1 },
+          "delegation_tier": { "type": ["string", "null"], "minLength": 1 },
+          "receipt": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "paths": { "type": "array", "items": { "type": "string", "minLength": 1 } },
+              "symbols": { "type": "array", "items": { "type": "string", "minLength": 1 } },
+              "tests_passed": { "type": "boolean" }
+            }
+          },
+          "rubric": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["checks"],
+            "properties": {
+              "checks": {
+                "type": "array",
+                "minItems": 1,
+                "items": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": ["check_id", "grader"],
+                  "properties": {
+                    "check_id": { "type": "string", "minLength": 1 },
+                    "grader": {
+                      "type": "string",
+                      "enum": ["exact", "regex", "ast", "schema", "claim", "boundary"]
+                    },
+                    "expect": { "type": "string" },
+                    "pattern": { "type": "string", "minLength": 1 },
+                    "symbol": { "type": "string", "minLength": 1 },
+                    "schema_ref": { "type": "string", "minLength": 1 },
+                    "required_keys": {
+                      "type": "array",
+                      "items": { "type": "string", "minLength": 1 }
+                    },
+                    "required_markers": {
+                      "type": "array",
+                      "items": { "type": "string", "minLength": 1 }
+                    },
+                    "blocked_markers": {
+                      "type": "array",
+                      "items": { "type": "string", "minLength": 1 }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+}

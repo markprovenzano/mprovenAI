@@ -177,6 +177,25 @@ def _resolve_recommendations(redacted: Mapping[str, Any], summary: Mapping[str, 
     return derive_actionable_recommendations(summary)
 
 
+def _format_benchmark_lines(redacted: Mapping[str, Any]) -> list[str]:
+    """Render the compact golden-benchmark summary when a graded suite is present."""
+    bench = redacted.get("benchmark")
+    if not isinstance(bench, Mapping):
+        return []
+    suite = str(bench.get("suite_id") or "all")
+    lines = [
+        f"Golden benchmark {suite}: {_num_float(bench.get('pass_rate')):.0%} pass, "
+        f"{_num_float(bench.get('median_latency_ms')):.0f}ms median, "
+        f"baseline {bench.get('baseline_status', 'absent')}."
+    ]
+    if path := str(bench.get("baseline_path") or "").strip():
+        lines.append(f"Baseline file: {path}")
+    regressions = bench.get("regressions")
+    if isinstance(regressions, Sequence) and not isinstance(regressions, str | bytes):
+        lines.extend(f"- {item}" for item in list(regressions)[:4])
+    return lines
+
+
 def _format_footer_lines(
     redacted: Mapping[str, Any], summary: Mapping[str, Any], slot_count: int
 ) -> list[str]:
@@ -212,6 +231,7 @@ def format_actionable_scoreboard(report: Mapping[str, Any]) -> str:
         bucket = _as_map(summary.get(key))
         if bucket:
             lines.append(f"{label}: {', '.join(sorted(map(str, bucket)))}")
+    lines.extend(_format_benchmark_lines(redacted))
     lines.append("Actionable Findings:")
     lines.extend(f"- {item}" for item in recs[:MAX_RECOMMENDATIONS])
     lines.extend(format_quota_governor_lines(redacted.get("quota_governor")))

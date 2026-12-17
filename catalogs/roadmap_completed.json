@@ -1222,6 +1222,42 @@
         "rationale": "Merged in PR #115. Zero-token claim verification grounds dogfood outcomes in execution receipts ahead of the quota governor, golden eval suite, and browser UI."
       },
       "notes": "Merged to main via PR #115 (commit abebbe2e6e0b0ed5918bf524639b91ce0bbeba9d); zero-token claim verification cross-checks explicit file, symbol, and command claims against execution receipts and rolls the workspace back when a claim is unverified."
+    },
+    {
+      "slice_id": "adaptive-quota-and-concurrency-governor",
+      "epic": "verification-gates",
+      "title": "Adaptive Quota and Concurrency Governor",
+      "status": "completed",
+      "branch_name": "feat/adaptive-quota-and-concurrency-governor",
+      "pr_ref": "#116",
+      "merged_commit": "e04afd7e342b2514617f05606159b0e7bf48bc82",
+      "objective": "Add a stdlib, catalog-driven quota and concurrency governor behind adapters/ that reads live provider rate-limit headers (x-ratelimit-remaining-*, retry-after, quota_source provider_header), falls back to cataloged rpm_limit and tpm_limit from catalogs/models/ and pacing_mode from catalogs/resilience.json, and uses AIMD adaptive concurrency plus cooldowns per provider and key with zero hardcoded concurrency caps or vendor names so eval_sweep, model_check, and dogfood use available free-tier capacity. Runtime quota awareness persists under ledger/. External routers such as litellm stay pluggable behind adapters/.",
+      "deliverables": [
+        "Stdlib quota governor behind adapters/ that records live rate-limit headers (x-ratelimit-remaining-*, retry-after) with quota_source provider_header.",
+        "Catalog fallback to rpm_limit and tpm_limit from catalogs/models/ and pacing_mode from catalogs/resilience.json, with AIMD concurrency and cooldowns per provider and key.",
+        "Runtime quota awareness persisted under ledger/ for eval_sweep, model_check, and dogfood, while external routers such as litellm stay pluggable behind adapters/."
+      ],
+      "dependencies": ["live-multimodel-drafter-checker-loop", "sandboxed-tool-execution-boundary"],
+      "exit_criteria": [
+        "The governor paces eval_sweep, model_check, and dogfood from live headers or catalog rpm_limit, tpm_limit, and pacing_mode with zero hardcoded concurrency caps or vendor names.",
+        "Quota awareness persists under ledger/ and local deterministic gates, unit tests, coverage threshold, and pre-commit checks pass."
+      ],
+      "catalog_impacts": ["catalogs/models.json", "catalogs/resilience.json", "catalogs/roadmap.json", "catalogs/roadmap_completed.json"],
+      "adaptation_hooks": [
+        "Tune AIMD increase and cooldown from persisted ledger quota observations while provider header names stay catalog-driven."
+      ],
+      "live_models_active": true,
+      "target_model_slots": ["local_gpu_default", "cloud_groq_fast"],
+      "priority_signals": {
+        "compounding_leverage": 0.95,
+        "unblocks_count": 0.9,
+        "risk_reduction": 0.92,
+        "readiness": 0.88,
+        "effort_inverse": 0.82,
+        "priority_tier": "immediate",
+        "rationale": "Merged in PR #116. A catalog-driven quota and concurrency governor paces free-tier throughput across eval_sweep, model_check, and dogfood."
+      },
+      "notes": "Merged to main via PR #116 (commit e04afd7e342b2514617f05606159b0e7bf48bc82); the quota governor paces non-loopback cloud calls for eval_sweep, model_check, and dogfood and reloads redacted state from ledger/quota_state.json."
     }
   ]
 }

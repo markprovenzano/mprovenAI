@@ -241,19 +241,19 @@ class TestRescoredRoadmapRanking(unittest.TestCase):
         self.assertEqual(
             ranked_ids[:4],
             [
-                "adaptive-quota-and-concurrency-governor",
                 "golden-eval-benchmark-suite",
                 "thin-local-ui-and-edge-bridge",
                 "bounded-branching-subloops",
+                "oss-pattern-scout-and-adapter-adoption",
             ],
         )
         self.assertEqual(
             selection["selected_slice"]["slice_id"],
-            "adaptive-quota-and-concurrency-governor",
+            "golden-eval-benchmark-suite",
         )
         self.assertEqual(ranked[0]["priority_tier"], "immediate")
         self.assertEqual(ranked[0]["status"], "in_progress")
-        self.assertEqual(ranked[1]["priority_tier"], "immediate")
+        self.assertEqual(ranked[1]["priority_tier"], "near_term")
         self.assertEqual(ranked[2]["priority_tier"], "near_term")
         self.assertEqual(ranked[3]["priority_tier"], "near_term")
 

@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import json
 import os
+import sys
+import tempfile
 from collections.abc import Mapping
 from pathlib import Path
 from typing import Any
@@ -12,7 +14,7 @@ from adapters.quota_parts.buckets import BucketState
 from mprovenAI.harness.runtime_policy import redact_payload_values
 
 DEFAULT_QUOTA_STATE_PATH = Path("ledger/quota_state.json")
-_TEMP_SUFFIX = ".tmp"
+QUOTA_STATE_ENV = "MPROVEN_QUOTA_STATE_PATH"
 
 
 def empty_quota_state() -> dict[str, Any]:
@@ -33,12 +35,24 @@ def load_quota_state(path: Path) -> dict[str, Any]:
     return {"version": 1, "buckets": dict(parsed["buckets"])}
 
 
+def resolve_quota_state_path(explicit: Path | None = None) -> Path:
+    """Return the quota state path, isolating unit tests from the live ledger file."""
+    if explicit is not None:
+        return explicit
+    override = os.environ.get(QUOTA_STATE_ENV, "").strip()
+    if override:
+        return Path(override)
+    if "unittest" in sys.modules:
+        return Path(tempfile.gettempdir()) / f"mproven-quota-state.{os.getpid()}.json"
+    return DEFAULT_QUOTA_STATE_PATH
+
+
 def atomic_write_quota_state(path: Path, payload: Mapping[str, Any]) -> None:
     """Atomically replace ``path`` with a secret-and-PII-redacted JSON document."""
     path.parent.mkdir(parents=True, exist_ok=True)
     redacted = redact_payload_values(dict(payload), redact_pii=True)
     text = json.dumps(redacted, indent=2, sort_keys=True) + "\n"
-    temporary = path.with_name(path.name + _TEMP_SUFFIX)
+    temporary = path.with_name(f"{path.name}.{os.getpid()}.tmp")
     temporary.write_text(text, encoding="utf-8")
     os.replace(temporary, path)
 

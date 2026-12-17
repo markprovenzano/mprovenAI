@@ -15,6 +15,15 @@
       ],
       "action": "verify_glossary_sync",
       "status": "active"
+    },
+    {
+      "source": "catalogs/eval_benchmarks.json",
+      "targets": [
+        "GLOSSARY.md",
+        "docs/architecture.md"
+      ],
+      "action": "verify_glossary_sync",
+      "status": "active"
     }
   ]
 }

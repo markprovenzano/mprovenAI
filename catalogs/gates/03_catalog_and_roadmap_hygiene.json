@@ -69,6 +69,7 @@
       "rl_penalty_weight": -1.0,
       "status": "active",
       "schema_map": {
+        "eval_benchmarks.json": "catalogs/schemas/eval_benchmarks.json",
         "failures.json": "catalogs/schemas/failures.json",
         "file_relationships.json": "catalogs/schemas/file_relationships.json",
         "gates.json": "catalogs/schemas/gates.json",

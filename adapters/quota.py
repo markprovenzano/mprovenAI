@@ -19,7 +19,7 @@ from adapters.quota_parts.integration import (
     note_exchange_tokens,
 )
 from adapters.quota_parts.policy import AimdPolicy, clear_policy_cache, load_active_aimd_policy
-from adapters.quota_parts.state import DEFAULT_QUOTA_STATE_PATH
+from adapters.quota_parts.state import DEFAULT_QUOTA_STATE_PATH, resolve_quota_state_path
 
 if TYPE_CHECKING:
     from adapters.transport_parts.constants import HttpTransportResponse
@@ -38,7 +38,7 @@ def shared_governor() -> QuotaGovernor:
         if _SharedGovernor.governor is None:
             _SharedGovernor.governor = QuotaGovernor(
                 load_active_aimd_policy(),
-                state_path=DEFAULT_QUOTA_STATE_PATH,
+                state_path=resolve_quota_state_path(),
             )
         return _SharedGovernor.governor
 
@@ -96,6 +96,7 @@ def record_exchange_tokens(request: ModelInvocationRequest, tokens: int) -> None
 __all__ = [
     "AimdPolicy",
     "DEFAULT_QUOTA_STATE_PATH",
+    "resolve_quota_state_path",
     "QuotaGovernor",
     "QuotaObservationHook",
     "attach_quota_status",
