@@ -227,6 +227,7 @@
         "min_concurrency": 1,
         "max_concurrency": 4,
         "default_cooldown_seconds": 30,
+        "routing_feedback_max_age_seconds": 259200,
         "header_name_patterns": [
           "x-ratelimit-remaining-*",
           "x-ratelimit-reset-*",

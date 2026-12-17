@@ -7,8 +7,11 @@ from collections import defaultdict
 from collections.abc import Mapping, Sequence
 from typing import Any
 
+from .metrics import passing_latency_ms
+
 _SKEW_GAP = 0.5
 _MIN_PANEL = 2
+DEFAULT_PARETO_VIABILITY_FLOOR = 0.5
 
 
 def _num(value: Any) -> float:
@@ -45,14 +48,59 @@ def _mean(values: Sequence[float]) -> float:
     return sum(values) / len(values)
 
 
+def _positive_unit(value: Any) -> float | None:
+    if isinstance(value, bool) or not isinstance(value, int | float):
+        return None
+    number = float(value)
+    return number if number > 0.0 else None
+
+
+def resolve_viability_floor(
+    rows: Sequence[Mapping[str, Any]],
+    runs: Sequence[Mapping[str, Any]] = (),
+    explicit: Any = None,
+) -> float:
+    """Return a declared Pareto viability floor, or the default half-pass bar."""
+    declared = _positive_unit(explicit)
+    if declared is not None:
+        return declared
+    found = [
+        floor
+        for source in (*rows, *runs)
+        if isinstance(source, Mapping)
+        and (floor := _positive_unit(source.get("pareto_viability_floor"))) is not None
+    ]
+    return min(found) if found else DEFAULT_PARETO_VIABILITY_FLOOR
+
+
+def _viable_row(row: Mapping[str, Any], floor: float) -> bool:
+    rate = _num(row.get("pass_rate"))
+    return rate > 0.0 and rate >= floor
+
+
+def _passing_median_ms(slot_id: str, runs: Sequence[Mapping[str, Any]], fallback: float) -> float:
+    samples = [
+        float(latency)
+        for run in runs
+        if str(run.get("slot_id") or "") == slot_id
+        and (latency := passing_latency_ms(run)) is not None
+    ]
+    if not samples:
+        return fallback
+    return round(_median(samples), 1)
+
+
 def _capability_row(runs: Sequence[Mapping[str, Any]]) -> dict[str, float]:
     graded = _evaluable(runs)
+    latencies = [
+        float(latency) for run in graded if (latency := passing_latency_ms(run)) is not None
+    ]
     sample = graded or list(runs)
     return {
         "pass_rate": round(sum(int(_passed(run)) for run in graded) / len(graded), 4)
         if graded
         else 0.0,
-        "median_latency_ms": round(_median([_num(run.get("latency_ms")) for run in sample]), 1),
+        "median_latency_ms": round(_median(latencies), 1),
         "avg_output_tokens": round(_mean([_num(run.get("output_tokens")) for run in sample]), 1),
         "estimated_cost_usd": round(
             _mean([_num(run.get("estimated_cost_usd")) for run in sample]), 6
@@ -96,11 +144,12 @@ def finops_rows(
     for slot_id, stats in sorted(by_slot.items()):
         if not isinstance(stats, Mapping):
             continue
+        fallback = _num(stats.get("median_latency_ms"))
         rows.append(
             {
                 "slot_id": str(slot_id),
                 "pass_rate": _num(stats.get("pass_rate")),
-                "median_latency_ms": _num(stats.get("median_latency_ms")),
+                "median_latency_ms": _passing_median_ms(str(slot_id), runs, fallback),
                 "estimated_cost_usd": costs.get(str(slot_id), 0.0),
             }
         )
@@ -122,15 +171,22 @@ def _dominates(left: Mapping[str, Any], right: Mapping[str, Any]) -> bool:
     return better_or_equal and strictly_better
 
 
-def pareto_frontier(rows: Sequence[Mapping[str, Any]]) -> list[str]:
-    """Return slot ids that no other evaluated slot dominates."""
+def pareto_frontier(
+    rows: Sequence[Mapping[str, Any]],
+    *,
+    viability_floor: Any = None,
+    runs: Sequence[Mapping[str, Any]] = (),
+) -> list[str]:
+    """Return viable slot ids that no other viable slot dominates."""
+    floor = resolve_viability_floor(rows, runs, viability_floor)
+    viable = [row for row in rows if _viable_row(row, floor)]
     frontier: list[str] = []
-    for row in rows:
+    for row in viable:
         slot_id = str(row.get("slot_id") or "")
         if not slot_id:
             continue
         dominated = any(
-            _dominates(other, row) for other in rows if str(other.get("slot_id") or "") != slot_id
+            _dominates(other, row) for other in viable if str(other.get("slot_id") or "") != slot_id
         )
         if not dominated:
             frontier.append(slot_id)
@@ -216,7 +272,9 @@ def attach_finops_profile(
     """Add domain scores, Pareto flags, and bias calibration to a sweep summary."""
     profile = dict(summary)
     rows = finops_rows(profile, runs)
-    frontier = pareto_frontier(rows)
+    frontier = pareto_frontier(
+        rows, viability_floor=profile.get("pareto_viability_floor"), runs=runs
+    )
     costs = {str(row["slot_id"]): row["estimated_cost_usd"] for row in rows}
     by_slot = profile.get("by_slot")
     if isinstance(by_slot, dict):

@@ -81,7 +81,7 @@ def benchmark_sweep_cases(
 
 def _to_sweep_case(case: Mapping[str, Any], suite: Mapping[str, Any]) -> dict[str, Any]:
     case_id = str(case["case_id"])
-    return {
+    payload = {
         "case_id": case_id,
         "kind": "benchmark",
         "role_id": None,
@@ -98,6 +98,10 @@ def _to_sweep_case(case: Mapping[str, Any], suite: Mapping[str, Any]) -> dict[st
         "latency_regression_ratio": float(suite.get("latency_regression_ratio") or 1.25),
         "pass_rate_floor": float(suite.get("pass_rate_floor") or 0.0),
     }
+    floor = suite.get("pareto_viability_floor")
+    if isinstance(floor, int | float) and not isinstance(floor, bool):
+        payload["pareto_viability_floor"] = float(floor)
+    return payload
 
 
 def select_cases(  # noqa: PLR0913, PLR0917

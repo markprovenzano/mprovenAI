@@ -520,7 +520,10 @@ class TestSkillsRemovalAndDocumentationAlignment(unittest.TestCase):
         quota = completed_by_id["adaptive-quota-and-concurrency-governor"]
         self.assertEqual(quota["status"], "completed")
         self.assertEqual(quota["pr_ref"], "#116")
-        self.assertEqual(forward_by_id["golden-eval-benchmark-suite"]["status"], "in_progress")
+        self.assertNotIn("golden-eval-benchmark-suite", forward_by_id)
+        golden = completed_by_id["golden-eval-benchmark-suite"]
+        self.assertEqual(golden["status"], "completed")
+        self.assertEqual(golden["pr_ref"], "#118")
 
         self.assertFalse(check_catalog_integrity())
         self.assertEqual(model_activation_check(Path(".")), [])

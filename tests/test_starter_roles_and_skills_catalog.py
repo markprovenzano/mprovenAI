@@ -234,7 +234,7 @@ class TestStarterRolesAndSkillsCatalog(unittest.TestCase):
         self.assertEqual(selection["errors"], [])
         self.assertEqual(
             selection["selected_slice"]["slice_id"],
-            "golden-eval-benchmark-suite",
+            "quota-and-pareto-aware-live-routing",
         )
 
 

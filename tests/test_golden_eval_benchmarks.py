@@ -279,6 +279,10 @@ class GateOutputAndRoadmapTests(unittest.TestCase):
             "e04afd7e342b2514617f05606159b0e7bf48bc82",
         )
         selected = select_next_roadmap_slice(Path("."), include_in_progress=True)
-        self.assertEqual(selected["selected_slice"]["slice_id"], "golden-eval-benchmark-suite")
         planned = select_next_roadmap_slice(Path("."))
-        self.assertEqual(planned["selected_slice"]["slice_id"], "thin-local-ui-and-edge-bridge")
+        self.assertEqual(
+            selected["selected_slice"]["slice_id"], "quota-and-pareto-aware-live-routing"
+        )
+        self.assertEqual(
+            planned["selected_slice"]["slice_id"], "catalog-wave1-skills-roles-and-formats"
+        )
