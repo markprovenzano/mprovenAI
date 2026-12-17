@@ -5,6 +5,7 @@ from __future__ import annotations
 import os
 import tempfile
 import unittest
+from collections.abc import Mapping
 from contextlib import redirect_stdout
 from io import StringIO
 from pathlib import Path
@@ -220,7 +221,7 @@ class Wave1CatalogActivationTests(unittest.TestCase):
             invoke_slot=invoke,
             resolve_next=lambda _role, _state, _ctx: ("slot_b", {"model_id": "slot_b"}),
             recoverable=is_recoverable_slot_failure,
-            degrade=lambda usage, _slot: usage,
+            degrade=lambda usage, _slot: dict(usage) if isinstance(usage, Mapping) else None,
         )
         slot, report = run_role_with_bounded_verdict_repair("drafter", "slot_a", state, ctx, hooks)
         self.assertEqual((slot, report["status"], calls), ("slot_b", "ok", ["slot_a", "slot_b"]))
@@ -264,6 +265,13 @@ class Wave1CatalogActivationTests(unittest.TestCase):
                         "pressure_count": 0,
                     },
                     {
+                        "bucket_key": "google_gemini|generativelanguage.googleapis.com|legacy",
+                        "concurrency": 1,
+                        "quota_source": "provider_header",
+                        "cooldown_seconds": 0.0,
+                        "pressure_count": 4,
+                    },
+                    {
                         "bucket_key": catalog_key,
                         "concurrency": 2,
                         "quota_source": "catalog_fallback",
@@ -285,6 +293,7 @@ class Wave1CatalogActivationTests(unittest.TestCase):
         self.assertIn(catalog_key, card)
         self.assertIn("legacy-hot-bucket", card)
         self.assertNotIn("legacy-orphan-bucket", card)
+        self.assertNotIn("google_gemini|generativelanguage.googleapis.com|legacy", card)
 
     def test_quota_routing_slice_is_archived_and_wave1_ranks_first(self) -> None:
         forward = {item["slice_id"] for item in _load("catalogs/roadmap.json")["slices"]}
@@ -298,15 +307,21 @@ class Wave1CatalogActivationTests(unittest.TestCase):
             (done["status"], done["pr_ref"], done["merged_commit"]),
             ("completed", "#119", _SHA),
         )
+        wave1 = archived["catalog-wave1-skills-roles-and-formats"]
+        self.assertEqual(
+            (wave1["status"], wave1["pr_ref"], wave1["merged_commit"]),
+            ("completed", "#120", "24483ee13d20b2e24dd8edf0d60f4e77498ca29b"),
+        )
+        self.assertNotIn("catalog-wave1-skills-roles-and-formats", forward)
         selected = select_next_roadmap_slice(Path("."), include_in_progress=True)
         planned = select_next_roadmap_slice(Path("."))
         self.assertEqual(
             selected["selected_slice"]["slice_id"],
-            "catalog-wave1-skills-roles-and-formats",
+            "sandboxed-tool-calling-and-claim-grounding",
         )
         self.assertEqual(
             planned["selected_slice"]["slice_id"],
-            "sandboxed-tool-calling-and-claim-grounding",
+            "thin-local-ui-and-edge-bridge",
         )
 
 

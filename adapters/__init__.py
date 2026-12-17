@@ -175,6 +175,7 @@ if TYPE_CHECKING:
         SandboxValidationResult,
         build_sandbox_policy_from_catalog,
         build_scrubbed_env,
+        dispatch_catalog_tool,
         resolve_confined_path,
         run_sandboxed_command,
         scan_untrusted_output,
@@ -285,7 +286,7 @@ _LAZY_MODULE_EXPORTS: dict[str, str] = {
         "DEFAULT_SANDBOX_TOOL_ID DEFAULT_TIMEOUT_SECONDS DEFAULT_TOOLS_CATALOG_PATH "
         "SHELL_METACHARACTERS SandboxPolicy SandboxProcessResult SandboxProcessRunner "
         "SandboxValidationResult build_sandbox_policy_from_catalog build_scrubbed_env "
-        "resolve_confined_path run_sandboxed_command scan_untrusted_output "
+        "dispatch_catalog_tool resolve_confined_path run_sandboxed_command scan_untrusted_output "
         "validate_sandbox_command wrap_untrusted_output"
     ),
     "adapters.secrets": (

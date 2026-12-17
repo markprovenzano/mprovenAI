@@ -321,10 +321,10 @@ class TestLiveFeedbackPolish(unittest.TestCase):
             s["slice_id"]
             for s in select_next_roadmap_slice(Path("."), include_in_progress=True)["ranked_slices"]
         ]
-        self.assertEqual(ranked_ids[0], "catalog-wave1-skills-roles-and-formats")
-        self.assertEqual(ranked_ids[1], "sandboxed-tool-calling-and-claim-grounding")
-        self.assertEqual(ranked_ids[2], "thin-local-ui-and-edge-bridge")
-        self.assertEqual(ranked_ids[3], "bounded-branching-subloops")
+        self.assertEqual(ranked_ids[0], "sandboxed-tool-calling-and-claim-grounding")
+        self.assertEqual(ranked_ids[1], "thin-local-ui-and-edge-bridge")
+        self.assertEqual(ranked_ids[2], "bounded-branching-subloops")
+        self.assertEqual(ranked_ids[3], "oss-pattern-scout-and-adapter-adoption")
 
         checked = [
             Path(p)

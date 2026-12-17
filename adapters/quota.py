@@ -67,7 +67,7 @@ def attach_quota_status(report: dict[str, Any]) -> None:
 
 
 def _visible_summary_buckets(buckets: list[Any]) -> list[Mapping[str, Any]]:
-    """Keep pressure, cooldown, and current-catalog buckets for the summary card."""
+    """Keep current-catalog buckets and non-catalog buckets that are still cooling down."""
     catalog_keys = current_catalog_bucket_keys()
     return [
         item

@@ -9,6 +9,7 @@ from pathlib import Path
 from typing import Any
 
 from adapters.dogfood_parts.patcher import rollback_workspace_snapshot
+from adapters.dogfood_parts.tool_grounding import collect_tool_findings, tool_tests_passed
 from mprovenAI.harness.runtime_policy import redact_payload_values
 
 _DELETE_VERBS = frozenset({"deleted", "delete", "deleting", "removed", "remove", "removing"})
@@ -237,6 +238,8 @@ def _checks_map(verification: Mapping[str, Any]) -> dict[str, Mapping[str, Any]]
 
 
 def _kind_grounded(kind: str, verification: Mapping[str, Any]) -> bool:
+    if kind == "tests" and tool_tests_passed(verification):
+        return True
     if verification.get("passed") is not True:
         return False
     checks = _checks_map(verification)
@@ -292,6 +295,7 @@ def verify_execution_claims(
         for kind in pass_kinds
         if not _kind_grounded(kind, receipt)
     )
+    findings.extend(collect_tool_findings(draft, corpus, receipt))
     checked = len(file_claims) + len(symbol_claims) + len(pass_kinds)
     passed = not findings
     report: dict[str, Any] = {
@@ -342,8 +346,4 @@ def attach_claim_verification(
     return result
 
 
-__all__ = [
-    "attach_claim_verification",
-    "settle_claim_gate",
-    "verify_execution_claims",
-]
+__all__ = ["attach_claim_verification", "settle_claim_gate", "verify_execution_claims"]
