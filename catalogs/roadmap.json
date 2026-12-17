@@ -71,33 +71,89 @@
       }
     },
     {
-      "slice_id": "golden-eval-benchmark-suite",
+      "slice_id": "quota-and-pareto-aware-live-routing",
       "epic": "verification-gates",
-      "title": "Golden Eval Benchmark Suite",
+      "title": "Quota and Pareto Aware Live Routing",
       "status": "in_progress",
-      "objective": "Curate a deterministic golden task suite measuring pass rate, multi-judge positional and verbosity bias calibration, structured HITL disagreement surfacing, and FinOps Pareto curves (accuracy vs. token cost vs. latency) across model slots ahead of RL tuning. adapters.eval_sweep, ledger/trajectories.jsonl, and ledger/routing_feedback.json are already live as its empirical foundation.",
+      "pr_ref": "#119",
+      "objective": "Close the live routing loop so dynamic slot selection reads open quota cooldowns and fresh FinOps Pareto plus per-domain scores before an HTTP request, keeping each Gemini free-tier model on its own quota bucket.",
       "deliverables": [
-        "Catalog-driven golden benchmark catalog catalogs/eval_benchmarks.json with deterministic exact, regex, AST, and schema graders, redacted baselines under ledger/eval_baselines/, and a compact scoreboard summary.",
-        "Curated golden task fixtures with multi-judge positional and verbosity bias calibration and structured HITL disagreement surfacing, implemented in adapters/eval_parts/pareto.py and the scoreboard.",
-        "Slot-level benchmark reporter emitting pass rate, drafter-versus-checker agreement, per-domain capability scores, and FinOps Pareto curves (accuracy vs. token cost vs. latency) in redacted routing_feedback.",
-        "Live empirical foundation through adapters.eval_sweep, ledger/trajectories.jsonl, and ledger/routing_feedback.json recording pass rate, agreement, and routing feedback."
+        "Pareto frontier membership limited to slots at or above the catalog viability floor, with median latency taken from passing responses.",
+        "Distinct quota_bucket_key values and free-tier rpm_limit ceilings on each Gemini slot in catalogs/models/.",
+        "Dynamic drafter and checker selection that skips slots in an active bucket or per-slot cooldown and boosts fresh Pareto-optimal, high-domain-pass slots."
       ],
-      "dependencies": ["live-multimodel-drafter-checker-loop"],
+      "dependencies": ["adaptive-quota-and-concurrency-governor", "golden-eval-benchmark-suite"],
       "exit_criteria": [
-        "The golden suite reports pass rate, bias-calibrated multi-judge agreement, surfaced HITL disagreements, and accuracy-cost-latency Pareto curves for each targeted slot.",
+        "Sub-floor, zero-pass, and zero-millisecond timeout slots stay off the Pareto frontier, and cooled slots stay unselected while an open slot remains.",
+        "select_next_roadmap_slice ranks this slice first while include_in_progress is set, and the planned-only call selects catalog-wave1-skills-roles-and-formats.",
         "Local deterministic gates, unit tests, coverage threshold, and pre-commit checks pass."
       ],
-      "catalog_impacts": ["catalogs/eval_benchmarks.json", "catalogs/schemas/eval_benchmarks.json", "catalogs/telemetry.json", "catalogs/roadmap.json"],
+      "catalog_impacts": ["catalogs/models.json", "catalogs/eval_benchmarks.json", "catalogs/resilience.json", "catalogs/roadmap.json"],
       "adaptation_hooks": [
-        "Extend the golden task set as verified live trajectories accumulate.",
-        "Treat adapters.eval_sweep, ledger/trajectories.jsonl, and ledger/routing_feedback.json as the live empirical foundation while curated golden fixtures grow."
+        "Tune pareto_viability_floor and routing_feedback_max_age_seconds from the next live benchmark sweep.",
+        "Archive this slice after a live sweep confirms cooldown skips and Pareto-aware slot choice."
       ],
       "live_models_active": true,
-      "target_model_slots": ["local_gpu_default", "local_gpu_reasoning", "cloud_nvidia_nim_default", "cloud_groq_fast"],
+      "target_model_slots": ["local_gpu_default", "cloud_gemini_free", "cloud_gemini_flash_lite", "cloud_groq_fast"],
       "priority_signals": {
-        "compounding_leverage": 0.88, "unblocks_count": 0.82, "risk_reduction": 0.84,
-        "readiness": 0.76, "effort_inverse": 0.7, "priority_tier": "immediate",
-        "rationale": "In progress for PR #118 and ranked first while include_in_progress is set. Bias calibration, structured HITL disagreement surfacing, and FinOps Pareto curves are implemented and ready to archive after live verification. thin-local-ui-and-edge-bridge is the next planned slice."
+        "compounding_leverage": 0.97, "unblocks_count": 0.94, "risk_reduction": 0.93,
+        "readiness": 0.92, "effort_inverse": 0.88, "priority_tier": "immediate",
+        "rationale": "In progress for PR #119 and ranked first while include_in_progress is set. Live routing now consults quota cooldowns and fresh Pareto plus domain scores. catalog-wave1-skills-roles-and-formats is the next planned slice."
+      }
+    },
+    {
+      "slice_id": "catalog-wave1-skills-roles-and-formats",
+      "epic": "catalog-ingestion",
+      "title": "Activate Wave 1 Skills, Roles, Formats, and Prompt Templates",
+      "status": "planned",
+      "objective": "Populate and activate Wave 1 skills, roles, input and output formats, and prompt templates through adapters.ingest, then verify token-bloat reduction and audit_verdict_contract gains with eval_sweep --benchmark.",
+      "deliverables": [
+        "Wave 1 skills, roles, input formats, output formats, and prompt templates admitted through adapters.ingest with strict schema validation.",
+        "Benchmark evidence from python -m adapters.eval_sweep --benchmark showing lower output-token bloat and stronger audit_verdict_contract pass rate."
+      ],
+      "dependencies": ["modular-catalog-ingestion-pipeline", "role-contracts-and-handoff-schemas", "golden-eval-benchmark-suite"],
+      "exit_criteria": [
+        "Activated Wave 1 catalog entries pass catalog hygiene, normalization, and positive-framing gates.",
+        "A benchmark sweep records token-bloat reduction and audit_verdict_contract gains against the saved baseline.",
+        "Local deterministic gates, unit tests, coverage threshold, and pre-commit checks pass."
+      ],
+      "catalog_impacts": ["catalogs/skills.json", "catalogs/roles.json", "catalogs/input_formats.json", "catalogs/output_formats.json", "catalogs/templates.json", "catalogs/roadmap.json"],
+      "adaptation_hooks": [
+        "Admit further Wave 1 candidates through the same adapters.ingest path as benchmark evidence accumulates."
+      ],
+      "live_models_active": true,
+      "target_model_slots": ["local_gpu_default", "cloud_nvidia_nim_default", "cloud_groq_fast"],
+      "priority_signals": {
+        "compounding_leverage": 0.92, "unblocks_count": 0.88, "risk_reduction": 0.86,
+        "readiness": 0.84, "effort_inverse": 0.78, "priority_tier": "immediate",
+        "rationale": "Next planned slice after quota-and-pareto-aware-live-routing. Activating Wave 1 skills, roles, formats, and prompt templates compounds every later drafter-checker and benchmark run."
+      }
+    },
+    {
+      "slice_id": "sandboxed-tool-calling-and-claim-grounding",
+      "epic": "enterprise-hardening",
+      "title": "Sandboxed Tool Calling and Claim Grounding",
+      "status": "planned",
+      "objective": "Activate Wave 2 sandboxed dev tools in catalogs/tools/ and benchmark live multi-step tool execution plus claim verification inside dogfood.",
+      "deliverables": [
+        "Wave 2 sandboxed dev tools activated in catalogs/tools/ behind the existing workspace-confined runner.",
+        "Live multi-step tool execution and claim verification benchmarks recorded through python -m adapters.dogfood."
+      ],
+      "dependencies": ["sandboxed-tool-execution-boundary", "claim-vs-execution-verification"],
+      "exit_criteria": [
+        "Sandboxed tool calls stay workspace-confined, and claim verification grounds tool and file claims in execution receipts.",
+        "Local deterministic gates, unit tests, coverage threshold, and pre-commit checks pass."
+      ],
+      "catalog_impacts": ["catalogs/tools.json", "catalogs/gates.json", "catalogs/roadmap.json"],
+      "adaptation_hooks": [
+        "Add further Wave 2 tools through the same sandboxed catalog contract as dogfood traces accumulate."
+      ],
+      "live_models_active": true,
+      "target_model_slots": ["local_gpu_default", "cloud_nvidia_nim_default", "cloud_groq_fast"],
+      "priority_signals": {
+        "compounding_leverage": 0.86, "unblocks_count": 0.8, "risk_reduction": 0.84,
+        "readiness": 0.76, "effort_inverse": 0.68, "priority_tier": "immediate",
+        "rationale": "Follows Wave 1 catalog activation. Sandboxed tool calling plus claim grounding hardens multi-step dogfood before the thin local UI."
       }
     },
     {
@@ -105,7 +161,7 @@
       "epic": "product-separation",
       "title": "Thin Zero-Docker Local UI and Pluggable Frontend Edge Bridge",
       "status": "planned",
-      "objective": "Give non-technical users a thin, zero-Docker local web UI first (surfacing plain-English provider setup, interactive vault-item linking such as searching and linking an existing Bitwarden entry via non-secret local config outside Git, ready-endpoint provider slots by default with template-only slots hidden behind an optional advanced view, --doctor readiness, user-selected secret backend and model slots, and the live Prod harness drafter-checker loop), while keeping frontend selection dynamic and user-configurable through a dedicated frontend catalog and pluggable edge adapters behind adapters/ (supporting Open WebUI and future frontends). Slice A delivers the backend edge bridge. Slice B delivers the single-file browser UI. Engine hardening (claim verification, the adaptive quota governor, and the golden eval suite) leads this slice.",
+      "objective": "Give non-technical users a thin, zero-Docker local web UI first (surfacing plain-English provider setup, interactive vault-item linking such as searching and linking an existing Bitwarden entry via non-secret local config outside Git, ready-endpoint provider slots by default with template-only slots hidden behind an optional advanced view, --doctor readiness, user-selected secret backend and model slots, and the live Prod harness drafter-checker loop), while keeping frontend selection dynamic and user-configurable through a dedicated frontend catalog and pluggable edge adapters behind adapters/ (supporting Open WebUI and future frontends). Slice A delivers the backend edge bridge. Slice B delivers the single-file browser UI. Quota-aware routing, Wave 1 catalog activation, and sandboxed tool calling lead this slice.",
       "deliverables": [
         "Slice A — Backend Edge Bridge: headless Ollama auto-recovery that detects stalled Ollama Desktop wrappers and starts ollama serve from --doctor and the edge bridge, plus one-click scoped Bitwarden-to-os_keyring API-key sync keeping LLM API keys available after reboot while the Bitwarden master password stays strictly outside os_keyring, plus catalogs/frontends.json with strict Draft 2020-12 schema catalogs/schemas/frontends.json registered in catalogs/meta.json.",
         "Slice B — Single-file vanilla static local browser UI consuming the Slice A JSON endpoints with zero Node, zero npm, and zero Docker, connecting non-technical users to plain-English provider setup, interactive vault-item linking (searching and linking existing Bitwarden entries via non-secret local configuration outside Git), ready-endpoint slots with template-only slots hidden by default, --doctor diagnostics, and the live Prod harness drafter-checker loop with edge-only secret:// resolution.",
@@ -120,7 +176,7 @@
       "adaptation_hooks": [
         "Deliver Slice A first: backend edge bridge, headless Ollama auto-recovery, one-click scoped Bitwarden-to-os_keyring API-key sync with the master password strictly outside os_keyring, and the catalogs/frontends.json schema.",
         "Deliver Slice B once Slice A JSON endpoints are stable: one vanilla static local browser file with zero Node, zero npm, and zero Docker.",
-        "Follow claim verification, the adaptive quota governor, and the golden eval suite so the browser UI lands on a hardened engine.",
+        "Follow quota-aware live routing, Wave 1 catalog activation, and sandboxed tool calling so the browser UI lands on a hardened engine.",
         "Add Open WebUI and future desktop, browser, or chat frontends declaratively through catalogs/frontends.json and the same Prod harness edge bridge contract."
       ],
       "live_models_active": true,
@@ -128,7 +184,7 @@
       "priority_signals": {
         "compounding_leverage": 0.78, "unblocks_count": 0.7, "risk_reduction": 0.72,
         "readiness": 0.66, "effort_inverse": 0.6, "priority_tier": "near_term",
-        "rationale": "Thin UI Slice A (backend edge bridge) and Slice B (single-file vanilla UI) are the next planned slice after the in-progress golden eval suite. Open WebUI and future frontends stay catalog-selectable behind adapters/."
+        "rationale": "Thin UI Slice A (backend edge bridge) and Slice B (single-file vanilla UI) follow quota-aware routing, Wave 1 catalog activation, and sandboxed tool calling. Open WebUI and future frontends stay catalog-selectable behind adapters/."
       }
     },
     {

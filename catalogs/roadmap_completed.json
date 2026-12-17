@@ -1258,6 +1258,40 @@
         "rationale": "Merged in PR #116. A catalog-driven quota and concurrency governor paces free-tier throughput across eval_sweep, model_check, and dogfood."
       },
       "notes": "Merged to main via PR #116 (commit e04afd7e342b2514617f05606159b0e7bf48bc82); the quota governor paces non-loopback cloud calls for eval_sweep, model_check, and dogfood and reloads redacted state from ledger/quota_state.json."
+    },
+    {
+      "slice_id": "golden-eval-benchmark-suite",
+      "epic": "verification-gates",
+      "title": "Golden Eval Benchmark Suite",
+      "status": "completed",
+      "branch_name": "feat/golden-eval-calibration-and-fault-isolation",
+      "pr_ref": "#118",
+      "merged_commit": "1d584c4356219a4f3e389e62097486c528672f4f",
+      "objective": "Curate a deterministic golden task suite measuring pass rate, multi-judge positional and verbosity bias calibration, structured HITL disagreement surfacing, and FinOps Pareto curves across model slots ahead of RL tuning.",
+      "deliverables": [
+        "Catalog-driven golden benchmark catalog catalogs/eval_benchmarks.json with deterministic exact, regex, AST, and schema graders, redacted baselines under ledger/eval_baselines/, and a compact scoreboard summary.",
+        "Curated golden task fixtures with multi-judge positional and verbosity bias calibration and structured HITL disagreement surfacing.",
+        "Slot-level benchmark reporter emitting pass rate, drafter-versus-checker agreement, per-domain capability scores, and FinOps Pareto curves in redacted routing_feedback.",
+        "Slot-level fault isolation, one drafter job per (slot, case), and checker-infrastructure reward exclusion."
+      ],
+      "dependencies": ["live-multimodel-drafter-checker-loop"],
+      "exit_criteria": [
+        "The golden suite reports pass rate, bias-calibrated multi-judge agreement, surfaced HITL disagreements, and accuracy-cost-latency Pareto curves for each targeted slot.",
+        "Local deterministic gates, unit tests, coverage threshold, and pre-commit checks pass."
+      ],
+      "catalog_impacts": ["catalogs/eval_benchmarks.json", "catalogs/schemas/eval_benchmarks.json", "catalogs/telemetry.json", "catalogs/roadmap.json", "catalogs/roadmap_completed.json"],
+      "adaptation_hooks": [
+        "Extend the golden task set as verified live trajectories accumulate.",
+        "Feed per-domain scores and the FinOps Pareto frontier into quota-and-pareto-aware live routing."
+      ],
+      "live_models_active": true,
+      "target_model_slots": ["local_gpu_default", "local_gpu_reasoning", "cloud_nvidia_nim_default", "cloud_groq_fast"],
+      "priority_signals": {
+        "compounding_leverage": 0.88, "unblocks_count": 0.82, "risk_reduction": 0.84,
+        "readiness": 0.76, "effort_inverse": 0.7, "priority_tier": "immediate",
+        "rationale": "Archived after PR #117 and PR #118. The golden suite grades cataloged cases, compares redacted baselines, and records per-domain scores, bias calibration, and the FinOps Pareto frontier."
+      },
+      "notes": "Merged to main via PR #117 (commit 252b563a7528b142c83b16bd492162b4fe3ec31d; golden benchmark catalog, graders, and redacted baselines) and PR #118 (commit 1d584c4356219a4f3e389e62097486c528672f4f; slot-level fault isolation, one drafter job per (slot, case), checker-infra reward exclusion, bias calibration, and the FinOps Pareto frontier)."
     }
   ]
 }

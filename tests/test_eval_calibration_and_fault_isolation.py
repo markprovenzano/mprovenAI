@@ -404,6 +404,8 @@ class CalibrationScoreboardTests(unittest.TestCase):
                 checker_infra=True,
                 reward=None,
             ),
+            _run("alpha", "case_pass_a", passed=True, tokens=30, agreement="agreed", checker="c1"),
+            _run("alpha", "case_pass_b", passed=True, tokens=30, agreement="agreed", checker="c1"),
         ]
         card = format_actionable_scoreboard(
             {"elapsed_ms": 12, "runs": review_runs, "summary": summarize_sweep_results(review_runs)}

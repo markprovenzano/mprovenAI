@@ -206,7 +206,10 @@ def run_drafter_checker_gate_loop(  # noqa: PLR0913
     probe_transport: HttpProbeCallable | None = None,
     environment: str = "local",
 ) -> dict[str, Any]:
-    """Execute one unified Drafter-Checker-Gate loop with redacted rollups and RL telemetry."""
+    """Execute one unified Drafter-Checker-Gate loop with redacted rollups and RL telemetry.
+
+    Unpinned slots skip open quota cooldowns and prefer fresh Pareto and domain scores.
+    """
     loaded_models = _load_optional_catalog(
         models_catalog, live_model_check("DEFAULT_MODELS_CATALOG_PATH")
     )

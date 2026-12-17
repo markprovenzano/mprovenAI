@@ -28,6 +28,12 @@
           "status": { "type": "string", "enum": ["active", "planned"] },
           "description": { "type": "string", "minLength": 1 },
           "pass_rate_floor": { "type": "number", "minimum": 0, "maximum": 1 },
+          "pareto_viability_floor": {
+            "type": "number",
+            "minimum": 0,
+            "maximum": 1,
+            "description": "Minimum slot pass rate required before a slot can enter the FinOps Pareto frontier."
+          },
           "latency_regression_ratio": { "type": "number", "minimum": 1 }
         }
       }

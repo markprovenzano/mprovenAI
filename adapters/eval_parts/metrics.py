@@ -28,6 +28,28 @@ def _num_float(value: Any) -> float:
     return float(value) if isinstance(value, int | float) and not isinstance(value, bool) else 0.0
 
 
+def _response_passed(run: Mapping[str, Any]) -> bool:
+    if "benchmark_passed" in run:
+        return bool(run.get("benchmark_passed"))
+    status = str(run.get("status") or "")
+    agreement = str(run.get("agreement_status") or "")
+    return status == "ok" and agreement == "agreed"
+
+
+def _positive_latency(value: Any) -> int | None:
+    if isinstance(value, bool) or not isinstance(value, int | float):
+        return None
+    latency = int(value)
+    return latency if latency > 0 else None
+
+
+def passing_latency_ms(run: Mapping[str, Any]) -> int | None:
+    """Return latency for one passing response, omitting failed and zero-ms stubs."""
+    if run.get("checker_infra") or not _response_passed(run):
+        return None
+    return _positive_latency(run.get("latency_ms"))
+
+
 def variant_step_name(step_name: str) -> str:
     """Prefix a sweep step so variant trajectories stay distinct from the base slot."""
     clean = step_name.strip() or "trajectory_step"

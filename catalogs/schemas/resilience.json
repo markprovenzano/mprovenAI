@@ -101,6 +101,11 @@
                 "minimum": 0,
                 "description": "Cooldown applied on pressure when the response omits a numeric retry-after or reset delay."
               },
+              "routing_feedback_max_age_seconds": {
+                "type": "integer",
+                "minimum": 1,
+                "description": "Maximum age in seconds for a routing feedback snapshot used to boost Pareto-optimal and high-domain slots. Older snapshots stay unused and selection continues from catalog routing."
+              },
               "header_name_patterns": {
                 "type": "array",
                 "minItems": 1,

@@ -148,7 +148,8 @@
       "tier": "balanced",
       "privacy_tier": "cloud_zero_retention",
       "rl_prior_weight": 0.58,
-      "rpm_limit": 15,
+      "rpm_limit": 5,
+      "quota_bucket_key": "google_gemini:cloud_gemini_free",
       "tpm_limit": 250000,
       "temperature": 0.0,
       "top_p": 1.0,
@@ -172,7 +173,7 @@
       "delegation_tier": "standard_balanced",
       "schema_maturity": "provisional",
       "status": "planned",
-      "description": "Selectable Google Gemini OpenAI-compatible cloud slot for multimodal drafting, structured JSON output, and mismatch-checker verification."
+      "description": "Selectable Google Gemini OpenAI-compatible cloud slot for multimodal drafting, structured JSON output, and mismatch-checker verification. Its quota bucket paces the free-tier 5 RPM ceiling on its own."
     },
     {
       "model_id": "cloud_gemini_hydrogen",
@@ -206,7 +207,8 @@
       "tier": "balanced",
       "privacy_tier": "cloud_zero_retention",
       "rl_prior_weight": 0.6,
-      "rpm_limit": 15,
+      "rpm_limit": 5,
+      "quota_bucket_key": "google_gemini:cloud_gemini_hydrogen",
       "tpm_limit": 250000,
       "temperature": 0.0,
       "top_p": 1.0,
@@ -230,7 +232,7 @@
       "delegation_tier": "standard_balanced",
       "schema_maturity": "provisional",
       "status": "planned",
-      "description": "Selectable Google Gemini 4 Hydrogen OpenAI-compatible cloud slot sharing the Gemini API key for structured drafting, synthesis, and cross-model checking."
+      "description": "Selectable Google Gemini 4 Hydrogen OpenAI-compatible cloud slot sharing the Gemini API key for structured drafting, synthesis, and cross-model checking. Its quota bucket paces the free-tier 5 RPM ceiling on its own."
     },
     {
       "model_id": "cloud_gemini_flash_lite",
@@ -264,7 +266,8 @@
       "tier": "fast",
       "privacy_tier": "cloud_zero_retention",
       "rl_prior_weight": 0.55,
-      "rpm_limit": 30,
+      "rpm_limit": 15,
+      "quota_bucket_key": "google_gemini:cloud_gemini_flash_lite",
       "tpm_limit": 250000,
       "temperature": 0.0,
       "top_p": 1.0,
@@ -288,7 +291,7 @@
       "delegation_tier": "routine_local",
       "schema_maturity": "provisional",
       "status": "planned",
-      "description": "Selectable Google Gemini 3.5 Flash-Lite OpenAI-compatible cloud slot sharing the Gemini API key for fast routine microsteps, triage, and compact handoffs."
+      "description": "Selectable Google Gemini 3.5 Flash-Lite OpenAI-compatible cloud slot sharing the Gemini API key for fast routine microsteps, triage, and compact handoffs. Its quota bucket paces the free-tier 15 RPM ceiling on its own."
     },
     {
       "model_id": "cloud_openrouter_free",

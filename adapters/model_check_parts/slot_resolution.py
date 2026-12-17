@@ -7,13 +7,21 @@ provider names, or static slot allowlists.
 
 from __future__ import annotations
 
+import time
 from collections.abc import Collection, Mapping, Sequence
+from pathlib import Path
 from typing import Any
 
 from mprovenAI.harness.routing import resolve_router_entry, select_route
 
-from .feedback_routing import select_slots_with_feedback
+from .feedback_routing import load_routing_feedback, select_slots_with_feedback
 from .namespace import live_model_check
+from .routing_signals import (
+    cooled_slot_ids,
+    feedback_document,
+    quota_document,
+    task_domain_from_goal,
+)
 
 
 def _extract_catalog_entries(
@@ -58,23 +66,36 @@ def _candidate_ids_for_role(
     ]
 
 
+def _model_slot_id(model: Mapping[str, Any]) -> str:
+    return str(model.get("model_id", "")).strip()
+
+
+def _without_blocked(
+    pool: Sequence[Mapping[str, Any]], blocked_ids: Collection[str]
+) -> list[Mapping[str, Any]]:
+    blocked = {str(item).strip() for item in blocked_ids if str(item).strip()}
+    opened = [item for item in pool if _model_slot_id(item) not in blocked]
+    return opened or list(pool)
+
+
 def _filter_models_pool(
     models: Sequence[Mapping[str, Any]],
     candidate_ids: Sequence[str],
     *,
     exclude_id: str | None = None,
+    blocked_ids: Collection[str] = (),
 ) -> list[Mapping[str, Any]]:
     """Select ordered candidate models while preferring distinct slots when requested."""
     if candidate_ids:
-        allowed = set(candidate_ids)
-        base_pool = [m for m in models if str(m.get("model_id", "")).strip() in allowed]
+        allowed = {str(item).strip() for item in candidate_ids}
+        base_pool = [model for model in models if _model_slot_id(model) in allowed]
     else:
         base_pool = list(models)
-    if exclude_id is not None:
-        distinct = [m for m in base_pool if str(m.get("model_id", "")).strip() != exclude_id]
-        if distinct:
-            return distinct
-    return base_pool
+    pool = _without_blocked(base_pool, blocked_ids)
+    if exclude_id is None:
+        return pool
+    distinct = [model for model in pool if _model_slot_id(model) != exclude_id]
+    return distinct or pool
 
 
 def _route_slot_from_pool(  # noqa: PLR0913
@@ -86,9 +107,12 @@ def _route_slot_from_pool(  # noqa: PLR0913
     usage_snapshot: Mapping[str, Any] | None,
     allowed_model_statuses: Collection[str],
     exclude_id: str | None = None,
+    blocked_ids: Collection[str] = (),
 ) -> tuple[str, dict[str, Any]]:
     """Route one eligible slot from ``models`` using catalog rules and readiness."""
-    pool = _filter_models_pool(models, candidate_ids, exclude_id=exclude_id)
+    pool = _filter_models_pool(
+        models, candidate_ids, exclude_id=exclude_id, blocked_ids=blocked_ids
+    )
     if not pool:
         raise ValueError("models catalog contains zero eligible slots for dynamic resolution")
 
@@ -177,6 +201,7 @@ def _resolve_single_role(  # noqa: PLR0913
     usage_snapshot: Mapping[str, Any] | None,
     allowed_model_statuses: Collection[str],
     exclude_id: str | None = None,
+    blocked_ids: Collection[str] = (),
 ) -> tuple[str, dict[str, Any]]:
     """Resolve one explicit or catalog-routed slot for ``workflow_role``."""
     clean_explicit = _clean_optional_str(explicit_slot_id)
@@ -198,6 +223,7 @@ def _resolve_single_role(  # noqa: PLR0913
         usage_snapshot=usage_snapshot,
         allowed_model_statuses=allowed_model_statuses,
         exclude_id=exclude_id,
+        blocked_ids=() if clean_explicit is not None else blocked_ids,
     )
 
 
@@ -215,6 +241,7 @@ def resolve_drafter_and_checker_slots(  # noqa: PLR0913
     usage_snapshot: Mapping[str, Any] | None = None,
     allowed_model_statuses: Collection[str] = ("active", "planned"),
     prefer_distinct_checker: bool = True,
+    blocked_slot_ids: Collection[str] = (),
 ) -> tuple[str, str, dict[str, Any]]:
     """Resolve drafter and mismatch-checker slot IDs dynamically from catalog metadata."""
     models = _extract_catalog_entries(models_catalog, "models")
@@ -241,6 +268,7 @@ def resolve_drafter_and_checker_slots(  # noqa: PLR0913
         onboarding_profiles=onboarding_profiles,
         usage_snapshot=usage_snapshot,
         allowed_model_statuses=allowed_model_statuses,
+        blocked_ids=blocked_slot_ids,
     )
     resolved_checker, checker_meta = _resolve_single_role(
         explicit_slot_id=checker_slot_id,
@@ -255,6 +283,7 @@ def resolve_drafter_and_checker_slots(  # noqa: PLR0913
         usage_snapshot=usage_snapshot,
         allowed_model_statuses=allowed_model_statuses,
         exclude_id=resolved_drafter if prefer_distinct_checker else None,
+        blocked_ids=blocked_slot_ids,
     )
     return (
         resolved_drafter,
@@ -277,18 +306,35 @@ def resolve_slots_with_optional_feedback(  # noqa: PLR0913
     feedback: Mapping[str, Any] | None,
     prefer_distinct_checker: bool,
     resolver_kwargs: Mapping[str, Any],
+    quota_state: Mapping[str, Any] | None = None,
+    quota_state_path: Path | None = None,
+    routing_feedback_path: Path | str | None = None,
+    task_domain: str | None = None,
+    now: float | None = None,
 ) -> tuple[str, str, dict[str, Any]]:
-    """Use empirical feedback ranking when active, else delegate to catalog slot routing."""
+    """Use fresh feedback and open quota slots, else delegate to catalog slot routing."""
+    moment = time.time() if now is None else float(now)
+    state = quota_document(quota_state, quota_state_path)
+    models = _extract_catalog_entries(models_catalog, "models")
+    cooled = cooled_slot_ids(state, models, moment)
+    goal = resolver_kwargs.get("goal")
+    domain = task_domain or task_domain_from_goal(goal if isinstance(goal, Mapping) else None)
+    live_feedback = feedback_document(feedback, routing_feedback_path, load_routing_feedback)
     if fb_pick := select_slots_with_feedback(
         models_catalog=models_catalog,
         usage_snapshot=usage_snapshot,
-        feedback=feedback,
+        feedback=live_feedback,
         drafter_slot_id=drafter_slot_id,
         checker_slot_id=checker_slot_id,
         allowed_model_statuses=resolver_kwargs["allowed_model_statuses"],
         prefer_distinct_checker=prefer_distinct_checker,
+        quota_state=state,
+        task_domain=domain,
+        now=moment,
     ):
-        return fb_pick
+        drafter, checker, meta = fb_pick
+        meta["quota_cooldowns_applied"] = bool(cooled)
+        return drafter, checker, meta
     drafter, checker, summary = resolve_drafter_and_checker_slots(
         drafter_slot_id=drafter_slot_id,
         checker_slot_id=checker_slot_id,
@@ -296,7 +342,9 @@ def resolve_slots_with_optional_feedback(  # noqa: PLR0913
         routers_catalog=routers_catalog,
         usage_snapshot=usage_snapshot,
         prefer_distinct_checker=prefer_distinct_checker,
+        blocked_slot_ids=cooled,
         **resolver_kwargs,
     )
     summary["routing_feedback_applied"] = False
+    summary["quota_cooldowns_applied"] = bool(cooled)
     return drafter, checker, summary
