@@ -189,44 +189,32 @@ def build_eval_cases(  # noqa: PLR0913
     return cases[:cap]
 
 
-def _pick_checker(
-    drafter_id: str, *, explicit: str | None, discovery: Mapping[str, Any], offset: int
-) -> str:
-    """Select explicit or distinct ready checker slot (preferring cloud peers for cloud)."""
-    if explicit and explicit.strip():
-        return explicit.strip()
+def _checker_pool(drafter_id: str, discovery: Mapping[str, Any], *, rotate: bool) -> list[str]:
+    """Return in-scope checker peers, keeping cloud drafters on cloud peers by default."""
+    selected = [s for s in discovery.get("selected_slots", []) if s != drafter_id]
     local_set = set(discovery["all_ready_local_slots"])
     cloud_peers = [s for s in discovery["all_ready_cloud_slots"] if s != drafter_id]
     all_peers = [s for s in discovery["all_ready_slots"] if s != drafter_id]
-    pool = cloud_peers if (drafter_id not in local_set and cloud_peers) else all_peers
-    return pool[offset % len(pool)] if pool else drafter_id
+    if rotate and selected:
+        return selected
+    if drafter_id in local_set or not cloud_peers:
+        return all_peers
+    return cloud_peers
 
 
-def _append_checker_rotation_jobs(
-    jobs: list[dict[str, Any]],
+def _pick_checker(
+    drafter_id: str,
+    *,
+    explicit: str | None,
     discovery: Mapping[str, Any],
-    seen_checkers: set[str],
-    pass_index: int,
-    case: Mapping[str, Any],
-) -> None:
-    """Ensure every selected slot also runs in the checker role when rotating checkers."""
-    selected = list(discovery["selected_slots"])
-    all_ready = list(discovery["all_ready_slots"])
-    for idx, slot_id in enumerate(selected):
-        if slot_id in seen_checkers:
-            continue
-        peers = [s for s in all_ready if s != slot_id]
-        if not peers:
-            continue
-        jobs.append(
-            {
-                "pass_index": pass_index,
-                "case": case,
-                "slot_id": peers[idx % len(peers)],
-                "checker_slot_id": slot_id,
-                "tested_role": "checker_rotation",
-            }
-        )
+    offset: int,
+    rotate: bool,
+) -> str:
+    """Select an explicit checker or a distinct ready peer for this drafter."""
+    if explicit and explicit.strip():
+        return explicit.strip()
+    pool = _checker_pool(drafter_id, discovery, rotate=rotate)
+    return pool[offset % len(pool)] if pool else drafter_id
 
 
 def clean_slots(raw: Any) -> list[str]:
@@ -299,17 +287,18 @@ def schedule_sweep_jobs(  # noqa: PLR0913
 ) -> list[dict[str, Any]]:
     """Build ordered sweep jobs across passes, cases, slots, variants, and checker rotation."""
     targets = _resolve_sweep_targets(discovery, variant_specs)
-    all_ready = list(discovery["all_ready_slots"])
     jobs: list[dict[str, Any]] = []
     for pass_idx in range(1, passes + 1):
         for case in cases:
-            seen_checkers: set[str] = set()
             for idx, (slot_id, upstream_ovr) in enumerate(targets):
                 offset = idx + pass_idx - 1 if rotate_checker else 0
                 cid = _pick_checker(
-                    slot_id, explicit=checker_slot_id, discovery=discovery, offset=offset
+                    slot_id,
+                    explicit=checker_slot_id,
+                    discovery=discovery,
+                    offset=offset,
+                    rotate=rotate_checker and not checker_slot_id,
                 )
-                seen_checkers.add(cid)
                 jobs.append(
                     {
                         "pass_index": pass_idx,
@@ -321,6 +310,4 @@ def schedule_sweep_jobs(  # noqa: PLR0913
                         "tested_role": "drafter",
                     }
                 )
-            if rotate_checker and not checker_slot_id and len(all_ready) > 1 and not variant_specs:
-                _append_checker_rotation_jobs(jobs, discovery, seen_checkers, pass_idx, case)
     return jobs

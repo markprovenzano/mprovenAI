@@ -19,7 +19,7 @@ QUOTA_STATE_ENV = "MPROVEN_QUOTA_STATE_PATH"
 
 def empty_quota_state() -> dict[str, Any]:
     """Return a fresh quota-state document."""
-    return {"version": 1, "buckets": {}}
+    return {"version": 1, "buckets": {}, "slot_cooldowns": {}}
 
 
 def load_quota_state(path: Path) -> dict[str, Any]:
@@ -32,7 +32,12 @@ def load_quota_state(path: Path) -> dict[str, Any]:
         return empty_quota_state()
     if not isinstance(parsed, Mapping) or not isinstance(parsed.get("buckets"), Mapping):
         return empty_quota_state()
-    return {"version": 1, "buckets": dict(parsed["buckets"])}
+    slots = parsed.get("slot_cooldowns")
+    return {
+        "version": 1,
+        "buckets": dict(parsed["buckets"]),
+        "slot_cooldowns": dict(slots) if isinstance(slots, Mapping) else {},
+    }
 
 
 def resolve_quota_state_path(explicit: Path | None = None) -> Path:

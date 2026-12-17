@@ -78,8 +78,8 @@
       "objective": "Curate a deterministic golden task suite measuring pass rate, multi-judge positional and verbosity bias calibration, structured HITL disagreement surfacing, and FinOps Pareto curves (accuracy vs. token cost vs. latency) across model slots ahead of RL tuning. adapters.eval_sweep, ledger/trajectories.jsonl, and ledger/routing_feedback.json are already live as its empirical foundation.",
       "deliverables": [
         "Catalog-driven golden benchmark catalog catalogs/eval_benchmarks.json with deterministic exact, regex, AST, and schema graders, redacted baselines under ledger/eval_baselines/, and a compact scoreboard summary.",
-        "Curated golden task fixtures with multi-judge positional and verbosity bias calibration and structured HITL disagreement surfacing.",
-        "Slot-level benchmark reporter emitting pass rate, drafter-versus-checker agreement, and FinOps Pareto curves (accuracy vs. token cost vs. latency) for targeted model slots.",
+        "Curated golden task fixtures with multi-judge positional and verbosity bias calibration and structured HITL disagreement surfacing, implemented in adapters/eval_parts/pareto.py and the scoreboard.",
+        "Slot-level benchmark reporter emitting pass rate, drafter-versus-checker agreement, per-domain capability scores, and FinOps Pareto curves (accuracy vs. token cost vs. latency) in redacted routing_feedback.",
         "Live empirical foundation through adapters.eval_sweep, ledger/trajectories.jsonl, and ledger/routing_feedback.json recording pass rate, agreement, and routing feedback."
       ],
       "dependencies": ["live-multimodel-drafter-checker-loop"],
@@ -97,7 +97,7 @@
       "priority_signals": {
         "compounding_leverage": 0.88, "unblocks_count": 0.82, "risk_reduction": 0.84,
         "readiness": 0.76, "effort_inverse": 0.7, "priority_tier": "immediate",
-        "rationale": "In progress for PR #117 and ranked first while include_in_progress is set. The cataloged golden suite grades schema, claim, boundary, and surgical-edit cases and compares pass rate and latency with redacted baselines. thin-local-ui-and-edge-bridge is the next planned slice."
+        "rationale": "In progress for PR #118 and ranked first while include_in_progress is set. Bias calibration, structured HITL disagreement surfacing, and FinOps Pareto curves are implemented and ready to archive after live verification. thin-local-ui-and-edge-bridge is the next planned slice."
       }
     },
     {

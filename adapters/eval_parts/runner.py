@@ -2,10 +2,8 @@
 
 from __future__ import annotations
 
-import threading
 import time
 from collections.abc import Callable, Mapping, Sequence
-from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from typing import Any
 
@@ -16,9 +14,7 @@ from adapters.model_check_parts.constants import (
     DEFAULT_SECRETS_CATALOG_PATH,
 )
 from adapters.model_check_parts.gate_loop import run_drafter_checker_gate_loop
-from adapters.model_check_parts.loop_fallback import _apply_secret_backend_override
 from adapters.model_check_parts.reports import _ensure_safe_output_path, _load_optional_json_catalog
-from adapters.model_check_parts.telemetry_log import append_trajectory_jsonl
 from adapters.onboarding_parts.discovery import run_runtime_doctor
 from adapters.quota import attach_quota_status
 from adapters.transport import HttpProbeCallable, HttpTransportCallable
@@ -42,7 +38,8 @@ from .digest import (
     derive_actionable_recommendations,
     summarize_sweep_results,
 )
-from .metrics import RATE_LIMIT_STATUS_CODE, extract_run_metric, variant_step_name
+from .jobs import run_scheduled_jobs
+from .metrics import RATE_LIMIT_STATUS_CODE
 from .variants import (
     exclude_paused_defaults,
     parse_variant_specs,
@@ -138,65 +135,6 @@ def discover_sweep_slots(  # noqa: PLR0913
     }
 
 
-def _execute_job(
-    job: Mapping[str, Any],
-    *,
-    ctx: Mapping[str, Any],
-    local_lock: threading.Lock,
-    log_lock: threading.Lock,
-) -> dict[str, Any]:
-    slot_id, checker_id, case = str(job["slot_id"]), str(job["checker_slot_id"]), job["case"]
-    uses_local = slot_id in ctx["local_slot_set"] or checker_id in ctx["local_slot_set"]
-    goal: dict[str, Any] = {"complexity": "standard"}
-    if case.get("delegation_tier"):
-        goal["delegation_tier"] = str(case["delegation_tier"])
-    ovr_args = (ctx["models_catalog"], ctx["preferred_secret_backend"], ctx["backends"])
-    upstream_ovr = job.get("upstream_model_override")
-    base_d_ovr = {"upstream_model": str(upstream_ovr)} if upstream_ovr else None
-    step_name = str(case["step_name"])
-    kw: dict[str, Any] = {
-        **ctx["shared_loop_kwargs"],
-        "drafter_slot_id": slot_id,
-        "checker_slot_id": checker_id,
-        "checker_prompt": str(case["checker_prompt"]),
-        "step_name": variant_step_name(step_name) if upstream_ovr else step_name,
-        "expect_step_decision": bool(case.get("expect_step_decision")),
-        "goal": goal,
-        "drafter_overrides": _apply_secret_backend_override(slot_id, base_d_ovr, *ovr_args),
-        "checker_overrides": _apply_secret_backend_override(checker_id, None, *ovr_args),
-        "expect_audit_verdict": True,
-        "auto_probe": False,
-    }
-    runner = ctx["gate_loop_runner"]
-    if uses_local:
-        with local_lock:
-            report = dict(runner(str(case["prompt"]), str(case["input_text"]), **kw))
-    else:
-        report = dict(runner(str(case["prompt"]), str(case["input_text"]), **kw))
-    traj = report.get("rl_trajectory_record")
-    if ctx["trajectory_log_path"] is not None and isinstance(traj, Mapping):
-        with log_lock:
-            append_trajectory_jsonl(
-                ctx["trajectory_log_path"], traj, catalogs_dir=ctx.get("catalogs_dir")
-            )
-    metric = extract_run_metric(job, report)
-    return _benchmarks.attach_benchmark_grade(metric, job, report)
-
-
-def _run_jobs_concurrently(
-    jobs: Sequence[Mapping[str, Any]], *, ctx: Mapping[str, Any], max_concurrency: int
-) -> list[dict[str, Any]]:
-    if not jobs:
-        return []
-    local_lock, log_lock = threading.Lock(), threading.Lock()
-    with ThreadPoolExecutor(max_workers=min(max_concurrency, len(jobs))) as pool:
-        futures = [
-            pool.submit(_execute_job, job, ctx=ctx, local_lock=local_lock, log_lock=log_lock)
-            for job in jobs
-        ]
-        return [future.result() for future in futures]
-
-
 def run_eval_sweep(  # noqa: PLR0913
     *,
     scope: str = "all",
@@ -285,6 +223,9 @@ def run_eval_sweep(  # noqa: PLR0913
         "gate_loop_runner": gate_loop_runner or run_drafter_checker_gate_loop,
         "trajectory_log_path": safe_log,
         "catalogs_dir": catalogs_dir,
+        "discovery": discovery,
+        "rotate_checker": bool(rotate_checker)
+        and not (checker_slot_id and checker_slot_id.strip()),
         "shared_loop_kwargs": {
             "harness_id": harness_id,
             "usage_snapshot": discovery["usage_snapshot"],
@@ -301,7 +242,7 @@ def run_eval_sweep(  # noqa: PLR0913
             "probe_transport": probe_transport,
         },
     }
-    runs = _run_jobs_concurrently(jobs, ctx=ctx, max_concurrency=int(max_concurrency))
+    runs = run_scheduled_jobs(jobs, ctx=ctx, max_concurrency=int(max_concurrency))
     summary = summarize_sweep_results(runs)
     selected_labels = resolve_selected_labels(discovery, variant_specs)
     report: dict[str, Any] = {

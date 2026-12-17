@@ -9,8 +9,9 @@ from typing import TYPE_CHECKING, Any
 
 from adapters.contracts import AdapterTransportError, ModelInvocationRequest
 from adapters.quota_parts.buckets import derive_bucket_key, is_loopback_endpoint
-from adapters.quota_parts.governor import QuotaGovernor, is_quota_pressure
+from adapters.quota_parts.governor import QuotaGovernor
 from adapters.quota_parts.headers import parse_quota_headers
+from adapters.quota_parts.slot_faults import pressure_scope
 
 if TYPE_CHECKING:
     from adapters.transport_parts.constants import HttpTransportResponse
@@ -30,13 +31,14 @@ def latest_quota_observation() -> dict[str, Any] | None:
 
 
 class _ExchangeScope:
-    """One in-flight cloud call bound to a governor bucket."""
+    """One in-flight cloud call bound to a governor bucket and one model slot."""
 
     def __init__(
         self, governor: QuotaGovernor | None, bucket_key: str, request: ModelInvocationRequest
     ) -> None:
         self._governor = governor
         self._bucket_key = bucket_key
+        self._slot_id = request.model_id
         self._request = request
         self.observation: dict[str, Any] | None = None
 
@@ -46,36 +48,52 @@ class _ExchangeScope:
         status_code: int | None,
         headers: Mapping[str, str] | None,
     ) -> dict[str, Any] | None:
-        """Record pressure when ``failure_id`` or ``status_code`` indicates quota stress."""
-        if not is_quota_pressure(status_code, failure_id):
+        """Record shared rate limits or a slot-scoped availability fault."""
+        scope = pressure_scope(status_code, failure_id)
+        if scope is None:
             return self.observation
-        return self._record(headers, pressure=True)
+        return self._record(headers, scope=scope)
 
     def note_response(self, response: HttpTransportResponse) -> dict[str, Any] | None:
         """Record a completed HTTP response, including non-2xx quota responses."""
         if _HTTP_OK_MIN <= response.status_code <= _HTTP_OK_MAX:
-            return self._record(response.headers, pressure=False)
-        if is_quota_pressure(response.status_code, "model_unavailable"):
-            return self._record(response.headers, pressure=True)
-        return self.observation
+            return self._record(response.headers, scope="success")
+        scope = pressure_scope(response.status_code, "model_unavailable")
+        if scope is None:
+            return self.observation
+        return self._record(response.headers, scope=scope)
 
-    def _record(
-        self, headers: Mapping[str, str] | None, *, pressure: bool
-    ) -> dict[str, Any] | None:
+    def _record(self, headers: Mapping[str, str] | None, *, scope: str) -> dict[str, Any] | None:
         governor = self._governor
         if governor is None:
             return None
         patterns = governor.policy.header_name_patterns if governor.policy is not None else ()
         observation = parse_quota_headers(headers, patterns)
-        observation["pressure"] = pressure
-        recorder = governor.record_pressure if pressure else governor.record_success
-        self.observation = recorder(
-            self._bucket_key,
-            observation,
-            rpm_limit=self._request.rpm_limit,
-            tpm_limit=self._request.tpm_limit,
-        )
+        observation["pressure"] = scope in {"shared", "slot"}
+        observation["pressure_scope"] = scope
+        self.observation = self._store(governor, observation, scope)
         return self.observation
+
+    def _store(
+        self, governor: QuotaGovernor, observation: dict[str, Any], scope: str
+    ) -> dict[str, Any]:
+        rpm_limit = self._request.rpm_limit
+        tpm_limit = self._request.tpm_limit
+        if scope == "slot":
+            return governor.record_slot_fault(
+                self._bucket_key,
+                self._slot_id,
+                observation,
+                rpm_limit=rpm_limit,
+                tpm_limit=tpm_limit,
+            )
+        if scope == "shared":
+            return governor.record_pressure(
+                self._bucket_key, observation, rpm_limit=rpm_limit, tpm_limit=tpm_limit
+            )
+        return governor.record_success(
+            self._bucket_key, observation, rpm_limit=rpm_limit, tpm_limit=tpm_limit
+        )
 
 
 @contextmanager
@@ -93,7 +111,12 @@ def open_cloud_scope(
         secret_ref=request.secret_ref,
         quota_bucket_key=request.quota_bucket_key,
     )
-    governor.acquire(bucket_key, rpm_limit=request.rpm_limit, tpm_limit=request.tpm_limit)
+    governor.acquire(
+        bucket_key,
+        rpm_limit=request.rpm_limit,
+        tpm_limit=request.tpm_limit,
+        slot_id=request.model_id,
+    )
     scope = _ExchangeScope(governor, bucket_key, request)
     try:
         yield scope

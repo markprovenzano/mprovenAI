@@ -94,6 +94,7 @@ def _to_sweep_case(case: Mapping[str, Any], suite: Mapping[str, Any]) -> dict[st
         "rubric": case["rubric"],
         "receipt": case.get("receipt") or {},
         "suite_id": str(case["suite_id"]),
+        "domain": str(suite.get("domain") or case["suite_id"]),
         "latency_regression_ratio": float(suite.get("latency_regression_ratio") or 1.25),
         "pass_rate_floor": float(suite.get("pass_rate_floor") or 0.0),
     }
@@ -296,6 +297,7 @@ def attach_benchmark_grade(
     metric["benchmark_passed"] = grade["passed"]
     metric["failed_checks"] = grade["failed_checks"]
     metric["suite_id"] = str(case.get("suite_id") or "all")
+    metric["domain"] = str(case.get("domain") or case.get("suite_id") or "all")
     metric["latency_regression_ratio"] = float(case.get("latency_regression_ratio") or 1.25)
     metric["pass_rate_floor"] = float(case.get("pass_rate_floor") or 0.0)
     return metric

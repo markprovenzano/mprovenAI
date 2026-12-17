@@ -77,6 +77,16 @@ def format_quota_governor_lines(payload: Mapping[str, Any] | None) -> list[str]:
             f"source={item.get('quota_source', 'catalog_fallback')} "
             f"cooldown_s={item.get('cooldown_seconds', 0)}"
         )
+    slots = payload.get("slot_cooldowns")
+    if isinstance(slots, list):
+        for item in slots[:2]:
+            if not isinstance(item, Mapping):
+                continue
+            if float(item.get("cooldown_seconds") or 0) <= 0:
+                continue
+            fault_key = item.get("fault_key", "slot")
+            cooldown = item.get("cooldown_seconds", 0)
+            lines.append(f"- slot {fault_key}: cooldown_s={cooldown}")
     return lines
 
 
