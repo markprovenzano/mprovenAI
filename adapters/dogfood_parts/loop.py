@@ -29,6 +29,7 @@ from adapters.dogfood_parts.external_workspace import (
     record_dogfood_trajectory,
 )
 from adapters.dogfood_parts.patcher import apply_patch_set, rollback_workspace_snapshot
+from adapters.dogfood_parts.tool_receipts import execute_declared_tools
 from adapters.dogfood_parts.verifier import (
     DEFAULT_HARNESS_ID,
     DEFAULT_RESILIENCE_CATALOG_PATH,
@@ -94,6 +95,7 @@ def _run_attempt_loop(
             prev_failure = str(draft["error"]).strip()
             attempts.append(_attempt_record(idx, plan, "draft_error", draft, failure=prev_failure))
             continue
+        tool_receipts = execute_declared_tools(root, draft)
         patch = apply_patch_set(
             root, draft.get("patches", ()), protect_catalogs=bool(cfg["protect_catalogs"])
         )
@@ -114,7 +116,8 @@ def _run_attempt_loop(
                 "last_verification": last_verif,
                 "claim_verification": last_claim,
             }
-        last_verif = verify_fn(patch.changed_files)
+        last_verif = dict(verify_fn(patch.changed_files))
+        last_verif["tool_receipts"] = tool_receipts
         gate = settle_claim_gate(root, draft, patch.changed_files, last_verif, patch.snapshot)
         last_claim = gate["report"]
         if gate["action"] == "accept":

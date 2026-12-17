@@ -9,6 +9,7 @@ from collections.abc import Mapping
 from pathlib import Path
 from typing import Any
 
+from adapters.model_check_parts.prompt_assembly import align_audit_benchmark_prompt
 from mprovenAI.harness.catalog_hygiene import load_catalog_payload
 from mprovenAI.harness.validate import load_schema, validate_payload
 
@@ -88,7 +89,7 @@ def _to_sweep_case(case: Mapping[str, Any], suite: Mapping[str, Any]) -> dict[st
         "skill_id": None,
         "delegation_tier": case.get("delegation_tier"),
         "step_name": str(case.get("step_name") or f"eval_benchmark_{case_id}"),
-        "prompt": str(case["prompt"]),
+        "prompt": align_audit_benchmark_prompt(str(case["prompt"]), case),
         "input_text": str(case["input_text"]),
         "checker_prompt": str(case["checker_prompt"]),
         "rubric": case["rubric"],

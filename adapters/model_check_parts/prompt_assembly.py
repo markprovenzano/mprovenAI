@@ -102,15 +102,74 @@ def _skills_for_role(role: Mapping[str, Any]) -> list[Mapping[str, Any]]:
     return [by_id[skill_id] for skill_id in wanted if skill_id in by_id][:_MAX_SKILLS]
 
 
-def _required_verdict_fields() -> str:
+def _csv(items: Any) -> str:
+    if not isinstance(items, Sequence) or isinstance(items, str | bytes):
+        return ""
+    return ", ".join(str(item) for item in items if str(item).strip())
+
+
+def _audit_schema() -> Mapping[str, Any]:
     try:
         schema = load_schema(_AUDIT_SCHEMA)
     except (OSError, ValueError):
-        return ""
-    required = schema.get("required") if isinstance(schema, Mapping) else None
-    if not isinstance(required, Sequence) or isinstance(required, str | bytes):
-        return ""
-    return ", ".join(str(item) for item in required)
+        return {}
+    return schema if isinstance(schema, Mapping) else {}
+
+
+def audit_contract_values(checked_files: str = "") -> dict[str, str]:
+    """Return envelope placeholders taken from the strict audit-verdict schema."""
+    schema = _audit_schema()
+    raw_props = schema.get("properties")
+    props: Mapping[str, Any] = raw_props if isinstance(raw_props, Mapping) else {}
+    raw_verdict = props.get("verdict")
+    verdict = raw_verdict if isinstance(raw_verdict, Mapping) else None
+    enum = verdict.get("enum") if isinstance(verdict, Mapping) else ()
+    required = schema.get("required")
+    required_names = {item.strip() for item in _csv(required).split(",") if item.strip()}
+    arrays = [
+        name
+        for name, prop in props.items()
+        if isinstance(prop, Mapping) and prop.get("type") == "array" and name in required_names
+    ]
+    return {
+        "schema_ref": "catalogs/schemas/audit_verdict.json",
+        "required_verdict_fields": _csv(required),
+        "verdict_enum": _csv(enum),
+        "array_fields": _csv(arrays),
+        "checked_files": _clip(checked_files) or "the supplied draft",
+    }
+
+
+def render_audit_verdict_contract(checked_files: str = "") -> str:
+    """Render the active audit-verdict envelope from the live schema."""
+    return render_prompt_block("audit_verdict_envelope_block", audit_contract_values(checked_files))
+
+
+def drafter_audit_system(prompt_text: str) -> str | None:
+    """Return the audit contract when a drafter prompt is graded as an AuditVerdict."""
+    if "catalogs/schemas/audit_verdict.json" not in prompt_text:
+        return None
+    rendered = render_audit_verdict_contract()
+    return rendered or None
+
+
+def align_audit_benchmark_prompt(prompt: str, case: Mapping[str, Any]) -> str:
+    """Append the schema-derived audit contract when the rubric grades that schema."""
+    rubric = case.get("rubric")
+    checks = rubric.get("checks") if isinstance(rubric, Mapping) else None
+    if not isinstance(checks, list):
+        return prompt
+    graded = any(
+        isinstance(check, Mapping)
+        and str(check.get("schema_ref") or "").endswith("audit_verdict.json")
+        for check in checks
+    )
+    if not graded:
+        return prompt
+    contract = render_audit_verdict_contract()
+    if not contract or contract in prompt:
+        return prompt
+    return f"{prompt}\n\n{contract}"
 
 
 def assemble_workflow_preamble(
@@ -149,14 +208,7 @@ def assemble_workflow_preamble(
             if contract:
                 parts.append(contract)
     if workflow_role == "mismatch_checker":
-        envelope = render_prompt_block(
-            "audit_verdict_envelope_block",
-            {
-                "schema_ref": "catalogs/schemas/audit_verdict.json",
-                "checked_files": _clip(checked_files) or "the supplied draft",
-                "required_verdict_fields": _required_verdict_fields(),
-            },
-        )
+        envelope = render_audit_verdict_contract(checked_files)
         if envelope:
             parts.append(envelope)
     if kickoff:

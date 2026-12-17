@@ -282,7 +282,7 @@
       "cacheable": true,
       "supports_offline": true,
       "license": "MIT",
-      "install_hint": "Configure local_workspace_mcp server in isolated user configuration",
+      "install_hint": "Stdlib dispatcher in adapters/sandbox_parts/dispatch.py with zero external packages",
       "capability_tags": [
         "mcp_tool",
         "read_only_inspection"
@@ -293,8 +293,50 @@
         "requests_per_minute": 120,
         "burst_limit": 20
       },
-      "status": "planned",
-      "description": "Reusable read-only MCP workspace inspection tool contract enabling bounded offline file queries during onboarding and review steps."
+      "status": "active",
+      "description": "Read-only workspace file inspection fulfilled by the in-process stdlib dispatcher with path confinement, secret redaction, and untrusted-output framing."
+    },
+    {
+      "tool_id": "workspace-text-search",
+      "category": "workspace_inspection",
+      "adapter_type": "python_library",
+      "mcp_server": null,
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "query": { "type": "string", "minLength": 1 },
+          "max_matches": { "type": "integer", "minimum": 1 }
+        },
+        "required": ["query"]
+      },
+      "output_schema": {
+        "type": "object",
+        "properties": {
+          "paths": { "type": "array", "items": { "type": "string" } },
+          "wrapped_output": { "type": "string" }
+        },
+        "required": ["paths"]
+      },
+      "return_truncation_limit": 16384,
+      "mutability": "read_only",
+      "reversible": true,
+      "requires_confirmation": false,
+      "timeout_ms": 10000,
+      "retry_policy": {
+        "max_retries": 0,
+        "backoff_strategy": "none",
+        "base_delay_ms": 0
+      },
+      "cacheable": true,
+      "supports_offline": true,
+      "license": "MIT",
+      "install_hint": "Stdlib dispatcher in adapters/sandbox_parts/dispatch.py with zero external packages",
+      "capability_tags": ["read_only_inspection", "workspace_search"],
+      "secret_ref": null,
+      "delegation_tier": "routine_local",
+      "rate_limit": { "requests_per_minute": 120, "burst_limit": 20 },
+      "status": "active",
+      "description": "Workspace-confined text search fulfilled by the stdlib dispatcher, returning matching paths inside untrusted-output framing."
     }
   ]
 }

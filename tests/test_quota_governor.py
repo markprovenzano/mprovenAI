@@ -339,18 +339,16 @@ class RoadmapArchiveTests(unittest.TestCase):
         self.assertIn("e04afd7", quota["merged_commit"])
         selected = select_next_roadmap_slice(Path("."), include_in_progress=True)
         self.assertEqual(
-            selected["selected_slice"]["slice_id"], "catalog-wave1-skills-roles-and-formats"
+            selected["selected_slice"]["slice_id"], "sandboxed-tool-calling-and-claim-grounding"
         )
         ranked = [item["slice_id"] for item in selected["ranked_slices"]]
         self.assertEqual(
             ranked[:3],
             [
-                "catalog-wave1-skills-roles-and-formats",
                 "sandboxed-tool-calling-and-claim-grounding",
                 "thin-local-ui-and-edge-bridge",
+                "bounded-branching-subloops",
             ],
         )
         planned = select_next_roadmap_slice(Path("."))
-        self.assertEqual(
-            planned["selected_slice"]["slice_id"], "sandboxed-tool-calling-and-claim-grounding"
-        )
+        self.assertEqual(planned["selected_slice"]["slice_id"], "thin-local-ui-and-edge-bridge")

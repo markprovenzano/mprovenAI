@@ -1,5 +1,6 @@
 """Focused sandbox policy and subprocess runner helpers for ``adapters.sandbox``."""
 
+from adapters.sandbox_parts.dispatch import dispatch_catalog_tool
 from adapters.sandbox_parts.injection import (
     INVISIBLE_CONTROL_CHARS_RE,
     PROMPT_INJECTION_RULES,
@@ -50,6 +51,7 @@ __all__ = [
     "SandboxValidationResult",
     "build_sandbox_policy_from_catalog",
     "build_scrubbed_env",
+    "dispatch_catalog_tool",
     "normalize_untrusted_text",
     "resolve_confined_path",
     "run_sandboxed_command",

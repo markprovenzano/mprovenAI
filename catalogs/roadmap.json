@@ -71,39 +71,11 @@
       }
     },
     {
-      "slice_id": "catalog-wave1-skills-roles-and-formats",
-      "epic": "catalog-ingestion",
-      "title": "Activate Wave 1 Skills, Roles, Formats, and Prompt Templates",
-      "status": "in_progress",
-      "pr_ref": "#120",
-      "objective": "Populate and activate Wave 1 skills, roles, input and output formats, and prompt templates through adapters.ingest, then verify token-bloat reduction and audit_verdict_contract gains with eval_sweep --benchmark.",
-      "deliverables": [
-        "Wave 1 skills, roles, input formats, output formats, and prompt templates admitted through adapters.ingest with strict schema validation.",
-        "Benchmark evidence from python -m adapters.eval_sweep --benchmark showing lower output-token bloat and stronger audit_verdict_contract pass rate."
-      ],
-      "dependencies": ["modular-catalog-ingestion-pipeline", "role-contracts-and-handoff-schemas", "golden-eval-benchmark-suite"],
-      "exit_criteria": [
-        "Activated Wave 1 catalog entries pass catalog hygiene, normalization, and positive-framing gates.",
-        "A benchmark sweep records token-bloat reduction and audit_verdict_contract gains against the saved baseline.",
-        "Local deterministic gates, unit tests, coverage threshold, and pre-commit checks pass."
-      ],
-      "catalog_impacts": ["catalogs/skills.json", "catalogs/roles.json", "catalogs/input_formats.json", "catalogs/output_formats.json", "catalogs/templates.json", "catalogs/roadmap.json"],
-      "adaptation_hooks": [
-        "Admit further Wave 1 candidates through the same adapters.ingest path as benchmark evidence accumulates."
-      ],
-      "live_models_active": true,
-      "target_model_slots": ["local_gpu_default", "cloud_nvidia_nim_default", "cloud_groq_fast"],
-      "priority_signals": {
-        "compounding_leverage": 0.92, "unblocks_count": 0.88, "risk_reduction": 0.86,
-        "readiness": 0.84, "effort_inverse": 0.78, "priority_tier": "immediate",
-        "rationale": "In progress for PR #120 and ranked first while include_in_progress is set. The planned-only call selects sandboxed-tool-calling-and-claim-grounding. Activating Wave 1 skills, roles, formats, and prompt templates compounds every later drafter-checker and benchmark run."
-      }
-    },
-    {
       "slice_id": "sandboxed-tool-calling-and-claim-grounding",
       "epic": "enterprise-hardening",
       "title": "Sandboxed Tool Calling and Claim Grounding",
-      "status": "planned",
+      "status": "in_progress",
+      "pr_ref": "#121",
       "objective": "Activate Wave 2 sandboxed dev tools in catalogs/tools/ and benchmark live multi-step tool execution plus claim verification inside dogfood.",
       "deliverables": [
         "Wave 2 sandboxed dev tools activated in catalogs/tools/ behind the existing workspace-confined runner.",
@@ -123,7 +95,7 @@
       "priority_signals": {
         "compounding_leverage": 0.86, "unblocks_count": 0.8, "risk_reduction": 0.84,
         "readiness": 0.76, "effort_inverse": 0.68, "priority_tier": "immediate",
-        "rationale": "Follows Wave 1 catalog activation. Sandboxed tool calling plus claim grounding hardens multi-step dogfood before the thin local UI."
+        "rationale": "In progress for PR #121 and ranked first while include_in_progress is set. The planned-only call selects thin-local-ui-and-edge-bridge. Sandboxed tool calling plus claim grounding hardens multi-step dogfood before the thin local UI."
       }
     },
     {

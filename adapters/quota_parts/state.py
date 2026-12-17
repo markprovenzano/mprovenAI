@@ -145,21 +145,14 @@ def current_catalog_bucket_keys(
 
 
 def bucket_matches_summary(item: Mapping[str, Any], catalog_keys: set[str]) -> bool:
-    """Keep active-pressure, cooldown, and current-catalog buckets on the summary card."""
+    """Keep current-catalog buckets, and non-catalog buckets only while they cool down."""
     key = str(item.get("bucket_key") or "").strip()
     if key and key in catalog_keys:
         return True
     try:
-        cooling = float(item.get("cooldown_seconds") or 0) > 0
+        return float(item.get("cooldown_seconds") or 0) > 0
     except (TypeError, ValueError):
-        cooling = False
-    if cooling:
-        return True
-    try:
-        pressure = int(item.get("pressure_count") or 0) > 0
-    except (TypeError, ValueError):
-        pressure = False
-    return pressure
+        return False
 
 
 def _stored_float(raw: Mapping[str, Any], key: str) -> float:

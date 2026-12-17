@@ -250,7 +250,7 @@ class TestStarterRolesAndSkillsCatalog(unittest.TestCase):
         self.assertEqual(selection["errors"], [])
         self.assertEqual(
             selection["selected_slice"]["slice_id"],
-            "catalog-wave1-skills-roles-and-formats",
+            "sandboxed-tool-calling-and-claim-grounding",
         )
 
 

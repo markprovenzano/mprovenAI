@@ -1324,6 +1324,38 @@
         "rationale": "Archived after PR #119. Live routing consults quota cooldowns and fresh Pareto plus domain scores before an HTTP request."
       },
       "notes": "Merged to main via PR #119 (commit 17cceacd5d1ac20554e118bdf06bb005ff640c8b)."
+    },
+    {
+      "slice_id": "catalog-wave1-skills-roles-and-formats",
+      "epic": "catalog-ingestion",
+      "title": "Activate Wave 1 Skills, Roles, Formats, and Prompt Templates",
+      "status": "completed",
+      "branch_name": "feat/wave1-catalog-activation-and-wiring-polish",
+      "pr_ref": "#120",
+      "merged_commit": "24483ee13d20b2e24dd8edf0d60f4e77498ca29b",
+      "objective": "Populate and activate Wave 1 skills, roles, input and output formats, and prompt templates through adapters.ingest, then verify token-bloat reduction and audit_verdict_contract gains with eval_sweep --benchmark.",
+      "deliverables": [
+        "Wave 1 skills, roles, input formats, output formats, and prompt templates admitted through adapters.ingest with strict schema validation.",
+        "Benchmark evidence from python -m adapters.eval_sweep --benchmark showing lower output-token bloat and stronger audit_verdict_contract pass rate."
+      ],
+      "dependencies": ["modular-catalog-ingestion-pipeline", "role-contracts-and-handoff-schemas", "golden-eval-benchmark-suite"],
+      "exit_criteria": [
+        "Activated Wave 1 catalog entries pass catalog hygiene, normalization, and positive-framing gates.",
+        "A benchmark sweep records token-bloat reduction and audit_verdict_contract gains against the saved baseline.",
+        "Local deterministic gates, unit tests, coverage threshold, and pre-commit checks pass."
+      ],
+      "catalog_impacts": ["catalogs/skills.json", "catalogs/roles.json", "catalogs/input_formats.json", "catalogs/output_formats.json", "catalogs/templates.json", "catalogs/roadmap.json"],
+      "adaptation_hooks": [
+        "Admit further Wave 1 candidates through the same adapters.ingest path as benchmark evidence accumulates."
+      ],
+      "live_models_active": true,
+      "target_model_slots": ["local_gpu_default", "cloud_nvidia_nim_default", "cloud_groq_fast"],
+      "priority_signals": {
+        "compounding_leverage": 0.92, "unblocks_count": 0.88, "risk_reduction": 0.86,
+        "readiness": 0.84, "effort_inverse": 0.78, "priority_tier": "immediate",
+        "rationale": "Archived after PR #120. Wave 1 skills, roles, formats, and prompt-assembly blocks are active on the catalog-driven model_check and eval_sweep path."
+      },
+      "notes": "Merged to main via PR #120 (commit 24483ee13d20b2e24dd8edf0d60f4e77498ca29b)."
     }
   ]
 }

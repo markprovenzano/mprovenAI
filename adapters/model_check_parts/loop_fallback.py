@@ -9,6 +9,7 @@ from adapters import onboarding as _onboarding_mod
 from adapters.contracts import parse_secret_ref
 
 from .namespace import live_model_check
+from .prompt_assembly import drafter_audit_system
 from .slot_resolution import resolve_slots_with_optional_feedback
 from .verdict_repair import RoleAttemptHooks, run_role_with_bounded_verdict_repair
 
@@ -242,6 +243,7 @@ def _invoke_role_slot(
     ovr = dict(effective) if isinstance(effective, Mapping) else {}
     is_drafter = role == "drafter"
     expect_key = "expect_step_decision" if is_drafter else "expect_audit_verdict"
+    audit_system = drafter_audit_system(prompt_text) if is_drafter else None
     return dict(
         live_model_check("run_model_check")(
             slot_id,
@@ -250,8 +252,10 @@ def _invoke_role_slot(
             role=role,
             models_catalog=ctx["loaded_models"],
             secrets_catalog=ctx["secrets_catalog"],
-            system_instruction=None if is_drafter else ctx.get("checker_system_instruction"),
-            expect_json=bool(ctx.get(expect_key, False)),
+            system_instruction=(
+                audit_system if is_drafter else ctx.get("checker_system_instruction")
+            ),
+            expect_json=bool(ctx.get(expect_key, False) or audit_system),
             extra_headers=ovr.get("extra_headers"),
             user_agent=ovr.get("user_agent"),
             **{
