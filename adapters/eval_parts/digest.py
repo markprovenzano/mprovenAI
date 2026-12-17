@@ -15,6 +15,7 @@ from adapters.model_check_parts.reports import _ensure_safe_output_path
 from mprovenAI.harness.runtime_policy import redact_payload_values
 
 from .metrics import VARIANT_STEP_PREFIX, trajectory_to_run_record
+from .pareto import attach_finops_profile
 from .scoreboard import (
     UNRELIABLE_PASS_FLOOR,
     derive_actionable_recommendations,
@@ -74,7 +75,8 @@ def _collect_bucket_series(
         latencies.append(_safe_int(run.get("latency_ms")))
         in_tok.append(_safe_int(run.get("input_tokens")))
         out_tok.append(_safe_int(run.get("output_tokens")))
-        rewards.append(_safe_float(run.get("reward_signal")))
+        if not run.get("checker_infra"):
+            rewards.append(_safe_float(run.get("reward_signal")))
     return (
         passed,
         verdict_ok,
@@ -135,7 +137,7 @@ def _aggregate_bucket(bucket_runs: Sequence[Mapping[str, Any]]) -> dict[str, Any
         "total_output_tokens": sum(out_tok),
         "rate_limit_hits": rate_hits,
         "billing_required_hits": billing_hits,
-        "avg_reward": round(sum(rewards) / count, 4),
+        "avg_reward": round(sum(rewards) / len(rewards), 4) if rewards else 0.0,
         "failure_reason": _top_failure_reason(bucket_runs),
     }
 
@@ -158,17 +160,20 @@ def summarize_sweep_results(runs: Sequence[Mapping[str, Any]]) -> dict[str, Any]
     clean = [run for run in runs if isinstance(run, Mapping)]
     by_slot = _group_and_summarize(clean, "slot_id")
     overall = _aggregate_bucket(clean)
-    return {
-        "total_runs": overall["runs"],
-        "slots_evaluated": len(by_slot),
-        "overall_pass_rate": overall["pass_rate"],
-        "overall_verdict_compliance_rate": overall["verdict_compliance_rate"],
-        "by_slot": by_slot,
-        "by_case": _group_and_summarize(clean, "case_id"),
-        "by_role": _group_and_summarize(clean, "role_id"),
-        "by_skill": _group_and_summarize(clean, "skill_id"),
-        "catalogs_mutated": False,
-    }
+    return attach_finops_profile(
+        {
+            "total_runs": overall["runs"],
+            "slots_evaluated": len(by_slot),
+            "overall_pass_rate": overall["pass_rate"],
+            "overall_verdict_compliance_rate": overall["verdict_compliance_rate"],
+            "by_slot": by_slot,
+            "by_case": _group_and_summarize(clean, "case_id"),
+            "by_role": _group_and_summarize(clean, "role_id"),
+            "by_skill": _group_and_summarize(clean, "skill_id"),
+            "catalogs_mutated": False,
+        },
+        clean,
+    )
 
 
 def _as_map(value: Any) -> Mapping[str, Any]:
@@ -227,6 +232,8 @@ def build_routing_feedback_snapshot(
             "billing_required": billing_hits > 0 or health == "billing_required",
             "health_status": health,
             "failure_reason": raw_stats.get("failure_reason"),
+            "estimated_cost_usd": _safe_float(raw_stats.get("estimated_cost_usd")),
+            "on_pareto_frontier": bool(raw_stats.get("on_pareto_frontier")),
         }
         usage_models.append(
             {
@@ -256,6 +263,9 @@ def build_routing_feedback_snapshot(
             "total_output_tokens": totals[2],
             "models": usage_models,
         },
+        "domain_scores": summary.get("domain_scores") or {},
+        "pareto_frontier": list(summary.get("pareto_frontier") or []),
+        "bias_calibration": summary.get("bias_calibration") or {},
         "catalogs_mutated": False,
     }
     return dict(redact_payload_values(payload, redact_pii=True))

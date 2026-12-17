@@ -8,6 +8,8 @@ from typing import Any
 from adapters.quota import format_quota_governor_lines
 from mprovenAI.harness.runtime_policy import redact_payload_values
 
+from .pareto import disagreement_lines, format_pareto_line
+
 FAST_LATENCY_MS = 2500.0
 RELIABLE_PASS_RATE = 0.85
 VERDICT_COMPLIANCE_FLOOR = 0.85
@@ -232,6 +234,20 @@ def format_actionable_scoreboard(report: Mapping[str, Any]) -> str:
         if bucket:
             lines.append(f"{label}: {', '.join(sorted(map(str, bucket)))}")
     lines.extend(_format_benchmark_lines(redacted))
+    raw_runs = redacted.get("runs")
+    review_input: list[Any] = raw_runs if isinstance(raw_runs, list) else []
+    review = disagreement_lines(review_input)
+    if review:
+        lines.append("Case review:")
+        lines.extend(review)
+    frontier = summary.get("pareto_frontier")
+    names = (
+        [str(item) for item in frontier]
+        if isinstance(frontier, Sequence) and not isinstance(frontier, str | bytes)
+        else []
+    )
+    if pareto_line := format_pareto_line(names):
+        lines.append(pareto_line)
     lines.append("Actionable Findings:")
     lines.extend(f"- {item}" for item in recs[:MAX_RECOMMENDATIONS])
     lines.extend(format_quota_governor_lines(redacted.get("quota_governor")))

@@ -13,6 +13,9 @@ VARIANT_STEP_PREFIX = "eval_variant_"
 _TRANSPORT_FAILURE_IDS: frozenset[str] = frozenset(
     {"rate_limit_exceeded", "billing_required", "model_unavailable", "provider_timeout"}
 )
+_CHECKER_INFRA_IDS: frozenset[str] = frozenset(
+    {"model_unavailable", "provider_timeout", "rate_limit_exceeded"}
+)
 
 
 def _num_int(value: Any) -> int:
@@ -147,6 +150,14 @@ def _part_failure_id(part: Any) -> str | None:
     return "model_unavailable" if part.get("status") == "error" else None
 
 
+def _checker_infra_id(checker: Mapping[str, Any]) -> str | None:
+    """Return the checker infrastructure failure id when the checker itself faulted."""
+    failure_id = _part_failure_id(checker)
+    if failure_id in _CHECKER_INFRA_IDS:
+        return failure_id
+    return None
+
+
 def _is_transport_fault(part: Mapping[str, Any]) -> bool:
     if not part:
         return False
@@ -229,6 +240,27 @@ def _as_map(value: Any) -> Mapping[str, Any]:
     return value if isinstance(value, Mapping) else {}
 
 
+def _estimated_cost(
+    drafter: Mapping[str, Any], metrics: Mapping[str, Any], traj: Mapping[str, Any]
+) -> float:
+    for source in (drafter, metrics, traj):
+        value = source.get("estimated_cost_usd")
+        if isinstance(value, int | float) and not isinstance(value, bool):
+            return max(0.0, float(value))
+    return 0.0
+
+
+def _checker_infra_active(
+    drafter: Mapping[str, Any], checker: Mapping[str, Any], gates: Mapping[str, Any]
+) -> str | None:
+    """Return the checker infra id when the drafter output itself is evaluable."""
+    if drafter.get("status") != "ok":
+        return None
+    if gates and not bool(gates.get("passed", True)):
+        return None
+    return _checker_infra_id(checker)
+
+
 def extract_run_metric(job: Mapping[str, Any], report: Mapping[str, Any]) -> dict[str, Any]:
     """Build one compact per-run metric record from a gate-loop ``report``."""
     case = _as_map(job.get("case"))
@@ -245,13 +277,31 @@ def extract_run_metric(job: Mapping[str, Any], report: Mapping[str, Any]) -> dic
     billing_required = is_billing_required_report(report)
     agreement = str(report.get("agreement_status") or "blocked").strip()
     status = "ok" if report.get("status") == "ok" and agreement == "agreed" else "blocked"
+    infra = _checker_infra_active(drafter, checker, gates)
     fault_owner = (
-        None if status == "ok" else _classify_fault_owner(drafter, checker, gates, agreement)
+        "checker"
+        if infra
+        else None
+        if status == "ok"
+        else _classify_fault_owner(drafter, checker, gates, agreement)
     )
     display_slot = str(job.get("display_slot_id") or job["slot_id"])
     lat_ms = max(0, int(drafter.get("latency_ms") or metrics.get("total_latency_ms") or 0))
     in_tok = max(0, int(drafter.get("input_tokens") or metrics.get("input_tokens") or 0))
     out_tok = max(0, int(drafter.get("output_tokens") or metrics.get("output_tokens") or 0))
+    failure_reason = (
+        infra
+        if infra
+        else None
+        if status == "ok" and verdict_ok
+        else extract_failure_reason(
+            report,
+            verdict_valid=verdict_ok,
+            rate_limited=rate_limited,
+            billing_required=billing_required,
+        )
+    )
+    reward = None if infra else float(traj.get("reward_signal", -1.0))
     return {
         "pass_index": int(job["pass_index"]),
         "tested_role": str(job["tested_role"]),
@@ -271,13 +321,8 @@ def extract_run_metric(job: Mapping[str, Any], report: Mapping[str, Any]) -> dic
         "output_tokens": out_tok,
         "rate_limited": rate_limited,
         "billing_required": billing_required,
-        "failure_reason": None
-        if status == "ok" and verdict_ok
-        else extract_failure_reason(
-            report,
-            verdict_valid=verdict_ok,
-            rate_limited=rate_limited,
-            billing_required=billing_required,
-        ),
-        "reward_signal": float(traj.get("reward_signal", -1.0)),
+        "checker_infra": bool(infra),
+        "failure_reason": failure_reason,
+        "reward_signal": reward,
+        "estimated_cost_usd": _estimated_cost(drafter, metrics, traj),
     }

@@ -12,6 +12,7 @@ from typing import Any
 from adapters.quota_parts.buckets import BucketState
 from adapters.quota_parts.hooks import publish_quota_observation
 from adapters.quota_parts.policy import AimdPolicy
+from adapters.quota_parts.slot_faults import SlotFaultBook, pressure_scope
 from adapters.quota_parts.state import (
     atomic_write_quota_state,
     bucket_from_stored,
@@ -19,26 +20,14 @@ from adapters.quota_parts.state import (
     persisted_bucket,
 )
 
-_HTTP_TOO_MANY_REQUESTS = 429
-_HTTP_SERVICE_UNAVAILABLE = 503
-_HTTP_SERVER_ERROR_MIN = 500
-
 SECONDS_PER_MINUTE = 60.0
 _UNIX_TIMESTAMP_FLOOR = 1_000_000_000
 _PERMIT_POLL_SECONDS = 0.05
-_PRESSURE_FAILURES = frozenset({"rate_limit_exceeded", "provider_timeout"})
 
 
 def is_quota_pressure(status_code: int | None, failure_id: str) -> bool:
-    """Return True for rate-limit, timeout, and burst unavailable responses."""
-    if failure_id in _PRESSURE_FAILURES or status_code in {
-        _HTTP_TOO_MANY_REQUESTS,
-        _HTTP_SERVICE_UNAVAILABLE,
-    }:
-        return True
-    return failure_id == "model_unavailable" and (
-        status_code is None or status_code >= _HTTP_SERVER_ERROR_MIN
-    )
+    """Return True for shared rate limits and per-slot availability faults."""
+    return pressure_scope(status_code, failure_id) is not None
 
 
 def cooldown_seconds(observation: Mapping[str, Any], policy: AimdPolicy, now: float) -> float:
@@ -71,6 +60,7 @@ class QuotaGovernor:
         self._sleeper = sleeper or time.sleep
         self._cv = threading.Condition()
         self._buckets: dict[str, BucketState] = {}
+        self._slots = SlotFaultBook()
         self._load()
 
     @property
@@ -84,15 +74,17 @@ class QuotaGovernor:
         *,
         rpm_limit: int | None,
         tpm_limit: int | None,
+        slot_id: str | None = None,
     ) -> None:
-        """Block until ``bucket_key`` has a concurrency permit and an open budget window."""
+        """Block until ``bucket_key`` has a permit and this slot's cooldown is open."""
         if self._policy is None:
             return
         with self._cv:
             bucket = self._ensure(bucket_key, rpm_limit, tpm_limit)
         while True:
             with self._cv:
-                delay = self._reserve_or_delay(bucket)
+                extra = self._slots.delay(bucket_key, slot_id, self._clock())
+                delay = self._reserve_or_delay(bucket, extra)
                 if delay is None:
                     return
             if delay > 0:
@@ -131,10 +123,37 @@ class QuotaGovernor:
         rpm_limit: int | None,
         tpm_limit: int | None,
     ) -> dict[str, Any]:
-        """Record pressure, multiplicatively lower concurrency, and open a cooldown."""
+        """Record shared 429 pressure, lower concurrency, and open a bucket cooldown."""
         return self._record(
             bucket_key, observation, pressure=True, rpm_limit=rpm_limit, tpm_limit=tpm_limit
         )
+
+    def record_slot_fault(
+        self,
+        bucket_key: str,
+        slot_id: str,
+        observation: Mapping[str, Any],
+        *,
+        rpm_limit: int | None,
+        tpm_limit: int | None,
+    ) -> dict[str, Any]:
+        """Cool down one slot after 503, unavailability, or timeout without slowing siblings."""
+        stored = dict(observation)
+        stored["pressure"] = True
+        stored["pressure_scope"] = "slot"
+        if self._policy is None:
+            publish_quota_observation(stored)
+            return stored
+        with self._cv:
+            self._ensure(bucket_key, rpm_limit, tpm_limit)
+            now = self._clock()
+            policy = self._policy
+            if policy is not None:
+                self._slots.note(bucket_key, slot_id, now + cooldown_seconds(stored, policy, now))
+            self._persist()
+            self._cv.notify_all()
+        publish_quota_observation(stored)
+        return stored
 
     def add_tokens(self, bucket_key: str, tokens: int) -> None:
         """Account catalog-fallback tokens against the active minute window."""
@@ -156,7 +175,12 @@ class QuotaGovernor:
                 self._public_bucket(key, bucket, now)
                 for key, bucket in sorted(self._buckets.items())
             ]
-        return {"active_buckets": len(buckets), "buckets": buckets}
+            slot_cooldowns = self._slots.snapshot(now)
+        return {
+            "active_buckets": len(buckets),
+            "buckets": buckets,
+            "slot_cooldowns": slot_cooldowns,
+        }
 
     def _record(
         self,
@@ -221,9 +245,9 @@ class QuotaGovernor:
             bucket.tpm_limit = tpm_limit
         return bucket
 
-    def _reserve_or_delay(self, bucket: BucketState) -> float | None:
+    def _reserve_or_delay(self, bucket: BucketState, extra_delay: float = 0.0) -> float | None:
         now = self._clock()
-        delay = max(0.0, bucket.cooldown_until - now, self._budget_delay(bucket, now))
+        delay = max(0.0, bucket.cooldown_until - now, self._budget_delay(bucket, now), extra_delay)
         if delay > 0:
             return delay
         if bucket.concurrency <= 0 or bucket.in_flight >= bucket.concurrency:
@@ -266,6 +290,7 @@ class QuotaGovernor:
         payload = {
             "version": 1,
             "buckets": {key: persisted_bucket(bucket) for key, bucket in self._buckets.items()},
+            "slot_cooldowns": self._slots.export_state(),
         }
         atomic_write_quota_state(self._state_path, payload)
 
@@ -279,6 +304,7 @@ class QuotaGovernor:
         for key, raw in raw_buckets.items():
             if isinstance(raw, Mapping):
                 self._buckets[str(key)] = bucket_from_stored(raw, self._policy.min_concurrency)
+        self._slots.load_state(stored.get("slot_cooldowns"))
 
 
 def _optional_int(value: Any) -> int | None:
