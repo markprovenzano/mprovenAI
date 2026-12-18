@@ -8,6 +8,7 @@ from .constants import (
 )
 from .keyring import KeyringGetter, OsKeyringSecretResolver
 from .registry import build_default_secret_resolver_registry, list_secret_backend_options
+from .unlock_prompt import offer_bitwarden_unlock
 
 __all__ = [
     "DEFAULT_BITWARDEN_ITEM_PREFIX",
@@ -20,4 +21,5 @@ __all__ = [
     "OsKeyringSecretResolver",
     "build_default_secret_resolver_registry",
     "list_secret_backend_options",
+    "offer_bitwarden_unlock",
 ]

@@ -172,7 +172,7 @@
       "secret_ref": "secret://local_env/workspace/gemini_api_key",
       "delegation_tier": "standard_balanced",
       "schema_maturity": "provisional",
-      "status": "planned",
+      "status": "paused",
       "description": "Selectable Google Gemini OpenAI-compatible cloud slot for multimodal drafting, structured JSON output, and mismatch-checker verification. Its quota bucket paces the free-tier 5 RPM ceiling on its own."
     },
     {
@@ -231,7 +231,7 @@
       "secret_ref": "secret://local_env/workspace/gemini_api_key",
       "delegation_tier": "standard_balanced",
       "schema_maturity": "provisional",
-      "status": "planned",
+      "status": "paused",
       "description": "Selectable Google Gemini 4 Hydrogen OpenAI-compatible cloud slot sharing the Gemini API key for structured drafting, synthesis, and cross-model checking. Its quota bucket paces the free-tier 5 RPM ceiling on its own."
     },
     {

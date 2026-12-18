@@ -522,6 +522,35 @@
       "domain_tags": ["json_repair", "resilience", "schema_validation"],
       "schema_maturity": "provisional",
       "steps": ["retry", "schema_repair"]
+    },
+    {
+      "skill_id": "idea-triage-and-scoring",
+      "description": "Classify one raw idea into mprovenai_catalog, mprovenai_roadmap, external_ideas, or skip, with a one-sentence rationale.",
+      "file_path": null,
+      "is_core": false,
+      "purpose": "Read one raw idea and the existing ingestion-contract IDs, then assign exactly one of the four triage buckets with a concise affirmative rationale.",
+      "context_requirements": [
+        "Read only the projected idea text, source reference, and existing catalog IDs from the ingestion contract.",
+        "Keep the rationale to one sentence and phrase every label affirmatively."
+      ],
+      "output_contract": [
+        "Emit one JSON object with bucket set to mprovenai_catalog, mprovenai_roadmap, external_ideas, or skip, plus rationale.",
+        "Use mprovenai_catalog for one planned skill, role, tool, or model entry, mprovenai_roadmap for a future mprovenAI slice, external_ideas for work that belongs outside this repository, and skip when the idea repeats an existing ID."
+      ],
+      "exit_condition": "The idea has exactly one of the four buckets and a one-sentence rationale a later catalog curator can apply.",
+      "applies_to_harnesses": ["dev"],
+      "status": "active",
+      "version": "1.0.0",
+      "output_schema": "catalogs/schemas/step_decision.json",
+      "min_context_tokens": 2048,
+      "rl_priority_weight": 0.86,
+      "required_capabilities": ["json_schema_strict", "compact_handoff"],
+      "preferred_context_tier": "medium",
+      "min_privacy_tier": "local_only",
+      "delegation_tier": "standard_balanced",
+      "domain_tags": ["triage", "catalog", "ingestion"],
+      "schema_maturity": "provisional",
+      "steps": ["triage", "catalog"]
     }
   ]
 }

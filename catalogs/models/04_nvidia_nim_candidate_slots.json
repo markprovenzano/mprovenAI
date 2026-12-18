@@ -113,7 +113,7 @@
       "secret_ref": "secret://local_env/workspace/nvidia_nim_api_key",
       "delegation_tier": "standard_balanced",
       "schema_maturity": "provisional",
-      "status": "planned",
+      "status": "paused",
       "description": "Selectable NVIDIA NIM OpenAI-compatible candidate slot defaulting to minimaxai/minimax-m3.1-flash for balanced structured drafting and mismatch checking."
     },
     {

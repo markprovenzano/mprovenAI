@@ -158,7 +158,8 @@ class UnifiedCliTests(unittest.TestCase):
             return _run
 
         handlers = {
-            name: _capture(name) for name in ("doctor", "check", "ingest", "build", "maintain")
+            name: _capture(name)
+            for name in ("doctor", "check", "ingest", "build", "maintain", "triage")
         }
         commands = [
             ["doctor"],
@@ -167,11 +168,13 @@ class UnifiedCliTests(unittest.TestCase):
             ["ingest", "--export-contract"],
             ["build", "Edit the helper.", "--dry-run"],
             ["maintain", "--apply"],
+            ["triage", "--from-path", "ideas"],
         ]
         for command in commands:
             self.assertEqual(run_unified_cli(command, handlers=handlers), 0)
         self.assertEqual(
-            [item[0] for item in seen], ["doctor", "check", "ingest", "ingest", "build", "maintain"]
+            [item[0] for item in seen],
+            ["doctor", "check", "ingest", "ingest", "build", "maintain", "triage"],
         )
         self.assertIn("--auto-probe", doctor_argv(seen[0][1]))
         check = check_argv(seen[1][1])
