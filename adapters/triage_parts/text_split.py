@@ -7,6 +7,21 @@ from typing import Any
 
 _IDEA_KEYS = ("title", "name", "text", "raw_text", "body")
 _MIN_HEADINGS_TO_SPLIT = 2
+_STAMP = "[Triage:"
+
+
+def section_is_actionable(title: str, body: str) -> bool:
+    """Return True when a section has body text and carries no triage stamp."""
+    if _STAMP in title:
+        return False
+    content = [
+        line.strip()
+        for line in body.splitlines()
+        if line.strip() and not line.strip().startswith("## ")
+    ]
+    if not content:
+        return False
+    return not content[0].startswith(_STAMP)
 
 
 def split_markdown(text: str, fallback_title: str) -> list[tuple[str, str]]:
@@ -18,17 +33,29 @@ def split_markdown(text: str, fallback_title: str) -> list[tuple[str, str]]:
         if line.startswith("## ") and not line.startswith("###")
     ]
     if len(starts) < _MIN_HEADINGS_TO_SPLIT:
-        body = text.strip()
-        return [(fallback_title, body)] if body else []
+        return _single_section(text, fallback_title)
     sections: list[tuple[str, str]] = []
     _append_preamble(sections, lines, starts[0], fallback_title)
     for index, start in enumerate(starts):
         end = starts[index + 1] if index + 1 < len(starts) else len(lines)
         title = lines[start][3:].strip() or f"{fallback_title}-{index + 1}"
         body = "\n".join(lines[start:end]).strip()
-        if body:
-            sections.append((title, body))
+        _append_section(sections, title, body)
     return sections
+
+
+def _single_section(text: str, fallback_title: str) -> list[tuple[str, str]]:
+    """Return one section when the note has body text below any title line."""
+    body = text.strip()
+    if section_is_actionable(fallback_title, body):
+        return [(fallback_title, body)]
+    return []
+
+
+def _append_section(sections: list[tuple[str, str]], title: str, body: str) -> None:
+    """Append a section that still needs classification."""
+    if section_is_actionable(title, body):
+        sections.append((title, body))
 
 
 def _append_preamble(
@@ -41,8 +68,7 @@ def _append_preamble(
     if first_heading <= 0:
         return
     preamble = "\n".join(lines[:first_heading]).strip()
-    if preamble:
-        sections.append((fallback_title, preamble))
+    _append_section(sections, fallback_title, preamble)
 
 
 def json_sections(text: str, fallback_title: str) -> list[tuple[str, str]]:
@@ -53,8 +79,7 @@ def json_sections(text: str, fallback_title: str) -> list[tuple[str, str]]:
         return split_markdown(text, fallback_title)
     records = _idea_records(payload)
     if records is None:
-        body = text.strip()
-        return [(fallback_title, body)] if body else []
+        return _single_section(text, fallback_title)
     sections: list[tuple[str, str]] = []
     for index, record in enumerate(records):
         title = str(record.get("title") or record.get("name") or f"{fallback_title}-{index + 1}")
@@ -64,8 +89,7 @@ def json_sections(text: str, fallback_title: str) -> list[tuple[str, str]]:
             if isinstance(raw_body, str) and raw_body.strip()
             else json.dumps(record, sort_keys=True)
         )
-        if rendered.strip():
-            sections.append((title.strip() or fallback_title, rendered.strip()))
+        _append_section(sections, title.strip() or fallback_title, rendered.strip())
     return sections
 
 

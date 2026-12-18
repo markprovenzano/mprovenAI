@@ -9,18 +9,35 @@ from pathlib import Path
 from .items import IntakeItem
 
 BUCKETS = ("mprovenai_catalog", "mprovenai_roadmap", "external_ideas", "skip")
+_ID_MARKER = "## Existing IDs"
+_SCHEMA_MARKER = "## Envelope"
 
 
-def contract_id_excerpt(workspace: Path, max_lines: int = 80) -> str:
-    """Return the existing-ID section of the ingestion contract, bounded by line count."""
+def _contract_text(workspace: Path) -> str:
+    """Return the ingestion contract text when the file is present."""
     path = workspace / "docs" / "INGESTION_CONTRACT.md"
     if not path.is_file():
         return ""
-    text = path.read_text(encoding="utf-8")
-    marker = "## Existing IDs"
-    start = text.find(marker)
+    return path.read_text(encoding="utf-8")
+
+
+def contract_id_excerpt(workspace: Path) -> str:
+    """Return every existing catalog ID from the ingestion contract."""
+    text = _contract_text(workspace)
+    start = text.find(_ID_MARKER)
     body = text[start:] if start >= 0 else text
-    return "\n".join(body.splitlines()[:max_lines])
+    return body.strip()
+
+
+def contract_schema_excerpt(workspace: Path) -> str:
+    """Return the envelope, positive-framing rules, and supported-entity fields."""
+    text = _contract_text(workspace)
+    start = text.find(_SCHEMA_MARKER)
+    if start < 0:
+        return ""
+    end = text.find(_ID_MARKER)
+    body = text[start:end] if end > start else text[start:]
+    return body.strip()
 
 
 def classify_prompt(item: IntakeItem, id_excerpt: str) -> str:
@@ -41,7 +58,7 @@ def classify_prompt(item: IntakeItem, id_excerpt: str) -> str:
     )
 
 
-def draft_prompt(items: Sequence[IntakeItem], id_excerpt: str) -> str:
+def draft_prompt(items: Sequence[IntakeItem], id_excerpt: str, schema_excerpt: str = "") -> str:
     """Ask the catalog curator for one planned candidate batch."""
     ideas = [
         {"title": item.title, "source_ref": item.source_ref, "text": item.raw_text}
@@ -54,6 +71,7 @@ def draft_prompt(items: Sequence[IntakeItem], id_excerpt: str) -> str:
         "Use skills, roles, tools, or models arrays. Set status to planned.\n"
         "Set is_core to false on every skill. Use a new identifier that is absent "
         "from the existing IDs. Phrase every description affirmatively.\n"
+        f"{_schema_block(schema_excerpt)}"
         f"Existing IDs:\n{id_excerpt}\n"
         f"Ideas:\n{rendered}\n"
     )
@@ -68,11 +86,16 @@ def audit_prompt(batch: Mapping[str, object]) -> str:
         "Reply with one JSON object: "
         '{"verdict":"approved","plain_english_summary":"one sentence"}\n'
         'Use verdict "changes_requested" when the batch still needs a schema field.\n'
+        'Use verdict "blocked" when the batch stays in review for a later pass.\n'
         f"Batch:\n{rendered}\n"
     )
 
 
-def repair_prompt(batch: Mapping[str, object], findings: Sequence[str]) -> str:
+def repair_prompt(
+    batch: Mapping[str, object],
+    findings: Sequence[str],
+    schema_excerpt: str = "",
+) -> str:
     """Ask for one strict JSON repair of a schema-rejected batch."""
     rendered = json.dumps(batch, indent=2, sort_keys=True)
     notes = "\n".join(f"- {item}" for item in findings)
@@ -80,6 +103,14 @@ def repair_prompt(batch: Mapping[str, object], findings: Sequence[str]) -> str:
         "You are applying strict-json-self-repair.\n"
         "Return one corrected planned candidate batch JSON object.\n"
         "Keep status planned, keep skill is_core false, and include every required field.\n"
+        f"{_schema_block(schema_excerpt)}"
         f"Validation findings:\n{notes}\n"
         f"Previous batch:\n{rendered}\n"
     )
+
+
+def _schema_block(schema_excerpt: str) -> str:
+    """Return the contract guidance block when the excerpt is present."""
+    if not schema_excerpt.strip():
+        return ""
+    return f"Ingestion contract:\n{schema_excerpt.strip()}\n"

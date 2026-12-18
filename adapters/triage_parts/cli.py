@@ -16,7 +16,7 @@ def add_triage_parser(verbs: Any) -> None:
     """Register the ``triage`` verb on the unified CLI parser."""
     parser = verbs.add_parser(
         "triage",
-        help="Classify raw ideas and stage one planned catalog batch.",
+        help="Classify raw ideas and stage or publish one planned catalog batch.",
     )
     parser.add_argument("--from-path", action="append", default=[], metavar="PATH")
     parser.add_argument("--from-gdoc", action="store_true")
@@ -24,6 +24,7 @@ def add_triage_parser(verbs: Any) -> None:
     parser.add_argument("--reprocess", action="store_true")
     parser.add_argument("--no-prompt", action="store_true")
     parser.add_argument("--secret-backend", default=None, metavar="ADAPTER_ID")
+    parser.add_argument("--publish", action="store_true")
     parser.add_argument("--workspace", default=".", metavar="PATH")
     parser.add_argument("--json", action="store_true", dest="json_output")
 
@@ -41,6 +42,8 @@ def handle_triage(args: Any) -> int:
             from_gdoc=bool(args.from_gdoc),
             limit=int(args.limit),
             reprocess=bool(args.reprocess),
+            secret_backend=getattr(args, "secret_backend", None),
+            publish=bool(getattr(args, "publish", False)),
         )
     )
     redacted = dict(redact_payload_values(report, redact_pii=True))

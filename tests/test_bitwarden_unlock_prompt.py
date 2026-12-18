@@ -28,7 +28,7 @@ _CATALOG = {
 class BitwardenUnlockPromptTests(unittest.TestCase):
     def _offer(self, **overrides: object) -> tuple[bool, dict[str, str], list[list[str]]]:
         calls: list[list[str]] = []
-        environ = dict(overrides.pop("environ", {}))  # type: ignore[arg-type]
+        environ = dict(overrides.pop("environ", {}))  # type: ignore[call-overload]
 
         def _runner(args: object) -> BitwardenCommandResult:
             calls.append([str(item) for item in args])  # type: ignore[attr-defined]

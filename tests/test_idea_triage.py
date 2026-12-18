@@ -69,8 +69,9 @@ class PathAndHopperReaderTests(unittest.TestCase):
             self.assertNotIn("hidden idea", "\n".join(item.raw_text for item in items))
 
     def test_google_doc_reader_waits_when_env_is_unset(self) -> None:
-        notes: list[str] = []
-        items = read_idea_hopper({}, notes.append)
+        with tempfile.TemporaryDirectory() as empty:
+            notes: list[str] = []
+            items = read_idea_hopper({}, notes.append, workspace=Path(empty))
         self.assertEqual(items, [])
         self.assertIn("IDEA_HOPPER_DOC_ID", notes[0])
         text = document_plain_text(

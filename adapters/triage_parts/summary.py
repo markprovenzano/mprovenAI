@@ -14,8 +14,14 @@ def format_triage_summary(report: Mapping[str, Any]) -> str:
         f"Run: {report.get('run_id', '')}",
         f"Processed: {report.get('processed_count', 0)}",
         f"Staged: {report.get('staged_path') or 'none'}",
-        f"{'item':<12} {'bucket':<20} {'status':<10} rationale",
     ]
+    publish_status = str(report.get("publish_status") or "").strip()
+    if publish_status:
+        lines.append(f"Publish: {publish_status}")
+    pr_url = str(report.get("pr_url") or "").strip()
+    if pr_url:
+        lines.append(f"Pull request: {pr_url}")
+    lines.append(f"{'item':<12} {'bucket':<20} {'status':<10} rationale")
     rows = report.get("rows")
     if isinstance(rows, list):
         for row in rows:
