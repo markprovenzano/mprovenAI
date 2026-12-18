@@ -1,1 +1,1 @@
-"""Multi-source idea triage readers, ledger, and dry-run staging."""
+"""Multi-source idea triage readers, ledger, dry-run staging, and optional publish."""

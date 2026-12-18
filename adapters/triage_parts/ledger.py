@@ -79,6 +79,18 @@ def remember_rows(
     return ledger
 
 
+def record_publish_url(path: Path, run_id: str, pr_url: str) -> None:
+    """Store the opened pull request URL on the ledger and on this run's rows."""
+    ledger = load_triage_ledger(path)
+    ledger["latest_pr_url"] = pr_url
+    stored = ledger.get("items")
+    if isinstance(stored, dict):
+        for row in stored.values():
+            if isinstance(row, dict) and str(row.get("run_id") or "") == run_id:
+                row["pr_url"] = pr_url
+    save_triage_ledger(path, ledger)
+
+
 def save_triage_ledger(path: Path, ledger: Mapping[str, Any]) -> None:
     """Atomically replace the triage ledger with ``ledger``."""
     path.parent.mkdir(parents=True, exist_ok=True)

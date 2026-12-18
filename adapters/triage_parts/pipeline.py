@@ -14,7 +14,7 @@ from mprovenAI.harness.catalog_hygiene import load_catalog_payload
 from mprovenAI.harness.runtime_policy import redact_payload_values
 
 from .classify import classify_item
-from .complete import build_live_completer
+from .complete import CompleterConfig, build_live_completer
 from .draft import stage_catalog_batch
 from .gdoc_reader import read_idea_hopper
 from .items import IntakeItem
@@ -26,7 +26,8 @@ from .ledger import (
     select_for_run,
 )
 from .path_reader import read_intake_path
-from .prompts import contract_id_excerpt
+from .prompts import contract_id_excerpt, contract_schema_excerpt
+from .publish import PublishHooks, publish_ready_batch
 from .routing import choose_slots
 
 CompleteFn = Callable[[str, str, str], str]
@@ -48,6 +49,9 @@ class TriageRequest:
     slots: tuple[str, ...] | None = None
     environ: Mapping[str, str] | None = None
     notice: Notice | None = None
+    secret_backend: str | None = None
+    publish: bool = False
+    publish_hooks: PublishHooks | None = None
 
 
 def run_triage(request: TriageRequest | None = None) -> dict[str, Any]:
@@ -55,31 +59,48 @@ def run_triage(request: TriageRequest | None = None) -> dict[str, Any]:
     req = request or TriageRequest()
     workspace = Path(req.workspace_root)
     notice = req.notice or print
-    items = _collect_items(req, notice)
+    environ = os.environ if req.environ is None else req.environ
+    items = _collect_items(req, notice, environ)
     ledger_path = req.ledger_path or (workspace / LEDGER_RELATIVE)
     ledger = load_triage_ledger(ledger_path)
     pending = select_for_run(items, ledger, reprocess=req.reprocess, limit=req.limit)
     if not pending:
         return _report(items, [], "", None, "", "Every selected idea hash is already recorded.")
     slots = req.slots if req.slots is not None else _live_slots(workspace)
-    complete = req.complete or _live_complete(workspace)
-    excerpt = contract_id_excerpt(workspace)
-    rows, winners = _classify_rows(pending, slots, complete, excerpt)
-    catalog = _stage_winners(winners, slots, complete, workspace, excerpt, rows)
+    try:
+        complete = req.complete or _live_complete(workspace, req.secret_backend, environ)
+    except ValueError as exc:
+        return _report(items, [], "", None, "", str(exc), status="held")
+    excerpts = (contract_id_excerpt(workspace), contract_schema_excerpt(workspace))
+    rows, winners = _classify_rows(pending, slots, complete, excerpts[0])
+    catalog = _stage_winners(winners, slots, complete, workspace, excerpts, rows)
     run_id = _run_id(pending)
     staged_path = _maybe_stage(req, workspace, run_id, catalog)
     _persist(ledger_path, ledger, rows, run_id)
-    return _report(items, rows, staged_path, catalog, run_id, _summary(rows, staged_path))
+    extra = publish_ready_batch(
+        publish=req.publish,
+        catalog=catalog,
+        rows=rows,
+        run_id=run_id,
+        ledger_path=ledger_path,
+        workspace=workspace,
+        hooks=req.publish_hooks,
+        notice=notice,
+        environ=environ,
+    )
+    report = _report(items, rows, staged_path, catalog, run_id, _summary(rows, staged_path))
+    return _with_publish(report, extra)
 
 
-def _collect_items(request: TriageRequest, notice: Notice) -> list[IntakeItem]:
+def _collect_items(
+    request: TriageRequest, notice: Notice, environ: Mapping[str, str]
+) -> list[IntakeItem]:
     """Read path inputs and the optional idea-hopper document."""
     items: list[IntakeItem] = []
     for raw_path in request.from_paths:
         items.extend(read_intake_path(raw_path))
     if request.from_gdoc:
-        environ = os.environ if request.environ is None else request.environ
-        items.extend(read_idea_hopper(environ, notice))
+        items.extend(read_idea_hopper(environ, notice, workspace=request.workspace_root))
     return items
 
 
@@ -105,13 +126,13 @@ def _stage_winners(  # noqa: PLR0913, PLR0917
     slots: Sequence[str],
     complete: CompleteFn,
     workspace: Path,
-    excerpt: str,
+    excerpts: tuple[str, str],
     rows: list[dict[str, str]],
 ) -> dict[str, Any] | None:
     """Draft catalog winners and mark their rows with the batch status."""
     if not winners:
         return None
-    catalog = stage_catalog_batch(winners, slots, complete, workspace, excerpt)
+    catalog = stage_catalog_batch(winners, slots, complete, workspace, excerpts)
     status = str(catalog.get("status") or "held")
     for row in rows:
         if row.get("bucket") == "mprovenai_catalog":
@@ -169,13 +190,24 @@ def _live_slots(workspace: Path) -> tuple[str, ...]:
     return _ranked_choice[2]
 
 
-def _live_complete(workspace: Path) -> CompleteFn:
-    """Build a transport completer from the workspace model catalog."""
+def _live_complete(
+    workspace: Path, secret_backend: str | None, environ: Mapping[str, str]
+) -> CompleteFn:
+    """Build a transport completer that hands secrets to the selected backend."""
     models, _routers = _load_pair(workspace)
     entries = models.get("models") if isinstance(models, Mapping) else []
     if not isinstance(entries, list):
         return lambda _slot, _prompt, _stage: ""
-    return build_live_completer(entries)
+    secrets, secret_err = load_catalog_payload(workspace / "catalogs" / "secrets.json")
+    catalog = secrets if secret_err is None and isinstance(secrets, dict) else None
+    return build_live_completer(
+        entries,
+        CompleterConfig(
+            secret_backend=secret_backend,
+            secrets_catalog=catalog,
+            environ=environ,
+        ),
+    )
 
 
 def _load_pair(workspace: Path) -> tuple[dict[str, Any] | None, dict[str, Any] | None]:
@@ -218,6 +250,15 @@ def _summary(rows: Sequence[Mapping[str, str]], staged_path: str) -> str:
     return "Classified the selected ideas and recorded them in the triage ledger."
 
 
+def _with_publish(report: dict[str, Any], extra: Mapping[str, Any]) -> dict[str, Any]:
+    """Merge a publish report and redact the combined payload."""
+    if not extra:
+        return report
+    report.update(extra)
+    redacted = redact_payload_values(report, redact_pii=True)
+    return dict(redacted) if isinstance(redacted, Mapping) else report
+
+
 def _report(  # noqa: PLR0913, PLR0917
     items: Sequence[IntakeItem],
     rows: Sequence[Mapping[str, Any]],
@@ -225,10 +266,11 @@ def _report(  # noqa: PLR0913, PLR0917
     catalog: Mapping[str, Any] | None,
     run_id: str,
     summary: str,
+    status: str = "completed",
 ) -> dict[str, Any]:
     """Assemble the redacted dry-run report."""
     report = {
-        "status": "completed",
+        "status": status,
         "dry_run": True,
         "catalogs_mutated": False,
         "run_id": run_id,
