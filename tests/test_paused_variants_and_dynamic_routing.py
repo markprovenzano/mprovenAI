@@ -84,13 +84,15 @@ class TestPausedVariantsAndDynamicRouting(unittest.TestCase):
         profs = {p["profile_id"]: p for p in p_cat["profiles"]}
         ep = "https://generativelanguage.googleapis.com/v1beta/openai"
         g_ref = "secret://local_env/workspace/gemini_api_key"
+        paused_gemini = {"cloud_gemini_free", "cloud_gemini_hydrogen"}
         for sid, up, tier in (
             ("cloud_gemini_free", "gemini-3.8-flash", "standard_balanced"),
             ("cloud_gemini_hydrogen", "gemini-4-hydrogen", "standard_balanced"),
             ("cloud_gemini_flash_lite", "gemini-3.5-flash-lite", "routine_local"),
         ):
             s = by_id[sid]
-            self.assertNotEqual(s["status"], "paused")
+            want = "paused" if sid in paused_gemini else "planned"
+            self.assertEqual(s["status"], want)
             self.assertEqual((s["upstream_model"], s["delegation_tier"]), (up, tier))
             self.assertEqual((s["endpoint_url"], s["secret_ref"]), (ep, g_ref))
             self.assertIn(sid, cap_ids)
@@ -272,8 +274,10 @@ class TestPausedVariantsAndDynamicRouting(unittest.TestCase):
         self._assert_module_invariants()
 
     def _assert_module_invariants(self) -> None:
-        globs = (*Path("adapters/eval_parts").glob("*.py"),)
-        globs = (*globs, *Path("adapters/model_check_parts").glob("*.py"))
+        globs = (
+            *Path("adapters/eval_parts").glob("*.py"),
+            *Path("adapters/model_check_parts").glob("*.py"),
+        )
         extra = (
             "onboarding_parts/discovery.py",
             "transport_parts/status.py",
@@ -292,7 +296,3 @@ class TestPausedVariantsAndDynamicRouting(unittest.TestCase):
         self.assertEqual(code_checks.complexity_cap_check(touched, max_complexity=10), [])
         self.assertEqual(code_checks.module_boundary_check(Path(".")), [])
         self.assertEqual(code_checks.sandbox_boundary_check(Path(".")), [])
-
-
-if __name__ == "__main__":
-    unittest.main()

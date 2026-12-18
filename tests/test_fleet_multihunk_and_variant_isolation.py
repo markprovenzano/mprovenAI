@@ -93,7 +93,8 @@ class FleetMultihunkAndVariantIsolationTests(unittest.TestCase):
             self.assertEqual(slot["secret_ref"], _SECRET)
             self.assertEqual(slot["upstream_model"], upstream)
             self.assertEqual(slot["delegation_tier"], tier)
-            self.assertEqual(slot["status"], "planned")
+            expected = "paused" if slot_id == "cloud_nvidia_nim_minimax" else "planned"
+            self.assertEqual(slot["status"], expected)
             self.assertIn(slot_id, cap_ids)
             self.assertIn(slot_id, profile_ids)
         shard = Path("catalogs/models/04_nvidia_nim_candidate_slots.json")

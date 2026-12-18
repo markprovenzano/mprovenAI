@@ -87,7 +87,7 @@ Keep raw credentials outside the batch and record only `secret://` logical refer
 
 ## Existing IDs
 
-### skills (19)
+### skills (20)
 
 - `adversarial-challenge`
 - `builder-prompt-synthesis`
@@ -97,6 +97,7 @@ Keep raw credentials outside the batch and record only `secret://` logical refer
 - `gate-ratchet-review`
 - `glossary-compliance`
 - `guided-secret-setup`
+- `idea-triage-and-scoring`
 - `init-microstep`
 - `one-primary-output`
 - `positive-framing`
@@ -109,9 +110,10 @@ Keep raw credentials outside the batch and record only `secret://` logical refer
 - `surface-disagreement`
 - `task-decomposition-plan`
 
-### roles (9)
+### roles (10)
 
 - `adversarial_reviewer`
+- `catalog_curator`
 - `crawling_auditor`
 - `gate_ratchet_auditor`
 - `implementation_planner`

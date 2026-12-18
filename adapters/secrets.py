@@ -40,6 +40,7 @@ from adapters.secret_parts import (
     OsKeyringSecretResolver,
     build_default_secret_resolver_registry,
     list_secret_backend_options,
+    offer_bitwarden_unlock,
 )
 
 __all__ = [
@@ -60,6 +61,7 @@ __all__ = [
     "json",
     "list_secret_backend_options",
     "load_onboarding_profiles_map",
+    "offer_bitwarden_unlock",
     "os",
     "parse_secret_ref",
     "shutil",

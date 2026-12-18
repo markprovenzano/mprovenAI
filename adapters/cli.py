@@ -1,6 +1,6 @@
 """Thin plain-English entrypoint for ``python -m adapters.cli``.
 
-Verbs: ``doctor``, ``check``, ``ingest``, ``build``, and ``maintain``.
+Verbs: ``doctor``, ``check``, ``ingest``, ``build``, ``maintain``, and ``triage``.
 Existing ``adapters.*`` module CLIs stay available.
 """
 
@@ -8,6 +8,8 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
+import sys
 from collections.abc import Callable, Mapping, Sequence
 from pathlib import Path
 from typing import Any
@@ -20,6 +22,8 @@ from adapters.onboarding_parts.model_health import (
     format_model_health_summary,
     maintain_model_slots,
 )
+from adapters.secret_parts.unlock_prompt import offer_bitwarden_unlock
+from adapters.triage_parts.cli import add_triage_parser, handle_triage
 from mprovenAI.harness.runtime_policy import redact_payload_values
 
 Handler = Callable[[argparse.Namespace], int]
@@ -37,7 +41,11 @@ def build_unified_cli_parser() -> argparse.ArgumentParser:
     _add_ingest(verbs)
     _add_build(verbs)
     _add_maintain(verbs)
+    add_triage_parser(verbs)
     return parser
+
+
+_LIVE_UNLOCK_VERBS = frozenset({"doctor", "check", "triage", "build"})
 
 
 def _add_json_flag(parser: argparse.ArgumentParser) -> None:
@@ -45,10 +53,16 @@ def _add_json_flag(parser: argparse.ArgumentParser) -> None:
     parser.add_argument("--json", action="store_true", dest="json_output")
 
 
+def _add_no_prompt(parser: argparse.ArgumentParser) -> None:
+    """Add the shared opt-out for the interactive Bitwarden reminder."""
+    parser.add_argument("--no-prompt", action="store_true")
+
+
 def _add_doctor(verbs: Any) -> None:
     """Register the ``doctor`` verb."""
     parser = verbs.add_parser("doctor", help="Run a runtime health check.")
     parser.add_argument("--secret-backend", default=None, metavar="ADAPTER_ID")
+    _add_no_prompt(parser)
     _add_json_flag(parser)
 
 
@@ -56,6 +70,8 @@ def _add_check(verbs: Any) -> None:
     """Register the ``check`` verb."""
     parser = verbs.add_parser("check", help="Run one unpinned drafter and checker gate loop.")
     parser.add_argument("prompt", help="Plain-English prompt.")
+    parser.add_argument("--secret-backend", default=None, metavar="ADAPTER_ID")
+    _add_no_prompt(parser)
     _add_json_flag(parser)
 
 
@@ -76,6 +92,8 @@ def _add_build(verbs: Any) -> None:
     parser.add_argument("task", help="Plain-English atomic task.")
     parser.add_argument("--workspace", default=".", metavar="PATH")
     parser.add_argument("--dry-run", action="store_true")
+    parser.add_argument("--secret-backend", default=None, metavar="ADAPTER_ID")
+    _add_no_prompt(parser)
     _add_json_flag(parser)
 
 
@@ -108,6 +126,8 @@ def check_argv(args: argparse.Namespace) -> list[str]:
         "--input-text",
         str(args.prompt),
     ]
+    if getattr(args, "secret_backend", None):
+        argv.extend(["--secret-backend", str(args.secret_backend)])
     if args.json_output:
         argv.append("--json")
     return argv
@@ -155,6 +175,8 @@ def build_argv(args: argparse.Namespace) -> list[str]:
         argv.append("--external-workspace")
     if args.dry_run:
         argv.append("--dry-run")
+    if getattr(args, "secret_backend", None):
+        argv.extend(["--secret-backend", str(args.secret_backend)])
     if args.json_output:
         argv.append("--json")
     return argv
@@ -209,6 +231,7 @@ def _default_handlers() -> dict[str, Handler]:
         "ingest": _handle_ingest,
         "build": _handle_build,
         "maintain": _handle_maintain,
+        "triage": handle_triage,
     }
 
 
@@ -219,12 +242,27 @@ def run_unified_cli(
 ) -> int:
     """Parse ``argv`` and dispatch one unified CLI verb."""
     args = build_unified_cli_parser().parse_args(list(argv) if argv is not None else None)
+    if handlers is None:
+        _offer_live_unlock(args)
     table = dict(handlers) if handlers is not None else _default_handlers()
     handler = table.get(str(args.verb))
     if handler is None:
         print(f"Next steps: Choose one of {', '.join(sorted(_default_handlers()))}.")
         return 1
     return int(handler(args))
+
+
+def _offer_live_unlock(args: argparse.Namespace) -> None:
+    """Offer a Bitwarden unlock on interactive doctor, check, triage, and build runs."""
+    if str(args.verb) not in _LIVE_UNLOCK_VERBS:
+        return
+    offer_bitwarden_unlock(
+        secret_backend=getattr(args, "secret_backend", None),
+        no_prompt=bool(getattr(args, "no_prompt", False)),
+        stdin_is_tty=sys.stdin.isatty(),
+        environ=os.environ,
+        secrets_catalog_path=repository_root() / "catalogs" / "secrets.json",
+    )
 
 
 def main(argv: Sequence[str] | None = None) -> int:

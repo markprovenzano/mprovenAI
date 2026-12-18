@@ -350,6 +350,48 @@
       ],
       "schema_maturity": "provisional",
       "status": "active"
+    },
+    {
+      "role_id": "catalog_curator",
+      "role_name": "Catalog Curator",
+      "description": "Distills raw ideas into lean planned catalog entries aligned with the ingestion contract.",
+      "perspective": "Catalog steward turning one raw idea into a single planned entry with affirmative wording and a unique identifier.",
+      "assigned_checks": [
+        "catalog_integrity_check",
+        "negative_framing_detector",
+        "skill_contracts_check"
+      ],
+      "tone_profile": "affirmative_concise",
+      "verbosity_level": "compact",
+      "thinking_protocol": "catalog_distillation",
+      "bias_mitigations": [
+        "prefer_existing_catalog_ids_when_the_idea_repeats_one",
+        "emit_one_planned_entry"
+      ],
+      "allowed_harnesses": [
+        "dev"
+      ],
+      "max_context_tokens": 16384,
+      "required_capabilities": [
+        "json_schema_strict",
+        "compact_handoff"
+      ],
+      "preferred_context_tier": "medium",
+      "min_privacy_tier": "local_only",
+      "delegation_tier": "standard_balanced",
+      "default_input_format_id": "compact_phase_slice",
+      "default_output_format_id": "compact_ledger_delta",
+      "default_skills": [
+        "idea-triage-and-scoring",
+        "catalog-entry-onboarding",
+        "positive-framing"
+      ],
+      "allowed_tool_categories": [
+        "schema_validation",
+        "catalog_curation"
+      ],
+      "schema_maturity": "provisional",
+      "status": "active"
     }
   ]
 }

@@ -462,10 +462,10 @@
       "onboarding_status": "active",
       "curation_policy": {
         "max_recommended_lines": 1600,
-        "max_recommended_entries": 36,
+        "max_recommended_entries": 48,
         "split_strategy": "archive_completed_slices",
         "overlap_watch_targets": ["roadmap.json"],
-        "split_plan_note": "Partition archived milestone history into per-milestone archive catalogs when historical slice count exceeds curation bounds."
+        "split_plan_note": "The entry cap keeps headroom above the current completed archive so the next merged slices stay inside curation bounds. Partition archived milestone history into per-milestone archive catalogs when the historical slice count approaches that cap."
       },
       "entry_onboarding_requirements": {
         "require_schema_validation": true,

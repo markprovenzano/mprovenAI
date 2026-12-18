@@ -64,7 +64,7 @@ class _RecordingTransport:
 class IngestionContractSyncTests(unittest.TestCase):
     def test_missing_secrets_skip_cleanly(self) -> None:
         notices: list[str] = []
-        cases = (
+        cases: tuple[dict[str, str], ...] = (
             {},
             {"GOOGLE_SERVICE_ACCOUNT_JSON": "   "},
             {"INGESTION_CONTRACT_DOC_ID": "configured-document"},
