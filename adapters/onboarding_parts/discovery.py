@@ -16,6 +16,8 @@ from .discovery_helpers import (
     local_slot_health,
     paused_slot_details,
     paused_slot_diag,
+    probe_local_runtime_group,
+    resolve_doctor_feedback,
     resolve_runtime_local_models,
 )
 from .namespace import live_onboarding
@@ -23,7 +25,6 @@ from .ollama import _partition_slots_by_runtime
 from .slots import (
     _normalize_model_entries,
     _slot_default_upstream_model,
-    candidate_local_endpoints,
     group_active_local_slots,
     is_paused_slot,
     normalize_host_endpoint,
@@ -34,30 +35,6 @@ DEFAULT_LOCAL_PROBE_TIMEOUT_SECONDS = 3
 DEFAULT_PERIOD_BUDGET_USD = 25.0
 VALID_SNAPSHOT_SCOPES = frozenset({"user", "workspace", "organization"})
 EnvGetter = Callable[[str], str | None]
-
-
-def _probe_group(
-    adapter: Any, key: tuple[str, str], slots: Sequence[Mapping[str, Any]], opts: tuple[Any, ...]
-) -> dict[str, Any]:
-    atype, cands = key[0], candidate_local_endpoints(key[0], key[1], opts[0], opts[3])
-    probe, chosen, ok, tags = {}, (cands[0] if cands else None), False, []
-    pkw = {"timeout_seconds": max(1, int(opts[1])), "probe_transport": opts[2]}
-    for cand in cands:
-        probe = adapter.probe_endpoint_reachability(slots[0], endpoint_url_override=cand, **pkw)
-        chosen = cand
-        if probe.get("reachable"):
-            ok, tags = True, list(dict.fromkeys(map(str, probe.get("discovered_models", []))))
-            break
-    return {
-        "adapter_type": atype,
-        "slot_ids": [str(s["model_id"]) for s in slots],
-        "endpoint_url": chosen,
-        "candidate_endpoints": cands,
-        "reachable": ok,
-        "installed_models": tags,
-        "error": None if ok else (probe.get("error") or "local endpoint_url absent"),
-        "next_steps": [f"Local {atype} ready." if ok else f"Start {atype} or use cloud."],
-    }
 
 
 def discover_local_runtime_models(  # noqa: PLR0913
@@ -80,9 +57,11 @@ def discover_local_runtime_models(  # noqa: PLR0913
         models_catalog, http_probe=probe_transport
     )
     opts = (ollama_host, timeout_seconds, probe_transport, local_endpoint)
-    runtimes = [_probe_group(adapter, k, sl, opts) for k, sl in grouped.items()]
+    runtimes = [
+        probe_local_runtime_group(adapter, k, sl, opts, profiles_map) for k, sl in grouped.items()
+    ]
     entries_by_id = {str(s["model_id"]): s for s in (*ollama_slots, *alt_local)}
-    resolved_models, missing_slots, action_msg = resolve_runtime_local_models(
+    resolved_models, resolved_endpoints, missing_slots, action_msg = resolve_runtime_local_models(
         runtimes,
         entries_by_id,
         profiles_map,
@@ -97,6 +76,7 @@ def discover_local_runtime_models(  # noqa: PLR0913
         "reachable_slot_ids": r_ids,
         "discovered_models": list(dict.fromkeys(tags)),
         "resolved_local_models": resolved_models,
+        "resolved_local_endpoints": resolved_endpoints,
         "missing_local_model_slots": sorted(missing_slots),
         "local_action_message": action_msg,
         "ollama_host_env": ollama_host,
@@ -211,9 +191,15 @@ def _evaluate_slot(
     ok, backend = False, None
     if is_local:
         ok, reason = local_slot_health(mid, status_reason, ctx)
+        resolved_ep = (
+            ctx.get("resolved_local_endpoints", {}).get(mid)
+            or (ctx.get("endpoint_url_overrides") or {}).get(mid)
+            or entry.get("endpoint_url")
+        )
     else:
         raw_ep = (ctx.get("endpoint_url_overrides") or {}).get(mid) or entry.get("endpoint_url")
         ep = str(raw_ep).strip() if isinstance(raw_ep, str) else ""
+        resolved_ep = ep or None
         explicit = (ctx.get("secret_ref_overrides") or {}).get(mid)
         sref = str(explicit or entry.get("secret_ref") or "").strip() or None
         reason = "endpoint unconfigured"
@@ -225,6 +211,7 @@ def _evaluate_slot(
     return {
         "model_id": mid,
         "upstream_model": upstream,
+        "endpoint_url": resolved_ep,
         "runtime_kind": kind,
         "health_status": "healthy" if ok else "unavailable",
         "paused": False,
@@ -299,6 +286,7 @@ def _build_readiness_bundle(
         "env": env,
         "reachable_local": set(map(str, disc.get("reachable_slot_ids", []))),
         "resolved_local_models": dict(disc.get("resolved_local_models") or {}),
+        "resolved_local_endpoints": dict(disc.get("resolved_local_endpoints") or {}),
         "missing_local_model_slots": set(map(str, disc.get("missing_local_model_slots", []))),
     }
     local_ids = {str(s["model_id"]) for s in (*parts[0], *parts[1])}
@@ -328,6 +316,9 @@ def run_runtime_doctor(
     status, steps = doctor_status_and_action(
         rl, rc, backends, default_b, local_action=disc.get("local_action_message")
     )
+    feedback = resolve_doctor_feedback(
+        kwargs.get("routing_feedback"), kwargs.get("routing_feedback_path")
+    )
     report = {
         "status": status,
         "ready": bool(healthy),
@@ -335,10 +326,11 @@ def run_runtime_doctor(
         "ready_local_slots": rl,
         "ready_cloud_slots": rc,
         "paused_slots": paused,
-        "paused_slot_details": paused_slot_details(diags),
+        "paused_slot_details": paused_slot_details(diags, feedback),
         "local_runtimes": disc["runtimes"],
         "discovered_local_models": disc["discovered_models"],
         "resolved_local_models": disc.get("resolved_local_models", {}),
+        "resolved_local_endpoints": disc.get("resolved_local_endpoints", {}),
         "default_secret_backend": default_b,
         "secret_backends": backends,
         "slot_diagnostics": diags,

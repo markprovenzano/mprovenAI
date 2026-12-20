@@ -3,7 +3,135 @@
 from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
+from pathlib import Path
 from typing import Any
+from urllib import parse as urllib_parse
+
+from adapters.model_check_parts.feedback_routing import (
+    DEFAULT_ROUTING_FEEDBACK_PATH,
+    load_routing_feedback,
+)
+from adapters.model_check_parts.routing_signals import isolated_default_feedback_path
+from adapters.onboarding_parts.slots import normalize_host_endpoint
+
+
+def resolve_sweep_feedback(
+    routing_feedback: Mapping[str, Any] | None,
+    routing_feedback_path: Path | str | None,
+) -> Mapping[str, Any] | None:
+    """Resolve explicit or isolated default routing feedback for sweep discovery."""
+    if isinstance(routing_feedback, Mapping):
+        return routing_feedback
+    if routing_feedback_path is not None:
+        return load_routing_feedback(routing_feedback_path)
+    fb_path = isolated_default_feedback_path(DEFAULT_ROUTING_FEEDBACK_PATH)
+    return load_routing_feedback(fb_path) if fb_path is not None else None
+
+
+def attach_slot_upstream_models(
+    summary: dict[str, Any], slot_upstreams: Mapping[str, str]
+) -> dict[str, Any]:
+    """Backfill ``upstream_model`` on ``summary['by_slot']`` entries from discovery metadata."""
+    by_slot = summary.get("by_slot")
+    if isinstance(by_slot, dict):
+        for sid, stats in by_slot.items():
+            if (
+                isinstance(stats, dict)
+                and not stats.get("upstream_model")
+                and (up := slot_upstreams.get(str(sid)))
+            ):
+                stats["upstream_model"] = up
+    return summary
+
+
+def _canonical_local_endpoint(raw: Any) -> str:
+    """Normalize local loopback endpoints so ``localhost`` and ``127.0.0.1`` match identically."""
+    norm = normalize_host_endpoint(str(raw)) if isinstance(raw, str) and raw.strip() else None
+    if not norm:
+        return ""
+    parsed = urllib_parse.urlsplit(norm)
+    host = "localhost" if (parsed.hostname or "").lower() == "127.0.0.1" else parsed.hostname or ""
+    netloc = f"{host}:{parsed.port}" if parsed.port is not None else host
+    return urllib_parse.urlunsplit((parsed.scheme.lower(), netloc, parsed.path.rstrip("/"), "", ""))
+
+
+def _catalog_index(
+    models_catalog: Mapping[str, Any] | Sequence[Mapping[str, Any]],
+) -> dict[str, Mapping[str, Any]]:
+    raw = (
+        models_catalog.get("models", []) if isinstance(models_catalog, Mapping) else models_catalog
+    )
+    if not isinstance(raw, Sequence) or isinstance(raw, str | bytes):
+        return {}
+    return {
+        str(entry["model_id"]).strip(): entry
+        for entry in raw
+        if isinstance(entry, Mapping) and str(entry.get("model_id") or "").strip()
+    }
+
+
+def deduplicate_local_slots(
+    local_slots: Sequence[str],
+    *,
+    resolved_endpoints: Mapping[str, str],
+    resolved_models: Mapping[str, str],
+    models_catalog: Mapping[str, Any] | Sequence[Mapping[str, Any]],
+    preferred_slot_id: str = "local_gpu_default",
+) -> tuple[list[str], list[dict[str, Any]]]:
+    """Deduplicate local slots resolving to identical ``(endpoint_url, upstream_model)`` pairs."""
+    by_id = _catalog_index(models_catalog)
+    groups: dict[tuple[str, str], list[str]] = {}
+    raw_meta: dict[str, tuple[str, str]] = {}
+    for sid in local_slots:
+        entry = by_id.get(sid, {})
+        ep = str(resolved_endpoints.get(sid) or entry.get("endpoint_url") or "").strip()
+        mod = str(resolved_models.get(sid) or entry.get("upstream_model") or "").strip()
+        raw_meta[sid] = (ep, mod)
+        norm_ep = _canonical_local_endpoint(ep)
+        key = (norm_ep, mod.lower()) if norm_ep else (f"__slot__:{sid}", "")
+        groups.setdefault(key, []).append(sid)
+    kept_set: set[str] = set()
+    skipped: list[dict[str, Any]] = []
+    for members in groups.values():
+        keeper = preferred_slot_id if preferred_slot_id in members else members[0]
+        kept_set.add(keeper)
+        for sid in members:
+            if sid != keeper:
+                ep, mod = raw_meta[sid]
+                skipped.append(
+                    {
+                        "slot_id": sid,
+                        "kept_slot_id": keeper,
+                        "endpoint_url": ep,
+                        "upstream_model": mod or None,
+                        "reason": "duplicate_local_endpoint_model",
+                    }
+                )
+    return [sid for sid in local_slots if sid in kept_set], skipped
+
+
+def slot_upstream_map(
+    doctor: Mapping[str, Any],
+    models_catalog: Mapping[str, Any] | Sequence[Mapping[str, Any]],
+) -> dict[str, str]:
+    """Build ``{slot_id: upstream_model}`` from doctor diagnostics and catalog defaults."""
+    resolved: dict[str, str] = {}
+    for sid, entry in _catalog_index(models_catalog).items():
+        raw_up = entry.get("upstream_model")
+        if isinstance(raw_up, str) and raw_up.strip():
+            resolved[sid] = raw_up.strip()
+    diags = doctor.get("slot_diagnostics")
+    if isinstance(diags, Sequence) and not isinstance(diags, str | bytes):
+        for item in diags:
+            if isinstance(item, Mapping):
+                mid = str(item.get("model_id") or "").strip()
+                up = str(item.get("upstream_model") or "").strip()
+                if mid and up:
+                    resolved[mid] = up
+    for sid, up in (doctor.get("resolved_local_models") or {}).items():
+        if str(sid).strip() and str(up).strip():
+            resolved[str(sid).strip()] = str(up).strip()
+    return resolved
 
 
 def parse_variant_specs(raw_variants: Sequence[str]) -> list[tuple[str, str]]:

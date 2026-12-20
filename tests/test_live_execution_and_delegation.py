@@ -743,7 +743,7 @@ class TestMultiTierDelegationRoutingAndExecution(unittest.TestCase):
             self.assertEqual(blocked_res["status"], "blocked")
             self.assertFalse(blocked_ledger.exists())
             last_res = blocked_res["last_result"]
-            self.assertIn("model_unavailable", last_res["failure_ids"])
+            self.assertIn("endpoint_unreachable", last_res["failure_ids"])
             self.assertTrue(last_res["user_guidance"])
             self.assertEqual(validate_payload(last_res["roadblock_record"], rb_schema), [])
             self.assertEqual(validate_payload(last_res["telemetry_events"][0], traj_schema), [])

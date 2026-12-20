@@ -123,7 +123,10 @@ def _route_unavailability_guidance(
         isinstance(route_guidance, str)
         and route_guidance.strip()
         and routing_decision.get("selected_model_id") is None
-        and any(fid in {"rate_limit_exceeded", "model_unavailable"} for fid in failure_ids)
+        and any(
+            fid in {"rate_limit_exceeded", "model_unavailable", "endpoint_unreachable"}
+            for fid in failure_ids
+        )
     ):
         return redact_sensitive_text(route_guidance.strip(), redact_pii=True)
     return None
@@ -159,7 +162,10 @@ def build_plain_english_guidance(  # noqa: PLR0913
             "The selected model slot reached its rate or quota ceiling. Wait for quota cooldown, "
             "switch to a local slot in catalogs/models.json, or adjust budget limits."
         )
-    elif "provider_timeout" in failure_ids or "model_unavailable" in failure_ids:
+    elif any(
+        fid in {"provider_timeout", "model_unavailable", "endpoint_unreachable"}
+        for fid in failure_ids
+    ):
         message = (
             "The selected model endpoint is offline, unreachable, or timed out while keeping "
             "the disk Ledger intact. Start a local inference runtime or choose another reachable "

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import os
+import re
 import subprocess
 import sys
 from collections.abc import Callable, Mapping, Sequence
@@ -11,9 +12,12 @@ from pathlib import Path
 from typing import Any
 
 from adapters.ingest_parts.pipeline import ingest_candidate_batch
+from mprovenAI.harness.runtime_policy import redact_sensitive_text
 
 REPO = "markprovenzano/mprovenAI"
 CommandRunner = Callable[[Sequence[str], Path], tuple[int, str, str]]
+_GATE_HIT_RE = re.compile(r"^(?:HIT|FAIL|FAILURE_CONTEXT|ERROR)\s+([A-Za-z0-9_.-]+)")
+_MAX_GATE_ERROR_LINES = 12
 _BUCKET_LABELS = {
     "mprovenai_catalog": "Added",
     "mprovenai_roadmap": "Roadmap",
@@ -54,6 +58,29 @@ def default_apply(batch: Mapping[str, Any], workspace: Path) -> Mapping[str, Any
     return ingest_candidate_batch(batch, workspace_root=workspace, source="manual", apply=True)
 
 
+def parse_gate_failure_output(raw_text: str) -> tuple[list[str], list[str]]:
+    """Extract unique failing gate IDs and redacted error summary lines from ``run_gates``."""
+    gate_ids: list[str] = []
+    error_lines: list[str] = []
+    fallback_lines: list[str] = []
+    for raw_line in raw_text.splitlines():
+        clean = redact_sensitive_text(raw_line.strip(), redact_pii=True)
+        if not clean or clean.startswith(("PASS ", "ADVISORY ", "WARN ", "CHECK_PLAN ")):
+            continue
+        match = _GATE_HIT_RE.match(clean)
+        if match:
+            gid = match.group(1).rstrip(":")
+            if gid and gid not in gate_ids:
+                gate_ids.append(gid)
+            if len(error_lines) < _MAX_GATE_ERROR_LINES:
+                error_lines.append(clean)
+        else:
+            fallback_lines.append(clean)
+    if not error_lines and fallback_lines:
+        error_lines = fallback_lines[-_MAX_GATE_ERROR_LINES:]
+    return gate_ids, error_lines
+
+
 def default_gates(workspace: Path) -> tuple[int, str]:
     """Run ``python -m mprovenAI.harness.run_gates`` in ``workspace``."""
     env = os.environ.copy()
@@ -71,7 +98,9 @@ def default_gates(workspace: Path) -> tuple[int, str]:
         check=False,
     )
     output = f"{proc.stdout or ''}\n{proc.stderr or ''}"
-    return proc.returncode, output[-2000:]
+    non_pass = [line for line in output.splitlines() if not line.strip().startswith("PASS ")]
+    condensed = "\n".join(non_pass).strip()
+    return proc.returncode, (condensed or output)[-6000:]
 
 
 def commit_push_pr(

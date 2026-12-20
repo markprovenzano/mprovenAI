@@ -8,6 +8,7 @@ from typing import Any
 from adapters.quota import format_quota_governor_lines
 from mprovenAI.harness.runtime_policy import redact_payload_values
 
+from .failure_reasons import format_scoreboard_issue, format_slot_with_model
 from .pareto import disagreement_lines, format_pareto_line
 
 FAST_LATENCY_MS = 2500.0
@@ -162,7 +163,14 @@ def derive_actionable_recommendations(summary: Mapping[str, Any]) -> list[str]:
 
 def _render_slot_table(by_slot: Mapping[str, Any]) -> list[str]:
     """Render an aligned compact scoreboard table for all evaluated slots."""
-    width = max(len("Slot"), *(len(str(sid)) for sid in by_slot))
+    labels = {
+        str(sid): format_slot_with_model(
+            str(sid),
+            str(st.get("upstream_model") or "").strip() if isinstance(st, Mapping) else None,
+        )
+        for sid, st in by_slot.items()
+    }
+    width = max(len("Slot"), *(len(label) for label in labels.values()))
     header = (
         f"{'Slot':<{width}}  {'Runs':>4}  {'Pass':>5}  {'Verd':>5}  "
         f"{'MedMs':>6}  {'OutTok':>6}  {'429':>3}  {'Reward':>6}  Issue"
@@ -171,9 +179,10 @@ def _render_slot_table(by_slot: Mapping[str, Any]) -> list[str]:
     for slot_id, stats in sorted(by_slot.items()):
         if not isinstance(stats, Mapping):
             continue
-        issue = str(stats.get("failure_reason") or "-")
+        label = labels[str(slot_id)]
+        issue = format_scoreboard_issue(stats)
         rows.append(
-            f"{str(slot_id):<{width}}  {_num_int(stats.get('runs')):>4}  "
+            f"{label:<{width}}  {_num_int(stats.get('runs')):>4}  "
             f"{_num_float(stats.get('pass_rate')):>5.0%}  "
             f"{_num_float(stats.get('verdict_compliance_rate')):>5.0%}  "
             f"{_num_float(stats.get('median_latency_ms')):>6.0f}  "
@@ -253,6 +262,18 @@ def _format_pareto_and_taxonomy_lines(summary: Mapping[str, Any]) -> list[str]:
     return lines
 
 
+def _duplicate_alias_line(redacted: Mapping[str, Any]) -> str | None:
+    dups = redacted.get("skipped_duplicate_aliases")
+    if not isinstance(dups, Sequence) or isinstance(dups, str | bytes) or not dups:
+        return None
+    dup_desc = ", ".join(
+        f"{d.get('slot_id')}->{d.get('kept_slot_id')}"
+        for d in dups
+        if isinstance(d, Mapping) and d.get("slot_id")
+    )
+    return f"Skipped duplicate local aliases: {dup_desc}" if dup_desc else None
+
+
 def format_actionable_scoreboard(report: Mapping[str, Any]) -> str:
     """Render one compact, secret/PII-redacted plain-English terminal scoreboard card."""
     redacted = dict(redact_payload_values(report, redact_pii=True))
@@ -274,6 +295,8 @@ def format_actionable_scoreboard(report: Mapping[str, Any]) -> str:
     if review:
         lines.append("Case review:")
         lines.extend(review)
+    if dup_line := _duplicate_alias_line(redacted):
+        lines.append(dup_line)
     lines.extend(_format_pareto_and_taxonomy_lines(summary))
     lines.append("Actionable Findings:")
     lines.extend(f"- {item}" for item in recs[:MAX_RECOMMENDATIONS])

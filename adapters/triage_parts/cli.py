@@ -30,6 +30,11 @@ def add_triage_parser(verbs: Any) -> None:
     parser.add_argument("--no-prompt", action="store_true")
     parser.add_argument("--secret-backend", default=None, metavar="ADAPTER_ID")
     parser.add_argument("--publish", action="store_true")
+    parser.add_argument(
+        "--keep-hopper-cards",
+        action="store_true",
+        help="Keep published cards in the hopper Google Doc after opening a pull request.",
+    )
     parser.add_argument("--workspace", default=".", metavar="PATH")
     parser.add_argument("--json", action="store_true", dest="json_output")
 
@@ -50,6 +55,7 @@ def handle_triage(args: Any) -> int:
             reprocess_staged=bool(getattr(args, "reprocess_staged", False)),
             secret_backend=getattr(args, "secret_backend", None),
             publish=bool(getattr(args, "publish", False)),
+            keep_hopper_cards=bool(getattr(args, "keep_hopper_cards", False)),
         )
     )
     redacted = dict(redact_payload_values(report, redact_pii=True))

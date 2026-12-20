@@ -55,6 +55,14 @@
             "minLength": 1,
             "description": "Plain-English endpoint URL template displayed during guided model onboarding."
           },
+          "probe_endpoints": {
+            "type": "array",
+            "description": "Ordered cataloged local loopback endpoint URL templates probed dynamically when MPROVENAI_LOCAL_ENDPOINT is unset.",
+            "items": {
+              "type": "string",
+              "minLength": 1
+            }
+          },
           "default_upstream_model": {
             "type": ["string", "null"],
             "minLength": 1,

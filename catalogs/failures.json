@@ -236,9 +236,22 @@
     },
     {
       "failure_id": "model_unavailable",
-      "trigger_condition": "Selected model endpoint is offline, unreachable, or returns a provider unavailability response.",
+      "trigger_condition": "Selected model endpoint returns a provider unavailability, missing-model, or retired-model response.",
       "recovery_action": "fallback_model_or_halt",
       "severity": "high",
+      "status": "active",
+      "resilience_policy_id": "model_fallback_escalation",
+      "rl_penalty": -0.25,
+      "enforcing_gate_ids": [],
+      "ratchet_eligible": false,
+      "retryable": true,
+      "schema_maturity": "provisional"
+    },
+    {
+      "failure_id": "endpoint_unreachable",
+      "trigger_condition": "Selected local or remote endpoint refuses connections or is transiently offline during reachability probe or invocation.",
+      "recovery_action": "fallback_model_or_halt",
+      "severity": "medium",
       "status": "active",
       "resilience_policy_id": "model_fallback_escalation",
       "rl_penalty": -0.25,

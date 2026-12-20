@@ -73,6 +73,7 @@
       "policy_id": "model_fallback_escalation",
       "retry_triggers": [
         "model_unavailable",
+        "endpoint_unreachable",
         "provider_timeout",
         "rate_limit_exceeded"
       ],
@@ -210,6 +211,7 @@
       "retry_triggers": [
         "rate_limit_exceeded",
         "model_unavailable",
+        "endpoint_unreachable",
         "provider_timeout"
       ],
       "escalation_sequence": [

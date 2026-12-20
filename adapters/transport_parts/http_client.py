@@ -61,10 +61,11 @@ def urllib_http_get_probe(
             retryable=True,
         ) from exc
     except urllib_error.URLError as exc:
+        is_timeout = isinstance(getattr(exc, "reason", None), TimeoutError)
         safe_reason = _redact_raw_excerpt(str(getattr(exc, "reason", exc)))
         raise AdapterTransportError(
             f"endpoint reachability probe unreachable ({safe_reason}): {url}",
-            failure_id="model_unavailable",
+            failure_id="provider_timeout" if is_timeout else "endpoint_unreachable",
             retryable=True,
         ) from exc
     elapsed = max(0, int((time.monotonic() - started) * 1000))
@@ -117,7 +118,7 @@ def urllib_http_transport(
         safe_reason = _redact_raw_excerpt(str(getattr(exc, "reason", exc)))
         raise AdapterTransportError(
             f"model endpoint unreachable ({safe_reason}): {url}",
-            failure_id="provider_timeout" if is_timeout else "model_unavailable",
+            failure_id="provider_timeout" if is_timeout else "endpoint_unreachable",
             retryable=True,
             plain_english_guidance=(
                 "The configured inference endpoint appears offline or unreachable. "

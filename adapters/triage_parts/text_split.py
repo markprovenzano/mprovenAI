@@ -3,21 +3,25 @@
 from __future__ import annotations
 
 import json
+import re
 from typing import Any
 
 _IDEA_KEYS = ("title", "name", "text", "raw_text", "body")
-_MIN_HEADINGS_TO_SPLIT = 2
+_HEADING_LINE_RE = re.compile(r"^#{1,6}\s+")
 _STAMP = "[Triage:"
 
 
+def _is_heading_line(line: str) -> bool:
+    """Return True for Markdown ATX headings (``# `` through ``###### ``)."""
+    return bool(_HEADING_LINE_RE.match(line.strip()))
+
+
 def section_is_actionable(title: str, body: str) -> bool:
-    """Return True when a section has body text and carries no triage stamp."""
+    """Return True when a section has non-heading body text and carries no triage stamp."""
     if _STAMP in title:
         return False
     content = [
-        line.strip()
-        for line in body.splitlines()
-        if line.strip() and not line.strip().startswith("## ")
+        line.strip() for line in body.splitlines() if line.strip() and not _is_heading_line(line)
     ]
     if not content:
         return False
@@ -25,14 +29,14 @@ def section_is_actionable(title: str, body: str) -> bool:
 
 
 def split_markdown(text: str, fallback_title: str) -> list[tuple[str, str]]:
-    """Split markdown on two or more ``## `` headings, otherwise return one section."""
+    """Split markdown on ``## `` card headings, ignoring bare title-only headings."""
     lines = text.splitlines()
     starts = [
         index
         for index, line in enumerate(lines)
         if line.startswith("## ") and not line.startswith("###")
     ]
-    if len(starts) < _MIN_HEADINGS_TO_SPLIT:
+    if not starts:
         return _single_section(text, fallback_title)
     sections: list[tuple[str, str]] = []
     _append_preamble(sections, lines, starts[0], fallback_title)

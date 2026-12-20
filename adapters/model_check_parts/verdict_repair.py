@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Mapping, Sequence
 from typing import Any, NamedTuple
 
 from .verdict import validate_audit_verdict
@@ -173,3 +173,45 @@ def run_role_with_bounded_verdict_repair(
         if advanced is None:
             return current_slot, report
         current_slot = advanced
+
+
+def clone_usage_snapshot(usage_snapshot: Mapping[str, Any] | None) -> dict[str, Any] | None:
+    """Return a copied ``usage_snapshot`` with copied per-slot model entries."""
+    if not isinstance(usage_snapshot, Mapping):
+        return None
+    raw = usage_snapshot.get("models")
+    models = (
+        [dict(e) if isinstance(e, Mapping) else e for e in raw]
+        if isinstance(raw, Sequence) and not isinstance(raw, str | bytes)
+        else raw
+    )
+    return (
+        {**usage_snapshot, "models": models} if "models" in usage_snapshot else dict(usage_snapshot)
+    )
+
+
+def extract_models_list(
+    container: Mapping[str, Any] | Sequence[Mapping[str, Any]] | None,
+) -> list[Mapping[str, Any]]:
+    """Return normalized model entry mappings from a catalog dict or sequence."""
+    raw = container.get("models", []) if isinstance(container, Mapping) else container
+    if not isinstance(raw, Sequence) or isinstance(raw, str | bytes):
+        return []
+    return [entry for entry in raw if isinstance(entry, Mapping)]
+
+
+def effective_distinct_checker(
+    prefer_distinct: bool,
+    checker_slot_id: str | None,
+    auto_probed: bool,
+    usage_snapshot: Mapping[str, Any] | None,
+) -> bool:
+    """Allow single ready slot reuse when live health readings show at most one healthy slot."""
+    if not (prefer_distinct and checker_slot_id is None):
+        return prefer_distinct
+    if not auto_probed and not isinstance(usage_snapshot, Mapping):
+        return prefer_distinct
+    return (
+        sum(1 for m in extract_models_list(usage_snapshot) if m.get("health_status") == "healthy")
+        > 1
+    )

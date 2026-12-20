@@ -60,16 +60,37 @@ def resolve_local_env_overrides(
     return endpoint, model
 
 
+def catalog_local_probe_endpoints(
+    slots: Sequence[Mapping[str, Any]],
+    profiles_map: Mapping[tuple[str, str], Mapping[str, Any]] | None = None,
+) -> list[str]:
+    """Collect normalized cataloged ``probe_endpoints`` across local onboarding profiles."""
+    out: list[str] = []
+    for entry in slots:
+        profile = _slot_onboarding_profile(entry, profiles_map)
+        raw = profile.get("probe_endpoints")
+        if isinstance(raw, Sequence) and not isinstance(raw, str | bytes):
+            for item in raw:
+                if norm := normalize_host_endpoint(str(item)):
+                    out.append(norm)
+    return list(dict.fromkeys(out))
+
+
 def candidate_local_endpoints(
     adapter_type: str,
     configured: str,
     ollama_host: str | None,
     local_endpoint: str | None = None,
+    extra_endpoints: Sequence[str] = (),
 ) -> list[str]:
-    """Build ordered loopback candidate URLs honoring env overrides and IPv4 fallback."""
+    """Build ordered loopback candidate URLs honoring env overrides and catalog endpoints."""
     cfg, out = normalize_host_endpoint(configured), []
-    override = local_endpoint or (ollama_host if adapter_type == "ollama" else None)
-    for base in (x for x in (override, cfg) if x):
+    if local_endpoint:
+        bases: list[str | None] = [local_endpoint]
+    else:
+        ollama_ovr = ollama_host if adapter_type == "ollama" else None
+        bases = [ollama_ovr, cfg, *(normalize_host_endpoint(ep) for ep in extra_endpoints)]
+    for base in (x for x in bases if x):
         out.append(base)
         parsed = urllib_parse.urlsplit(base)
         if (parsed.hostname or "").lower() == "localhost":

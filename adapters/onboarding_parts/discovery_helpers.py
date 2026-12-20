@@ -2,10 +2,22 @@
 
 from __future__ import annotations
 
+import json
+import os
+import sys
 from collections.abc import Mapping, Sequence
+from pathlib import Path
 from typing import Any
 
-from .slots import _slot_default_upstream_model, match_local_model_tag
+from .slots import (
+    _slot_default_upstream_model,
+    candidate_local_endpoints,
+    catalog_local_probe_endpoints,
+    match_local_model_tag,
+)
+
+_DEFAULT_ROUTING_FEEDBACK_PATH = Path("ledger/routing_feedback.json")
+_ROUTING_FEEDBACK_ENV = "MPROVEN_ROUTING_FEEDBACK_PATH"
 
 
 def local_runtime_action_message(
@@ -62,6 +74,60 @@ def local_slot_health(
     return False, (f"local offline ({status_reason})" if status_reason else "local offline")
 
 
+def probe_local_runtime_group(
+    adapter: Any,
+    key: tuple[str, str],
+    slots: Sequence[Mapping[str, Any]],
+    opts: tuple[Any, ...],
+    profiles_map: Mapping[tuple[str, str], Mapping[str, Any]] | None = None,
+) -> dict[str, Any]:
+    """Probe one grouped local runtime across env override and cataloged endpoints."""
+    atype = key[0]
+    extra = catalog_local_probe_endpoints(slots, profiles_map)
+    cands = candidate_local_endpoints(atype, key[1], opts[0], opts[3], extra_endpoints=extra)
+    probe, chosen, ok, tags = {}, (cands[0] if cands else None), False, []
+    pkw = {"timeout_seconds": max(1, int(opts[1])), "probe_transport": opts[2]}
+    for cand in cands:
+        probe = adapter.probe_endpoint_reachability(slots[0], endpoint_url_override=cand, **pkw)
+        chosen = cand
+        if probe.get("reachable"):
+            ok, tags = True, list(dict.fromkeys(map(str, probe.get("discovered_models", []))))
+            break
+    return {
+        "adapter_type": atype,
+        "slot_ids": [str(s["model_id"]) for s in slots],
+        "endpoint_url": chosen,
+        "candidate_endpoints": cands,
+        "reachable": ok,
+        "installed_models": tags,
+        "error": None if ok else (probe.get("error") or "local endpoint_url absent"),
+        "next_steps": [f"Local {atype} ready." if ok else f"Start {atype} or use cloud."],
+    }
+
+
+def _resolve_slot_local_tag(
+    tags: Sequence[str],
+    entry: Mapping[str, Any],
+    profiles_map: Mapping[tuple[str, str], Mapping[str, Any]],
+    *,
+    local_model: str | None,
+    discovered_endpoint: str | None,
+) -> tuple[str | None, bool]:
+    """Resolve one slot's model tag against ``tags``, returning ``(matched, is_missing)``."""
+    req = local_model or _slot_default_upstream_model(entry, profiles_map)
+    matched = match_local_model_tag(req, tags)
+    if matched:
+        return matched, False
+    if local_model:
+        return None, True
+    configured_ep = str(entry.get("endpoint_url") or "").strip().rstrip("/")
+    actual_ep = (discovered_endpoint or "").strip().rstrip("/")
+    alt_endpoint = bool(actual_ep and configured_ep and actual_ep != configured_ep)
+    if tags and (not req or alt_endpoint):
+        return str(tags[0]).strip(), False
+    return None, False
+
+
 def resolve_runtime_local_models(
     runtimes: Sequence[Mapping[str, Any]],
     entries_by_id: Mapping[str, Mapping[str, Any]],
@@ -69,46 +135,109 @@ def resolve_runtime_local_models(
     *,
     local_model: str | None,
     local_endpoint: str | None,
-) -> tuple[dict[str, str], set[str], str | None]:
-    """Resolve discovered local tags, missing-model slot IDs, and one plain-English action."""
+) -> tuple[dict[str, str], dict[str, str], set[str], str | None]:
+    """Resolve discovered local tags, reachable endpoints, missing slots, and one action."""
     resolved: dict[str, str] = {}
+    resolved_endpoints: dict[str, str] = {}
     missing_slots: set[str] = set()
     action: str | None = None
     any_reachable = any(bool(rt.get("reachable")) for rt in runtimes)
     for rt in runtimes:
-        tags = list(rt.get("installed_models") or ())
-        endpoint = str(rt.get("endpoint_url") or "").strip() or None
         if not rt.get("reachable"):
             continue
+        tags = list(rt.get("installed_models") or ())
+        endpoint = str(rt.get("endpoint_url") or "").strip() or None
         for sid in rt.get("slot_ids") or ():
             slot_id = str(sid).strip()
-            entry = entries_by_id.get(slot_id, {})
-            req = local_model or _slot_default_upstream_model(entry, profiles_map)
-            matched = match_local_model_tag(req, tags)
+            if endpoint:
+                resolved_endpoints[slot_id] = endpoint
+            matched, is_missing = _resolve_slot_local_tag(
+                tags,
+                entries_by_id.get(slot_id, {}),
+                profiles_map,
+                local_model=local_model,
+                discovered_endpoint=endpoint,
+            )
             if matched:
                 resolved[slot_id] = matched
-            elif local_model:
+            elif is_missing:
                 missing_slots.add(slot_id)
-                if action is None:
-                    action = local_runtime_action_message(
-                        endpoint, local_model, tags, reachable=True
-                    )
+                action = action or local_runtime_action_message(
+                    endpoint, local_model, tags, reachable=True
+                )
     if not any_reachable and local_endpoint and action is None:
         action = local_runtime_action_message(local_endpoint, local_model, (), reachable=False)
-    return resolved, missing_slots, action
+    return resolved, resolved_endpoints, missing_slots, action
 
 
-def paused_slot_details(diags: Sequence[Mapping[str, Any]]) -> list[dict[str, Any]]:
-    """Collect structured paused-slot metadata for doctor summaries and JSON output."""
-    return [
-        {
-            "model_id": str(d["model_id"]),
+def _read_feedback_file(path: Path) -> Mapping[str, Any] | None:
+    if not path.is_file():
+        return None
+    try:
+        parsed = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError):
+        return None
+    ok = isinstance(parsed, Mapping) and ("slot_outcomes" in parsed or "observed_usage" in parsed)
+    return dict(parsed) if ok else None
+
+
+def resolve_doctor_feedback(
+    routing_feedback: Mapping[str, Any] | None = None,
+    routing_feedback_path: Path | str | None = None,
+) -> Mapping[str, Any] | None:
+    """Resolve optional routing feedback for paused-slot provider diagnostics."""
+    if isinstance(routing_feedback, Mapping):
+        return routing_feedback
+    if routing_feedback_path is not None:
+        return _read_feedback_file(Path(routing_feedback_path))
+    override = os.environ.get(_ROUTING_FEEDBACK_ENV, "").strip()
+    if override:
+        return _read_feedback_file(Path(override))
+    if "unittest" in sys.modules:
+        return None
+    return _read_feedback_file(_DEFAULT_ROUTING_FEEDBACK_PATH)
+
+
+def _observed_slot_error(
+    model_id: str, feedback: Mapping[str, Any] | None
+) -> tuple[int | None, str | None]:
+    if not isinstance(feedback, Mapping):
+        return None, None
+    outcomes = feedback.get("slot_outcomes")
+    row = outcomes.get(model_id) if isinstance(outcomes, Mapping) else None
+    if not isinstance(row, Mapping):
+        return None, None
+    raw_code = row.get("last_http_status", row.get("status_code"))
+    code = int(raw_code) if isinstance(raw_code, int) and not isinstance(raw_code, bool) else None
+    raw_reason = (
+        row.get("last_error_reason") or row.get("failure_reason") or row.get("quarantine_reason")
+    )
+    reason = str(raw_reason).strip() if isinstance(raw_reason, str) and raw_reason.strip() else None
+    return code, reason
+
+
+def paused_slot_details(
+    diags: Sequence[Mapping[str, Any]],
+    routing_feedback: Mapping[str, Any] | None = None,
+) -> list[dict[str, Any]]:
+    """Collect structured paused-slot metadata plus any recorded provider error reason."""
+    details: list[dict[str, Any]] = []
+    for d in diags:
+        if not d.get("paused"):
+            continue
+        mid = str(d["model_id"])
+        code, err_reason = _observed_slot_error(mid, routing_feedback)
+        row: dict[str, Any] = {
+            "model_id": mid,
             "upstream_model": d.get("upstream_model"),
             "status_reason": d.get("status_reason") or "paused",
         }
-        for d in diags
-        if d.get("paused")
-    ]
+        if code is not None:
+            row["last_http_status"] = code
+        if err_reason is not None:
+            row["last_error_reason"] = err_reason
+        details.append(row)
+    return details
 
 
 def doctor_status_and_action(
