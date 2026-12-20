@@ -250,7 +250,7 @@ class TestStarterRolesAndSkillsCatalog(unittest.TestCase):
         self.assertEqual(selection["errors"], [])
         self.assertEqual(
             selection["selected_slice"]["slice_id"],
-            "notebooklm-catalog-population-and-gap-discovery",
+            "eval-budget-retry-halt-conditions",
         )
 
 

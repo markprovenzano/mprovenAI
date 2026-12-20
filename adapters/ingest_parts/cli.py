@@ -154,6 +154,18 @@ def _next_steps_line(status: str, dry_run: bool) -> str:
     return "Next steps: Run python -m mprovenAI.harness.run_gates ahead of committing."
 
 
+def _format_planned_companions_line(raw: Any) -> str:
+    """Render one concise summary line listing planned companion catalog additions."""
+    if not isinstance(raw, Mapping) or not raw:
+        return ""
+    parts = [
+        f"{cat} ({', '.join(ids)})"
+        for cat, raw_ids in sorted(raw.items())
+        if (ids := _str_list(raw_ids))
+    ]
+    return f"Planned companions: {'; '.join(parts)}" if parts else ""
+
+
 def format_ingest_summary(report: Mapping[str, Any]) -> str:
     """Render a concise, secret/PII-redacted plain-English ingestion summary card."""
     redacted = dict(redact_payload_values(report, redact_pii=True))
@@ -183,6 +195,8 @@ def format_ingest_summary(report: Mapping[str, Any]) -> str:
         f"Similarity warnings: {len(warning_lines)}",
         *warning_lines,
     ]
+    if companion_line := _format_planned_companions_line(redacted.get("planned_companions")):
+        lines.append(companion_line)
     if written_files:
         lines.append(f"Written files: {', '.join(written_files)}")
     if summary := str(redacted.get("summary", "")).strip():
