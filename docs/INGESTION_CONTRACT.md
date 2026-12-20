@@ -237,13 +237,15 @@ Keep raw credentials outside the batch and record only `secret://` logical refer
 
 ## Existing IDs
 
-### skills (20)
+### skills (23)
 
 - `adversarial-challenge`
 - `builder-prompt-synthesis`
 - `catalog-entry-onboarding`
+- `code-simplification`
 - `compact-handoff`
 - `crawling-consistency-audit`
+- `debugging-and-error-recovery`
 - `gate-ratchet-review`
 - `glossary-compliance`
 - `guided-secret-setup`
@@ -259,6 +261,7 @@ Keep raw credentials outside the batch and record only `secret://` logical refer
 - `structured-diff-review`
 - `surface-disagreement`
 - `task-decomposition-plan`
+- `test-driven-development`
 
 ### roles (10)
 
@@ -310,7 +313,7 @@ Keep raw credentials outside the batch and record only `secret://` logical refer
 - `workspace-text-search`
 - `xenon`
 
-### models (22)
+### models (23)
 
 - `cloud_cohere_compat`
 - `cloud_fast_routine_routed`
@@ -334,6 +337,7 @@ Keep raw credentials outside the batch and record only `secret://` logical refer
 - `local_gpu_reasoning`
 - `local_openai_compatible_workstation`
 - `local_vllm_high_throughput`
+- `mod-muse-glimmer-15-30b`
 
 ### models_retired (1)
 
