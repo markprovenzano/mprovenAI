@@ -11,10 +11,18 @@ from adapters.contracts import EnvSecretResolver, SecretResolver, parse_secret_r
 from adapters.transport import HttpProbeCallable, is_valid_http_endpoint
 from mprovenAI.harness.runtime_policy import redact_payload_values
 
+from .discovery_helpers import (
+    doctor_status_and_action,
+    local_slot_health,
+    paused_slot_details,
+    paused_slot_diag,
+    resolve_runtime_local_models,
+)
 from .namespace import live_onboarding
 from .ollama import _partition_slots_by_runtime
 from .slots import (
     _normalize_model_entries,
+    _slot_default_upstream_model,
     candidate_local_endpoints,
     group_active_local_slots,
     is_paused_slot,
@@ -62,27 +70,38 @@ def discover_local_runtime_models(  # noqa: PLR0913
     timeout_seconds: int = DEFAULT_LOCAL_PROBE_TIMEOUT_SECONDS,
 ) -> dict[str, Any]:
     """Discover reachable cataloged local runtimes and installed tags from ``/v1/models``."""
-    ollama_slots, alt_local, _ = _partition_slots_by_runtime(
-        models_catalog, live_onboarding("load_onboarding_profiles_map")(onboarding_profiles)
-    )
+    profiles_map = live_onboarding("load_onboarding_profiles_map")(onboarding_profiles)
+    ollama_slots, alt_local, _ = _partition_slots_by_runtime(models_catalog, profiles_map)
     grouped = group_active_local_slots((*ollama_slots, *alt_local), endpoint_url_overrides or {})
     getter = env_getter or os.environ.get
     ollama_host = normalize_host_endpoint(getter("OLLAMA_HOST"))
-    local_endpoint, _local_model = resolve_local_env_overrides(getter)
+    local_endpoint, local_model = resolve_local_env_overrides(getter)
     adapter = live_onboarding("GenericCatalogModelAdapter").for_catalog_models(
         models_catalog, http_probe=probe_transport
     )
     opts = (ollama_host, timeout_seconds, probe_transport, local_endpoint)
     runtimes = [_probe_group(adapter, k, sl, opts) for k, sl in grouped.items()]
+    entries_by_id = {str(s["model_id"]): s for s in (*ollama_slots, *alt_local)}
+    resolved_models, missing_slots, action_msg = resolve_runtime_local_models(
+        runtimes,
+        entries_by_id,
+        profiles_map,
+        local_model=local_model,
+        local_endpoint=local_endpoint,
+    )
     r_ids = [sid for rt in runtimes if rt["reachable"] for sid in rt["slot_ids"]]
     tags = [t for rt in runtimes if rt["reachable"] for t in rt["installed_models"]]
+    default_step = action_msg or (f"Local ready: {', '.join(r_ids)}." if r_ids else "Offline.")
     return {
         "any_reachable": bool(r_ids),
         "reachable_slot_ids": r_ids,
         "discovered_models": list(dict.fromkeys(tags)),
+        "resolved_local_models": resolved_models,
+        "missing_local_model_slots": sorted(missing_slots),
+        "local_action_message": action_msg,
         "ollama_host_env": ollama_host,
         "runtimes": runtimes,
-        "next_steps": [f"Local ready: {', '.join(r_ids)}." if r_ids else "Offline."],
+        "next_steps": [default_step],
     }
 
 
@@ -183,23 +202,18 @@ def _evaluate_slot(
     entry: Mapping[str, Any], is_local: bool, ctx: Mapping[str, Any]
 ) -> dict[str, Any]:
     mid, kind = str(entry["model_id"]), ("local" if is_local else "cloud")
+    status_reason = str(entry.get("status_reason") or "").strip() or None
+    upstream = ctx.get("resolved_local_models", {}).get(mid) or _slot_default_upstream_model(
+        entry, ctx.get("profiles_map")
+    )
     if is_paused_slot(entry):
-        return {
-            "model_id": mid,
-            "runtime_kind": kind,
-            "health_status": "unavailable",
-            "paused": True,
-            "secret_resolved": False,
-            "resolved_secret_backend": None,
-            "reason": "paused",
-        }
-    raw_ep = (ctx.get("endpoint_url_overrides") or {}).get(mid) or entry.get("endpoint_url")
-    ep = str(raw_ep).strip() if isinstance(raw_ep, str) else ""
+        return paused_slot_diag(mid, upstream, kind, status_reason)
     ok, backend = False, None
     if is_local:
-        ok = mid in ctx["reachable_local"]
-        reason = "local reachable" if ok else "local offline"
+        ok, reason = local_slot_health(mid, status_reason, ctx)
     else:
+        raw_ep = (ctx.get("endpoint_url_overrides") or {}).get(mid) or entry.get("endpoint_url")
+        ep = str(raw_ep).strip() if isinstance(raw_ep, str) else ""
         explicit = (ctx.get("secret_ref_overrides") or {}).get(mid)
         sref = str(explicit or entry.get("secret_ref") or "").strip() or None
         reason = "endpoint unconfigured"
@@ -210,9 +224,11 @@ def _evaluate_slot(
             reason = "ready" if ok else "secret unset"
     return {
         "model_id": mid,
+        "upstream_model": upstream,
         "runtime_kind": kind,
         "health_status": "healthy" if ok else "unavailable",
         "paused": False,
+        "status_reason": status_reason,
         "secret_resolved": ok and not is_local and backend is not None,
         "resolved_secret_backend": backend,
         "reason": reason,
@@ -272,16 +288,18 @@ def _build_readiness_bundle(
     backends, ready_map, default_b = _diagnose_secret_backends(
         secrets_cat, res, profiles, (env, opts.get("preferred_secret_backend"))
     )
-    parts = _partition_slots_by_runtime(
-        models_catalog, live_onboarding("load_onboarding_profiles_map")(profiles)
-    )
+    profiles_map = live_onboarding("load_onboarding_profiles_map")(profiles)
+    parts = _partition_slots_by_runtime(models_catalog, profiles_map)
     ctx = {
         **opts,
+        "profiles_map": profiles_map,
         "secret_backends": backends,
         "ready_map": ready_map,
         "resolver": res,
         "env": env,
         "reachable_local": set(map(str, disc.get("reachable_slot_ids", []))),
+        "resolved_local_models": dict(disc.get("resolved_local_models") or {}),
+        "missing_local_model_slots": set(map(str, disc.get("missing_local_model_slots", []))),
     }
     local_ids = {str(s["model_id"]) for s in (*parts[0], *parts[1])}
     entries = _normalize_model_entries(models_catalog)
@@ -289,21 +307,6 @@ def _build_readiness_bundle(
     scope = str(opts.get("scope") or "workspace")
     snap = _assemble_snapshot(entries, diags, scope, opts.get("now_utc"))
     return disc, backends, default_b, diags, snap
-
-
-def _doctor_status(
-    rl: Sequence[str], rc: Sequence[str], backends: Sequence[Mapping[str, Any]], default_b: Any
-) -> tuple[str, str]:
-    active_ids = [str(b["adapter_id"]) for b in backends if b.get("status") == "active"]
-    b_def = str(default_b) if default_b else (active_ids[0] if active_ids else "catalog backend")
-    if rl and rc:
-        return "ready_local_and_cloud", f"Local and cloud ready: {', '.join([*rl, *rc])}."
-    if rl:
-        return "ready_local_only", f"Local ready: {', '.join(rl)}; cloud via {b_def}."
-    if rc:
-        return "ready_cloud_only", f"Cloud-first ready via {', '.join(rc)}."
-    b_list = ", ".join(active_ids) or b_def
-    return "needs_setup", f"Add key in {b_list} (default: {b_def}), or start local."
 
 
 def build_live_usage_snapshot(
@@ -322,7 +325,9 @@ def run_runtime_doctor(
     rl = [str(d["model_id"]) for d in healthy if d["runtime_kind"] == "local"]
     rc = [str(d["model_id"]) for d in healthy if d["runtime_kind"] != "local"]
     paused = [str(d["model_id"]) for d in diags if d.get("paused")]
-    status, step = _doctor_status(rl, rc, backends, default_b)
+    status, steps = doctor_status_and_action(
+        rl, rc, backends, default_b, local_action=disc.get("local_action_message")
+    )
     report = {
         "status": status,
         "ready": bool(healthy),
@@ -330,13 +335,15 @@ def run_runtime_doctor(
         "ready_local_slots": rl,
         "ready_cloud_slots": rc,
         "paused_slots": paused,
+        "paused_slot_details": paused_slot_details(diags),
         "local_runtimes": disc["runtimes"],
         "discovered_local_models": disc["discovered_models"],
+        "resolved_local_models": disc.get("resolved_local_models", {}),
         "default_secret_backend": default_b,
         "secret_backends": backends,
         "slot_diagnostics": diags,
         "usage_snapshot": snap,
-        "next_steps": [step],
+        "next_steps": steps,
         "catalogs_mutated": False,
     }
     return dict(redact_payload_values(report, redact_pii=True))

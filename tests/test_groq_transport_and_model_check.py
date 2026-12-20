@@ -255,7 +255,6 @@ class TestCapabilityLabelsAndModelCheckUtility(unittest.TestCase):
             [item["model_id"] for item in nim_slots],
             [
                 "cloud_nvidia_nim_default",
-                "cloud_nvidia_nim_ultra",
                 "cloud_nvidia_nim_minimax",
                 "cloud_nvidia_nim_lightning",
             ],

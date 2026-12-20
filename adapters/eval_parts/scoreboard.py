@@ -63,7 +63,19 @@ def _slot_findings(slot_id: str, stats: Mapping[str, Any]) -> list[str]:
     billing_hits = _num_int(stats.get("billing_required_hits"))
     reason = str(stats.get("failure_reason") or "mixed outcomes").strip()
     is_billing = billing_hits > 0 or reason == "billing_required"
+    is_quarantined = _num_int(stats.get("dead_model_hits")) > 0 or (
+        reason == "model_unavailable"
+        and pass_rate == 0.0
+        and rate_hits == 0
+        and _num_int(stats.get("transient_error_hits")) == 0
+    )
     evaluable = _num_int(stats.get("evaluable_runs", stats.get("runs", 1)))
+    if is_quarantined:
+        findings.append(
+            f"[QUARANTINED] {slot_id}: recorded unavailable/missing model outcomes ({reason}); "
+            "quarantined at zero weight until --probe-quarantined or retirement in "
+            "catalogs/models_retired.json."
+        )
     if is_billing:
         findings.append(
             f"[BILLING_REQUIRED] {slot_id}: recorded {max(1, billing_hits)} HTTP 402 billing "

@@ -19,6 +19,7 @@ from adapters.quota_parts.state import load_quota_state
 RELIABLE_PASS_RATE_FLOOR = 0.85
 ROUTING_FEEDBACK_ENV = "MPROVEN_ROUTING_FEEDBACK_PATH"
 _DEFAULT_FEEDBACK_MAX_AGE_SECONDS = 259_200.0
+_QUARANTINED_HEALTH_TIER = 3
 _DOMAIN_FIELDS = ("task_domain", "domain", "suite_id")
 
 
@@ -208,9 +209,11 @@ def index_feedback_slots(feedback: Mapping[str, Any] | None) -> dict[str, dict[s
 
 
 def _health_tier(stats: Mapping[str, Any]) -> int:
-    """Map slot health into rank tier: 0=healthy, 1=degraded, 2=billing_required."""
+    """Map slot health into rank tier: 0=healthy, 1=degraded, 2=billing_required, 3=quarantined."""
     health = str(stats.get("health_status") or "healthy").strip().lower()
     reason = str(stats.get("failure_reason") or "").strip().lower()
+    if health == "quarantined" or bool(stats.get("quarantined")):
+        return _QUARANTINED_HEALTH_TIER
     billing = (
         "billing_required" in {health, reason}
         or bool(stats.get("billing_required"))
@@ -224,6 +227,21 @@ def _health_tier(stats: Mapping[str, Any]) -> int:
         or _num_int(stats.get("rate_limit_hits")) > 0
     )
     return 1 if degraded else 0
+
+
+def quarantined_slot_ids(feedback: Mapping[str, Any] | None) -> set[str]:
+    """Return slot IDs quarantined with zero weight in ``feedback``."""
+    if not isinstance(feedback, Mapping):
+        return set()
+    found = {
+        str(s).strip()
+        for s in (feedback.get("quarantined_slots") or ())
+        if isinstance(s, str) and s.strip()
+    }
+    for sid, stats in index_feedback_slots(feedback).items():
+        if _health_tier(stats) >= _QUARANTINED_HEALTH_TIER:
+            found.add(sid)
+    return found
 
 
 def _frontier(feedback: Mapping[str, Any] | None) -> set[str]:
@@ -280,10 +298,12 @@ def order_candidates(
     cooled: set[str],
     task_domain: str | None,
 ) -> list[str]:
-    """Rank candidates, dropping cooled slots while any open slot remains."""
+    """Rank candidates, dropping cooled and quarantined slots while any open slot remains."""
     slot_map = index_feedback_slots(feedback)
+    quarantined = quarantined_slot_ids(feedback)
     frontier = _frontier(feedback)
-    ctx = (slot_map, frontier, cooled, feedback, task_domain)
+    blocked = cooled | quarantined
+    ctx = (slot_map, frontier, blocked, feedback, task_domain)
     ordered = [
         slot_id
         for _, slot_id in sorted(
@@ -291,5 +311,5 @@ def order_candidates(
             key=lambda pair: _rank_key(pair, ctx),
         )
     ]
-    opened = [slot_id for slot_id in ordered if slot_id not in cooled]
+    opened = [slot_id for slot_id in ordered if slot_id not in blocked]
     return opened or ordered

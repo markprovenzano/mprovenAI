@@ -7,6 +7,7 @@ from pathlib import Path
 from typing import Any
 
 from adapters.contracts import SecretResolver
+from adapters.onboarding_parts.slots import match_local_model_tag
 from adapters.quota import attach_quota_status, record_exchange_tokens
 from adapters.transport import HttpProbeCallable, HttpTransportCallable
 
@@ -127,6 +128,15 @@ def run_model_check(  # noqa: PLR0913
         )
         if early_report is not None:
             return early_report
+        if (
+            isinstance(probe_result, Mapping)
+            and str(slot.get("privacy_tier") or "").strip() == "local_only"
+        ):
+            matched = match_local_model_tag(
+                slot.get("upstream_model"), probe_result.get("discovered_models")
+            )
+            if matched:
+                slot["upstream_model"] = matched
 
     user_message = _compose_user_message(prompt, input_text)
     if not user_message:

@@ -303,6 +303,31 @@
       "description": "Defines lean ML-prepared provider-agnostic local, routed, and cloud model slots with identity, routing, transport metadata, fallback chains, and eval priors."
     },
     {
+      "catalog_file": "models_retired.json",
+      "schema_path": "catalogs/schemas/models_retired.json",
+      "collection_key": "retired_models",
+      "entry_id_field": "slot_id",
+      "retention_class": "curated_operational",
+      "allow_retirement": false,
+      "onboarding_status": "active",
+      "curation_policy": {
+        "max_recommended_lines": 300,
+        "max_recommended_entries": 100,
+        "split_strategy": "keep_unified",
+        "overlap_watch_targets": ["models.json"],
+        "split_plan_note": null
+      },
+      "entry_onboarding_requirements": {
+        "require_schema_validation": true,
+        "require_unique_id": true,
+        "require_positive_framing": true,
+        "require_secret_scan": true,
+        "required_fields": ["slot_id", "provider", "upstream_model", "retired_reason", "retired_at"],
+        "cross_catalog_checks": []
+      },
+      "description": "Records minimal tombstones for retired or unavailable model slots outside active routing to prevent re-discovery churn."
+    },
+    {
       "catalog_file": "onboarding_presets.json",
       "schema_path": "catalogs/schemas/onboarding_presets.json",
       "collection_key": "presets",

@@ -80,6 +80,7 @@
         "meta.json": "catalogs/schemas/meta.json",
         "model_capabilities.json": "catalogs/schemas/model_capabilities.json",
         "models.json": "catalogs/schemas/models.json",
+        "models_retired.json": "catalogs/schemas/models_retired.json",
         "onboarding_presets.json": "catalogs/schemas/onboarding_presets.json",
         "onboarding_profiles.json": "catalogs/schemas/onboarding_profiles.json",
         "output_formats.json": "catalogs/schemas/output_formats.json",

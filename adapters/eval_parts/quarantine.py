@@ -1,0 +1,190 @@
+"""Dead-model classification and routing-feedback quarantine helpers."""
+
+from __future__ import annotations
+
+from collections.abc import Mapping, Sequence
+from typing import Any
+
+DEAD_MODEL_STATUS_CODES: frozenset[int] = frozenset({404, 410})
+TRANSIENT_STATUS_CODES: frozenset[int] = frozenset({408, 429, 500, 502, 503, 504})
+_HTTP_SERVER_ERROR_MIN = 500
+_AUTH_OR_BILLING_CODES: frozenset[int] = frozenset({401, 402, 403})
+_MISSING_MODEL_MARKERS: tuple[str, ...] = (
+    "not found",
+    "does not exist",
+    "model_not_found",
+    "deprecated",
+    "decommissioned",
+    "no longer available",
+    "unknown model",
+)
+
+
+def _error_map(part: Any) -> Mapping[str, Any]:
+    if not isinstance(part, Mapping):
+        return {}
+    err = part.get("error")
+    return err if isinstance(err, Mapping) else {}
+
+
+def is_transient_error(part: Any) -> bool:
+    """Return True for transient 429, timeout, or 5xx errors that warrant cooldown."""
+    err = _error_map(part)
+    code = err.get("status_code")
+    fid = str(err.get("failure_id") or "").strip()
+    if (
+        isinstance(code, int)
+        and not isinstance(code, bool)
+        and (code in TRANSIENT_STATUS_CODES or code >= _HTTP_SERVER_ERROR_MIN)
+    ):
+        return True
+    return fid in {"rate_limit_exceeded", "provider_timeout"}
+
+
+def is_dead_model_error(part: Any) -> bool:
+    """Return True for HTTP 404/410 or missing-model failures warranting quarantine."""
+    err = _error_map(part)
+    if not err:
+        return False
+    code = err.get("status_code")
+    fid = str(err.get("failure_id") or "").strip()
+    if isinstance(code, int) and not isinstance(code, bool):
+        if code in DEAD_MODEL_STATUS_CODES:
+            return True
+        if (
+            code in _AUTH_OR_BILLING_CODES
+            or code in TRANSIENT_STATUS_CODES
+            or code >= _HTTP_SERVER_ERROR_MIN
+        ):
+            return False
+    if fid != "model_unavailable":
+        return False
+    detail = str(err.get("detail") or err.get("message") or "").lower()
+    if any(marker in detail for marker in _MISSING_MODEL_MARKERS):
+        return True
+    return code is None
+
+
+def slot_quarantine_state(stats: Mapping[str, Any]) -> tuple[bool, str | None]:
+    """Return ``(quarantined, reason)`` for one aggregated slot summary bucket."""
+    dead_hits = int(stats.get("dead_model_hits") or 0)
+    if dead_hits > 0:
+        return True, "model_unavailable"
+    evaluable = int(stats.get("evaluable_runs", stats.get("runs")) or 0)
+    pass_rate = float(stats.get("pass_rate") or 0.0)
+    reason = str(stats.get("failure_reason") or "").strip()
+    transient_hits = int(stats.get("transient_error_hits") or 0)
+    rate_hits = int(stats.get("rate_limit_hits") or 0)
+    if (
+        evaluable > 0
+        and pass_rate == 0.0
+        and reason == "model_unavailable"
+        and transient_hits == 0
+        and rate_hits == 0
+    ):
+        return True, "model_unavailable"
+    return False, None
+
+
+def _is_quarantined_outcome(row: Any) -> bool:
+    return isinstance(row, Mapping) and (
+        bool(row.get("quarantined"))
+        or str(row.get("health_status") or "").strip().lower() == "quarantined"
+    )
+
+
+def quarantined_slot_ids_from_feedback(feedback: Mapping[str, Any] | None) -> set[str]:
+    """Collect quarantined slot IDs from a routing-feedback snapshot."""
+    if not isinstance(feedback, Mapping):
+        return set()
+    raw_list = feedback.get("quarantined_slots")
+    found = (
+        {str(item).strip() for item in raw_list if str(item).strip()}
+        if isinstance(raw_list, Sequence) and not isinstance(raw_list, str | bytes)
+        else set()
+    )
+    outcomes = feedback.get("slot_outcomes")
+    if isinstance(outcomes, Mapping):
+        found.update(
+            str(sid).strip() for sid, row in outcomes.items() if _is_quarantined_outcome(row)
+        )
+    return {s for s in found if s}
+
+
+def exclude_quarantined_defaults(
+    slots: list[str],
+    quarantined: set[str],
+    explicit_union: Sequence[str],
+    *,
+    probe_quarantined: bool,
+) -> list[str]:
+    """Skip quarantined slots on routine sweeps unless probed or explicitly selected."""
+    if probe_quarantined or explicit_union or not quarantined:
+        return slots
+    return [slot_id for slot_id in slots if slot_id not in quarantined]
+
+
+def build_slot_feedback_rows(
+    slot_id: str,
+    raw_stats: Mapping[str, Any],
+    *,
+    health: str,
+    quarantined: bool,
+    quarantine_reason: str | None,
+) -> tuple[dict[str, Any], dict[str, Any], tuple[int, int, int]]:
+    """Build ``(slot_outcome, observed_usage_row, (runs, in_tok, out_tok))``."""
+
+    def _i(key: str) -> int:
+        v = raw_stats.get(key)
+        return max(0, int(v)) if isinstance(v, int | float) and not isinstance(v, bool) else 0
+
+    def _f(key: str) -> float:
+        v = raw_stats.get(key)
+        return float(v) if isinstance(v, int | float) and not isinstance(v, bool) else 0.0
+
+    runs, in_tok, out_tok = _i("runs"), _i("total_input_tokens"), _i("total_output_tokens")
+    rate_hits, billing_hits, dead_hits = (
+        _i("rate_limit_hits"),
+        _i("billing_required_hits"),
+        _i("dead_model_hits"),
+    )
+    pass_rate = _f("pass_rate")
+    is_q = health == "quarantined" or quarantined
+    weight = 0.0 if is_q else round(pass_rate, 4)
+    outcome = {
+        "model_id": slot_id,
+        "sample_count": runs,
+        "pass_rate": pass_rate,
+        "verdict_compliance_rate": _f("verdict_compliance_rate"),
+        "median_latency_ms": _f("median_latency_ms"),
+        "avg_output_tokens": _f("avg_output_tokens"),
+        "avg_reward": _f("avg_reward"),
+        "rate_limit_hits": rate_hits,
+        "rate_limited": rate_hits > 0,
+        "billing_required_hits": billing_hits,
+        "billing_required": billing_hits > 0 or health == "billing_required",
+        "dead_model_hits": dead_hits,
+        "quarantined": is_q,
+        "quarantine_reason": quarantine_reason,
+        "routing_weight": weight,
+        "health_status": health,
+        "failure_reason": raw_stats.get("failure_reason"),
+        "estimated_cost_usd": _f("estimated_cost_usd"),
+        "on_pareto_frontier": bool(raw_stats.get("on_pareto_frontier")),
+    }
+    usage = {
+        "model_id": slot_id,
+        "requests": runs,
+        "input_tokens": in_tok,
+        "output_tokens": out_tok,
+        "total_tokens": in_tok + out_tok,
+        "pass_rate": pass_rate,
+        "rate_limit_hits": rate_hits,
+        "rate_limited": rate_hits > 0,
+        "billing_required_hits": billing_hits,
+        "billing_required": billing_hits > 0 or health == "billing_required",
+        "quarantined": is_q,
+        "routing_weight": weight,
+        "health_status": health,
+    }
+    return outcome, usage, (runs, in_tok, out_tok)

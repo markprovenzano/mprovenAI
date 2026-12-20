@@ -310,6 +310,17 @@
             "enum": ["active", "planned", "paused"],
             "description": "Rollout lifecycle status of the model catalog entry (active, planned, or paused standby)."
           },
+          "status_reason": {
+            "type": ["string", "null"],
+            "enum": [
+              "billing_disabled",
+              "cold_start_reserve",
+              "legacy_alias",
+              "deprecated_or_unavailable",
+              null
+            ],
+            "description": "Optional structured rationale explaining why a model slot is paused, reserved for cold start, aliased, or unavailable."
+          },
           "description": {
             "type": "string",
             "minLength": 1,

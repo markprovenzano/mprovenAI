@@ -35,16 +35,38 @@ def load_triage_ledger(path: Path) -> dict[str, Any]:
     return payload
 
 
-def select_for_run(
+def is_published_row(row: Mapping[str, Any]) -> bool:
+    """Return True when a triage ledger row was permanently published."""
+    if bool(row.get("published")):
+        return True
+    if str(row.get("pr_url") or "").strip():
+        return True
+    state = str(row.get("ledger_state") or "").strip().lower()
+    status = str(row.get("status") or "").strip().lower()
+    return state == "published" or status == "published"
+
+
+def select_for_run(  # noqa: PLR0913
     items: Sequence[IntakeItem],
     ledger: Mapping[str, Any],
     *,
     reprocess: bool,
     limit: int,
+    publish: bool = False,
+    reprocess_staged: bool = False,
 ) -> list[IntakeItem]:
-    """Return up to ``limit`` items whose hashes are new unless ``reprocess`` is set."""
+    """Return up to ``limit`` eligible items for dry-run or publish execution."""
     stored = ledger.get("items")
-    known = set(stored) if isinstance(stored, dict) and not reprocess else set()
+    if not isinstance(stored, dict) or reprocess:
+        known: set[str] = set()
+    elif publish or reprocess_staged:
+        known = {
+            digest
+            for digest, row in stored.items()
+            if isinstance(row, Mapping) and is_published_row(row)
+        }
+    else:
+        known = set(stored)
     pending = [item for item in items if item.content_hash not in known]
     return pending[: max(0, int(limit))]
 
@@ -55,6 +77,7 @@ def remember_rows(
     *,
     run_id: str,
     processed_at: str,
+    published: bool = False,
 ) -> dict[str, Any]:
     """Merge processed rows into the ledger keyed by content hash."""
     stored = ledger.setdefault("items", {})
@@ -72,7 +95,9 @@ def remember_rows(
             "title": row.get("title", ""),
             "bucket": row.get("bucket", ""),
             "rationale": row.get("rationale", ""),
-            "status": row.get("status", ""),
+            "status": "published" if published else row.get("status", ""),
+            "ledger_state": "published" if published else "staged",
+            "published": bool(published),
             "run_id": run_id,
             "processed_at": processed_at,
         }
@@ -80,7 +105,7 @@ def remember_rows(
 
 
 def record_publish_url(path: Path, run_id: str, pr_url: str) -> None:
-    """Store the opened pull request URL on the ledger and on this run's rows."""
+    """Store the opened pull request URL on the ledger and mark this run published."""
     ledger = load_triage_ledger(path)
     ledger["latest_pr_url"] = pr_url
     stored = ledger.get("items")
@@ -88,6 +113,9 @@ def record_publish_url(path: Path, run_id: str, pr_url: str) -> None:
         for row in stored.values():
             if isinstance(row, dict) and str(row.get("run_id") or "") == run_id:
                 row["pr_url"] = pr_url
+                row["published"] = True
+                row["ledger_state"] = "published"
+                row["status"] = "published"
     save_triage_ledger(path, ledger)
 
 

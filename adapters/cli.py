@@ -62,6 +62,7 @@ def _add_doctor(verbs: Any) -> None:
     """Register the ``doctor`` verb."""
     parser = verbs.add_parser("doctor", help="Run a runtime health check.")
     parser.add_argument("--secret-backend", default=None, metavar="ADAPTER_ID")
+    parser.add_argument("--show-paused", action="store_true")
     _add_no_prompt(parser)
     _add_json_flag(parser)
 
@@ -110,6 +111,8 @@ def doctor_argv(args: argparse.Namespace) -> list[str]:
     argv = ["--doctor", "--auto-probe"]
     if args.secret_backend:
         argv.extend(["--secret-backend", str(args.secret_backend)])
+    if getattr(args, "show_paused", False):
+        argv.append("--show-paused")
     if args.json_output:
         argv.append("--json")
     return argv

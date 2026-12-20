@@ -1,64 +1,6 @@
 {
   "models": [
     {
-      "model_id": "cloud_nvidia_nim_ultra",
-      "provider": "nvidia_nim",
-      "adapter_type": "openai_compatible",
-      "endpoint_url": "https://integrate.api.nvidia.com/v1",
-      "upstream_model": "nvidia/nemotron-3-ultra-550b-a55b",
-      "api_path": "/chat/completions",
-      "health_paths": ["/models", "/v1/models"],
-      "auth_header": "Authorization",
-      "auth_scheme": "Bearer",
-      "user_agent": "mprovenAI/0.1.0 (catalog-transport)",
-      "default_headers": {
-        "Accept": "application/json"
-      },
-      "fallback_chain": ["cloud_nvidia_nim_default", "local_gpu_default"],
-      "context_window": 128000,
-      "max_input_tokens": 119808,
-      "max_output_tokens": 8192,
-      "context_tier": "large",
-      "supports_structured_outputs": true,
-      "supports_tool_calling": true,
-      "supports_vision": false,
-      "supports_streaming": true,
-      "supports_prompt_caching": true,
-      "reasoning_effort": "high",
-      "cost_per_1m_input": 0.0,
-      "cost_per_1m_output": 0.0,
-      "cost_per_1m_cached_input": 0.0,
-      "latency_p95_ms": 4200,
-      "tier": "reasoning",
-      "privacy_tier": "cloud_zero_retention",
-      "rl_prior_weight": 0.62,
-      "rpm_limit": 20,
-      "tpm_limit": 200000,
-      "temperature": 0.0,
-      "top_p": 1.0,
-      "stop_sequences": [],
-      "timeout_seconds": 120,
-      "capabilities": ["code_generation", "json_schema_strict", "tool_calling", "adversarial_critique", "compact_handoff"],
-      "quota_policy": {
-        "daily_token_limit": 2000000,
-        "monthly_budget_usd": 25.0,
-        "daily_request_limit": 500,
-        "quota_source": "provider_header"
-      },
-      "eval_priors": {
-        "schema_adherence_rate": 0.95,
-        "gate_pass_rate": 0.91,
-        "sample_count": 0,
-        "last_evaluated_at": null
-      },
-      "allowed_harness_types": ["dev", "prod", "review", "council"],
-      "secret_ref": "secret://local_env/workspace/nvidia_nim_api_key",
-      "delegation_tier": "complex_reasoning",
-      "schema_maturity": "provisional",
-      "status": "planned",
-      "description": "Selectable NVIDIA NIM OpenAI-compatible candidate slot defaulting to nvidia/nemotron-3-ultra-550b-a55b for high-stakes structured reasoning, drafting, and mismatch checking."
-    },
-    {
       "model_id": "cloud_nvidia_nim_minimax",
       "provider": "nvidia_nim",
       "adapter_type": "openai_compatible",
@@ -114,6 +56,7 @@
       "delegation_tier": "standard_balanced",
       "schema_maturity": "provisional",
       "status": "paused",
+      "status_reason": "deprecated_or_unavailable",
       "description": "Selectable NVIDIA NIM OpenAI-compatible candidate slot defaulting to minimaxai/minimax-m3.1-flash for balanced structured drafting and mismatch checking."
     },
     {

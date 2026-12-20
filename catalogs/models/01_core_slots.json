@@ -106,6 +106,7 @@
       "delegation_tier": "routine_local",
       "schema_maturity": "provisional",
       "status": "paused",
+      "status_reason": "cold_start_reserve",
       "description": "Lightweight local small-context slot for rapid classification, triage, and compact handoff extraction."
     },
     {
@@ -322,6 +323,7 @@
       "delegation_tier": "standard_balanced",
       "schema_maturity": "provisional",
       "status": "planned",
+      "status_reason": "cold_start_reserve",
       "description": "Provider-agnostic self-hosted vLLM high-throughput OpenAI-compatible local GPU slot selectable alongside Ollama."
     }
   ]

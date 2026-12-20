@@ -251,14 +251,23 @@ def _entity_section(workspace: Path, spec: EntityCatalogSpec) -> list[str]:
     return lines
 
 
+def _retired_model_id_section(workspace: Path) -> list[str]:
+    """Render retired model tombstones so external batches stay off removed IDs."""
+    payload, err = load_catalog_payload(workspace / "catalogs" / "models_retired.json")
+    rows = payload.get("retired_models") if err is None and isinstance(payload, Mapping) else None
+    raw = rows if isinstance(rows, list) else []
+    ids = sorted(
+        {str(r.get("slot_id") or "").strip() for r in raw if isinstance(r, Mapping)} - {""}
+    )
+    return [f"### models_retired ({len(ids)})", "", *(f"- `{i}`" for i in ids)] if ids else []
+
+
 def _id_section(workspace: Path, spec: EntityCatalogSpec) -> list[str]:
     """Render the sorted existing IDs for one entity so new batches stay unique."""
     identifiers = _catalog_ids(workspace, spec)
     lines = [f"### {spec.entity_type} ({len(identifiers)})", ""]
     lines.extend(f"- `{item}`" for item in identifiers)
-    if not identifiers:
-        lines.append("- (catalog currently publishes zero IDs)")
-    return lines
+    return lines if identifiers else [*lines, "- (catalog currently publishes zero IDs)"]
 
 
 def render_ingestion_contract(workspace_root: Path | str) -> str:
@@ -282,6 +291,8 @@ def render_ingestion_contract(workspace_root: Path | str) -> str:
     ]
     entity_blocks = [_entity_section(root, spec) for spec in SUPPORTED_INGEST_ENTITIES.values()]
     id_blocks = [_id_section(root, spec) for spec in SUPPORTED_INGEST_ENTITIES.values()]
+    if retired_block := _retired_model_id_section(root):
+        id_blocks.append(retired_block)
     sections.extend(_join_blocks(entity_blocks))
     sections.extend(["", "## Existing IDs", ""])
     sections.extend(_join_blocks(id_blocks))
@@ -300,8 +311,7 @@ def _join_blocks(blocks: list[list[str]]) -> list[str]:
 
 
 def write_ingestion_contract(
-    workspace_root: Path | str,
-    output_path: Path | str | None = None,
+    workspace_root: Path | str, output_path: Path | str | None = None
 ) -> Path:
     """Write the rendered contract and return the destination path."""
     root = Path(workspace_root)

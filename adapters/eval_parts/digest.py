@@ -16,6 +16,7 @@ from mprovenAI.harness.runtime_policy import redact_payload_values
 
 from .metrics import VARIANT_STEP_PREFIX, trajectory_to_run_record
 from .pareto import attach_finops_profile
+from .quarantine import build_slot_feedback_rows, slot_quarantine_state
 from .scoreboard import (
     UNRELIABLE_PASS_FLOOR,
     derive_actionable_recommendations,
@@ -56,8 +57,8 @@ def _top_failure_reason(bucket_runs: Sequence[Mapping[str, Any]]) -> str | None:
 
 def _collect_bucket_series(
     bucket_runs: Sequence[Mapping[str, Any]],
-) -> tuple[int, int, int, int, int, list[int], list[int], list[int], list[float]]:
-    passed = verdict_ok = rate_hits = billing_hits = checker_faults = 0
+) -> dict[str, Any]:
+    passed = verdict_ok = rate_hits = billing_hits = dead_hits = transient_hits = checker_faults = 0
     latencies: list[int] = []
     in_tok: list[int] = []
     out_tok: list[int] = []
@@ -73,72 +74,73 @@ def _collect_bucket_series(
                 bool(run.get("billing_required", False))
                 or str(run.get("failure_reason") or "").strip() == "billing_required"
             )
+            dead_hits += int(bool(run.get("dead_model", False)))
+            transient_hits += int(bool(run.get("transient_error", False)))
         latencies.append(_safe_int(run.get("latency_ms")))
         in_tok.append(_safe_int(run.get("input_tokens")))
         out_tok.append(_safe_int(run.get("output_tokens")))
         if not run.get("checker_infra"):
             rewards.append(_safe_float(run.get("reward_signal")))
-    return (
-        passed,
-        verdict_ok,
-        rate_hits,
-        billing_hits,
-        checker_faults,
-        latencies,
-        in_tok,
-        out_tok,
-        rewards,
-    )
+    return {
+        "passed": passed,
+        "verdict_ok": verdict_ok,
+        "rate_hits": rate_hits,
+        "billing_hits": billing_hits,
+        "dead_hits": dead_hits,
+        "transient_hits": transient_hits,
+        "checker_faults": checker_faults,
+        "latencies": latencies,
+        "in_tok": in_tok,
+        "out_tok": out_tok,
+        "rewards": rewards,
+    }
+
+
+_EMPTY_BUCKET: dict[str, Any] = {
+    "runs": 0,
+    "evaluable_runs": 0,
+    "checker_fault_runs": 0,
+    "passed_runs": 0,
+    "pass_rate": 0.0,
+    "verdict_compliance_rate": 0.0,
+    "median_latency_ms": 0.0,
+    "avg_input_tokens": 0.0,
+    "avg_output_tokens": 0.0,
+    "total_input_tokens": 0,
+    "total_output_tokens": 0,
+    "rate_limit_hits": 0,
+    "billing_required_hits": 0,
+    "dead_model_hits": 0,
+    "transient_error_hits": 0,
+    "avg_reward": 0.0,
+    "failure_reason": None,
+}
 
 
 def _aggregate_bucket(bucket_runs: Sequence[Mapping[str, Any]]) -> dict[str, Any]:
     """Compute pass, verdict, latency, token, rate-limit, billing, and reward metrics."""
     count = len(bucket_runs)
     if count == 0:
-        return {
-            "runs": 0,
-            "evaluable_runs": 0,
-            "checker_fault_runs": 0,
-            "passed_runs": 0,
-            "pass_rate": 0.0,
-            "verdict_compliance_rate": 0.0,
-            "median_latency_ms": 0.0,
-            "avg_input_tokens": 0.0,
-            "avg_output_tokens": 0.0,
-            "total_input_tokens": 0,
-            "total_output_tokens": 0,
-            "rate_limit_hits": 0,
-            "billing_required_hits": 0,
-            "avg_reward": 0.0,
-            "failure_reason": None,
-        }
-    (
-        passed,
-        verdict_ok,
-        rate_hits,
-        billing_hits,
-        checker_faults,
-        latencies,
-        in_tok,
-        out_tok,
-        rewards,
-    ) = _collect_bucket_series(bucket_runs)
-    evaluable = max(0, count - checker_faults)
+        return dict(_EMPTY_BUCKET)
+    s = _collect_bucket_series(bucket_runs)
+    evaluable = max(0, count - s["checker_faults"])
     return {
         "runs": count,
         "evaluable_runs": evaluable,
-        "checker_fault_runs": checker_faults,
-        "passed_runs": passed,
-        "pass_rate": round(passed / evaluable, 4) if evaluable > 0 else 0.0,
-        "verdict_compliance_rate": round(verdict_ok / evaluable, 4) if evaluable > 0 else 0.0,
-        "median_latency_ms": round(float(statistics.median(latencies)), 1),
-        "avg_input_tokens": round(sum(in_tok) / count, 1),
-        "avg_output_tokens": round(sum(out_tok) / count, 1),
-        "total_input_tokens": sum(in_tok),
-        "total_output_tokens": sum(out_tok),
-        "rate_limit_hits": rate_hits,
-        "billing_required_hits": billing_hits,
-        "avg_reward": round(sum(rewards) / len(rewards), 4) if rewards else 0.0,
+        "checker_fault_runs": s["checker_faults"],
+        "passed_runs": s["passed"],
+        "pass_rate": round(s["passed"] / evaluable, 4) if evaluable > 0 else 0.0,
+        "verdict_compliance_rate": round(s["verdict_ok"] / evaluable, 4) if evaluable > 0 else 0.0,
+        "median_latency_ms": round(float(statistics.median(s["latencies"])), 1),
+        "avg_input_tokens": round(sum(s["in_tok"]) / count, 1),
+        "avg_output_tokens": round(sum(s["out_tok"]) / count, 1),
+        "total_input_tokens": sum(s["in_tok"]),
+        "total_output_tokens": sum(s["out_tok"]),
+        "rate_limit_hits": s["rate_hits"],
+        "billing_required_hits": s["billing_hits"],
+        "dead_model_hits": s["dead_hits"],
+        "transient_error_hits": s["transient_hits"],
+        "avg_reward": round(sum(s["rewards"]) / len(s["rewards"]), 4) if s["rewards"] else 0.0,
         "failure_reason": _top_failure_reason(bucket_runs),
     }
 
@@ -190,6 +192,9 @@ def _slot_health(stats: Mapping[str, Any]) -> str:
         or str(stats.get("failure_reason") or "").strip() == "billing_required"
     ):
         return "billing_required"
+    quarantined, _q_reason = slot_quarantine_state(stats)
+    if quarantined:
+        return "quarantined"
     if _safe_int(stats.get("rate_limit_hits")) > 0:
         return "rate_limited"
     evaluable = _safe_int(stats.get("evaluable_runs", stats.get("runs")))
@@ -210,55 +215,31 @@ def build_routing_feedback_snapshot(
     by_slot = _as_map(summary.get("by_slot"))
     slot_outcomes: dict[str, dict[str, Any]] = {}
     usage_models: list[dict[str, Any]] = []
+    quarantined_slots: list[str] = []
     totals = [0, 0, 0]
     for slot_id, raw_stats in sorted(by_slot.items()):
         if not isinstance(raw_stats, Mapping):
             continue
-        runs = _safe_int(raw_stats.get("runs"))
-        in_tok = _safe_int(raw_stats.get("total_input_tokens"))
-        out_tok = _safe_int(raw_stats.get("total_output_tokens"))
-        rate_hits = _safe_int(raw_stats.get("rate_limit_hits"))
-        billing_hits = _safe_int(raw_stats.get("billing_required_hits"))
         health = _slot_health(raw_stats)
-        pass_rate = _safe_float(raw_stats.get("pass_rate"))
-        totals = [totals[0] + runs, totals[1] + in_tok, totals[2] + out_tok]
-        slot_outcomes[str(slot_id)] = {
-            "model_id": str(slot_id),
-            "sample_count": runs,
-            "pass_rate": pass_rate,
-            "verdict_compliance_rate": _safe_float(raw_stats.get("verdict_compliance_rate")),
-            "median_latency_ms": _safe_float(raw_stats.get("median_latency_ms")),
-            "avg_output_tokens": _safe_float(raw_stats.get("avg_output_tokens")),
-            "avg_reward": _safe_float(raw_stats.get("avg_reward")),
-            "rate_limit_hits": rate_hits,
-            "rate_limited": rate_hits > 0,
-            "billing_required_hits": billing_hits,
-            "billing_required": billing_hits > 0 or health == "billing_required",
-            "health_status": health,
-            "failure_reason": raw_stats.get("failure_reason"),
-            "estimated_cost_usd": _safe_float(raw_stats.get("estimated_cost_usd")),
-            "on_pareto_frontier": bool(raw_stats.get("on_pareto_frontier")),
-        }
-        usage_models.append(
-            {
-                "model_id": str(slot_id),
-                "requests": runs,
-                "input_tokens": in_tok,
-                "output_tokens": out_tok,
-                "total_tokens": in_tok + out_tok,
-                "pass_rate": pass_rate,
-                "rate_limit_hits": rate_hits,
-                "rate_limited": rate_hits > 0,
-                "billing_required_hits": billing_hits,
-                "billing_required": billing_hits > 0 or health == "billing_required",
-                "health_status": health,
-            }
+        quarantined, q_reason = slot_quarantine_state(raw_stats)
+        outcome, usage_row, (runs, in_tok, out_tok) = build_slot_feedback_rows(
+            str(slot_id),
+            raw_stats,
+            health=health,
+            quarantined=quarantined,
+            quarantine_reason=q_reason,
         )
+        if outcome["quarantined"]:
+            quarantined_slots.append(str(slot_id))
+        totals = [totals[0] + runs, totals[1] + in_tok, totals[2] + out_tok]
+        slot_outcomes[str(slot_id)] = outcome
+        usage_models.append(usage_row)
     payload: dict[str, Any] = {
         "snapshot_at_utc": ts,
         "schema_maturity": "provisional",
         "source": "eval_sweep_digest",
         "slot_outcomes": slot_outcomes,
+        "quarantined_slots": sorted(set(quarantined_slots)),
         "observed_usage": {
             "snapshot_at_utc": ts,
             "scope": "workspace",

@@ -187,6 +187,7 @@ Keep raw credentials outside the batch and record only `secret://` logical refer
 - `reasoning_effort`: "none", "low", "medium", "high", null
 - `schema_maturity`: "stable", "provisional"
 - `status`: "active", "planned", "paused"
+- `status_reason`: "billing_disabled", "cold_start_reserve", "legacy_alias", "deprecated_or_unavailable", null
 - JSON skeleton:
 
 ```json
@@ -309,7 +310,7 @@ Keep raw credentials outside the batch and record only `secret://` logical refer
 - `workspace-text-search`
 - `xenon`
 
-### models (23)
+### models (22)
 
 - `cloud_cohere_compat`
 - `cloud_fast_routine_routed`
@@ -322,7 +323,6 @@ Keep raw credentials outside the batch and record only `secret://` logical refer
 - `cloud_nvidia_nim_default`
 - `cloud_nvidia_nim_lightning`
 - `cloud_nvidia_nim_minimax`
-- `cloud_nvidia_nim_ultra`
 - `cloud_openai_compatible_direct`
 - `cloud_openrouter_free`
 - `cloud_reasoning_high_stakes`
@@ -334,3 +334,7 @@ Keep raw credentials outside the batch and record only `secret://` logical refer
 - `local_gpu_reasoning`
 - `local_openai_compatible_workstation`
 - `local_vllm_high_throughput`
+
+### models_retired (1)
+
+- `cloud_nvidia_nim_ultra`

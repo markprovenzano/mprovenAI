@@ -22,6 +22,11 @@ def add_triage_parser(verbs: Any) -> None:
     parser.add_argument("--from-gdoc", action="store_true")
     parser.add_argument("--limit", type=int, default=5)
     parser.add_argument("--reprocess", action="store_true")
+    parser.add_argument(
+        "--reprocess-staged",
+        action="store_true",
+        help="Re-run items that were staged in a dry run while keeping published items skipped.",
+    )
     parser.add_argument("--no-prompt", action="store_true")
     parser.add_argument("--secret-backend", default=None, metavar="ADAPTER_ID")
     parser.add_argument("--publish", action="store_true")
@@ -42,6 +47,7 @@ def handle_triage(args: Any) -> int:
             from_gdoc=bool(args.from_gdoc),
             limit=int(args.limit),
             reprocess=bool(args.reprocess),
+            reprocess_staged=bool(getattr(args, "reprocess_staged", False)),
             secret_backend=getattr(args, "secret_backend", None),
             publish=bool(getattr(args, "publish", False)),
         )

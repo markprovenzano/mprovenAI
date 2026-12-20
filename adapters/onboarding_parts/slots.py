@@ -11,6 +11,42 @@ from .namespace import live_onboarding
 
 LOCAL_ENDPOINT_ENV = "MPROVENAI_LOCAL_ENDPOINT"
 LOCAL_MODEL_ENV = "MPROVENAI_LOCAL_MODEL"
+_LATEST_SUFFIX = ":latest"
+
+
+def _candidate_local_tags(req: str) -> list[str]:
+    """Return ordered exact and ``:latest``-normalized candidate model tags."""
+    if ":" not in req:
+        return [req, f"{req}{_LATEST_SUFFIX}"]
+    if req.lower().endswith(_LATEST_SUFFIX):
+        return [req, req[: -len(_LATEST_SUFFIX)]]
+    return [req]
+
+
+def _clean_discovered_tags(discovered_models: Sequence[str] | None) -> list[str]:
+    if not discovered_models:
+        return []
+    return [str(item).strip() for item in discovered_models if str(item).strip()]
+
+
+def match_local_model_tag(
+    requested: str | None,
+    discovered_models: Sequence[str] | None,
+) -> str | None:
+    """Resolve ``requested`` against ``discovered_models``, handling ``:latest`` tag differences."""
+    req = requested.strip() if isinstance(requested, str) else ""
+    tags = _clean_discovered_tags(discovered_models)
+    if not req or not tags:
+        return None
+    candidates = _candidate_local_tags(req)
+    for cand in candidates:
+        if cand in tags:
+            return cand
+    lower_map = {tag.lower(): tag for tag in tags}
+    for cand in candidates:
+        if cand.lower() in lower_map:
+            return lower_map[cand.lower()]
+    return None
 
 
 def resolve_local_env_overrides(
@@ -241,6 +277,7 @@ def resolve_model_slot_profile(  # noqa: PLR0913
     user_agent: str | None = None,
     model_capabilities: Mapping[str, Any] | Sequence[Mapping[str, Any]] | None = None,
     onboarding_profiles: Mapping[str, Any] | Sequence[Mapping[str, Any]] | None = None,
+    discovered_models: Sequence[str] | None = None,
 ) -> dict[str, Any]:
     """Return an effective copy of one catalog slot applying normalized defaults and overrides."""
     cleaned_id = model_id.strip()
@@ -257,19 +294,17 @@ def resolve_model_slot_profile(  # noqa: PLR0913
     capabilities_map = live_onboarding("load_model_capabilities_map")(model_capabilities)
     profiles_map = live_onboarding("load_onboarding_profiles_map")(onboarding_profiles)
     effective = dict(target)
-    local_ep, local_model = (
-        resolve_local_env_overrides()
-        if str(target.get("privacy_tier", "")).strip() == "local_only"
-        else (None, None)
-    )
+    is_local = str(target.get("privacy_tier", "")).strip() == "local_only"
+    local_ep, local_model = resolve_local_env_overrides() if is_local else (None, None)
     _apply_optional_slot_string(effective, "endpoint_url", endpoint_url_override or local_ep)
-    _apply_optional_slot_string(
-        effective,
-        "upstream_model",
-        upstream_model_override
-        or local_model
-        or _slot_default_upstream_model(target, profiles_map),
+    requested_model = (
+        upstream_model_override or local_model or _slot_default_upstream_model(target, profiles_map)
     )
+    if is_local and discovered_models:
+        requested_model = (
+            match_local_model_tag(requested_model, discovered_models) or requested_model
+        )
+    _apply_optional_slot_string(effective, "upstream_model", requested_model)
     _apply_optional_slot_string(effective, "secret_ref", secret_ref_override)
     _apply_optional_slot_string(effective, "user_agent", user_agent)
     merged_headers = _merge_slot_headers(target, extra_headers)

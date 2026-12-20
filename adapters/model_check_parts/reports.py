@@ -12,6 +12,7 @@ from mprovenAI.harness.catalog_hygiene import load_catalog_payload
 from mprovenAI.harness.runtime_policy import redact_payload_values
 
 from .constants import MAX_MODEL_CHECK_OUTPUT_CHARS
+from .doctor_summary import format_doctor_summary
 from .namespace import live_model_check
 from .summary_card import card_routing_and_errors
 
@@ -180,60 +181,6 @@ def _finalize_error_report(  # noqa: PLR0913
     return report
 
 
-def _clean_str_items(raw: Any) -> list[str]:
-    """Extract trimmed non-blank strings from sequence ``raw`` preserving order."""
-    if not isinstance(raw, Sequence) or isinstance(raw, str | bytes):
-        return []
-    return [str(item).strip() for item in raw if str(item).strip()]
-
-
-def _format_attention_slots(slot_diagnostics: Any) -> list[str]:
-    """Collect non-template slots needing attention (excluding unconfigured templates)."""
-    if not isinstance(slot_diagnostics, Sequence) or isinstance(slot_diagnostics, str | bytes):
-        return []
-    flagged: list[str] = []
-    for item in slot_diagnostics:
-        if not isinstance(item, Mapping):
-            continue
-        model_id = str(item.get("model_id", "")).strip()
-        reason = str(item.get("reason", "")).strip()
-        if not model_id or item.get("health_status") == "healthy":
-            continue
-        if bool(item.get("paused")) or reason in {"endpoint unconfigured", "paused"}:
-            continue
-        flagged.append(f"{model_id} ({reason})" if reason else model_id)
-    return flagged
-
-
-def format_doctor_summary(report: Mapping[str, Any]) -> str:
-    """Render a concise, secret/PII-redacted plain-English ``--doctor`` summary card."""
-    redacted = dict(redact_payload_values(report, redact_pii=True))
-    status = str(redacted.get("status", "unknown"))
-    backend = str(redacted.get("default_secret_backend") or "none")
-    ready_local = _clean_str_items(redacted.get("ready_local_slots"))
-    discovered = _clean_str_items(redacted.get("discovered_local_models"))
-    ready_cloud = _clean_str_items(redacted.get("ready_cloud_slots"))
-    paused = _clean_str_items(redacted.get("paused_slots"))
-    attention = _format_attention_slots(redacted.get("slot_diagnostics"))
-    next_steps = _clean_str_items(redacted.get("next_steps"))
-    lines = [
-        "=== mprovenAI Runtime Doctor Summary ===",
-        f"Status: {status}",
-        f"Default secret backend: {backend}",
-        f"Ready local slots: {', '.join(ready_local) if ready_local else 'none'}",
-        f"Discovered local models: {', '.join(discovered) if discovered else 'none'}",
-        f"Ready cloud slots: {', '.join(ready_cloud) if ready_cloud else 'none'}",
-        f"Paused slots: {', '.join(paused) if paused else 'none'}",
-        f"Slots needing attention: {', '.join(attention) if attention else 'none'}",
-    ]
-    if next_steps:
-        lines.append(f"Next steps: {' '.join(next_steps)}")
-    if saved := str(redacted.get("saved_output_path") or "").strip():
-        lines.append(f"Saved report: {saved}")
-    lines.append("Run with --json for full redacted diagnostics and usage_snapshot.")
-    return "\n".join(lines)
-
-
 def _collapse_excerpt(raw: Any, max_chars: int) -> str:
     """Normalize whitespace and bound ``raw`` text to ``max_chars`` characters."""
     clean = " ".join(str(raw or "").split())
@@ -338,3 +285,6 @@ def format_model_check_summary(report: Mapping[str, Any], *, max_excerpt_chars: 
     lines.extend(format_quota_governor_lines(redacted.get("quota_governor")))
     lines.append("Run with --json for full redacted JSON output.")
     return "\n".join(lines)
+
+
+__all__ = ["format_doctor_summary", "format_model_check_summary"]

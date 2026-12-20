@@ -141,6 +141,11 @@ def build_eval_sweep_arg_parser() -> argparse.ArgumentParser:
         ),
     )
     parser.add_argument(
+        "--probe-quarantined",
+        action="store_true",
+        help="Include quarantined slots from routing_feedback.json in this sweep.",
+    )
+    parser.add_argument(
         "--secret-backend",
         default=None,
         help="Preferred active secret backend adapter ID from catalogs/secrets.json.",
@@ -260,6 +265,7 @@ def main(
             suite_id=args.suite,
             split=str(args.split),
             catalogs_dir=catalogs_dir,
+            probe_quarantined=bool(getattr(args, "probe_quarantined", False)),
         )
     )
     if benchmarking:

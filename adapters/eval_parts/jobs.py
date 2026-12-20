@@ -86,19 +86,24 @@ def _execute_job(
     if case.get("delegation_tier"):
         goal["delegation_tier"] = str(case["delegation_tier"])
     ovr_args = (ctx["models_catalog"], ctx["preferred_secret_backend"], ctx["backends"])
-    upstream_ovr = active.get("upstream_model_override")
+    local_models = ctx.get("resolved_local_models") or {}
+    upstream_ovr = active.get("upstream_model_override") or local_models.get(slot_id)
     base_d_ovr = {"upstream_model": str(upstream_ovr)} if upstream_ovr else None
+    checker_local = local_models.get(checker_id)
+    base_c_ovr = {"upstream_model": str(checker_local)} if checker_local else None
     step_name = str(case["step_name"])
     kw: dict[str, Any] = {
         **ctx["shared_loop_kwargs"],
         "drafter_slot_id": slot_id,
         "checker_slot_id": checker_id,
         "checker_prompt": str(case["checker_prompt"]),
-        "step_name": variant_step_name(step_name) if upstream_ovr else step_name,
+        "step_name": variant_step_name(step_name)
+        if active.get("upstream_model_override")
+        else step_name,
         "expect_step_decision": bool(case.get("expect_step_decision")),
         "goal": goal,
         "drafter_overrides": _apply_secret_backend_override(slot_id, base_d_ovr, *ovr_args),
-        "checker_overrides": _apply_secret_backend_override(checker_id, None, *ovr_args),
+        "checker_overrides": _apply_secret_backend_override(checker_id, base_c_ovr, *ovr_args),
         "expect_audit_verdict": True,
         "auto_probe": False,
     }

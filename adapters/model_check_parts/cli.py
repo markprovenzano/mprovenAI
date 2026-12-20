@@ -252,7 +252,7 @@ def _run_doctor_cli(
     if args.json_output:
         print(json_mod.dumps(report, indent=2, sort_keys=True))
     else:
-        print(format_doctor_summary(report))
+        print(format_doctor_summary(report, show_paused=bool(getattr(args, "show_paused", False))))
     return 0 if report.get("ready") or bool(report.get("ready_slots")) else 1
 
 

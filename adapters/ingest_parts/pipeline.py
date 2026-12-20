@@ -56,6 +56,35 @@ def _build_onboarding_record(
     }
 
 
+def _retired_model_peers(workspace_root: Path) -> list[dict[str, Any]]:
+    """Load retired model tombstones as dedup peers to prevent re-discovery churn."""
+    retired_path = workspace_root / "catalogs" / "models_retired.json"
+    if not retired_path.is_file():
+        return []
+    data, err = load_catalog_payload(retired_path)
+    if err is not None or not isinstance(data, Mapping):
+        return []
+    raw = data.get("retired_models")
+    if not isinstance(raw, list):
+        return []
+    peers: list[dict[str, Any]] = []
+    for item in raw:
+        if not isinstance(item, Mapping):
+            continue
+        slot_id = str(item.get("slot_id") or "").strip()
+        if not slot_id:
+            continue
+        peers.append(
+            {
+                "model_id": slot_id,
+                "provider": str(item.get("provider") or "").strip(),
+                "upstream_model": str(item.get("upstream_model") or "").strip(),
+                "description": str(item.get("retired_reason") or "").strip(),
+            }
+        )
+    return peers
+
+
 def _load_existing_entries(
     workspace_root: Path, entity_types: set[str]
 ) -> tuple[dict[str, list[dict[str, Any]]], list[str]]:
@@ -70,7 +99,10 @@ def _load_existing_entries(
             by_type[entity_type] = []
             continue
         raw_items = data.get(spec.collection_key, [])
-        by_type[entity_type] = [dict(item) for item in raw_items if isinstance(item, Mapping)]
+        entries = [dict(item) for item in raw_items if isinstance(item, Mapping)]
+        if entity_type == "models":
+            entries.extend(_retired_model_peers(workspace_root))
+        by_type[entity_type] = entries
     return by_type, errors
 
 
