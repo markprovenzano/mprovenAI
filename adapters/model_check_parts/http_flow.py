@@ -10,6 +10,7 @@ from adapters.contracts import ModelInvocationRequest, SecretResolver
 from adapters.quota import run_governed_http
 from adapters.transport import GenericCatalogModelAdapter, HttpProbeCallable, HttpTransportCallable
 from adapters.transport_parts.constants import HTTP_PAYMENT_REQUIRED, HTTP_TOO_MANY_REQUESTS
+from adapters.transport_parts.parsing import _extract_reasoning_tokens, _strip_think_blocks
 
 from .namespace import live_model_check
 from .reports import (
@@ -35,12 +36,13 @@ def _decode_check_response(
     if not isinstance(envelope, Mapping):
         return "", None, 0, 0, "model response envelope must be a JSON object"
     content, in_tokens, out_tokens = live_model_check("_extract_content_and_usage")(envelope)
-    text = (
+    raw_str = (
         json_mod.dumps(content, sort_keys=True)
         if isinstance(content, Mapping | list)
         else str(content)
     )
-    redacted_text = _redact_model_text(text)
+    cleaned_str = _strip_think_blocks(raw_str) if "<think>" in raw_str.lower() else raw_str
+    redacted_text = _redact_model_text(cleaned_str)
     parsed_json = _try_parse_json_object(redacted_text)
     if expect_json and parsed_json is None:
         return (
@@ -51,6 +53,19 @@ def _decode_check_response(
             "expected a JSON object in model output when expect_json=True",
         )
     return redacted_text, parsed_json, in_tokens, out_tokens, None
+
+
+def _decode_thinking_tokens(raw_body: str) -> int:
+    """Extract reported or estimated reasoning token count from a raw HTTP JSON response."""
+    json_mod = live_model_check("json")
+    try:
+        envelope = json_mod.loads(raw_body)
+    except json_mod.JSONDecodeError:
+        return 0
+    if not isinstance(envelope, Mapping):
+        return 0
+    content, _in_tok, _out_tok = live_model_check("_extract_content_and_usage")(envelope)
+    return _extract_reasoning_tokens(envelope, content)
 
 
 def _execute_http_check(

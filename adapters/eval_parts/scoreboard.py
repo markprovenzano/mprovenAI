@@ -190,6 +190,12 @@ def _format_benchmark_lines(redacted: Mapping[str, Any]) -> list[str]:
         f"{_num_float(bench.get('median_latency_ms')):.0f}ms median, "
         f"baseline {bench.get('baseline_status', 'absent')}."
     ]
+    ho_runs = _num_int(bench.get("held_out_runs"))
+    if ho_runs > 0 and bench.get("held_out_pass_rate") is not None:
+        lines.append(
+            f"Frozen held_out split ({ho_runs} runs): "
+            f"{_num_float(bench.get('held_out_pass_rate')):.0%} pass."
+        )
     if path := str(bench.get("baseline_path") or "").strip():
         lines.append(f"Baseline file: {path}")
     regressions = bench.get("regressions")
@@ -218,6 +224,23 @@ def _as_map(value: Any) -> Mapping[str, Any]:
     return value if isinstance(value, Mapping) else {}
 
 
+def _format_pareto_and_taxonomy_lines(summary: Mapping[str, Any]) -> list[str]:
+    lines: list[str] = []
+    frontier = summary.get("pareto_frontier")
+    names = (
+        [str(item) for item in frontier]
+        if isinstance(frontier, Sequence) and not isinstance(frontier, str | bytes)
+        else []
+    )
+    if pareto_line := format_pareto_line(names):
+        lines.append(pareto_line)
+    taxonomy = _as_map(summary.get("failure_taxonomy"))
+    if taxonomy:
+        top_tax = ", ".join(f"{k}={v}" for k, v in list(taxonomy.items())[:5])
+        lines.append(f"Failure taxonomy: {top_tax}")
+    return lines
+
+
 def format_actionable_scoreboard(report: Mapping[str, Any]) -> str:
     """Render one compact, secret/PII-redacted plain-English terminal scoreboard card."""
     redacted = dict(redact_payload_values(report, redact_pii=True))
@@ -235,19 +258,11 @@ def format_actionable_scoreboard(report: Mapping[str, Any]) -> str:
             lines.append(f"{label}: {', '.join(sorted(map(str, bucket)))}")
     lines.extend(_format_benchmark_lines(redacted))
     raw_runs = redacted.get("runs")
-    review_input: list[Any] = raw_runs if isinstance(raw_runs, list) else []
-    review = disagreement_lines(review_input)
+    review = disagreement_lines(raw_runs if isinstance(raw_runs, list) else [])
     if review:
         lines.append("Case review:")
         lines.extend(review)
-    frontier = summary.get("pareto_frontier")
-    names = (
-        [str(item) for item in frontier]
-        if isinstance(frontier, Sequence) and not isinstance(frontier, str | bytes)
-        else []
-    )
-    if pareto_line := format_pareto_line(names):
-        lines.append(pareto_line)
+    lines.extend(_format_pareto_and_taxonomy_lines(summary))
     lines.append("Actionable Findings:")
     lines.extend(f"- {item}" for item in recs[:MAX_RECOMMENDATIONS])
     lines.extend(format_quota_governor_lines(redacted.get("quota_governor")))

@@ -10,7 +10,12 @@ from adapters.contracts import SecretResolver
 from adapters.quota import attach_quota_status, record_exchange_tokens
 from adapters.transport import HttpProbeCallable, HttpTransportCallable
 
-from .http_flow import _decode_check_response, _execute_http_check, _run_optional_probe
+from .http_flow import (
+    _decode_check_response,
+    _decode_thinking_tokens,
+    _execute_http_check,
+    _run_optional_probe,
+)
 from .namespace import live_model_check
 from .prompt_assembly import assemble_workflow_preamble
 from .reports import (
@@ -186,6 +191,7 @@ def run_model_check(  # noqa: PLR0913
     report["parsed_json"] = parsed_json
     report["input_tokens"] = in_tokens
     report["output_tokens"] = out_tokens
+    report["thinking_tokens"] = _decode_thinking_tokens(raw_body)
     report["estimated_cost_usd"] = _estimate_cost(request, in_tokens, out_tokens)
     record_exchange_tokens(request, in_tokens + out_tokens)
     attach_quota_status(report)

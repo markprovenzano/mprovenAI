@@ -221,17 +221,22 @@ def _load_pair(workspace: Path) -> tuple[dict[str, Any] | None, dict[str, Any] |
 
 def _row(item: IntakeItem, classified: Mapping[str, str], status: str) -> dict[str, str]:
     """Build one ledger and summary row."""
-    return {
+    bucket = classified.get("bucket", "skip")
+    lane = classified.get("pipeline_lane", "")
+    row = {
         "item_id": item.item_id,
         "content_hash": item.content_hash,
         "source_type": item.source_type,
         "source_ref": item.source_ref,
         "title": item.title,
-        "bucket": classified.get("bucket", "skip"),
+        "bucket": bucket,
         "rationale": classified.get("rationale", ""),
         "slot_id": classified.get("slot_id", ""),
         "status": status,
     }
+    if lane:
+        row["pipeline_lane"] = lane
+    return row
 
 
 def _run_id(items: Sequence[IntakeItem]) -> str:

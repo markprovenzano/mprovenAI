@@ -2,11 +2,46 @@
 
 from __future__ import annotations
 
-from collections.abc import Mapping, Sequence
+import os
+from collections.abc import Callable, Mapping, Sequence
 from typing import Any
 from urllib import parse as urllib_parse
 
 from .namespace import live_onboarding
+
+LOCAL_ENDPOINT_ENV = "MPROVENAI_LOCAL_ENDPOINT"
+LOCAL_MODEL_ENV = "MPROVENAI_LOCAL_MODEL"
+
+
+def resolve_local_env_overrides(
+    env_getter: Callable[[str], str | None] | None = None,
+) -> tuple[str | None, str | None]:
+    """Read vendor-neutral local OpenAI-compatible endpoint and model env overrides."""
+    getter = env_getter or os.environ.get
+    endpoint = normalize_host_endpoint(getter(LOCAL_ENDPOINT_ENV))
+    raw_model = getter(LOCAL_MODEL_ENV)
+    model = raw_model.strip() if isinstance(raw_model, str) and raw_model.strip() else None
+    return endpoint, model
+
+
+def candidate_local_endpoints(
+    adapter_type: str,
+    configured: str,
+    ollama_host: str | None,
+    local_endpoint: str | None = None,
+) -> list[str]:
+    """Build ordered loopback candidate URLs honoring env overrides and IPv4 fallback."""
+    cfg, out = normalize_host_endpoint(configured), []
+    override = local_endpoint or (ollama_host if adapter_type == "ollama" else None)
+    for base in (x for x in (override, cfg) if x):
+        out.append(base)
+        parsed = urllib_parse.urlsplit(base)
+        if (parsed.hostname or "").lower() == "localhost":
+            netloc = f"127.0.0.1:{parsed.port}" if parsed.port is not None else "127.0.0.1"
+            out.append(
+                urllib_parse.urlunsplit((parsed.scheme, netloc, parsed.path.rstrip("/"), "", ""))
+            )
+    return list(dict.fromkeys(out))
 
 
 def normalize_host_endpoint(raw: str | None) -> str | None:
@@ -222,11 +257,18 @@ def resolve_model_slot_profile(  # noqa: PLR0913
     capabilities_map = live_onboarding("load_model_capabilities_map")(model_capabilities)
     profiles_map = live_onboarding("load_onboarding_profiles_map")(onboarding_profiles)
     effective = dict(target)
-    _apply_optional_slot_string(effective, "endpoint_url", endpoint_url_override)
+    local_ep, local_model = (
+        resolve_local_env_overrides()
+        if str(target.get("privacy_tier", "")).strip() == "local_only"
+        else (None, None)
+    )
+    _apply_optional_slot_string(effective, "endpoint_url", endpoint_url_override or local_ep)
     _apply_optional_slot_string(
         effective,
         "upstream_model",
-        upstream_model_override or _slot_default_upstream_model(target, profiles_map),
+        upstream_model_override
+        or local_model
+        or _slot_default_upstream_model(target, profiles_map),
     )
     _apply_optional_slot_string(effective, "secret_ref", secret_ref_override)
     _apply_optional_slot_string(effective, "user_agent", user_agent)

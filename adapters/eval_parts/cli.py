@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
+import sys
 from collections.abc import Sequence
 from pathlib import Path
 from typing import Any
@@ -25,6 +27,9 @@ from .digest import (
     write_routing_feedback_json,
 )
 from .runner import DEFAULT_MAX_CONCURRENCY, VALID_SWEEP_SCOPES, run_eval_sweep
+
+DEFAULT_EVAL_TRACE_PATH = Path("ledger/eval_traces.jsonl")
+EVAL_TRACE_PATH_ENV = "MPROVEN_EVAL_TRACE_PATH"
 
 
 def build_eval_sweep_arg_parser() -> argparse.ArgumentParser:
@@ -103,6 +108,12 @@ def build_eval_sweep_arg_parser() -> argparse.ArgumentParser:
         help="Golden benchmark suite_id to run. Selecting a suite enables benchmark mode.",
     )
     parser.add_argument(
+        "--split",
+        choices=["all", "dev", "held_out"],
+        default="dev",
+        help="Benchmark split partition: dev (default), frozen held_out, or all.",
+    )
+    parser.add_argument(
         "--save-baseline",
         action="store_true",
         help="Record a redacted baseline under ledger/eval_baselines/ for later regression checks.",
@@ -149,6 +160,20 @@ def _benchmark_feedback_target(explicit: str | None) -> str | None:
         return explicit
     live = isolated_default_feedback_path(DEFAULT_ROUTING_FEEDBACK_PATH)
     return None if live is None else str(live)
+
+
+def _benchmark_trace_target(explicit: str | None, *, benchmarking: bool) -> str | None:
+    """Default benchmark sweeps to ``ledger/eval_traces.jsonl`` outside unit tests."""
+    if explicit:
+        return explicit
+    if not benchmarking:
+        return None
+    override = os.environ.get(EVAL_TRACE_PATH_ENV, "").strip()
+    if override:
+        return override
+    if "unittest" in sys.modules:
+        return None
+    return str(DEFAULT_EVAL_TRACE_PATH)
 
 
 def _persist_feedback_if_requested(
@@ -214,6 +239,8 @@ def main(
         _emit_cli_output(report, json_output=bool(args.json_output))
         return 0 if report.get("status") == "ok" else 1
 
+    benchmarking = bool(args.benchmark or args.suite)
+    trace_target = _benchmark_trace_target(args.trajectory_log, benchmarking=benchmarking)
     runner = sweep_runner or run_eval_sweep
     report = dict(
         runner(
@@ -227,14 +254,14 @@ def main(
             include_roles=bool(args.include_roles),
             include_skills=bool(args.include_skills),
             max_cases=int(args.max_cases),
-            trajectory_log_path=args.trajectory_log,
+            trajectory_log_path=trace_target,
             preferred_secret_backend=args.secret_backend,
-            benchmark=bool(args.benchmark or args.suite),
+            benchmark=benchmarking,
             suite_id=args.suite,
+            split=str(args.split),
             catalogs_dir=catalogs_dir,
         )
     )
-    benchmarking = bool(args.benchmark or args.suite)
     if benchmarking:
         _sync_benchmark_baseline(report, save=bool(args.save_baseline))
     feedback_target = (

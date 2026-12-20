@@ -165,6 +165,7 @@ def run_eval_sweep(  # noqa: PLR0913
     probe_transport: HttpProbeCallable | None = None,
     benchmark: bool = False,
     suite_id: str | None = None,
+    split: str = "dev",
     benchmarks_catalog: Mapping[str, Any] | None = None,
     catalogs_dir: Path | None = None,
 ) -> dict[str, Any]:
@@ -206,6 +207,7 @@ def run_eval_sweep(  # noqa: PLR0913
         max_cases,
         roles_catalog,
         skills_catalog,
+        split=split,
     )
     jobs = schedule_sweep_jobs(
         discovery,

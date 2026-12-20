@@ -17,7 +17,13 @@ Notice = Callable[[str], None]
 STAMP_SKIP = "Hopper stamp is waiting on Docs credentials."
 
 
-def stamp_label(bucket: str, pr_url: str) -> str:
+_EXTERNAL_LANE_STAMPS = {
+    "outbound_artifact": "[Triage: outbound-artifact]",
+    "outbound_product": "[Triage: outbound-product]",
+}
+
+
+def stamp_label(bucket: str, pr_url: str, pipeline_lane: str = "") -> str:
     """Return the one-line outcome stamp for a classified idea."""
     if bucket == "mprovenai_catalog":
         number = _pull_number(pr_url)
@@ -27,7 +33,7 @@ def stamp_label(bucket: str, pr_url: str) -> str:
     if bucket == "mprovenai_roadmap":
         return "[Triage: roadmap]"
     if bucket == "external_ideas":
-        return "[Triage: external]"
+        return _EXTERNAL_LANE_STAMPS.get(pipeline_lane, "[Triage: external]")
     return "[Triage: skipped]"
 
 
@@ -37,7 +43,11 @@ def labels_for_rows(rows: Sequence[Mapping[str, Any]], pr_url: str) -> dict[str,
     for row in rows:
         title = str(row.get("title") or "").strip()
         if title:
-            labels[title] = stamp_label(str(row.get("bucket") or ""), pr_url)
+            labels[title] = stamp_label(
+                str(row.get("bucket") or ""),
+                pr_url,
+                str(row.get("pipeline_lane") or ""),
+            )
     return labels
 
 

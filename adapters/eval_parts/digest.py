@@ -21,6 +21,7 @@ from .scoreboard import (
     derive_actionable_recommendations,
     format_actionable_scoreboard,
 )
+from .taxonomy import attach_taxonomy_and_cost
 
 
 def _safe_float(value: Any) -> float:
@@ -160,18 +161,21 @@ def summarize_sweep_results(runs: Sequence[Mapping[str, Any]]) -> dict[str, Any]
     clean = [run for run in runs if isinstance(run, Mapping)]
     by_slot = _group_and_summarize(clean, "slot_id")
     overall = _aggregate_bucket(clean)
-    return attach_finops_profile(
-        {
-            "total_runs": overall["runs"],
-            "slots_evaluated": len(by_slot),
-            "overall_pass_rate": overall["pass_rate"],
-            "overall_verdict_compliance_rate": overall["verdict_compliance_rate"],
-            "by_slot": by_slot,
-            "by_case": _group_and_summarize(clean, "case_id"),
-            "by_role": _group_and_summarize(clean, "role_id"),
-            "by_skill": _group_and_summarize(clean, "skill_id"),
-            "catalogs_mutated": False,
-        },
+    return attach_taxonomy_and_cost(
+        attach_finops_profile(
+            {
+                "total_runs": overall["runs"],
+                "slots_evaluated": len(by_slot),
+                "overall_pass_rate": overall["pass_rate"],
+                "overall_verdict_compliance_rate": overall["verdict_compliance_rate"],
+                "by_slot": by_slot,
+                "by_case": _group_and_summarize(clean, "case_id"),
+                "by_role": _group_and_summarize(clean, "role_id"),
+                "by_skill": _group_and_summarize(clean, "skill_id"),
+                "catalogs_mutated": False,
+            },
+            clean,
+        ),
         clean,
     )
 
