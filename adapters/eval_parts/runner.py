@@ -13,13 +13,8 @@ from adapters.model_check_parts.constants import (
     DEFAULT_ROUTERS_CATALOG_PATH,
     DEFAULT_SECRETS_CATALOG_PATH,
 )
-from adapters.model_check_parts.feedback_routing import (
-    DEFAULT_ROUTING_FEEDBACK_PATH,
-    load_routing_feedback,
-)
 from adapters.model_check_parts.gate_loop import run_drafter_checker_gate_loop
 from adapters.model_check_parts.reports import _ensure_safe_output_path, _load_optional_json_catalog
-from adapters.model_check_parts.routing_signals import isolated_default_feedback_path
 from adapters.onboarding_parts.discovery import run_runtime_doctor
 from adapters.quota import attach_quota_status
 from adapters.transport import HttpProbeCallable, HttpTransportCallable
@@ -47,10 +42,14 @@ from .jobs import run_scheduled_jobs
 from .metrics import RATE_LIMIT_STATUS_CODE
 from .quarantine import exclude_quarantined_defaults, quarantined_slot_ids_from_feedback
 from .variants import (
+    attach_slot_upstream_models,
+    deduplicate_local_slots,
     exclude_paused_defaults,
     parse_variant_specs,
     paused_slot_ids,
     resolve_selected_labels,
+    resolve_sweep_feedback,
+    slot_upstream_map,
     unpause_explicit_for_probe,
 )
 
@@ -60,19 +59,6 @@ DEFAULT_EVAL_HARNESS_ID = "dev"
 
 DoctorRunner = Callable[..., Mapping[str, Any]]
 GateLoopRunner = Callable[..., Mapping[str, Any]]
-
-
-def _resolve_sweep_feedback(
-    routing_feedback: Mapping[str, Any] | None,
-    routing_feedback_path: Path | str | None,
-) -> Mapping[str, Any] | None:
-    """Resolve explicit or isolated default routing feedback for sweep discovery."""
-    if isinstance(routing_feedback, Mapping):
-        return routing_feedback
-    if routing_feedback_path is not None:
-        return load_routing_feedback(routing_feedback_path)
-    fb_path = isolated_default_feedback_path(DEFAULT_ROUTING_FEEDBACK_PATH)
-    return load_routing_feedback(fb_path) if fb_path is not None else None
 
 
 def discover_sweep_slots(  # noqa: PLR0913
@@ -129,7 +115,7 @@ def discover_sweep_slots(  # noqa: PLR0913
             probe_transport=probe_transport,
         )
     )
-    live_fb = _resolve_sweep_feedback(routing_feedback, routing_feedback_path)
+    live_fb = resolve_sweep_feedback(routing_feedback, routing_feedback_path)
     quarantined_ids = quarantined_slot_ids_from_feedback(live_fb)
     all_local = exclude_quarantined_defaults(
         exclude_paused_defaults(
@@ -139,6 +125,16 @@ def discover_sweep_slots(  # noqa: PLR0913
         explicit_union,
         probe_quarantined=probe_quarantined,
     )
+    resolved_local_models = dict(doctor.get("resolved_local_models") or {})
+    resolved_local_endpoints = dict(doctor.get("resolved_local_endpoints") or {})
+    skipped_duplicates: list[dict[str, Any]] = []
+    if not variant_slots:
+        all_local, skipped_duplicates = deduplicate_local_slots(
+            all_local,
+            resolved_endpoints=resolved_local_endpoints,
+            resolved_models=resolved_local_models,
+            models_catalog=loaded_models,
+        )
     all_cloud = exclude_quarantined_defaults(
         exclude_paused_defaults(
             clean_slots(doctor.get("ready_cloud_slots")), paused_ids, explicit_union
@@ -158,9 +154,12 @@ def discover_sweep_slots(  # noqa: PLR0913
         "selected_slots": selected,
         "explicit_base_slots": [s for s in explicit_clean if s in set(selected)],
         "skipped_slots": skipped,
+        "skipped_duplicate_aliases": skipped_duplicates,
         "paused_slots": sorted(paused_ids | set(clean_slots(doctor.get("paused_slots")))),
         "quarantined_slots": sorted(quarantined_ids),
-        "resolved_local_models": dict(doctor.get("resolved_local_models") or {}),
+        "resolved_local_models": resolved_local_models,
+        "resolved_local_endpoints": resolved_local_endpoints,
+        "slot_upstream_models": slot_upstream_map(doctor, loaded_models),
         "all_ready_local_slots": all_local,
         "all_ready_cloud_slots": all_cloud,
         "all_ready_slots": [*all_local, *all_cloud],
@@ -269,6 +268,8 @@ def run_eval_sweep(  # noqa: PLR0913
         "catalogs_dir": catalogs_dir,
         "discovery": discovery,
         "resolved_local_models": dict(discovery.get("resolved_local_models") or {}),
+        "resolved_local_endpoints": dict(discovery.get("resolved_local_endpoints") or {}),
+        "slot_upstream_models": dict(discovery.get("slot_upstream_models") or {}),
         "rotate_checker": bool(rotate_checker)
         and not (checker_slot_id and checker_slot_id.strip()),
         "shared_loop_kwargs": {
@@ -288,7 +289,9 @@ def run_eval_sweep(  # noqa: PLR0913
         },
     }
     runs = run_scheduled_jobs(jobs, ctx=ctx, max_concurrency=int(max_concurrency))
-    summary = summarize_sweep_results(runs)
+    summary = attach_slot_upstream_models(
+        summarize_sweep_results(runs), discovery.get("slot_upstream_models") or {}
+    )
     selected_labels = resolve_selected_labels(discovery, variant_specs)
     report: dict[str, Any] = {
         "status": "ok" if runs else "needs_setup",
@@ -302,6 +305,7 @@ def run_eval_sweep(  # noqa: PLR0913
         "paused_slots": discovery["paused_slots"],
         "quarantined_slots": discovery.get("quarantined_slots", []),
         "skipped_slots": discovery["skipped_slots"],
+        "skipped_duplicate_aliases": discovery.get("skipped_duplicate_aliases", []),
         "case_ids": [str(case["case_id"]) for case in cases],
         "total_runs": len(runs),
         "runs": runs,

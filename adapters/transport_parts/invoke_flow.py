@@ -158,7 +158,7 @@ def invoke(
         safe_detail = _redact_raw_excerpt(str(exc))
         raise AdapterTransportError(
             f"model slot {request.model_id!r} unreachable: {safe_detail}",
-            failure_id="model_unavailable",
+            failure_id="endpoint_unreachable",
             model_id=request.model_id,
             retryable=True,
             attempted_models=(request.model_id,),

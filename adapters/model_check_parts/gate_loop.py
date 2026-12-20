@@ -20,7 +20,6 @@ from .evaluation import (
 from .feedback_routing import resolve_feedback_for_run
 from .loop_fallback import (
     _RESOLVER_CTX_KEYS,
-    _effective_distinct_checker,
     _resolve_live_usage_snapshot,
     execute_drafter_and_checker_with_failover,
 )
@@ -33,6 +32,7 @@ from .telemetry_log import (
     validate_and_redact_trajectory,
 )
 from .verdict import resolve_audit_verdict_checker_config
+from .verdict_repair import effective_distinct_checker as _effective_distinct_checker
 
 
 def _load_optional_catalog(

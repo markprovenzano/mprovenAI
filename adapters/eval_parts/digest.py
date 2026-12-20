@@ -14,6 +14,7 @@ from typing import Any
 from adapters.model_check_parts.reports import _ensure_safe_output_path
 from mprovenAI.harness.runtime_policy import redact_payload_values
 
+from .failure_reasons import top_observed_error
 from .metrics import VARIANT_STEP_PREFIX, trajectory_to_run_record
 from .pareto import attach_finops_profile
 from .quarantine import build_slot_feedback_rows, slot_quarantine_state
@@ -114,7 +115,18 @@ _EMPTY_BUCKET: dict[str, Any] = {
     "transient_error_hits": 0,
     "avg_reward": 0.0,
     "failure_reason": None,
+    "last_http_status": None,
+    "last_error_reason": None,
+    "upstream_model": None,
 }
+
+
+def _bucket_upstream_model(bucket_runs: Sequence[Mapping[str, Any]]) -> str | None:
+    for run in bucket_runs:
+        raw = run.get("upstream_model") or run.get("upstream_model_override")
+        if isinstance(raw, str) and raw.strip():
+            return raw.strip()
+    return None
 
 
 def _aggregate_bucket(bucket_runs: Sequence[Mapping[str, Any]]) -> dict[str, Any]:
@@ -124,6 +136,7 @@ def _aggregate_bucket(bucket_runs: Sequence[Mapping[str, Any]]) -> dict[str, Any
         return dict(_EMPTY_BUCKET)
     s = _collect_bucket_series(bucket_runs)
     evaluable = max(0, count - s["checker_faults"])
+    last_code, last_err = top_observed_error(bucket_runs)
     return {
         "runs": count,
         "evaluable_runs": evaluable,
@@ -142,6 +155,9 @@ def _aggregate_bucket(bucket_runs: Sequence[Mapping[str, Any]]) -> dict[str, Any
         "transient_error_hits": s["transient_hits"],
         "avg_reward": round(sum(s["rewards"]) / len(s["rewards"]), 4) if s["rewards"] else 0.0,
         "failure_reason": _top_failure_reason(bucket_runs),
+        "last_http_status": last_code,
+        "last_error_reason": last_err,
+        "upstream_model": _bucket_upstream_model(bucket_runs),
     }
 
 

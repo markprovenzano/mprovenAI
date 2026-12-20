@@ -85,7 +85,9 @@ def document_plain_text(document: Mapping[str, Any]) -> str:
     return "".join(_block_text(block) for block in content if isinstance(block, Mapping))
 
 
+_TITLE_STYLES = frozenset({"TITLE", "SUBTITLE"})
 _CARD_HEADINGS = frozenset({"HEADING_1", "HEADING_2"})
+_TITLE_HEADING_LEVEL = 1
 _CARD_HEADING_LEVEL = 2
 _SUB_HEADING_MIN_LEVEL = 3
 
@@ -98,7 +100,11 @@ def _heading_level(block: Mapping[str, Any]) -> tuple[str, int]:
     text = _element_text(paragraph.get("elements")).strip()
     style = paragraph.get("paragraphStyle")
     named = style.get("namedStyleType") if isinstance(style, Mapping) else ""
-    if not (isinstance(named, str) and named.startswith("HEADING") and bool(text)):
+    if not (isinstance(named, str) and bool(text)):
+        return text, 0
+    if named in _TITLE_STYLES:
+        return text, _TITLE_HEADING_LEVEL
+    if not named.startswith("HEADING"):
         return text, 0
     if named in _CARD_HEADINGS:
         return text, _CARD_HEADING_LEVEL
@@ -116,6 +122,8 @@ def _block_text(block: Mapping[str, Any]) -> str:
     text, level = _heading_level(block)
     if not text:
         return _raw_paragraph_text(block)
+    if level == _TITLE_HEADING_LEVEL:
+        return f"# {text}\n"
     if level == _CARD_HEADING_LEVEL:
         return f"## {text}\n"
     if level >= _SUB_HEADING_MIN_LEVEL:

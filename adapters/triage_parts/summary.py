@@ -6,6 +6,31 @@ from collections.abc import Mapping
 from typing import Any
 
 
+def _optional_publish_lines(report: Mapping[str, Any]) -> list[str]:
+    lines: list[str] = []
+    for key, label in (
+        ("publish_status", "Publish"),
+        ("pr_url", "Pull request"),
+        ("hopper_cleanup", "Hopper cleanup"),
+    ):
+        value = str(report.get(key) or "").strip()
+        if value:
+            lines.append(f"{label}: {value}")
+    return lines
+
+
+def _gate_failure_lines(report: Mapping[str, Any]) -> list[str]:
+    lines: list[str] = []
+    gate_ids = report.get("failing_gate_ids")
+    if isinstance(gate_ids, list) and gate_ids:
+        lines.append(f"Failing gates: {', '.join(str(g) for g in gate_ids)}")
+    gate_lines = report.get("gate_failure_lines")
+    if isinstance(gate_lines, list) and gate_lines:
+        lines.append("Gate errors:")
+        lines.extend(f"  - {line}" for line in gate_lines)
+    return lines
+
+
 def format_triage_summary(report: Mapping[str, Any]) -> str:
     """Render a compact stdout card for one triage run."""
     lines = [
@@ -14,19 +39,13 @@ def format_triage_summary(report: Mapping[str, Any]) -> str:
         f"Run: {report.get('run_id', '')}",
         f"Processed: {report.get('processed_count', 0)}",
         f"Staged: {report.get('staged_path') or 'none'}",
+        *_optional_publish_lines(report),
+        f"{'item':<12} {'bucket':<20} {'status':<10} rationale",
     ]
-    publish_status = str(report.get("publish_status") or "").strip()
-    if publish_status:
-        lines.append(f"Publish: {publish_status}")
-    pr_url = str(report.get("pr_url") or "").strip()
-    if pr_url:
-        lines.append(f"Pull request: {pr_url}")
-    lines.append(f"{'item':<12} {'bucket':<20} {'status':<10} rationale")
     rows = report.get("rows")
     if isinstance(rows, list):
-        for row in rows:
-            if isinstance(row, Mapping):
-                lines.append(_row_line(row))
+        lines.extend(_row_line(row) for row in rows if isinstance(row, Mapping))
+    lines.extend(_gate_failure_lines(report))
     summary = str(report.get("summary") or "").strip()
     if summary:
         lines.append(summary)

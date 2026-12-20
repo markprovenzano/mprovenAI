@@ -10,6 +10,7 @@ from typing import Any
 
 from adapters.ingest_parts.contract_export import write_ingestion_contract
 
+from .gdoc_cleanup import remove_published_hopper_cards
 from .gdoc_stamp import stamp_hopper_document
 from .ledger import record_publish_url
 from .publish_git import (
@@ -20,6 +21,7 @@ from .publish_git import (
     create_branch,
     default_apply,
     default_gates,
+    parse_gate_failure_output,
     restore_uncommitted,
     run_command,
 )
@@ -28,18 +30,20 @@ ApplyFn = Callable[[Mapping[str, Any], Path], Mapping[str, Any]]
 ExportFn = Callable[[Path], Path]
 GateFn = Callable[[Path], tuple[int, str]]
 StampFn = Callable[..., str]
+CleanupFn = Callable[..., str]
 Notice = Callable[[str], None]
 
 
 @dataclass(frozen=True)
 class PublishHooks:
-    """Injectable command, ingest, gate, and stamp hooks for one publish run."""
+    """Injectable command, ingest, gate, stamp, and cleanup hooks for one publish run."""
 
     run_command: CommandRunner | None = None
     apply_batch: ApplyFn | None = None
     export_contract: ExportFn | None = None
     run_gates: GateFn | None = None
     stamp_doc: StampFn | None = None
+    cleanup_doc: CleanupFn | None = None
     clock: Callable[[], datetime] | None = None
 
 
@@ -55,14 +59,17 @@ class PublishJob:
     hooks: PublishHooks
     notice: Notice
     environ: Mapping[str, str]
+    keep_hopper_cards: bool = False
 
 
 @dataclass(frozen=True)
 class _Outcome:
-    """Pull-request URL or the plain-English hold message."""
+    """Pull-request URL or the plain-English hold message and gate diagnostics."""
 
     pr_url: str = ""
     message: str = ""
+    failing_gate_ids: tuple[str, ...] = ()
+    gate_failure_lines: tuple[str, ...] = ()
 
 
 def publish_ready_batch(  # noqa: PLR0913
@@ -76,6 +83,7 @@ def publish_ready_batch(  # noqa: PLR0913
     hooks: PublishHooks | None,
     notice: Notice,
     environ: Mapping[str, str],
+    keep_hopper_cards: bool = False,
 ) -> dict[str, Any]:
     """Publish an approved batch, or return a hold/idle report."""
     if not publish:
@@ -98,6 +106,7 @@ def publish_ready_batch(  # noqa: PLR0913
         hooks=hooks or PublishHooks(),
         notice=notice,
         environ=environ,
+        keep_hopper_cards=keep_hopper_cards,
     )
     return publish_approved_batch(job)
 
@@ -114,10 +123,15 @@ def publish_approved_batch(job: PublishJob) -> dict[str, Any]:
         return _held("Publish is waiting on a fresh hopper branch from the current HEAD.")
     outcome = _mutate_and_verify(job, run, original, feature)
     if not outcome.pr_url:
-        return _held(outcome.message)
+        return _held(
+            outcome.message,
+            failing_gate_ids=outcome.failing_gate_ids,
+            gate_failure_lines=outcome.gate_failure_lines,
+        )
     record_publish_url(job.ledger_path, job.run_id, outcome.pr_url)
     _stamp(job, outcome.pr_url)
-    return _opened(outcome.pr_url)
+    cleanup_status = "kept" if job.keep_hopper_cards else _cleanup(job)
+    return _opened(outcome.pr_url, hopper_cleanup=cleanup_status)
 
 
 def _mutate_and_verify(
@@ -130,13 +144,20 @@ def _mutate_and_verify(
     if not _apply_tree(job):
         restore_uncommitted(run, job.workspace, original, feature)
         return _Outcome(message="Publish is waiting on a catalog write that passes ingest.")
-    code, _text = _gates(job)
+    code, gate_text = _gates(job)
     if code != 0:
         restore_uncommitted(run, job.workspace, original, feature)
+        gate_ids, error_lines = parse_gate_failure_output(gate_text)
+        gate_note = f" ({', '.join(gate_ids)})" if gate_ids else ""
         message = (
-            "Deterministic gates held this batch. The working tree is back on the original branch."
+            f"Deterministic gates held this batch{gate_note}. "
+            "The working tree is back on the original branch."
         )
-        return _Outcome(message=message)
+        return _Outcome(
+            message=message,
+            failing_gate_ids=tuple(gate_ids),
+            gate_failure_lines=tuple(error_lines),
+        )
     pr_url, pushed = commit_push_pr(run, job.workspace, feature, job.rows)
     if pr_url:
         checkout_branch(run, job.workspace, original)
@@ -203,6 +224,16 @@ def _stamp(job: PublishJob, pr_url: str) -> None:
         job.notice(f"Hopper stamp is waiting on a Docs update ({type(exc).__name__}).")
 
 
+def _cleanup(job: PublishJob) -> str:
+    """Remove published catalog cards from the hopper document when credentials are present."""
+    cleaner = job.hooks.cleanup_doc or remove_published_hopper_cards
+    try:
+        return str(cleaner(job.environ, job.workspace, job.rows, job.notice) or "")
+    except (OSError, ValueError, RuntimeError, TypeError) as exc:
+        job.notice(f"Hopper cleanup is waiting on a Docs update ({type(exc).__name__}).")
+        return ""
+
+
 def _waiting_report(rows: Sequence[Mapping[str, Any]]) -> dict[str, Any]:
     """Hold publish when catalog ideas are present and leave other runs idle."""
     if any(row.get("bucket") == "mprovenai_catalog" for row in rows):
@@ -215,9 +246,14 @@ def _waiting_report(rows: Sequence[Mapping[str, Any]]) -> dict[str, Any]:
     }
 
 
-def _held(summary: str) -> dict[str, Any]:
+def _held(
+    summary: str,
+    *,
+    failing_gate_ids: Sequence[str] = (),
+    gate_failure_lines: Sequence[str] = (),
+) -> dict[str, Any]:
     """Return a publish hold that leaves catalogs on the original branch."""
-    return {
+    report: dict[str, Any] = {
         "status": "held",
         "dry_run": True,
         "catalogs_mutated": False,
@@ -225,11 +261,16 @@ def _held(summary: str) -> dict[str, Any]:
         "publish_status": "held",
         "summary": summary,
     }
+    if failing_gate_ids:
+        report["failing_gate_ids"] = list(failing_gate_ids)
+    if gate_failure_lines:
+        report["gate_failure_lines"] = list(gate_failure_lines)
+    return report
 
 
-def _opened(pr_url: str) -> dict[str, Any]:
+def _opened(pr_url: str, *, hopper_cleanup: str = "") -> dict[str, Any]:
     """Return the report for an opened pull request."""
-    return {
+    report: dict[str, Any] = {
         "status": "completed",
         "dry_run": False,
         "catalogs_mutated": False,
@@ -237,3 +278,6 @@ def _opened(pr_url: str) -> dict[str, Any]:
         "publish_status": "opened",
         "summary": f"Opened {pr_url} with the approved planned batch.",
     }
+    if hopper_cleanup:
+        report["hopper_cleanup"] = hopper_cleanup
+    return report

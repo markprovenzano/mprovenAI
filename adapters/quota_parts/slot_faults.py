@@ -11,7 +11,7 @@ from adapters.quota_parts.buckets import safe_bucket_token
 _HTTP_TOO_MANY_REQUESTS = 429
 _HTTP_SERVICE_UNAVAILABLE = 503
 _HTTP_SERVER_ERROR_MIN = 500
-_SLOT_FAULT_IDS = frozenset({"model_unavailable", "provider_timeout"})
+_SLOT_FAULT_IDS = frozenset({"model_unavailable", "endpoint_unreachable", "provider_timeout"})
 
 
 def pressure_scope(status_code: int | None, failure_id: str) -> str | None:

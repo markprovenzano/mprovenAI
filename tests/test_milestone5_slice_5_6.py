@@ -623,7 +623,7 @@ class TestCatalogFallbackOfflineResilienceAndSecretRegistry(unittest.TestCase):
             [item["model_id"] for item in attempts],
             ["local_vllm_high_throughput", "local_gpu_default", "coordination_routed_default"],
         )
-        self.assertEqual(attempts[0]["failure_id"], "model_unavailable")
+        self.assertEqual(attempts[0]["failure_id"], "endpoint_unreachable")
         self.assertEqual(attempts[1]["failure_id"], "rate_limit_exceeded")
         self.assertEqual(attempts[2]["status"], "succeeded")
         self.assertEqual(responses[0].model_id, "coordination_routed_default")
@@ -665,7 +665,7 @@ class TestCatalogFallbackOfflineResilienceAndSecretRegistry(unittest.TestCase):
             self.assertEqual(res["resilience_policy_id"], "model_fallback_escalation")
             self.assertEqual(res["attempts"], 4)
             self.assertEqual(res["backoff_schedule_ms"], [500, 1000, 2000])
-            self.assertIn("model_unavailable", res["failure_ids"])
+            self.assertIn("endpoint_unreachable", res["failure_ids"])
             self.assertIn("local_gpu_default", res["attempted_models"])
             self.assertIn("user_guidance", res)
             self.assertEqual(negative_framing_detector(res["user_guidance"]), [])
@@ -717,7 +717,7 @@ class TestCatalogFallbackOfflineResilienceAndSecretRegistry(unittest.TestCase):
             self.assertRaises(AdapterTransportError) as url_err,
         ):
             urllib_http_transport("http://localhost:11434/v1/chat/completions", {}, b"{}", 5)
-        self.assertEqual(url_err.exception.failure_id, "model_unavailable")
+        self.assertEqual(url_err.exception.failure_id, "endpoint_unreachable")
         self.assertTrue(url_err.exception.retryable)
 
         with (

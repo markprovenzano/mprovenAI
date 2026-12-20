@@ -98,7 +98,12 @@ def _execute_http_check(
             exc.failure_id,
         )
     except (TimeoutError, ConnectionError, OSError, PermissionError, KeyError, ValueError) as exc:
-        fid = "provider_timeout" if isinstance(exc, TimeoutError) else "model_unavailable"
+        if isinstance(exc, TimeoutError):
+            fid = "provider_timeout"
+        elif isinstance(exc, ConnectionError | OSError):
+            fid = "endpoint_unreachable"
+        else:
+            fid = "model_unavailable"
         return (
             "",
             0,
@@ -156,13 +161,14 @@ def _run_optional_probe(  # noqa: PLR0913
     report = _base_report(slot, role=role, probe=probe_result, request_url=None)
     if not probe_result["reachable"]:
         probe_status = probe_result.get("status_code")
-        probe_fid = (
-            "rate_limit_exceeded"
-            if probe_status == HTTP_TOO_MANY_REQUESTS
-            else (
-                "billing_required" if probe_status == HTTP_PAYMENT_REQUIRED else "model_unavailable"
-            )
-        )
+        if probe_status == HTTP_TOO_MANY_REQUESTS:
+            probe_fid = "rate_limit_exceeded"
+        elif probe_status == HTTP_PAYMENT_REQUIRED:
+            probe_fid = "billing_required"
+        elif probe_status is None:
+            probe_fid = "endpoint_unreachable"
+        else:
+            probe_fid = "model_unavailable"
         err_report = _finalize_error_report(
             report,
             message=str(probe_result.get("error") or "endpoint probe failed"),

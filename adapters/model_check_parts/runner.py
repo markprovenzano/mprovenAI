@@ -7,6 +7,7 @@ from pathlib import Path
 from typing import Any
 
 from adapters.contracts import SecretResolver
+from adapters.onboarding_parts.discovery import discover_local_runtime_models
 from adapters.onboarding_parts.slots import match_local_model_tag
 from adapters.quota import attach_quota_status, record_exchange_tokens
 from adapters.transport import HttpProbeCallable, HttpTransportCallable
@@ -66,6 +67,33 @@ def _resolve_system_text(role: str, system_instruction: str | None) -> str:
     return f"{preamble}\n\n{base}" if preamble else base
 
 
+def _apply_local_discovery(
+    slot: dict[str, Any],
+    *,
+    endpoint_url_override: str | None,
+    upstream_model_override: str | None,
+    onboarding_profiles: Mapping[str, Any] | Sequence[Mapping[str, Any]] | None,
+    probe_transport: HttpProbeCallable | None,
+) -> None:
+    """Align a local slot's endpoint and model with ``discover_local_runtime_models``."""
+    if str(slot.get("privacy_tier") or "").strip() != "local_only":
+        return
+    slot_id = str(slot.get("model_id") or "").strip()
+    overrides = {slot_id: endpoint_url_override} if endpoint_url_override else None
+    disc = discover_local_runtime_models(
+        [slot],
+        onboarding_profiles=onboarding_profiles,
+        endpoint_url_overrides=overrides,
+        probe_transport=probe_transport,
+    )
+    resolved_ep = (disc.get("resolved_local_endpoints") or {}).get(slot_id)
+    if resolved_ep and not endpoint_url_override:
+        slot["endpoint_url"] = resolved_ep
+    resolved_mod = (disc.get("resolved_local_models") or {}).get(slot_id)
+    if resolved_mod and not upstream_model_override:
+        slot["upstream_model"] = resolved_mod
+
+
 def run_model_check(  # noqa: PLR0913
     slot_id: str,
     prompt: str,
@@ -114,6 +142,13 @@ def run_model_check(  # noqa: PLR0913
 
     probe_result: dict[str, Any] | None = None
     if probe_first or probe_only:
+        _apply_local_discovery(
+            slot,
+            endpoint_url_override=endpoint_url_override,
+            upstream_model_override=upstream_model_override,
+            onboarding_profiles=onboarding_profiles,
+            probe_transport=probe_transport,
+        )
         probe_result, early_report = _run_optional_probe(
             adapter,
             slot,

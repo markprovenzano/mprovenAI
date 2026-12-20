@@ -307,6 +307,13 @@ def attach_benchmark_grade(
     grade = grade_benchmark_response(case, _response_text(report))
     metric["benchmark_passed"] = grade["passed"]
     metric["failed_checks"] = grade["failed_checks"]
+    if not grade["passed"] and metric.get("failure_reason") in {
+        None,
+        "",
+        "blocked",
+        "gate_rejected",
+    }:
+        metric["failure_reason"] = "rubric_failed"
     metric["split"] = str(case.get("split") or "dev")
     metric["suite_id"] = str(case.get("suite_id") or "all")
     metric["domain"] = str(case.get("domain") or case.get("suite_id") or "all")

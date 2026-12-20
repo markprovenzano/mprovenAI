@@ -11,11 +11,26 @@ from adapters.contracts import parse_secret_ref
 from .namespace import live_model_check
 from .prompt_assembly import drafter_audit_system
 from .slot_resolution import resolve_slots_with_optional_feedback
-from .verdict_repair import RoleAttemptHooks, run_role_with_bounded_verdict_repair
+from .verdict_repair import (
+    RoleAttemptHooks,
+    run_role_with_bounded_verdict_repair,
+)
+from .verdict_repair import (
+    clone_usage_snapshot as _clone_usage_snapshot,
+)
+from .verdict_repair import (
+    extract_models_list as _extract_models_list,
+)
 
 RECOVERABLE_HTTP_STATUS_CODES: frozenset[int] = frozenset({402, 404, 410, 429, 500, 502, 503, 504})
 _TRANSPORT_FAILURE_IDS: frozenset[str] = frozenset(
-    {"model_unavailable", "provider_timeout", "rate_limit_exceeded", "billing_required"}
+    {
+        "model_unavailable",
+        "endpoint_unreachable",
+        "provider_timeout",
+        "rate_limit_exceeded",
+        "billing_required",
+    }
 )
 _FAST_FAIL_FAILURE_IDS: frozenset[str] = frozenset({"invalid_input"})
 _PROBE_DOCTOR_KEYS: tuple[str, ...] = (
@@ -45,21 +60,6 @@ _CHECK_CTX_KEYS: tuple[str, ...] = (
 )
 
 
-def _clone_usage_snapshot(usage_snapshot: Mapping[str, Any] | None) -> dict[str, Any] | None:
-    """Return a copied ``usage_snapshot`` with copied per-slot model entries."""
-    if not isinstance(usage_snapshot, Mapping):
-        return None
-    raw = usage_snapshot.get("models")
-    models = (
-        [dict(e) if isinstance(e, Mapping) else e for e in raw]
-        if isinstance(raw, Sequence) and not isinstance(raw, str | bytes)
-        else raw
-    )
-    return (
-        {**usage_snapshot, "models": models} if "models" in usage_snapshot else dict(usage_snapshot)
-    )
-
-
 def _resolve_live_usage_snapshot(
     usage_snapshot: Mapping[str, Any] | None,
     loaded_models: Mapping[str, Any] | Sequence[Mapping[str, Any]],
@@ -73,6 +73,13 @@ def _resolve_live_usage_snapshot(
         return None, False, {}
     doctor_kwargs = {key: probe_options[key] for key in _PROBE_DOCTOR_KEYS}
     doctor_report = _onboarding_mod.run_runtime_doctor(loaded_models, **doctor_kwargs)
+    if isinstance(probe_options, dict):
+        probe_options["resolved_local_models"] = dict(
+            doctor_report.get("resolved_local_models") or {}
+        )
+        probe_options["resolved_local_endpoints"] = dict(
+            doctor_report.get("resolved_local_endpoints") or {}
+        )
     snapshot = _clone_usage_snapshot(doctor_report.get("usage_snapshot"))
     diagnostics = doctor_report.get("slot_diagnostics")
     resolved_backends = {
@@ -83,16 +90,6 @@ def _resolve_live_usage_snapshot(
         and str(item.get("resolved_secret_backend") or "").strip()
     }
     return snapshot, True, resolved_backends
-
-
-def _extract_models_list(
-    container: Mapping[str, Any] | Sequence[Mapping[str, Any]] | None,
-) -> list[Mapping[str, Any]]:
-    """Return normalized model entry mappings from a catalog dict or sequence."""
-    raw = container.get("models", []) if isinstance(container, Mapping) else container
-    if not isinstance(raw, Sequence) or isinstance(raw, str | bytes):
-        return []
-    return [entry for entry in raw if isinstance(entry, Mapping)]
 
 
 def _apply_secret_backend_override(
@@ -123,23 +120,6 @@ def _apply_secret_backend_override(
         return role_overrides
     rewritten = f"secret://{target_backend}/{parsed.scope}/{parsed.key_name}"
     return {**(role_overrides or {}), "secret_ref": rewritten}
-
-
-def _effective_distinct_checker(
-    prefer_distinct: bool,
-    checker_slot_id: str | None,
-    auto_probed: bool,
-    usage_snapshot: Mapping[str, Any] | None,
-) -> bool:
-    """Allow single ready slot reuse when live health readings show at most one healthy slot."""
-    if not (prefer_distinct and checker_slot_id is None):
-        return prefer_distinct
-    if not auto_probed and not isinstance(usage_snapshot, Mapping):
-        return prefer_distinct
-    return (
-        sum(1 for m in _extract_models_list(usage_snapshot) if m.get("health_status") == "healthy")
-        > 1
-    )
 
 
 def is_recoverable_slot_failure(report: Mapping[str, Any] | None) -> bool:
@@ -241,6 +221,12 @@ def _invoke_role_slot(
         ctx["resolved_secret_backends"],
     )
     ovr = dict(effective) if isinstance(effective, Mapping) else {}
+    local_ep = (ctx.get("resolved_local_endpoints") or {}).get(slot_id)
+    local_mod = (ctx.get("resolved_local_models") or {}).get(slot_id)
+    if local_ep and not ovr.get("endpoint_url"):
+        ovr["endpoint_url"] = local_ep
+    if local_mod and not ovr.get("upstream_model"):
+        ovr["upstream_model"] = local_mod
     is_drafter = role == "drafter"
     expect_key = "expect_step_decision" if is_drafter else "expect_audit_verdict"
     audit_system = drafter_audit_system(prompt_text) if is_drafter else None

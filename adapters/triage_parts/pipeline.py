@@ -52,6 +52,7 @@ class TriageRequest:
     notice: Notice | None = None
     secret_backend: str | None = None
     publish: bool = False
+    keep_hopper_cards: bool = False
     publish_hooks: PublishHooks | None = None
 
 
@@ -103,6 +104,7 @@ def run_triage(request: TriageRequest | None = None) -> dict[str, Any]:
         hooks=req.publish_hooks,
         notice=notice,
         environ=environ,
+        keep_hopper_cards=req.keep_hopper_cards,
     )
     report = _report(items, rows, staged_path, catalog, run_id, _summary(rows, staged_path))
     return _with_publish(report, extra)

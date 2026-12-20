@@ -68,58 +68,102 @@ def _format_attention_slots(slot_diagnostics: Any) -> list[str]:
     return flagged
 
 
+def _observed_paused_error(
+    mid: str, src: Mapping[str, Any], outcomes_map: Mapping[str, Any]
+) -> tuple[int | None, str | None]:
+    fb_row = outcomes_map.get(mid)
+    row = fb_row if isinstance(fb_row, Mapping) else {}
+    raw_code = src.get("last_http_status", row.get("last_http_status", row.get("status_code")))
+    code = int(raw_code) if isinstance(raw_code, int) and not isinstance(raw_code, bool) else None
+    raw_err = (
+        src.get("last_error_reason")
+        or row.get("last_error_reason")
+        or row.get("failure_reason")
+        or row.get("quarantine_reason")
+    )
+    err = str(raw_err).strip() if isinstance(raw_err, str) and raw_err.strip() else None
+    return code, err
+
+
 def _paused_entries(
-    redacted: Mapping[str, Any], by_id: Mapping[str, Mapping[str, Any]]
-) -> list[tuple[str, str, str]]:
-    """Collect ``(model_id, upstream_model, reason)`` tuples for all paused slots."""
+    redacted: Mapping[str, Any],
+    by_id: Mapping[str, Mapping[str, Any]],
+    routing_feedback: Mapping[str, Any] | None = None,
+) -> list[tuple[str, str, str, int | None, str | None]]:
+    """Collect paused-slot metadata plus any recorded HTTP status or error reason."""
+    fb = (
+        routing_feedback
+        if isinstance(routing_feedback, Mapping)
+        else redacted.get("routing_feedback")
+    )
+    outcomes = fb.get("slot_outcomes") if isinstance(fb, Mapping) else None
+    outcomes_map = outcomes if isinstance(outcomes, Mapping) else {}
     raw_details = redacted.get("paused_slot_details")
     if isinstance(raw_details, Sequence) and not isinstance(raw_details, str | bytes):
         entries = [
             (
-                str(d.get("model_id") or "").strip(),
+                mid,
                 str(d.get("upstream_model") or "").strip(),
                 str(d.get("status_reason") or d.get("reason") or "paused").strip(),
+                *_observed_paused_error(mid, d, outcomes_map),
             )
             for d in raw_details
-            if isinstance(d, Mapping) and str(d.get("model_id") or "").strip()
+            if isinstance(d, Mapping) and (mid := str(d.get("model_id") or "").strip())
         ]
         if entries:
             return entries
-    paused_ids = _clean_str_items(redacted.get("paused_slots"))
     return [
         (
             mid,
-            str((by_id.get(mid) or {}).get("upstream_model") or "").strip(),
-            str(
-                (by_id.get(mid) or {}).get("status_reason")
-                or (by_id.get(mid) or {}).get("reason")
-                or "paused"
-            ).strip(),
+            str((diag := by_id.get(mid) or {}).get("upstream_model") or "").strip(),
+            str(diag.get("status_reason") or diag.get("reason") or "paused").strip(),
+            *_observed_paused_error(mid, diag, outcomes_map),
         )
-        for mid in paused_ids
+        for mid in _clean_str_items(redacted.get("paused_slots"))
     ]
 
 
+def _format_observed_error(code: int | None, err: str | None) -> str:
+    if code is not None and err:
+        if f"HTTP {code}" in err or f"http_{code}" in err.lower():
+            return err
+        return f"HTTP {code} ({err})"
+    if code is not None:
+        return f"HTTP {code}"
+    return err or ""
+
+
 def _format_paused_lines(
-    redacted: Mapping[str, Any], by_id: Mapping[str, Mapping[str, Any]], *, show_paused: bool
+    redacted: Mapping[str, Any],
+    by_id: Mapping[str, Mapping[str, Any]],
+    *,
+    show_paused: bool,
+    routing_feedback: Mapping[str, Any] | None = None,
 ) -> list[str]:
     """Render collapsed paused-slot count + reason summary, or expanded details."""
-    entries = _paused_entries(redacted, by_id)
+    entries = _paused_entries(redacted, by_id, routing_feedback)
     if not entries:
         return ["Paused slots: none"]
-    counts = Counter(reason for _mid, _up, reason in entries)
+    counts = Counter(reason for _mid, _up, reason, _code, _err in entries)
     breakdown = ", ".join(f"{reason}: {counts[reason]}" for reason in sorted(counts))
     header = f"Paused slots: {len(entries)} ({breakdown})"
     if not show_paused:
         return [f"{header} — pass --show-paused for details"]
     lines = [header]
-    for mid, upstream, reason in entries:
+    for mid, upstream, reason, code, err in entries:
         label = f"{mid} ({upstream})" if upstream and upstream != mid else mid
-        lines.append(f"  - {label} [{reason}]")
+        observed = _format_observed_error(code, err)
+        detail = f"{reason}; last observed: {observed}" if observed else reason
+        lines.append(f"  - {label} [{detail}]")
     return lines
 
 
-def format_doctor_summary(report: Mapping[str, Any], *, show_paused: bool = False) -> str:
+def format_doctor_summary(
+    report: Mapping[str, Any],
+    *,
+    show_paused: bool = False,
+    routing_feedback: Mapping[str, Any] | None = None,
+) -> str:
     """Render a concise, secret/PII-redacted plain-English ``--doctor`` summary card."""
     redacted = dict(redact_payload_values(report, redact_pii=True))
     by_id = _diag_index(redacted.get("slot_diagnostics"))
@@ -137,7 +181,9 @@ def format_doctor_summary(report: Mapping[str, Any], *, show_paused: bool = Fals
         f"Ready local slots: {_format_slot_list(ready_local, by_id)}",
         f"Discovered local models: {', '.join(discovered) if discovered else 'none'}",
         f"Ready cloud slots: {_format_slot_list(ready_cloud, by_id)}",
-        *_format_paused_lines(redacted, by_id, show_paused=show_paused),
+        *_format_paused_lines(
+            redacted, by_id, show_paused=show_paused, routing_feedback=routing_feedback
+        ),
         f"Slots needing attention: {', '.join(attention) if attention else 'none'}",
     ]
     if next_steps:

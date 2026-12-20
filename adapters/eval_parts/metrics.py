@@ -2,20 +2,34 @@
 
 from __future__ import annotations
 
-from collections.abc import Mapping, Sequence
+from collections.abc import Mapping
 from typing import Any
 
 from adapters.model_check_parts.verdict import validate_audit_verdict
 
+from .failure_reasons import (
+    BILLING_REQUIRED_STATUS_CODE,
+    RATE_LIMIT_STATUS_CODE,
+    classify_specific_failure_reason,
+    extract_http_diagnostics,
+    part_failure_id,
+    trajectory_failure_reason,
+)
 from .quarantine import is_dead_model_error, is_transient_error
 
-RATE_LIMIT_STATUS_CODE = 429
-BILLING_REQUIRED_STATUS_CODE = 402
 VARIANT_STEP_PREFIX = "eval_variant_"
 _TRANSPORT_FAILURE_IDS: frozenset[str] = frozenset(
-    {"rate_limit_exceeded", "billing_required", "model_unavailable", "provider_timeout"}
+    {
+        "rate_limit_exceeded",
+        "billing_required",
+        "model_unavailable",
+        "endpoint_unreachable",
+        "provider_timeout",
+    }
 )
-_CHECKER_INFRA_IDS = frozenset({"model_unavailable", "provider_timeout", "rate_limit_exceeded"})
+_CHECKER_INFRA_IDS = frozenset(
+    {"model_unavailable", "endpoint_unreachable", "provider_timeout", "rate_limit_exceeded"}
+)
 
 
 def _num_int(value: Any) -> int:
@@ -79,22 +93,6 @@ def _parse_step_case_fields(step_name: str) -> tuple[str, str | None, str | None
     return clean, None, None
 
 
-def _trajectory_failure_reason(
-    status: str, agreement: str, failure_ids: Sequence[str], ok_gate: bool
-) -> str | None:
-    if status == "ok":
-        return None
-    if "billing_required" in failure_ids:
-        return "billing_required"
-    if "rate_limit_exceeded" in failure_ids:
-        return "rate_limit_exceeded"
-    if failure_ids:
-        return str(failure_ids[0])
-    if agreement == "disagreement_flagged":
-        return "disagreement_flagged"
-    return "audit_verdict_invalid" if ok_gate else "blocked"
-
-
 def trajectory_to_run_record(record: Mapping[str, Any]) -> dict[str, Any]:
     """Normalize one ``rl_trajectory_record`` mapping into a digestable run metric dict."""
     ce = _as_map(record.get("checker_evaluation"))
@@ -137,9 +135,16 @@ def trajectory_to_run_record(record: Mapping[str, Any]) -> dict[str, Any]:
         "output_tokens": _num_int(record.get("output_tokens")),
         "rate_limited": rate_limited,
         "billing_required": billing_required,
-        "dead_model": "model_unavailable" in fids and not rate_limited and not billing_required,
-        "transient_error": rate_limited or "provider_timeout" in fids,
-        "failure_reason": _trajectory_failure_reason(
+        "dead_model": (
+            "model_unavailable" in fids
+            and "endpoint_unreachable" not in fids
+            and not rate_limited
+            and not billing_required
+        ),
+        "transient_error": (
+            rate_limited or "provider_timeout" in fids or "endpoint_unreachable" in fids
+        ),
+        "failure_reason": trajectory_failure_reason(
             status,
             agreement,
             fids,
@@ -149,27 +154,9 @@ def trajectory_to_run_record(record: Mapping[str, Any]) -> dict[str, Any]:
     }
 
 
-def _part_failure_id(part: Any) -> str | None:
-    if not isinstance(part, Mapping):
-        return None
-    err = part.get("error")
-    if isinstance(err, Mapping):
-        code = err.get("status_code")
-        if code == BILLING_REQUIRED_STATUS_CODE:
-            return "billing_required"
-        if code == RATE_LIMIT_STATUS_CODE:
-            return "rate_limit_exceeded"
-        raw_fid = str(err.get("failure_id") or "").strip()
-        if raw_fid:
-            return raw_fid
-        if code is not None:
-            return "model_unavailable"
-    return "model_unavailable" if part.get("status") == "error" else None
-
-
 def _checker_infra_id(checker: Mapping[str, Any]) -> str | None:
     """Return the checker infrastructure failure id when the checker itself faulted."""
-    failure_id = _part_failure_id(checker)
+    failure_id = part_failure_id(checker)
     if failure_id in _CHECKER_INFRA_IDS:
         return failure_id
     return None
@@ -178,7 +165,7 @@ def _checker_infra_id(checker: Mapping[str, Any]) -> str | None:
 def _is_transport_fault(part: Mapping[str, Any]) -> bool:
     if not part:
         return False
-    fid = _part_failure_id(part)
+    fid = part_failure_id(part)
     if fid in _TRANSPORT_FAILURE_IDS:
         return True
     err = part.get("error")
@@ -210,7 +197,7 @@ def _classify_fault_owner(
 
 def _report_has_failure(report: Mapping[str, Any], target_fid: str) -> bool:
     for part in (report.get("drafter"), report.get("mismatch_checker")):
-        if _part_failure_id(part) == target_fid:
+        if part_failure_id(part) == target_fid:
             return True
     traj = report.get("rl_trajectory_record")
     fids = traj.get("failure_ids") if isinstance(traj, Mapping) else None
@@ -234,22 +221,13 @@ def extract_failure_reason(
     rate_limited: bool,
     billing_required: bool = False,
 ) -> str | None:
-    """Extract the clearest compact failure reason from a gate-loop run report."""
-    if billing_required:
-        return "billing_required"
-    if rate_limited:
-        return "rate_limit_exceeded"
-    for part in (report.get("drafter"), report.get("mismatch_checker")):
-        if fid := _part_failure_id(part):
-            return fid
-    gates = report.get("gates")
-    if isinstance(gates, Mapping) and not bool(gates.get("passed", True)):
-        fids = gates.get("failure_ids")
-        return str(fids[0]).strip() if isinstance(fids, list) and fids else "deterministic_gate"
-    if not verdict_valid:
-        return "audit_verdict_invalid"
-    agreement = str(report.get("agreement_status") or "").strip()
-    return agreement if agreement in {"disagreement_flagged", "blocked"} else None
+    """Extract the clearest compact root failure reason from a gate-loop run report."""
+    return classify_specific_failure_reason(
+        report,
+        verdict_valid=verdict_valid,
+        rate_limited=rate_limited,
+        billing_required=billing_required,
+    )
 
 
 def _as_map(value: Any) -> Mapping[str, Any]:
@@ -319,11 +297,17 @@ def extract_run_metric(job: Mapping[str, Any], report: Mapping[str, Any]) -> dic
         )
     )
     reward = None if infra else float(traj.get("reward_signal", -1.0))
+    last_http_status, last_error_reason = extract_http_diagnostics(drafter)
+    upstream_model = (
+        str(drafter.get("upstream_model") or job.get("upstream_model_override") or "").strip()
+        or None
+    )
     return {
         "pass_index": int(job["pass_index"]),
         "tested_role": str(job["tested_role"]),
         "slot_id": display_slot,
         "base_slot_id": str(job["slot_id"]),
+        "upstream_model": upstream_model,
         "upstream_model_override": job.get("upstream_model_override"),
         "checker_slot_id": str(job["checker_slot_id"]),
         "case_id": str(case["case_id"]),
@@ -343,6 +327,22 @@ def extract_run_metric(job: Mapping[str, Any], report: Mapping[str, Any]) -> dic
         "transient_error": is_transient_error(drafter),
         "checker_infra": bool(infra),
         "failure_reason": failure_reason,
+        "last_http_status": last_http_status,
+        "last_error_reason": last_error_reason,
         "reward_signal": reward,
         "estimated_cost_usd": _estimated_cost(drafter, metrics, traj),
     }
+
+
+__all__ = [
+    "BILLING_REQUIRED_STATUS_CODE",
+    "RATE_LIMIT_STATUS_CODE",
+    "VARIANT_STEP_PREFIX",
+    "extract_failure_reason",
+    "extract_run_metric",
+    "is_billing_required_report",
+    "is_rate_limited_report",
+    "passing_latency_ms",
+    "trajectory_to_run_record",
+    "variant_step_name",
+]

@@ -87,10 +87,18 @@ def _execute_job(
         goal["delegation_tier"] = str(case["delegation_tier"])
     ovr_args = (ctx["models_catalog"], ctx["preferred_secret_backend"], ctx["backends"])
     local_models = ctx.get("resolved_local_models") or {}
+    local_endpoints = ctx.get("resolved_local_endpoints") or {}
     upstream_ovr = active.get("upstream_model_override") or local_models.get(slot_id)
-    base_d_ovr = {"upstream_model": str(upstream_ovr)} if upstream_ovr else None
-    checker_local = local_models.get(checker_id)
-    base_c_ovr = {"upstream_model": str(checker_local)} if checker_local else None
+    base_d_ovr: dict[str, Any] = {}
+    if upstream_ovr:
+        base_d_ovr["upstream_model"] = str(upstream_ovr)
+    if local_endpoints.get(slot_id):
+        base_d_ovr["endpoint_url"] = str(local_endpoints[slot_id])
+    base_c_ovr: dict[str, Any] = {}
+    if local_models.get(checker_id):
+        base_c_ovr["upstream_model"] = str(local_models[checker_id])
+    if local_endpoints.get(checker_id):
+        base_c_ovr["endpoint_url"] = str(local_endpoints[checker_id])
     step_name = str(case["step_name"])
     kw: dict[str, Any] = {
         **ctx["shared_loop_kwargs"],
@@ -102,8 +110,10 @@ def _execute_job(
         else step_name,
         "expect_step_decision": bool(case.get("expect_step_decision")),
         "goal": goal,
-        "drafter_overrides": _apply_secret_backend_override(slot_id, base_d_ovr, *ovr_args),
-        "checker_overrides": _apply_secret_backend_override(checker_id, base_c_ovr, *ovr_args),
+        "drafter_overrides": _apply_secret_backend_override(slot_id, base_d_ovr or None, *ovr_args),
+        "checker_overrides": _apply_secret_backend_override(
+            checker_id, base_c_ovr or None, *ovr_args
+        ),
         "expect_audit_verdict": True,
         "auto_probe": False,
     }
