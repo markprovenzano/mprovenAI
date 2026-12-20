@@ -126,6 +126,88 @@
         "planning",
         "decomposition"
       ]
+    },
+    {
+      "applies_to_harnesses": [
+        "dev"
+      ],
+      "context_requirements": [
+        "Access to the project test runner",
+        "Source files under test",
+        "Ability to execute unit tests locally"
+      ],
+      "description": "Guides a coding agent through the red-green-refactor loop by writing a focused failing unit test before implementing code, making the minimal edit required to turn the test green, and refining clarity while keeping all checks passing.",
+      "exit_condition": "A minimal failing test reproduces the target behavior first, the minimal implementation turns it green, and the scoped verification suite passes.",
+      "file_path": null,
+      "is_core": false,
+      "output_contract": [
+        "Emit one schema-valid primary output with a compact handoff summary."
+      ],
+      "purpose": "Guide a coding agent through the red-green-refactor loop by writing a focused failing unit test before implementing code, making the minimal edit required to turn the test green, and refining clarity while keeping all checks passing.",
+      "skill_id": "test-driven-development",
+      "status": "planned",
+      "steps": [
+        "write_failing_test",
+        "implement_minimal_code",
+        "refactor_for_clarity",
+        "run_verification_suite"
+      ],
+      "version": "0.1.0"
+    },
+    {
+      "applies_to_harnesses": [
+        "dev"
+      ],
+      "context_requirements": [
+        "Access to failure logs",
+        "Source code and debugging tools",
+        "Ability to run and modify tests"
+      ],
+      "description": "Guides a coding agent through five disciplined bug-triage steps: reproduce the failure reliably, localize the exact fault boundary, reduce the case to its smallest trigger, apply a targeted fix, and guard against recurrence with a regression test.",
+      "exit_condition": "The root cause is localized to a concrete code path, the targeted fix resolves the reproduction, and a regression test guards the behavior.",
+      "file_path": null,
+      "is_core": false,
+      "output_contract": [
+        "Emit one schema-valid primary output with a compact handoff summary."
+      ],
+      "purpose": "Guide a coding agent through five disciplined bug-triage steps: reproduce the failure reliably, localize the exact fault boundary, reduce the case to its smallest trigger, apply a targeted fix, and guard against recurrence with a regression test.",
+      "skill_id": "debugging-and-error-recovery",
+      "status": "planned",
+      "steps": [
+        "reproduce_failure",
+        "localize_fault_boundary",
+        "reduce_to_smallest_trigger",
+        "apply_targeted_fix",
+        "add_regression_test"
+      ],
+      "version": "0.1.0"
+    },
+    {
+      "applies_to_harnesses": [
+        "dev"
+      ],
+      "context_requirements": [
+        "Access to source modules",
+        "Existing test suite",
+        "Ability to run tests to verify behavior preservation"
+      ],
+      "description": "Guides a coding agent to reduce branching, nesting, and module length while preserving exact external behavior, verifying every assumption before removing legacy logic and keeping all existing tests green.",
+      "exit_condition": "Complexity and nesting decrease within file and McCabe caps, external interfaces stay identical, and all existing tests remain green.",
+      "file_path": null,
+      "is_core": false,
+      "output_contract": [
+        "Emit one schema-valid primary output with a compact handoff summary."
+      ],
+      "purpose": "Guide a coding agent to reduce branching, nesting, and module length while preserving exact external behavior, verifying every assumption before removing legacy logic and keeping all existing tests green.",
+      "skill_id": "code-simplification",
+      "status": "planned",
+      "steps": [
+        "review_module_complexity",
+        "verify_external_behavior",
+        "reduce_branching_and_nesting",
+        "run_existing_tests"
+      ],
+      "version": "0.1.0"
     }
   ]
 }

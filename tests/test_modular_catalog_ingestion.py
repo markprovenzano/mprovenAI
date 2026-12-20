@@ -195,7 +195,9 @@ class TestModularCatalogIngestionPipeline(unittest.TestCase):
             ),
         )
         all_skills = load_skills_catalog(SKILLS_CATALOG_PATH)
-        self.assertEqual(len(all_skills), 20)
+        self.assertEqual(len(all_skills), 23)
+        self.assertEqual(sum(1 for entry in all_skills if entry["is_core"]), 4)
+        self.assertEqual(sum(1 for entry in all_skills if not entry["is_core"]), 19)
         for entry in all_skills:
             if entry["is_core"]:
                 self.assertIn(entry["skill_id"], core_names)

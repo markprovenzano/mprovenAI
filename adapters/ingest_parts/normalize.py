@@ -51,6 +51,79 @@ def _coerce_string_list(value: Any) -> Any:
     return value
 
 
+_LOCAL_MODEL_ADAPTERS: frozenset[str] = frozenset({"ollama", "vllm", "local_subprocess"})
+
+
+def _is_local_model_entry(entry: dict[str, Any]) -> bool:
+    """Return True when a candidate model entry targets local inference."""
+    privacy = str(entry.get("privacy_tier") or "").strip().lower()
+    tier = str(entry.get("tier") or "").strip().lower()
+    adapter = str(entry.get("adapter_type") or "").strip().lower()
+    return privacy == "local_only" or tier == "local" or adapter in _LOCAL_MODEL_ADAPTERS
+
+
+def _derive_default_capabilities(entry: dict[str, Any]) -> list[str]:
+    """Derive deterministic non-empty capability tags for a model entry."""
+    tags: list[str] = ["code_generation"]
+    if entry.get("supports_structured_outputs") is True:
+        tags.append("json_schema_strict")
+    if entry.get("supports_tool_calling") is True:
+        tags.append("tool_calling")
+    delegation = str(entry.get("delegation_tier") or "").strip().lower()
+    if delegation == "complex_reasoning" or str(entry.get("tier") or "").lower() == "reasoning":
+        tags.append("extended_reasoning")
+    if (
+        delegation == "extended_synthesis"
+        or str(entry.get("context_tier") or "").lower() == "extended"
+    ):
+        tags.append("long_context_synthesis")
+    tags.append("compact_handoff")
+    return list(dict.fromkeys(tags))
+
+
+def _default_quota_policy(entry: dict[str, Any]) -> dict[str, Any]:
+    """Build a schema-valid provisional quota_policy for local or cloud models."""
+    local = _is_local_model_entry(entry)
+    return {
+        "daily_token_limit": 0 if local else 1000000,
+        "monthly_budget_usd": 0.0 if local else 25.0,
+        "daily_request_limit": 0 if local else 500,
+        "quota_source": "local_tracker" if local else "provider_header",
+    }
+
+
+def _default_harness_types(entry: dict[str, Any]) -> list[str]:
+    """Derive permitted harness_type values from context_tier and delegation_tier."""
+    harnesses = ["dev", "prod", "review"]
+    if str(entry.get("context_tier") or "").strip().lower() == "extended":
+        harnesses.append("crawler")
+    delegation = str(entry.get("delegation_tier") or "").strip().lower()
+    if delegation in {"complex_reasoning", "extended_synthesis"}:
+        harnesses.append("council")
+    return harnesses
+
+
+def _ensure_model_extended_defaults(entry: dict[str, Any], notes: list[str]) -> None:
+    """Populate missing provisional extended model fields required across live catalog checks."""
+    if not entry.get("capabilities") and entry.get("capabilities") in (None, []):
+        entry["capabilities"] = _derive_default_capabilities(entry)
+        notes.append("Populated default model capabilities tags.")
+    if "quota_policy" not in entry:
+        entry["quota_policy"] = _default_quota_policy(entry)
+        notes.append("Populated default model quota_policy.")
+    if "eval_priors" not in entry:
+        entry["eval_priors"] = {
+            "schema_adherence_rate": 0.9,
+            "gate_pass_rate": 0.85,
+            "sample_count": 0,
+            "last_evaluated_at": None,
+        }
+        notes.append("Populated default model eval_priors.")
+    if not entry.get("allowed_harness_types") and entry.get("allowed_harness_types") in (None, []):
+        entry["allowed_harness_types"] = _default_harness_types(entry)
+        notes.append("Populated default model allowed_harness_types.")
+
+
 def normalize_candidate_entry(entity_type: str, entry: dict[str, Any]) -> list[str]:
     """Normalize harmless model formatting slips in place and return coercion notes."""
     notes: list[str] = []
@@ -70,6 +143,8 @@ def normalize_candidate_entry(entity_type: str, entry: dict[str, Any]) -> list[s
             entry[field] = coerced
             if isinstance(raw, str):
                 notes.append(f"Coerced scalar string {field!r} into a single-item array.")
+    if entity_type == "models":
+        _ensure_model_extended_defaults(entry, notes)
     return notes
 
 

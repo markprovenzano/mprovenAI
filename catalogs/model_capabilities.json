@@ -84,12 +84,7 @@
       "model_id": "local_gpu_reasoning",
       "runtime_class": "local_ollama",
       "provider_family": "ollama",
-      "workflow_roles": [
-        "mismatch_checker",
-        "code_reviewer",
-        "high_stakes_reasoner",
-        "fallback_responder"
-      ],
+      "workflow_roles": ["mismatch_checker", "code_reviewer", "high_stakes_reasoner", "fallback_responder"],
       "strengths": ["private_local", "extended_reasoning", "mismatch_detection"],
       "speed_tier": "deliberate",
       "cost_profile": "zero_local",
@@ -109,12 +104,7 @@
       "model_id": "cloud_nvidia_nim_default",
       "runtime_class": "cloud_openai_compatible",
       "provider_family": "nvidia_nim",
-      "workflow_roles": [
-        "drafter",
-        "mismatch_checker",
-        "code_reviewer",
-        "high_stakes_reasoner"
-      ],
+      "workflow_roles": ["drafter", "mismatch_checker", "code_reviewer", "high_stakes_reasoner"],
       "strengths": ["structured_json", "mismatch_detection", "code_review", "multimodal_vision"],
       "speed_tier": "balanced",
       "cost_profile": "free_tier_or_low_cost",
@@ -154,19 +144,8 @@
       "model_id": "cloud_gemini_free",
       "runtime_class": "cloud_openai_compatible",
       "provider_family": "google_gemini",
-      "workflow_roles": [
-        "drafter",
-        "mismatch_checker",
-        "code_reviewer",
-        "long_context_synthesizer",
-        "fallback_responder"
-      ],
-      "strengths": [
-        "multimodal_vision",
-        "long_context_synthesis",
-        "structured_json",
-        "mismatch_detection"
-      ],
+      "workflow_roles": ["drafter", "mismatch_checker", "code_reviewer", "long_context_synthesizer", "fallback_responder"],
+      "strengths": ["multimodal_vision", "long_context_synthesis", "structured_json", "mismatch_detection"],
       "speed_tier": "fast",
       "cost_profile": "free_tier_or_low_cost",
       "schema_maturity": "provisional"
@@ -175,19 +154,8 @@
       "model_id": "cloud_gemini_hydrogen",
       "runtime_class": "cloud_openai_compatible",
       "provider_family": "google_gemini",
-      "workflow_roles": [
-        "drafter",
-        "mismatch_checker",
-        "code_reviewer",
-        "long_context_synthesizer",
-        "fallback_responder"
-      ],
-      "strengths": [
-        "multimodal_vision",
-        "long_context_synthesis",
-        "structured_json",
-        "mismatch_detection"
-      ],
+      "workflow_roles": ["drafter", "mismatch_checker", "code_reviewer", "long_context_synthesizer", "fallback_responder"],
+      "strengths": ["multimodal_vision", "long_context_synthesis", "structured_json", "mismatch_detection"],
       "speed_tier": "balanced",
       "cost_profile": "free_tier_or_low_cost",
       "schema_maturity": "provisional"
@@ -207,12 +175,7 @@
       "runtime_class": "cloud_openai_compatible",
       "provider_family": "openrouter",
       "workflow_roles": ["drafter", "mismatch_checker", "code_reviewer", "fallback_responder"],
-      "strengths": [
-        "routed_multi_provider",
-        "openai_compatible",
-        "structured_json",
-        "adversarial_critique"
-      ],
+      "strengths": ["routed_multi_provider", "openai_compatible", "structured_json", "adversarial_critique"],
       "speed_tier": "balanced",
       "cost_profile": "free_tier_or_low_cost",
       "schema_maturity": "provisional"
@@ -255,6 +218,32 @@
       "strengths": ["code_generation", "structured_json", "mismatch_detection"],
       "speed_tier": "balanced",
       "cost_profile": "free_tier_or_low_cost",
+      "schema_maturity": "provisional"
+    },
+    {
+      "model_id": "mod-muse-glimmer-15-30b",
+      "runtime_class": "local_ollama",
+      "provider_family": "ollama",
+      "workflow_roles": [
+        "drafter",
+        "routine_executor",
+        "code_reviewer",
+        "mismatch_checker",
+        "high_stakes_reasoner",
+        "long_context_synthesizer",
+        "fallback_responder"
+      ],
+      "strengths": [
+        "private_local",
+        "structured_json",
+        "multimodal_vision",
+        "code_generation",
+        "extended_reasoning",
+        "long_context_synthesis",
+        "compact_handoff"
+      ],
+      "speed_tier": "deliberate",
+      "cost_profile": "zero_local",
       "schema_maturity": "provisional"
     }
   ]
