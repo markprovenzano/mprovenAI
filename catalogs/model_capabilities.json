@@ -233,7 +233,15 @@
         "long_context_synthesizer",
         "fallback_responder"
       ],
-      "strengths": ["private_local", "structured_json", "multimodal_vision"],
+      "strengths": [
+        "private_local",
+        "structured_json",
+        "multimodal_vision",
+        "code_generation",
+        "extended_reasoning",
+        "long_context_synthesis",
+        "compact_handoff"
+      ],
       "speed_tier": "deliberate",
       "cost_profile": "zero_local",
       "schema_maturity": "provisional"

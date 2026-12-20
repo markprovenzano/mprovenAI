@@ -2,9 +2,24 @@
   "models": [
     {
       "adapter_type": "ollama",
+      "allowed_harness_types": [
+        "dev",
+        "prod",
+        "review",
+        "crawler",
+        "council"
+      ],
       "api_path": "/v1/chat/completions",
       "auth_header": null,
       "auth_scheme": null,
+      "capabilities": [
+        "code_generation",
+        "extended_reasoning",
+        "long_context_synthesis",
+        "json_schema_strict",
+        "tool_calling",
+        "compact_handoff"
+      ],
       "context_tier": "extended",
       "context_window": 1048576,
       "cost_per_1m_input": 0.0,
@@ -12,6 +27,12 @@
       "delegation_tier": "complex_reasoning",
       "description": "Candidate local RTX 5090 model with Apache 2.0 licensing, one-million-token context, tool calling, image input, and configurable reasoning effort, ready for evaluation against existing local options.",
       "endpoint_url": "http://localhost:11434/v1",
+      "eval_priors": {
+        "gate_pass_rate": 0.85,
+        "last_evaluated_at": null,
+        "sample_count": 0,
+        "schema_adherence_rate": 0.9
+      },
       "fallback_chain": [],
       "health_paths": [
         "/v1/models",
@@ -22,6 +43,12 @@
       "model_id": "mod-muse-glimmer-15-30b",
       "privacy_tier": "local_only",
       "provider": "ollama",
+      "quota_policy": {
+        "daily_request_limit": 0,
+        "daily_token_limit": 0,
+        "monthly_budget_usd": 0.0,
+        "quota_source": "local_tracker"
+      },
       "reasoning_effort": "medium",
       "rpm_limit": 0,
       "schema_maturity": "provisional",

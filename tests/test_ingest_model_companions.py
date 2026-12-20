@@ -30,24 +30,27 @@ from mprovenAI.harness.code_checks import complexity_cap_check, module_boundary_
 from mprovenAI.harness.gates import negative_framing_detector
 from mprovenAI.harness.validate import load_schema, validate_payload
 
+_SYNTH_LOCAL_MODEL_ID = "mod-local-rtx-candidate-30b"
+_SYNTH_LOCAL_UPSTREAM = "local-rtx-candidate:latest"
+
 
 def _local_muse_glimmer_candidate(
-    model_id: str = "mod-muse-glimmer-15-30b", **overrides: Any
+    model_id: str = _SYNTH_LOCAL_MODEL_ID, **overrides: Any
 ) -> dict[str, Any]:
-    """Build a schema-valid planned local RTX 5090 model candidate matching the Hopper format."""
+    """Build a schema-valid synthetic local RTX 5090 model candidate matching the Hopper format."""
     models_data, err = load_catalog_payload(Path("catalogs/models.json"))
     assert err is None and models_data is not None
     template = dict(models_data["models"][0])
     base: dict[str, Any] = {
         **template,
         "model_id": model_id,
-        "upstream_model": "muse-glimmer-1.5:latest",
+        "upstream_model": _SYNTH_LOCAL_UPSTREAM,
         "fallback_chain": ["local_gpu_default"],
         "secret_ref": None,
         "status": "planned",
         "description": (
-            "Local RTX 5090 Ollama model slot serving muse-glimmer-1.5:latest "
-            "for private structured drafting and code synthesis."
+            "Synthetic local RTX 5090 Ollama slot serving local-rtx-candidate:latest "
+            "for private structured drafting and companion synthesis verification."
         ),
     }
     return {**base, **overrides}
@@ -97,8 +100,10 @@ class TestIngestModelCompanions(unittest.TestCase):
             root = _copy_catalog_workspace(tmp_dir)
             cap_path = root / "catalogs" / "model_capabilities.json"
             prof_path = root / "catalogs" / "onboarding_profiles.json"
+            planned_shard = root / "catalogs" / "models" / PLANNED_SHARD_FILENAME
             before_cap = cap_path.read_bytes()
             before_prof = prof_path.read_bytes()
+            before_shard = planned_shard.read_bytes() if planned_shard.exists() else None
 
             report = ingest_candidate_batch(
                 batch, workspace_root=root, source="manual", apply=False
@@ -110,24 +115,27 @@ class TestIngestModelCompanions(unittest.TestCase):
             self.assertEqual(
                 report["planned_companions"],
                 {
-                    "model_capabilities.json": ["mod-muse-glimmer-15-30b"],
-                    "onboarding_profiles.json": ["models:mod-muse-glimmer-15-30b"],
+                    "model_capabilities.json": [_SYNTH_LOCAL_MODEL_ID],
+                    "onboarding_profiles.json": [f"models:{_SYNTH_LOCAL_MODEL_ID}"],
                 },
             )
             self.assertEqual(cap_path.read_bytes(), before_cap)
             self.assertEqual(prof_path.read_bytes(), before_prof)
-            self.assertFalse((root / "catalogs" / "models" / PLANNED_SHARD_FILENAME).exists())
+            after_shard = planned_shard.read_bytes() if planned_shard.exists() else None
+            self.assertEqual(after_shard, before_shard)
 
             card = format_ingest_summary(report)
             self.assertIn("Planned companions:", card)
-            self.assertIn("mod-muse-glimmer-15-30b", card)
+            self.assertIn(_SYNTH_LOCAL_MODEL_ID, card)
             self.assertEqual(negative_framing_detector(card), [])
 
     def test_apply_and_publish_local_model_creates_companions_and_passes_normalization(
         self,
     ) -> None:
-        """Ingesting mod-muse-glimmer-15-30b writes both companions and passes normalization."""
+        """Ingesting a local model fills extended defaults, writes companions, and normalizes."""
         candidate = _local_muse_glimmer_candidate()
+        for field in ("capabilities", "quota_policy", "eval_priors", "allowed_harness_types"):
+            candidate.pop(field, None)
         batch = {"models": [candidate]}
         with tempfile.TemporaryDirectory() as tmp_dir:
             root = _copy_catalog_workspace(tmp_dir)
@@ -144,28 +152,19 @@ class TestIngestModelCompanions(unittest.TestCase):
             )
 
             cap_doc = json.loads(
-                (root / "catalogs" / "model_capabilities.json").read_text(encoding="utf-8")
+                (root / "catalogs/model_capabilities.json").read_text(encoding="utf-8")
             )
             prof_doc = json.loads(
-                (root / "catalogs" / "onboarding_profiles.json").read_text(encoding="utf-8")
+                (root / "catalogs/onboarding_profiles.json").read_text(encoding="utf-8")
             )
-            self.assertEqual(
-                validate_payload(
-                    cap_doc, load_schema(root / "catalogs/schemas/model_capabilities.json")
-                ),
-                [],
-            )
-            self.assertEqual(
-                validate_payload(
-                    prof_doc, load_schema(root / "catalogs/schemas/onboarding_profiles.json")
-                ),
-                [],
-            )
+            for doc, schema_rel in (
+                (cap_doc, "catalogs/schemas/model_capabilities.json"),
+                (prof_doc, "catalogs/schemas/onboarding_profiles.json"),
+            ):
+                self.assertEqual(validate_payload(doc, load_schema(root / schema_rel)), [])
 
             cap_entry = next(
-                row
-                for row in cap_doc["model_capabilities"]
-                if row["model_id"] == "mod-muse-glimmer-15-30b"
+                r for r in cap_doc["model_capabilities"] if r["model_id"] == _SYNTH_LOCAL_MODEL_ID
             )
             self.assertEqual(cap_entry["runtime_class"], "local_ollama")
             self.assertEqual(cap_entry["provider_family"], "ollama")
@@ -173,26 +172,31 @@ class TestIngestModelCompanions(unittest.TestCase):
             self.assertIn("drafter", cap_entry["workflow_roles"])
 
             prof_entry = next(
-                row
-                for row in prof_doc["profiles"]
-                if row["entity_catalog"] == "models.json"
-                and row["entity_id"] == "mod-muse-glimmer-15-30b"
+                r
+                for r in prof_doc["profiles"]
+                if r["entity_catalog"] == "models.json" and r["entity_id"] == _SYNTH_LOCAL_MODEL_ID
             )
-            self.assertEqual(prof_entry["profile_id"], "models:mod-muse-glimmer-15-30b")
+            self.assertEqual(prof_entry["profile_id"], f"models:{_SYNTH_LOCAL_MODEL_ID}")
             self.assertEqual(prof_entry["deployment_mode"], "local_endpoint")
             self.assertFalse(prof_entry["requires_api_key"])
-            self.assertEqual(prof_entry["default_upstream_model"], "muse-glimmer-1.5:latest")
+            self.assertEqual(prof_entry["default_upstream_model"], _SYNTH_LOCAL_UPSTREAM)
             self.assertIn("http://localhost:11434/v1", prof_entry["probe_endpoints"])
 
-            self.assertEqual(validate_catalog_normalization(root), [])
-            hygiene = audit_catalog_hygiene(root)
-            self.assertEqual(hygiene["errors"], [])
+            models_after, m_err = load_catalog_payload(root / "catalogs/models.json")
+            self.assertIsNone(m_err)
+            assert models_after is not None
+            staged = next(
+                m for m in models_after["models"] if m["model_id"] == _SYNTH_LOCAL_MODEL_ID
+            )
+            for field in ("capabilities", "quota_policy", "eval_priors", "allowed_harness_types"):
+                self.assertTrue(staged.get(field), field)
 
-            contract = render_ingestion_contract(root)
-            self.assertIn("`mod-muse-glimmer-15-30b`", contract)
+            self.assertEqual(validate_catalog_normalization(root), [])
+            self.assertEqual(audit_catalog_hygiene(root)["errors"], [])
+            self.assertIn(f"`{_SYNTH_LOCAL_MODEL_ID}`", render_ingestion_contract(root))
 
     def test_triage_publish_flow_unblocks_local_model_batch(self) -> None:
-        """Idea Hopper publish applies mod-muse-glimmer-15-30b and passes normalization."""
+        """Idea Hopper publish applies a local model batch and passes normalization."""
         batch = {"models": [_local_muse_glimmer_candidate()]}
         with tempfile.TemporaryDirectory() as tmp_dir:
             root = _copy_catalog_workspace(tmp_dir)
@@ -236,7 +240,7 @@ class TestIngestModelCompanions(unittest.TestCase):
             models_data, err = load_catalog_payload(root / "catalogs" / "models.json")
             self.assertIsNone(err)
             assert models_data is not None
-            self.assertIn("mod-muse-glimmer-15-30b", {m["model_id"] for m in models_data["models"]})
+            self.assertIn(_SYNTH_LOCAL_MODEL_ID, {m["model_id"] for m in models_data["models"]})
 
     def test_idempotency_and_partial_preexisting_companion_skip(self) -> None:
         """Repeated runs emit zero duplicate companions and skip pre-existing entries."""
@@ -288,7 +292,7 @@ class TestIngestModelCompanions(unittest.TestCase):
             self.assertEqual(dry["status"], "validated")
             self.assertEqual(
                 dry["planned_companions"],
-                {"onboarding_profiles.json": ["models:mod-muse-glimmer-15-30b"]},
+                {"onboarding_profiles.json": [f"models:{_SYNTH_LOCAL_MODEL_ID}"]},
             )
             applied = ingest_candidate_batch(batch, workspace_root=root, apply=True)
             self.assertEqual(applied["status"], "applied")
