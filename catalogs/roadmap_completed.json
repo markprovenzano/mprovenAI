@@ -1422,6 +1422,40 @@
         "rationale": "Archived after PR #122. The unified CLI, the live ingestion contract, and model-health proposals are on main."
       },
       "notes": "Merged to main via PR #122 (commit 12e865144cc4f3adf399e9d835971e7a78d07006)."
+    },
+    {
+      "slice_id": "notebooklm-catalog-population-and-gap-discovery",
+      "epic": "catalog-ingestion",
+      "title": "NotebookLM Catalog Population and Gap Discovery",
+      "status": "completed",
+      "branch_name": "fix/dynamic-local-discovery-diagnostics-and-hopper-cleanup",
+      "pr_ref": "#128",
+      "merged_commit": "decb8dcef3082c0231fd1e63b21557e5fbc89f90",
+      "objective": "Curate high-leverage NotebookLM batches through adapters.ingest, benchmark the gains, and surface real schema and ingestion gaps from those batches.",
+      "deliverables": [
+        "Curated high-leverage NotebookLM and Idea Hopper batches admitted through adapters.ingest with live Google Doc ingestion-contract sync (PR #123).",
+        "Idea triage staging, automated PR publishing, dry-run triage ledger separation, and post-publish hopper cleanup (PR #124, PR #125, PR #127, PR #128).",
+        "Schema, retired-model tombstone, dead-model quarantine, held-out eval split, and unified dynamic local discovery gaps resolved from real batch validation (PR #126, PR #127, PR #128)."
+      ],
+      "dependencies": ["modular-catalog-ingestion-pipeline"],
+      "exit_criteria": [
+        "Admitted NotebookLM and Idea Hopper batches pass catalog hygiene, normalization, and positive-framing gates.",
+        "Live benchmark sweeps and runtime diagnostics confirm gains and capture surfaced ingestion gaps on main.",
+        "Local deterministic gates, unit tests, coverage threshold, and pre-commit checks pass."
+      ],
+      "catalog_impacts": ["catalogs/skills.json", "catalogs/tools.json", "catalogs/roles.json", "catalogs/models.json", "catalogs/models_retired.json", "catalogs/onboarding_profiles.json", "catalogs/roadmap.json"],
+      "adaptation_hooks": [
+        "Admit further NotebookLM and Idea Hopper batches through adapters.ingest and adapters.cli triage as benchmark evidence accumulates.",
+        "Promote surfaced eval and self-improvement guardrails through the immediate roadmap slices."
+      ],
+      "live_models_active": true,
+      "target_model_slots": ["local_gpu_default", "cloud_groq_fast"],
+      "priority_signals": {
+        "compounding_leverage": 0.86, "unblocks_count": 0.78, "risk_reduction": 0.8,
+        "readiness": 0.74, "effort_inverse": 0.72, "priority_tier": "immediate",
+        "rationale": "Archived after PR #123 through PR #128 delivered Google Doc contract publishing, Idea Hopper triage and publishing, retired-model tombstones, dead-model quarantine, and unified dynamic local discovery."
+      },
+      "notes": "Completed across PR #123 (f7e775cba3d47cde368b8fb8261cf326d83b4a7b), PR #124 (6b940a2), PR #125 (d169a15), PR #126 (531497a), PR #127 (59f2de4), and PR #128 (decb8dcef3082c0231fd1e63b21557e5fbc89f90)."
     }
   ]
 }

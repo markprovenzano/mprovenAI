@@ -1,6 +1,13 @@
 """Focused helpers backing ``adapters/ingest.py``."""
 
 from adapters.ingest_parts.cli import build_ingest_arg_parser, format_ingest_summary, main
+from adapters.ingest_parts.companions import (
+    plan_model_companion_additions,
+    summarize_planned_companions,
+    synthesize_model_capability_record,
+    synthesize_model_onboarding_profile,
+    write_model_companions_atomically,
+)
 from adapters.ingest_parts.contract_export import (
     render_ingestion_contract,
     write_ingestion_contract,
@@ -44,7 +51,12 @@ __all__ = [
     "write_ingestion_contract",
     "normalize_label",
     "normalize_source_label",
+    "plan_model_companion_additions",
     "resolve_entity_type",
     "sanitize_candidate_entry",
+    "summarize_planned_companions",
+    "synthesize_model_capability_record",
+    "synthesize_model_onboarding_profile",
     "tokenize_text",
+    "write_model_companions_atomically",
 ]

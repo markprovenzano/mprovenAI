@@ -6,6 +6,11 @@ from collections.abc import Mapping, Sequence
 from pathlib import Path
 from typing import Any
 
+from adapters.ingest_parts.companions import (
+    plan_model_companion_additions,
+    summarize_planned_companions,
+    write_model_companions_atomically,
+)
 from adapters.ingest_parts.dedup import (
     DEFAULT_NEAR_DUPLICATE_THRESHOLD,
     DEFAULT_SIMILARITY_WARNING_THRESHOLD,
@@ -272,9 +277,18 @@ def ingest_candidate_batch(  # noqa: PLR0913
     rejected.extend(schema_rejected)
 
     has_blocking = bool(rejected) or not accepted
-    written = (
-        write_accepted_candidates_atomically(root, accepted) if apply and not has_blocking else []
-    )
+    companion_plan: dict[str, list[dict[str, Any]]] = {}
+    if not has_blocking:
+        companion_plan, companion_errors = plan_model_companion_additions(root, accepted)
+        if companion_errors:
+            rejected.append(_rejected_entry(0, "models", "<companions>", companion_errors))
+            has_blocking = True
+            companion_plan = {}
+    planned_companions = summarize_planned_companions(companion_plan)
+    written: list[str] = []
+    if apply and not has_blocking:
+        written = write_accepted_candidates_atomically(root, accepted)
+        written.extend(write_model_companions_atomically(root, companion_plan))
     catalogs_mutated = bool(written)
     status = "applied" if catalogs_mutated else ("validated" if not has_blocking else "blocked")
     return build_ingest_report(
@@ -288,6 +302,7 @@ def ingest_candidate_batch(  # noqa: PLR0913
         written_files=written,
         near_dup=near_duplicate_threshold,
         warn_thresh=similarity_warning_threshold,
+        planned_companions=planned_companions,
     )
 
 

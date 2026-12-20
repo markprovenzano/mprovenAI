@@ -340,19 +340,19 @@ class RoadmapArchiveTests(unittest.TestCase):
         selected = select_next_roadmap_slice(Path("."), include_in_progress=True)
         self.assertEqual(
             selected["selected_slice"]["slice_id"],
-            "notebooklm-catalog-population-and-gap-discovery",
+            "eval-budget-retry-halt-conditions",
         )
         ranked = [item["slice_id"] for item in selected["ranked_slices"]]
         self.assertEqual(
             ranked[:3],
             [
-                "notebooklm-catalog-population-and-gap-discovery",
-                "thin-local-ui-and-edge-bridge",
-                "bounded-branching-subloops",
+                "eval-budget-retry-halt-conditions",
+                "eval-promote-via-pr-boundary",
+                "eval-golden-trajectories",
             ],
         )
         planned = select_next_roadmap_slice(Path("."))
         self.assertEqual(
             planned["selected_slice"]["slice_id"],
-            "thin-local-ui-and-edge-bridge",
+            "eval-budget-retry-halt-conditions",
         )

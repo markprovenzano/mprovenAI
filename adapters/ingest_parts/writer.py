@@ -27,12 +27,18 @@ def build_ingest_report(  # noqa: PLR0913
     written_files: Sequence[str],
     near_dup: float,
     warn_thresh: float,
+    planned_companions: Mapping[str, Sequence[str]] | None = None,
 ) -> dict[str, Any]:
     """Assemble and redact the final UI-ready candidate batch ingestion report."""
     accepted_ids = [str(item["entry_id"]) for item in accepted]
     accepted_by_entity: dict[str, list[str]] = {}
     for item in accepted:
         accepted_by_entity.setdefault(str(item["entity_type"]), []).append(str(item["entry_id"]))
+    companions_clean = {
+        str(k): [str(eid) for eid in v]
+        for k, v in (planned_companions or {}).items()
+        if isinstance(v, Sequence) and not isinstance(v, str | bytes) and v
+    }
     if catalogs_mutated:
         summary = (
             f"Staged {len(accepted_ids)} planned candidate(s) into "
@@ -57,6 +63,7 @@ def build_ingest_report(  # noqa: PLR0913
         "accepted_by_entity": accepted_by_entity,
         "rejected_entries": list(rejected),
         "similarity_warnings": list(warnings),
+        "planned_companions": companions_clean,
         "dry_run": dry_run,
         "catalogs_mutated": catalogs_mutated,
         "written_files": list(written_files),

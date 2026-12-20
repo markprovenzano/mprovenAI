@@ -241,22 +241,22 @@ class TestRescoredRoadmapRanking(unittest.TestCase):
         self.assertEqual(
             ranked_ids[:4],
             [
-                "notebooklm-catalog-population-and-gap-discovery",
-                "thin-local-ui-and-edge-bridge",
-                "bounded-branching-subloops",
-                "oss-pattern-scout-and-adapter-adoption",
+                "eval-budget-retry-halt-conditions",
+                "eval-promote-via-pr-boundary",
+                "eval-golden-trajectories",
+                "eval-one-change-auto-revert",
             ],
         )
         self.assertEqual(
             selection["selected_slice"]["slice_id"],
-            "notebooklm-catalog-population-and-gap-discovery",
+            "eval-budget-retry-halt-conditions",
         )
         self.assertEqual(ranked[0]["priority_tier"], "immediate")
-        self.assertEqual(ranked[0]["status"], "in_progress")
-        self.assertEqual(ranked[1]["priority_tier"], "near_term")
+        self.assertEqual(ranked[0]["status"], "planned")
+        self.assertEqual(ranked[1]["priority_tier"], "immediate")
         self.assertEqual(ranked[1]["status"], "planned")
-        self.assertEqual(ranked[2]["priority_tier"], "near_term")
-        self.assertEqual(ranked[3]["priority_tier"], "near_term")
+        self.assertEqual(ranked[2]["priority_tier"], "immediate")
+        self.assertEqual(ranked[3]["priority_tier"], "immediate")
 
 
 if __name__ == "__main__":

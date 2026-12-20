@@ -71,35 +71,133 @@
       }
     },
     {
-      "slice_id": "notebooklm-catalog-population-and-gap-discovery",
-      "epic": "catalog-ingestion",
-      "title": "NotebookLM Catalog Population and Gap Discovery",
-      "status": "in_progress",
-      "branch_name": "feat/sync-ingestion-contract-gdoc",
-      "pr_ref": "#123",
-      "objective": "Curate high-leverage NotebookLM batches through adapters.ingest, benchmark the gains, and surface real schema and ingestion gaps from those batches.",
+      "slice_id": "eval-budget-retry-halt-conditions",
+      "epic": "eval-guardrails",
+      "title": "Hard Iteration, Token, and Dollar Spend Caps for Drafter-Checker Loops",
+      "status": "planned",
+      "objective": "Enforce hard iteration, token, and dollar spend caps across Drafter-Checker and evaluation loops so bounded runs exit cleanly with a compact redacted summary while preserving cloud quota.",
       "deliverables": [
-        "Curated high-leverage NotebookLM batches admitted through adapters.ingest with the live ingestion contract.",
-        "Benchmark evidence of gains from the admitted batches.",
-        "Schema and ingestion gaps surfaced from real batch validation."
+        "Declarative iteration, token, and USD spend cap fields in catalogs/resilience.json and catalogs/harnesses.json evaluated deterministically ahead of every outbound adapter call.",
+        "Bounded halt-condition enforcement inside adapters/model_check_parts/ and adapters/dogfood_parts/ exiting cleanly with a compact redacted summary when any budget ceiling is reached.",
+        "Unit tests verifying iteration, token, and dollar spend halts across single-slot, Drafter-Checker, and dogfood loops."
       ],
-      "dependencies": ["modular-catalog-ingestion-pipeline"],
+      "dependencies": ["adaptive-quota-and-concurrency-governor", "golden-eval-benchmark-suite", "quota-and-pareto-aware-live-routing"],
       "exit_criteria": [
-        "Admitted NotebookLM batches pass catalog hygiene, normalization, and positive-framing gates.",
-        "A benchmark sweep records the gain from the admitted batches and names the schema or ingestion gaps the batches surfaced.",
+        "Drafter-Checker and dogfood loops exit cleanly with a redacted budget summary whenever iteration, token, or dollar spend ceilings are reached.",
         "Local deterministic gates, unit tests, coverage threshold, and pre-commit checks pass."
       ],
-      "catalog_impacts": ["catalogs/skills.json", "catalogs/tools.json", "catalogs/roles.json", "catalogs/models.json", "catalogs/roadmap.json"],
-      "adaptation_hooks": [
-        "Admit further NotebookLM batches through adapters.ingest as benchmark evidence accumulates.",
-        "Promote surfaced schema gaps into catalog schema updates in a follow-up slice."
-      ],
+      "catalog_impacts": ["catalogs/resilience.json", "catalogs/harnesses.json", "catalogs/schemas/resilience.json", "catalogs/roadmap.json"],
+      "adaptation_hooks": ["Tune default iteration, token, and spend ceilings declaratively in catalogs/resilience.json and catalogs/harnesses.json from live eval sweeps."],
       "live_models_active": true,
-      "target_model_slots": ["local_gpu_default", "cloud_groq_fast"],
+      "target_model_slots": ["local_gpu_default", "cloud_groq_fast", "cloud_nvidia_nim_default"],
       "priority_signals": {
-        "compounding_leverage": 0.86, "unblocks_count": 0.78, "risk_reduction": 0.8,
-        "readiness": 0.74, "effort_inverse": 0.72, "priority_tier": "immediate",
-        "rationale": "In progress for PR #123 and ranked first while include_in_progress is set. The planned-only call selects thin-local-ui-and-edge-bridge. Publishing the ingestion contract and admitting NotebookLM batches surfaces schema gaps ahead of the thin local UI."
+        "compounding_leverage": 0.96, "unblocks_count": 0.94, "risk_reduction": 0.96,
+        "readiness": 0.95, "effort_inverse": 0.92, "priority_tier": "immediate",
+        "rationale": "Immediate next build slice: hard iteration, token, and spend caps protect cloud quota across every automated eval and Drafter-Checker loop."
+      }
+    },
+    {
+      "slice_id": "eval-promote-via-pr-boundary",
+      "epic": "eval-guardrails",
+      "title": "Automated Sweep Scorecard Diffs Behind PR Merge Approval",
+      "status": "planned",
+      "objective": "Propose automated eval sweep scorecard diffs and catalog promotion candidates through pull requests while keeping main and active catalog promotions strictly behind human merge approval.",
+      "deliverables": [
+        "Deterministic scorecard diff generator comparing candidate eval sweeps against saved baselines under ledger/eval_baselines/ and rendering a compact pull-request review summary.",
+        "PR-only promotion boundary in adapters/ keeping main protected and requiring explicit human merge approval ahead of activating any catalog promotion.",
+        "Unit tests verifying redacted scorecard diffs, clean hold behavior on regression, and zero direct mutations to main."
+      ],
+      "dependencies": ["golden-eval-benchmark-suite", "quota-and-pareto-aware-live-routing", "cli-simplification-model-health-and-contract-export"],
+      "exit_criteria": [
+        "Automated sweep scorecards open reviewable PR diffs while main and active catalog status transitions stay gated behind human merge approval.",
+        "Local deterministic gates, unit tests, coverage threshold, and pre-commit checks pass."
+      ],
+      "catalog_impacts": ["catalogs/eval_benchmarks.json", "catalogs/harnesses.json", "catalogs/roadmap.json"],
+      "adaptation_hooks": ["Extend PR scorecard templates with per-domain Pareto deltas as benchmark suites grow."],
+      "live_models_active": true,
+      "target_model_slots": ["local_gpu_default", "cloud_groq_fast", "cloud_nvidia_nim_default"],
+      "priority_signals": {
+        "compounding_leverage": 0.92, "unblocks_count": 0.9, "risk_reduction": 0.94,
+        "readiness": 0.9, "effort_inverse": 0.86, "priority_tier": "immediate",
+        "rationale": "Keeps automated eval sweep promotions auditable through pull request diffs with explicit human merge approval."
+      }
+    },
+    {
+      "slice_id": "eval-golden-trajectories",
+      "epic": "eval-guardrails",
+      "title": "Full-Run and Tool-Call Golden Trajectory Assertions",
+      "status": "planned",
+      "objective": "Grade full multi-step execution and tool-call trajectories across step sequence, retrieved context, intermediate state, and final state rather than final-answer checks alone.",
+      "deliverables": [
+        "Trajectory assertion schema extensions in catalogs/eval_benchmarks.json and catalogs/schemas/eval_benchmarks.json declaring expected call order, retrieved context markers, intermediate checkpoints, and final state invariants.",
+        "Deterministic trajectory grader in adapters/eval_parts/ validating full run traces and sandboxed tool receipts alongside final-answer rubrics.",
+        "Golden trajectory fixture tests catching sequence, context, and state regressions even when final output text looks plausible."
+      ],
+      "dependencies": ["golden-eval-benchmark-suite", "sandboxed-tool-calling-and-claim-grounding", "claim-vs-execution-verification"],
+      "exit_criteria": [
+        "Golden eval runs assert call sequence, retrieved context, intermediate state, and final state deterministically across tool-using trajectories.",
+        "Local deterministic gates, unit tests, coverage threshold, and pre-commit checks pass."
+      ],
+      "catalog_impacts": ["catalogs/eval_benchmarks.json", "catalogs/schemas/eval_benchmarks.json", "catalogs/roadmap.json"],
+      "adaptation_hooks": ["Add multi-step trajectory assertions for newly onboarded workspace tools and skills."],
+      "live_models_active": true,
+      "target_model_slots": ["local_gpu_default", "cloud_groq_fast", "cloud_nvidia_nim_default"],
+      "priority_signals": {
+        "compounding_leverage": 0.9, "unblocks_count": 0.86, "risk_reduction": 0.9,
+        "readiness": 0.86, "effort_inverse": 0.82, "priority_tier": "immediate",
+        "rationale": "Elevates golden eval coverage from final-answer checks to full sequence, retrieved context, and intermediate-state trajectory verification."
+      }
+    },
+    {
+      "slice_id": "eval-one-change-auto-revert",
+      "epic": "eval-guardrails",
+      "title": "Single-Diff Improvement Cycles with Automatic Gate and Budget Revert",
+      "status": "planned",
+      "objective": "Isolate each automated self-improvement cycle to one scoped diff and automatically revert the workspace snapshot whenever deterministic gates fail or observed latency or cost exceeds its declared cap.",
+      "deliverables": [
+        "Single-change scope guard in adapters/dogfood_parts/ restricting each automated improvement cycle to one isolated diff with clean snapshot capture.",
+        "Automatic rollback trigger reverting the candidate diff whenever deterministic gates fail, claim verification flags an ungrounded claim, or measured latency or token cost exceeds catalog caps.",
+        "Unit tests verifying clean commit-ready preview on passing single diffs and deterministic workspace restore on gate, latency, or cost breaches."
+      ],
+      "dependencies": ["autonomous-dogfood-builder-loop", "golden-eval-benchmark-suite", "claim-vs-execution-verification"],
+      "exit_criteria": [
+        "Each automated improvement cycle isolates one diff and reverts cleanly on any deterministic gate failure or latency or cost ceiling breach.",
+        "Local deterministic gates, unit tests, coverage threshold, and pre-commit checks pass."
+      ],
+      "catalog_impacts": ["catalogs/resilience.json", "catalogs/eval_benchmarks.json", "catalogs/roadmap.json"],
+      "adaptation_hooks": ["Calibrate latency and cost revert thresholds from baseline eval sweeps under ledger/eval_baselines/."],
+      "live_models_active": true,
+      "target_model_slots": ["local_gpu_default", "cloud_groq_fast", "cloud_nvidia_nim_default"],
+      "priority_signals": {
+        "compounding_leverage": 0.88, "unblocks_count": 0.84, "risk_reduction": 0.92,
+        "readiness": 0.84, "effort_inverse": 0.8, "priority_tier": "immediate",
+        "rationale": "Isolates each automated improvement cycle to a single diff with deterministic auto-revert on gate, latency, or cost regression."
+      }
+    },
+    {
+      "slice_id": "eval-trace-regression-loop",
+      "epic": "eval-guardrails",
+      "title": "Version-Linked Eval Scores and Failing-Trace Regression Capture",
+      "status": "planned",
+      "objective": "Link every evaluation quality score to exact prompt, model, and dataset versions and convert verified failing live traces into permanent redacted regression cases.",
+      "deliverables": [
+        "Version-fingerprint metadata linking eval sweep records and ledger/eval_baselines/ snapshots to exact prompt template hash, model slot plus upstream_model tag, and benchmark dataset revision.",
+        "Deterministic trace-to-case converter turning redacted failing trajectories from ledger/trajectories.jsonl into schema-valid planned regression cases for catalogs/eval_benchmarks.json.",
+        "Unit tests verifying version provenance capture, strict secret and PII redaction during trace promotion, and regression case schema validity."
+      ],
+      "dependencies": ["golden-eval-benchmark-suite", "quota-and-pareto-aware-live-routing", "notebooklm-catalog-population-and-gap-discovery"],
+      "exit_criteria": [
+        "Quality scores carry exact prompt, model, and dataset version metadata, and failing traces convert cleanly into redacted schema-valid regression cases.",
+        "Local deterministic gates, unit tests, coverage threshold, and pre-commit checks pass."
+      ],
+      "catalog_impacts": ["catalogs/eval_benchmarks.json", "catalogs/schemas/eval_benchmarks.json", "catalogs/telemetry.json", "catalogs/roadmap.json"],
+      "adaptation_hooks": ["Feed recurring roadblock and checker-disagreement traces directly into the permanent regression suite."],
+      "live_models_active": true,
+      "target_model_slots": ["local_gpu_default", "cloud_groq_fast", "cloud_nvidia_nim_default"],
+      "priority_signals": {
+        "compounding_leverage": 0.86, "unblocks_count": 0.82, "risk_reduction": 0.88,
+        "readiness": 0.82, "effort_inverse": 0.78, "priority_tier": "immediate",
+        "rationale": "Closes the eval feedback loop by binding quality scores to exact versions and turning failing live traces into permanent regression cases."
       }
     },
     {

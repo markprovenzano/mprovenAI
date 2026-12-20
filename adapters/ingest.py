@@ -28,11 +28,16 @@ from adapters.ingest_parts import (
     main,
     normalize_label,
     normalize_source_label,
+    plan_model_companion_additions,
     render_ingestion_contract,
     resolve_entity_type,
     sanitize_candidate_entry,
+    summarize_planned_companions,
+    synthesize_model_capability_record,
+    synthesize_model_onboarding_profile,
     tokenize_text,
     write_ingestion_contract,
+    write_model_companions_atomically,
 )
 
 __all__ = [
@@ -52,11 +57,16 @@ __all__ = [
     "main",
     "normalize_label",
     "normalize_source_label",
+    "plan_model_companion_additions",
     "render_ingestion_contract",
     "resolve_entity_type",
     "sanitize_candidate_entry",
+    "summarize_planned_companions",
+    "synthesize_model_capability_record",
+    "synthesize_model_onboarding_profile",
     "tokenize_text",
     "write_ingestion_contract",
+    "write_model_companions_atomically",
 ]
 
 if __name__ == "__main__":
