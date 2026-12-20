@@ -173,6 +173,7 @@
       "delegation_tier": "standard_balanced",
       "schema_maturity": "provisional",
       "status": "paused",
+      "status_reason": "deprecated_or_unavailable",
       "description": "Selectable Google Gemini OpenAI-compatible cloud slot for multimodal drafting, structured JSON output, and mismatch-checker verification. Its quota bucket paces the free-tier 5 RPM ceiling on its own."
     },
     {
@@ -232,6 +233,7 @@
       "delegation_tier": "standard_balanced",
       "schema_maturity": "provisional",
       "status": "paused",
+      "status_reason": "deprecated_or_unavailable",
       "description": "Selectable Google Gemini 4 Hydrogen OpenAI-compatible cloud slot sharing the Gemini API key for structured drafting, synthesis, and cross-model checking. Its quota bucket paces the free-tier 5 RPM ceiling on its own."
     },
     {
@@ -408,6 +410,7 @@
       "delegation_tier": "routine_local",
       "schema_maturity": "provisional",
       "status": "paused",
+      "status_reason": "billing_disabled",
       "description": "Selectable Mistral OpenAI-compatible cloud slot for rapid routine microsteps, structured JSON drafting, and mismatch checking."
     },
     {
@@ -466,6 +469,7 @@
       "delegation_tier": "routine_local",
       "schema_maturity": "provisional",
       "status": "paused",
+      "status_reason": "billing_disabled",
       "description": "Selectable SambaNova OpenAI-compatible cloud slot delivering high-speed drafting, routine microstep execution, and mismatch checks."
     },
     {

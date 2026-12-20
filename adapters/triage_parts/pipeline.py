@@ -43,6 +43,7 @@ class TriageRequest:
     from_gdoc: bool = False
     limit: int = 5
     reprocess: bool = False
+    reprocess_staged: bool = False
     ledger_path: Path | None = None
     staged_dir: Path | None = None
     complete: CompleteFn | None = None
@@ -63,9 +64,24 @@ def run_triage(request: TriageRequest | None = None) -> dict[str, Any]:
     items = _collect_items(req, notice, environ)
     ledger_path = req.ledger_path or (workspace / LEDGER_RELATIVE)
     ledger = load_triage_ledger(ledger_path)
-    pending = select_for_run(items, ledger, reprocess=req.reprocess, limit=req.limit)
+    pending = select_for_run(
+        items,
+        ledger,
+        reprocess=req.reprocess,
+        limit=req.limit,
+        publish=req.publish,
+        reprocess_staged=req.reprocess_staged,
+    )
     if not pending:
-        return _report(items, [], "", None, "", "Every selected idea hash is already recorded.")
+        return _report(
+            items,
+            [],
+            "",
+            None,
+            "",
+            "Every selected idea hash is already recorded. "
+            "Pass --publish or --reprocess-staged to run staged dry-run items.",
+        )
     slots = req.slots if req.slots is not None else _live_slots(workspace)
     try:
         complete = req.complete or _live_complete(workspace, req.secret_backend, environ)
@@ -168,9 +184,9 @@ def _maybe_stage(
 def _persist(
     path: Path, ledger: dict[str, Any], rows: Sequence[Mapping[str, Any]], run_id: str
 ) -> None:
-    """Redact and store processed rows in the triage ledger."""
+    """Redact and store staged rows in the triage ledger ahead of publish confirmation."""
     moment = datetime.now(UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
-    remember_rows(ledger, rows, run_id=run_id, processed_at=moment)
+    remember_rows(ledger, rows, run_id=run_id, processed_at=moment, published=False)
     redacted = redact_payload_values(ledger, redact_pii=True)
     document = dict(redacted) if isinstance(redacted, Mapping) else ledger
     save_triage_ledger(path, document)

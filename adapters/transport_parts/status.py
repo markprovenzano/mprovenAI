@@ -7,6 +7,8 @@ from adapters.contracts import AdapterTransportError
 from .constants import (
     HTTP_FORBIDDEN,
     HTTP_GATEWAY_TIMEOUT,
+    HTTP_GONE,
+    HTTP_NOT_FOUND,
     HTTP_PAYMENT_REQUIRED,
     HTTP_SERVER_ERROR_MIN,
     HTTP_TIMEOUT,
@@ -116,6 +118,19 @@ def classify_http_status_error(
             safe_detail=safe_detail,
             retryable=False,
             guidance=guidance,
+        )
+    if status_code in {HTTP_NOT_FOUND, HTTP_GONE}:
+        return _make_status_error(
+            status_code,
+            failure_id="model_unavailable",
+            model_id=model_id,
+            safe_detail=safe_detail,
+            retryable=False,
+            guidance=(
+                f"Model slot '{model_id}' reported a missing or retired upstream model "
+                f"(HTTP {status_code}). Move dead slots to catalogs/models_retired.json "
+                "or route traffic to an active healthy slot."
+            ),
         )
     is_server_err = status_code >= HTTP_SERVER_ERROR_MIN
     return _make_status_error(

@@ -7,6 +7,8 @@ from typing import Any
 
 from adapters.model_check_parts.verdict import validate_audit_verdict
 
+from .quarantine import is_dead_model_error, is_transient_error
+
 RATE_LIMIT_STATUS_CODE = 429
 BILLING_REQUIRED_STATUS_CODE = 402
 VARIANT_STEP_PREFIX = "eval_variant_"
@@ -29,16 +31,15 @@ def _num_float(value: Any) -> float:
 def _response_passed(run: Mapping[str, Any]) -> bool:
     if "benchmark_passed" in run:
         return bool(run.get("benchmark_passed"))
-    status = str(run.get("status") or "")
-    agreement = str(run.get("agreement_status") or "")
-    return status == "ok" and agreement == "agreed"
+    return (
+        str(run.get("status") or "") == "ok" and str(run.get("agreement_status") or "") == "agreed"
+    )
 
 
 def _positive_latency(value: Any) -> int | None:
     if isinstance(value, bool) or not isinstance(value, int | float):
         return None
-    latency = int(value)
-    return latency if latency > 0 else None
+    return int(value) if int(value) > 0 else None
 
 
 def passing_latency_ms(run: Mapping[str, Any]) -> int | None:
@@ -56,34 +57,30 @@ def variant_step_name(step_name: str) -> str:
 
 def _case_step_name(step_name: str) -> str:
     """Strip the variant prefix so case, role, and skill ids still parse."""
-    if step_name.startswith(VARIANT_STEP_PREFIX):
-        return step_name[len(VARIANT_STEP_PREFIX) :]
-    return step_name
+    return step_name.removeprefix(VARIANT_STEP_PREFIX)
 
 
 def _isolate_variant_slot(slot_id: str, step_name: str) -> str:
     """Keep variant samples off the base slot id used for empirical pass_rate."""
-    if step_name.startswith(VARIANT_STEP_PREFIX) and slot_id:
-        return f"{slot_id}[eval_variant]"
-    return slot_id
+    return (
+        f"{slot_id}[eval_variant]"
+        if step_name.startswith(VARIANT_STEP_PREFIX) and slot_id
+        else slot_id
+    )
 
 
 def _parse_step_case_fields(step_name: str) -> tuple[str, str | None, str | None]:
     clean = step_name.strip() or "trajectory_step"
     if clean.startswith("eval_role_") and len(clean) > len("eval_role_"):
-        role_id = clean[len("eval_role_") :]
-        return f"role:{role_id}", role_id, None
+        return f"role:{clean[10:]}", clean[10:], None
     if clean.startswith("eval_skill_") and len(clean) > len("eval_skill_"):
-        skill_id = clean[len("eval_skill_") :].replace("_", "-")
+        skill_id = clean[11:].replace("_", "-")
         return f"skill:{skill_id}", None, skill_id
     return clean, None, None
 
 
 def _trajectory_failure_reason(
-    status: str,
-    agreement: str,
-    failure_ids: Sequence[str],
-    ok_gate: bool,
+    status: str, agreement: str, failure_ids: Sequence[str], ok_gate: bool
 ) -> str | None:
     if status == "ok":
         return None
@@ -140,6 +137,8 @@ def trajectory_to_run_record(record: Mapping[str, Any]) -> dict[str, Any]:
         "output_tokens": _num_int(record.get("output_tokens")),
         "rate_limited": rate_limited,
         "billing_required": billing_required,
+        "dead_model": "model_unavailable" in fids and not rate_limited and not billing_required,
+        "transient_error": rate_limited or "provider_timeout" in fids,
         "failure_reason": _trajectory_failure_reason(
             status,
             agreement,
@@ -209,24 +208,23 @@ def _classify_fault_owner(
     return None
 
 
-def is_rate_limited_report(report: Mapping[str, Any]) -> bool:
-    """Return True when drafter, checker, or trajectory signals HTTP 429 or rate limiting."""
+def _report_has_failure(report: Mapping[str, Any], target_fid: str) -> bool:
     for part in (report.get("drafter"), report.get("mismatch_checker")):
-        if _part_failure_id(part) == "rate_limit_exceeded":
+        if _part_failure_id(part) == target_fid:
             return True
     traj = report.get("rl_trajectory_record")
     fids = traj.get("failure_ids") if isinstance(traj, Mapping) else None
-    return isinstance(fids, list) and "rate_limit_exceeded" in fids
+    return isinstance(fids, list) and target_fid in fids
+
+
+def is_rate_limited_report(report: Mapping[str, Any]) -> bool:
+    """Return True when drafter, checker, or trajectory signals HTTP 429 or rate limiting."""
+    return _report_has_failure(report, "rate_limit_exceeded")
 
 
 def is_billing_required_report(report: Mapping[str, Any]) -> bool:
     """Return True when drafter, checker, or trajectory signals HTTP 402 billing required."""
-    for part in (report.get("drafter"), report.get("mismatch_checker")):
-        if _part_failure_id(part) == "billing_required":
-            return True
-    traj = report.get("rl_trajectory_record")
-    fids = traj.get("failure_ids") if isinstance(traj, Mapping) else None
-    return isinstance(fids, list) and "billing_required" in fids
+    return _report_has_failure(report, "billing_required")
 
 
 def extract_failure_reason(
@@ -341,6 +339,8 @@ def extract_run_metric(job: Mapping[str, Any], report: Mapping[str, Any]) -> dic
         "thinking_tokens": think_tok,
         "rate_limited": rate_limited,
         "billing_required": billing_required,
+        "dead_model": is_dead_model_error(drafter),
+        "transient_error": is_transient_error(drafter),
         "checker_infra": bool(infra),
         "failure_reason": failure_reason,
         "reward_signal": reward,

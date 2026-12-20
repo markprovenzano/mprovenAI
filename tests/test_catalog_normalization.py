@@ -134,7 +134,6 @@ class TestCatalogNormalizationAndOnboardingSplit(unittest.TestCase):
             [item["model_id"] for item in vision_candidates],
             [
                 "cloud_nvidia_nim_default",
-                "cloud_nvidia_nim_ultra",
                 "cloud_nvidia_nim_minimax",
                 "cloud_nvidia_nim_lightning",
             ],

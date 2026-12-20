@@ -52,6 +52,7 @@
       "delegation_tier": "routine_local",
       "schema_maturity": "provisional",
       "status": "planned",
+      "status_reason": "legacy_alias",
       "description": "Provider-agnostic workstation OpenAI-compatible local endpoint slot supporting LM Studio, llama.cpp, or custom local GPU servers."
     },
     {
@@ -164,6 +165,7 @@
       "delegation_tier": "complex_reasoning",
       "schema_maturity": "provisional",
       "status": "paused",
+      "status_reason": "cold_start_reserve",
       "description": "Private local Ollama heavy-reasoning GPU slot for high-stakes local execution and offline fallback when cloud keys or endpoints are absent."
     },
     {

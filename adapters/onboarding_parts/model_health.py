@@ -70,10 +70,29 @@ def _probe_slot_models(slot: Mapping[str, Any]) -> list[str]:
     return [str(item).strip() for item in raw if str(item).strip()]
 
 
-def _replacement_ids(slot: Mapping[str, Any], discovered: Sequence[str]) -> list[str]:
-    """Return discovered upstream ids other than the slot's current upstream model."""
+def _retired_upstreams_for_provider(workspace: Path, provider: str) -> set[str]:
+    """Return retired upstream model IDs for ``provider`` from ``catalogs/models_retired.json``."""
+    data = _read_object(workspace / "catalogs" / "models_retired.json")
+    rows = data.get("retired_models")
+    if not isinstance(rows, list):
+        return set()
+    clean_provider = provider.strip()
+    return {
+        str(row.get("upstream_model") or "").strip()
+        for row in rows
+        if isinstance(row, Mapping)
+        and str(row.get("provider") or "").strip() == clean_provider
+        and str(row.get("upstream_model") or "").strip()
+    }
+
+
+def _replacement_ids(
+    slot: Mapping[str, Any], discovered: Sequence[str], retired_upstreams: set[str] | None = None
+) -> list[str]:
+    """Return discovered upstream ids excluding the current and retired upstream models."""
     current = str(slot.get("upstream_model") or "").strip()
-    return [item for item in discovered if item != current]
+    blocked = retired_upstreams or set()
+    return [item for item in discovered if item != current and item not in blocked]
 
 
 def _proposal(
@@ -158,8 +177,9 @@ def _suggestions(
     *,
     probe: bool,
     probe_fn: ProbeFn | None,
+    workspace: Path | None = None,
 ) -> list[str]:
-    """Return replacement upstream ids when probing is enabled."""
+    """Return replacement upstream ids when probing is enabled, omitting retired IDs."""
     if not probe:
         return []
     fn = probe_fn or _probe_slot_models
@@ -167,7 +187,12 @@ def _suggestions(
         discovered = list(fn(slot))
     except (OSError, TimeoutError, ValueError, RuntimeError):
         return []
-    return _replacement_ids(slot, discovered)
+    retired = (
+        _retired_upstreams_for_provider(workspace, str(slot.get("provider") or ""))
+        if workspace is not None
+        else set()
+    )
+    return _replacement_ids(slot, discovered, retired)
 
 
 def maintain_model_slots(
@@ -200,7 +225,7 @@ def maintain_model_slots(
                 tally,
                 locations[model_id],
                 workspace,
-                _suggestions(slot, probe=req.probe, probe_fn=probe_fn),
+                _suggestions(slot, probe=req.probe, probe_fn=probe_fn, workspace=workspace),
             )
         )
     written: list[str] = []

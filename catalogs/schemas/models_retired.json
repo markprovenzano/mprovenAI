@@ -1,0 +1,57 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Retired Models Catalog Schema",
+  "description": "Strict tombstone catalog recording retired model slots and upstream model identifiers outside active routing to prevent re-discovery churn.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["retired_models"],
+  "properties": {
+    "retired_models": {
+      "type": "array",
+      "description": "Ordered list of retired model slot tombstones.",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "slot_id",
+          "provider",
+          "upstream_model",
+          "retired_reason",
+          "retired_at"
+        ],
+        "properties": {
+          "slot_id": {
+            "type": "string",
+            "minLength": 1,
+            "description": "Retired catalog model_id identifier kept outside active routing."
+          },
+          "provider": {
+            "type": "string",
+            "minLength": 1,
+            "description": "Provider or runtime identifier for the retired model slot."
+          },
+          "upstream_model": {
+            "type": "string",
+            "minLength": 1,
+            "description": "Upstream model identifier that was retired or removed by the provider."
+          },
+          "retired_reason": {
+            "type": "string",
+            "minLength": 1,
+            "description": "Structured rationale explaining why this slot was retired."
+          },
+          "retired_at": {
+            "type": "string",
+            "minLength": 1,
+            "description": "ISO-8601 date or UTC timestamp when this tombstone was recorded."
+          },
+          "replacement_hint": {
+            "type": ["string", "null"],
+            "minLength": 1,
+            "description": "Optional active slot_id or upstream model identifier recommended as a replacement."
+          }
+        }
+      }
+    }
+  }
+}

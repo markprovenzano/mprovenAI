@@ -19,7 +19,6 @@ from mprovenAI.harness.catalog_hygiene_checks.curation import catalog_line_cap_c
 from mprovenAI.harness.validate import evaluate_step_decision, load_schema, validate_payload
 
 NIM_SLOTS = {
-    "cloud_nvidia_nim_ultra": ("nvidia/nemotron-3-ultra-550b-a55b", "complex_reasoning"),
     "cloud_nvidia_nim_minimax": ("minimaxai/minimax-m3.1-flash", "standard_balanced"),
     "cloud_nvidia_nim_lightning": ("nvidia/nemotron-3.5-lightning-30b-a3b", "routine_local"),
 }
@@ -98,7 +97,9 @@ class FleetMultihunkAndVariantIsolationTests(unittest.TestCase):
             self.assertIn(slot_id, cap_ids)
             self.assertIn(slot_id, profile_ids)
         shard = Path("catalogs/models/04_nvidia_nim_candidate_slots.json")
-        self.assertIn("cloud_nvidia_nim_ultra", shard.read_text(encoding="utf-8"))
+        self.assertIn("cloud_nvidia_nim_lightning", shard.read_text(encoding="utf-8"))
+        retired = Path("catalogs/models_retired.json").read_text(encoding="utf-8")
+        self.assertIn("cloud_nvidia_nim_ultra", retired)
         kept = Path("catalogs/models/03_cloud_provider_slots.json").read_text(encoding="utf-8")
         self.assertIn("cloud_nvidia_nim_default", kept)
         self.assertIn("cloud_zai_glm", kept)

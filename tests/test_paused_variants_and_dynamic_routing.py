@@ -119,7 +119,8 @@ class TestPausedVariantsAndDynamicRouting(unittest.TestCase):
         self.assertEqual(doc["paused_slots"], ["loc_off", "cld_off"])
         self.assertFalse(any("22222" in u for u in probed))
         txt = model_check.format_doctor_summary(doc)
-        self.assertIn("Paused slots: loc_off, cld_off", txt)
+        self.assertIn("Paused slots: 2 (paused: 2)", txt)
+        self.assertIn("loc_off [paused]", model_check.format_doctor_summary(doc, show_paused=True))
         self.assertIn("Slots needing attention: none", txt)
         d1 = eval_sweep.discover_sweep_slots(
             "all", models_catalog=cat, secrets_catalog=SEC, probe_transport=probe

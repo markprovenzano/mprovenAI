@@ -121,16 +121,6 @@
       "schema_maturity": "provisional"
     },
     {
-      "model_id": "cloud_nvidia_nim_ultra",
-      "runtime_class": "cloud_openai_compatible",
-      "provider_family": "nvidia_nim",
-      "workflow_roles": ["drafter", "mismatch_checker", "code_reviewer", "high_stakes_reasoner"],
-      "strengths": ["extended_reasoning", "structured_json", "adversarial_critique", "mismatch_detection"],
-      "speed_tier": "deliberate",
-      "cost_profile": "free_tier_or_low_cost",
-      "schema_maturity": "provisional"
-    },
-    {
       "model_id": "cloud_nvidia_nim_minimax",
       "runtime_class": "cloud_openai_compatible",
       "provider_family": "nvidia_nim",
