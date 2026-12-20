@@ -33,6 +33,7 @@ Keep raw credentials outside the batch and record only `secret://` logical refer
 - Identifier: `skill_id`
 - Title fields: `skill_id`
 - Required fields: `skill_id`, `description`, `file_path`, `is_core`
+- Inline skill required fields (`file_path: null`): `purpose` (string), `exit_condition` (string), `context_requirements` (non-empty JSON array of strings).
 - Enums:
 - `check_selection_policy.profiles[].include_test_scope`: "none", "targeted", "full_with_coverage"
 - `check_selection_policy.profiles[].verification_tier`: "minimal", "targeted", "full"
@@ -41,6 +42,36 @@ Keep raw credentials outside the batch and record only `secret://` logical refer
 - `preferred_context_tier`: "small", "medium", "large", "extended"
 - `schema_maturity`: "stable", "provisional"
 - `status`: "active", "planned"
+- JSON skeleton:
+
+```json
+{
+  "skills": [
+    {
+      "skill_id": "example-planned-skill",
+      "description": "Concise affirmative summary of what this skill accomplishes.",
+      "file_path": null,
+      "is_core": false,
+      "purpose": "Affirmative statement of the inline skill goal.",
+      "context_requirements": [
+        "Read only the projected slice and required target inputs."
+      ],
+      "output_contract": [
+        "Emit one schema-valid primary output with a compact handoff summary."
+      ],
+      "exit_condition": "Verifiable condition confirming the skill completed cleanly.",
+      "applies_to_harnesses": [
+        "dev"
+      ],
+      "status": "planned",
+      "version": "0.1.0",
+      "steps": [
+        "review"
+      ]
+    }
+  ]
+}
+```
 
 ### roles
 
@@ -55,6 +86,31 @@ Keep raw credentials outside the batch and record only `secret://` logical refer
 - `preferred_context_tier`: "small", "medium", "large", "extended"
 - `schema_maturity`: "stable", "provisional"
 - `status`: "active", "planned"
+- JSON skeleton:
+
+```json
+{
+  "roles": [
+    {
+      "role_id": "example_planned_role",
+      "role_name": "Example Planned Role",
+      "description": "Concise affirmative summary of this stateless role.",
+      "perspective": "Focused viewpoint applied while executing this role.",
+      "assigned_checks": [
+        "negative_framing_detector",
+        "catalog_integrity_check"
+      ],
+      "tone_profile": "affirmative_concise",
+      "verbosity_level": "compact",
+      "thinking_protocol": "single_primary_output",
+      "bias_mitigations": [
+        "enforce_projected_slice_only"
+      ],
+      "status": "planned"
+    }
+  ]
+}
+```
 
 ### tools
 
@@ -67,6 +123,53 @@ Keep raw credentials outside the batch and record only `secret://` logical refer
 - `adapter_type`: "cli", "python_library", "mcp_server", "github_action", "http_api", "container"
 - `delegation_tier`: "routine_local", "standard_balanced", "complex_reasoning", "specialized_tool"
 - `status`: "active", "planned"
+- JSON skeleton:
+
+```json
+{
+  "tools": [
+    {
+      "tool_id": "example-planned-tool",
+      "category": "code_analysis",
+      "adapter_type": "cli",
+      "mcp_server": null,
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "target": {
+            "type": "string"
+          }
+        }
+      },
+      "output_schema": {
+        "type": "object",
+        "properties": {
+          "findings": {
+            "type": "array"
+          }
+        }
+      },
+      "return_truncation_limit": 4000,
+      "mutability": "read_only",
+      "reversible": true,
+      "requires_confirmation": false,
+      "timeout_ms": 15000,
+      "retry_policy": {
+        "max_retries": 0,
+        "backoff_strategy": "none",
+        "base_delay_ms": 0
+      },
+      "cacheable": true,
+      "rate_limit": {
+        "requests_per_minute": 0,
+        "burst_limit": 0
+      },
+      "status": "planned",
+      "description": "Concise affirmative summary of this planned tool."
+    }
+  ]
+}
+```
 
 ### models
 
@@ -84,6 +187,52 @@ Keep raw credentials outside the batch and record only `secret://` logical refer
 - `reasoning_effort`: "none", "low", "medium", "high", null
 - `schema_maturity`: "stable", "provisional"
 - `status`: "active", "planned", "paused"
+- JSON skeleton:
+
+```json
+{
+  "models": [
+    {
+      "model_id": "example_planned_model",
+      "provider": "local_gpu",
+      "adapter_type": "openai_compatible",
+      "endpoint_url": "http://localhost:8080/v1",
+      "upstream_model": "example-model-id",
+      "api_path": "/v1/chat/completions",
+      "health_paths": [
+        "/v1/models",
+        "/models"
+      ],
+      "auth_header": null,
+      "auth_scheme": null,
+      "fallback_chain": [],
+      "context_window": 16384,
+      "max_input_tokens": 12288,
+      "max_output_tokens": 4096,
+      "context_tier": "small",
+      "supports_structured_outputs": true,
+      "supports_tool_calling": true,
+      "supports_vision": false,
+      "reasoning_effort": "none",
+      "cost_per_1m_input": 0.0,
+      "cost_per_1m_output": 0.0,
+      "tier": "local",
+      "privacy_tier": "local_only",
+      "rpm_limit": 0,
+      "tpm_limit": 0,
+      "temperature": 0.0,
+      "top_p": 1.0,
+      "stop_sequences": [],
+      "timeout_seconds": 120,
+      "secret_ref": null,
+      "delegation_tier": "standard_balanced",
+      "schema_maturity": "provisional",
+      "status": "planned",
+      "description": "Concise affirmative summary of this planned model slot."
+    }
+  ]
+}
+```
 
 ## Existing IDs
 

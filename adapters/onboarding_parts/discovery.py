@@ -6,7 +6,6 @@ import os
 from collections.abc import Callable, Mapping, Sequence
 from datetime import UTC, datetime
 from typing import Any
-from urllib import parse as urllib_parse
 
 from adapters.contracts import EnvSecretResolver, SecretResolver, parse_secret_ref
 from adapters.transport import HttpProbeCallable, is_valid_http_endpoint
@@ -16,9 +15,11 @@ from .namespace import live_onboarding
 from .ollama import _partition_slots_by_runtime
 from .slots import (
     _normalize_model_entries,
+    candidate_local_endpoints,
     group_active_local_slots,
     is_paused_slot,
     normalize_host_endpoint,
+    resolve_local_env_overrides,
 )
 
 DEFAULT_LOCAL_PROBE_TIMEOUT_SECONDS = 3
@@ -27,21 +28,10 @@ VALID_SNAPSHOT_SCOPES = frozenset({"user", "workspace", "organization"})
 EnvGetter = Callable[[str], str | None]
 
 
-def _candidate_local_endpoints(atype: str, configured: str, ollama_host: str | None) -> list[str]:
-    cfg, out = normalize_host_endpoint(configured), []
-    for base in (x for x in (ollama_host if atype == "ollama" else None, cfg) if x):
-        out.append(base)
-        p = urllib_parse.urlsplit(base)
-        if (p.hostname or "").lower() == "localhost":
-            netloc = f"127.0.0.1:{p.port}" if p.port is not None else "127.0.0.1"
-            out.append(urllib_parse.urlunsplit((p.scheme, netloc, p.path.rstrip("/"), "", "")))
-    return list(dict.fromkeys(out))
-
-
 def _probe_group(
     adapter: Any, key: tuple[str, str], slots: Sequence[Mapping[str, Any]], opts: tuple[Any, ...]
 ) -> dict[str, Any]:
-    atype, cands = key[0], _candidate_local_endpoints(key[0], key[1], opts[0])
+    atype, cands = key[0], candidate_local_endpoints(key[0], key[1], opts[0], opts[3])
     probe, chosen, ok, tags = {}, (cands[0] if cands else None), False, []
     pkw = {"timeout_seconds": max(1, int(opts[1])), "probe_transport": opts[2]}
     for cand in cands:
@@ -76,11 +66,13 @@ def discover_local_runtime_models(  # noqa: PLR0913
         models_catalog, live_onboarding("load_onboarding_profiles_map")(onboarding_profiles)
     )
     grouped = group_active_local_slots((*ollama_slots, *alt_local), endpoint_url_overrides or {})
-    ollama_host = normalize_host_endpoint((env_getter or os.environ.get)("OLLAMA_HOST"))
+    getter = env_getter or os.environ.get
+    ollama_host = normalize_host_endpoint(getter("OLLAMA_HOST"))
+    local_endpoint, _local_model = resolve_local_env_overrides(getter)
     adapter = live_onboarding("GenericCatalogModelAdapter").for_catalog_models(
         models_catalog, http_probe=probe_transport
     )
-    opts = (ollama_host, timeout_seconds, probe_transport)
+    opts = (ollama_host, timeout_seconds, probe_transport, local_endpoint)
     runtimes = [_probe_group(adapter, k, sl, opts) for k, sl in grouped.items()]
     r_ids = [sid for rt in runtimes if rt["reachable"] for sid in rt["slot_ids"]]
     tags = [t for rt in runtimes if rt["reachable"] for t in rt["installed_models"]]

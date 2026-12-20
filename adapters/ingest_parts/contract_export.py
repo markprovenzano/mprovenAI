@@ -14,6 +14,100 @@ from mprovenAI.harness.gates import NEGATIVE_TERMS
 
 CONTRACT_RELATIVE_PATH = Path("docs/INGESTION_CONTRACT.md")
 
+_ENTITY_SKELETONS: dict[str, dict[str, Any]] = {
+    "skills": {
+        "skill_id": "example-planned-skill",
+        "description": "Concise affirmative summary of what this skill accomplishes.",
+        "file_path": None,
+        "is_core": False,
+        "purpose": "Affirmative statement of the inline skill goal.",
+        "context_requirements": [
+            "Read only the projected slice and required target inputs.",
+        ],
+        "output_contract": [
+            "Emit one schema-valid primary output with a compact handoff summary.",
+        ],
+        "exit_condition": "Verifiable condition confirming the skill completed cleanly.",
+        "applies_to_harnesses": ["dev"],
+        "status": "planned",
+        "version": "0.1.0",
+        "steps": ["review"],
+    },
+    "roles": {
+        "role_id": "example_planned_role",
+        "role_name": "Example Planned Role",
+        "description": "Concise affirmative summary of this stateless role.",
+        "perspective": "Focused viewpoint applied while executing this role.",
+        "assigned_checks": ["negative_framing_detector", "catalog_integrity_check"],
+        "tone_profile": "affirmative_concise",
+        "verbosity_level": "compact",
+        "thinking_protocol": "single_primary_output",
+        "bias_mitigations": ["enforce_projected_slice_only"],
+        "status": "planned",
+    },
+    "tools": {
+        "tool_id": "example-planned-tool",
+        "category": "code_analysis",
+        "adapter_type": "cli",
+        "mcp_server": None,
+        "input_schema": {"type": "object", "properties": {"target": {"type": "string"}}},
+        "output_schema": {"type": "object", "properties": {"findings": {"type": "array"}}},
+        "return_truncation_limit": 4000,
+        "mutability": "read_only",
+        "reversible": True,
+        "requires_confirmation": False,
+        "timeout_ms": 15000,
+        "retry_policy": {"max_retries": 0, "backoff_strategy": "none", "base_delay_ms": 0},
+        "cacheable": True,
+        "rate_limit": {"requests_per_minute": 0, "burst_limit": 0},
+        "status": "planned",
+        "description": "Concise affirmative summary of this planned tool.",
+    },
+    "models": {
+        "model_id": "example_planned_model",
+        "provider": "local_gpu",
+        "adapter_type": "openai_compatible",
+        "endpoint_url": "http://localhost:8080/v1",
+        "upstream_model": "example-model-id",
+        "api_path": "/v1/chat/completions",
+        "health_paths": ["/v1/models", "/models"],
+        "auth_header": None,
+        "auth_scheme": None,
+        "fallback_chain": [],
+        "context_window": 16384,
+        "max_input_tokens": 12288,
+        "max_output_tokens": 4096,
+        "context_tier": "small",
+        "supports_structured_outputs": True,
+        "supports_tool_calling": True,
+        "supports_vision": False,
+        "reasoning_effort": "none",
+        "cost_per_1m_input": 0.0,
+        "cost_per_1m_output": 0.0,
+        "tier": "local",
+        "privacy_tier": "local_only",
+        "rpm_limit": 0,
+        "tpm_limit": 0,
+        "temperature": 0.0,
+        "top_p": 1.0,
+        "stop_sequences": [],
+        "timeout_seconds": 120,
+        "secret_ref": None,
+        "delegation_tier": "standard_balanced",
+        "schema_maturity": "provisional",
+        "status": "planned",
+        "description": "Concise affirmative summary of this planned model slot.",
+    },
+}
+
+_INLINE_EXTRA_NOTES: dict[str, list[str]] = {
+    "skills": [
+        "- Inline skill required fields (`file_path: null`): "
+        "`purpose` (string), `exit_condition` (string), "
+        "`context_requirements` (non-empty JSON array of strings).",
+    ],
+}
+
 
 def _read_json(path: Path) -> Mapping[str, Any]:
     """Return a JSON object from ``path``, or an empty mapping when it is absent."""
@@ -120,8 +214,23 @@ def _framing_section() -> list[str]:
     ]
 
 
+def _skeleton_lines(entity_type: str) -> list[str]:
+    """Render one compact JSON skeleton code block for ``entity_type``."""
+    skeleton = _ENTITY_SKELETONS.get(entity_type)
+    if not isinstance(skeleton, Mapping):
+        return []
+    body = json.dumps({entity_type: [skeleton]}, indent=2)
+    return [
+        "- JSON skeleton:",
+        "",
+        "```json",
+        *body.splitlines(),
+        "```",
+    ]
+
+
 def _entity_section(workspace: Path, spec: EntityCatalogSpec) -> list[str]:
-    """Render required fields and enums for one supported entity."""
+    """Render required fields, inline notes, enums, and JSON skeleton for one entity."""
     schema_path = workspace / "catalogs" / "schemas" / spec.target_catalog
     item_schema = _collection_item_schema(_read_json(schema_path), spec.collection_key)
     title_fields = ", ".join(f"`{name}`" for name in spec.title_fields)
@@ -133,10 +242,12 @@ def _entity_section(workspace: Path, spec: EntityCatalogSpec) -> list[str]:
         f"- Identifier: `{spec.id_field}`",
         f"- Title fields: {title_fields}",
         _required_line(item_schema),
+        *_INLINE_EXTRA_NOTES.get(spec.entity_type, []),
         "- Enums:",
     ]
     enums = _enum_lines(item_schema, "")
     lines.extend(enums or ["- (this item schema publishes no enums)"])
+    lines.extend(_skeleton_lines(spec.entity_type))
     return lines
 
 

@@ -69,6 +69,8 @@ def redact_baseline(summary: Mapping[str, Any]) -> dict[str, Any]:
         "latency_regression_ratio": float(summary.get("latency_regression_ratio") or 1.25),
         "case_results": _case_rows(summary),
     }
+    if summary.get("held_out_pass_rate") is not None:
+        payload["held_out_pass_rate"] = float(summary["held_out_pass_rate"])
     notes = str(summary.get("notes") or "").strip()
     if notes:
         payload["notes"] = notes
@@ -123,6 +125,13 @@ def compare_eval_baseline(
     if current_rate < base_rate:
         regressions.append(
             f"pass rate {current_rate:.0%} is below the saved baseline {base_rate:.0%}"
+        )
+    cur_ho = current.get("held_out_pass_rate")
+    base_ho = baseline.get("held_out_pass_rate")
+    if isinstance(cur_ho, int | float) and isinstance(base_ho, int | float) and cur_ho < base_ho:
+        regressions.append(
+            f"held_out pass rate {float(cur_ho):.0%} is below the saved baseline "
+            f"{float(base_ho):.0%}"
         )
     ratio = float(
         current.get("latency_regression_ratio") or baseline.get("latency_regression_ratio") or 1.25
@@ -183,6 +192,16 @@ def _graded_case_rows(graded: Sequence[Mapping[str, Any]]) -> list[dict[str, Any
     return rows
 
 
+def _split_pass_stats(
+    graded: Sequence[Mapping[str, Any]], split_name: str
+) -> tuple[int, int, float | None]:
+    subset = [run for run in graded if str(run.get("split") or "dev") == split_name]
+    if not subset:
+        return 0, 0, None
+    passed_count = sum(1 for run in subset if run.get("benchmark_passed"))
+    return len(subset), passed_count, round(passed_count / len(subset), 4)
+
+
 def build_benchmark_summary(runs: Sequence[Mapping[str, Any]]) -> dict[str, Any] | None:
     """Summarize graded benchmark runs for the scoreboard and baseline comparison."""
     graded: list[Mapping[str, Any]] = []
@@ -197,11 +216,19 @@ def build_benchmark_summary(runs: Sequence[Mapping[str, Any]]) -> dict[str, Any]
         return None
     ratios = _column(graded, "latency_regression_ratio", 1.25)
     floors = _column(graded, "pass_rate_floor", 0.0)
+    dev_total, dev_passed, dev_rate = _split_pass_stats(graded, "dev")
+    ho_total, ho_passed, ho_rate = _split_pass_stats(graded, "held_out")
     summary: dict[str, Any] = {
         "suite_id": _suite_label(graded),
         "pass_rate": passed / len(graded),
         "passed_runs": passed,
         "total_runs": len(graded),
+        "dev_runs": dev_total,
+        "dev_passed_runs": dev_passed,
+        "dev_pass_rate": dev_rate,
+        "held_out_runs": ho_total,
+        "held_out_passed_runs": ho_passed,
+        "held_out_pass_rate": ho_rate,
         "median_latency_ms": _median(_column(graded, "latency_ms", 0.0)),
         "latency_regression_ratio": min(ratios) if ratios else 1.25,
         "pass_rate_floor": max(floors) if floors else 0.0,

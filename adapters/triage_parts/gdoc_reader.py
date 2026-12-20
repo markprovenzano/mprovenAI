@@ -85,26 +85,41 @@ def document_plain_text(document: Mapping[str, Any]) -> str:
     return "".join(_block_text(block) for block in content if isinstance(block, Mapping))
 
 
-def paragraph_plain_text(block: Mapping[str, Any]) -> tuple[str, bool]:
-    """Return ``(text, is_heading)`` for one Docs body block."""
+_CARD_HEADINGS = frozenset({"HEADING_1", "HEADING_2"})
+_CARD_HEADING_LEVEL = 2
+_SUB_HEADING_MIN_LEVEL = 3
+
+
+def _heading_level(block: Mapping[str, Any]) -> tuple[str, int]:
+    """Return ``(text, heading_level)`` where level is 0 for normal paragraphs."""
     paragraph = block.get("paragraph")
     if not isinstance(paragraph, Mapping):
-        return "", False
+        return "", 0
     text = _element_text(paragraph.get("elements")).strip()
     style = paragraph.get("paragraphStyle")
     named = style.get("namedStyleType") if isinstance(style, Mapping) else ""
-    is_heading = isinstance(named, str) and named.startswith("HEADING") and bool(text)
-    return text, is_heading
+    if not (isinstance(named, str) and named.startswith("HEADING") and bool(text)):
+        return text, 0
+    if named in _CARD_HEADINGS:
+        return text, _CARD_HEADING_LEVEL
+    return text, _SUB_HEADING_MIN_LEVEL
+
+
+def paragraph_plain_text(block: Mapping[str, Any]) -> tuple[str, bool]:
+    """Return ``(text, is_card_heading)`` for one Docs body block."""
+    text, level = _heading_level(block)
+    return text, level == _CARD_HEADING_LEVEL
 
 
 def _block_text(block: Mapping[str, Any]) -> str:
-    """Render one Docs body block, prefixing heading paragraphs."""
-    text, is_heading = paragraph_plain_text(block)
+    """Render one Docs body block, keeping subheadings nested inside card sections."""
+    text, level = _heading_level(block)
     if not text:
-        raw = _raw_paragraph_text(block)
-        return raw
-    if is_heading:
+        return _raw_paragraph_text(block)
+    if level == _CARD_HEADING_LEVEL:
         return f"## {text}\n"
+    if level >= _SUB_HEADING_MIN_LEVEL:
+        return f"### {text}\n"
     return f"{text}\n"
 
 

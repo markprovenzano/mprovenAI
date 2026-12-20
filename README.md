@@ -6,7 +6,9 @@ Every layer — deterministic checks, models, and humans — is treated as falli
 
 ## Current Status
 
+<!-- BEGIN_REFLECT_STATUS -->
 Derived from `catalogs/gates.json`: catalogs/gates.json (gates): 41 active, 11 planned (52 total).
+<!-- END_REFLECT_STATUS -->
 
 Refresh this derived status block anytime via `PYTHONPATH=src PYTHONUTF8=1 .venv/Scripts/python.exe -m mprovenAI.harness.reflect_readme` (configured by `catalogs/file_relationships.json`).
 
@@ -72,7 +74,7 @@ export PYTHONPATH=src
 ## Repository Map & Authoritative Sources
 
 - `src/mprovenAI/` — installable core Python package (`harness/` facades plus `loop/`, `policy/`, `routing_engine/`, `gate_runners/`, `catalog_hygiene_checks/`, `code_check_rules/`, `skill_engine/`, and `onboarding_engine/`; pure `projection/`).
-- `adapters/` — isolated transport, secret-store, diagnostics/eval (`model_check`, `eval_sweep`), and telemetry adapter boundary outside `src/mprovenAI/`.
+- `adapters/` — isolated transport, credential-store, diagnostics and evaluation (`model_check`, `eval_sweep`), and telemetry adapter boundary outside `src/mprovenAI/`.
 - `catalogs/` & `catalogs/schemas/` — strict Draft 2020-12 JSON catalogs and centralized schemas (including `catalogs/roadmap.json`, `catalogs/skills.json`, `catalogs/models.json`, and `catalogs/routers.json`).
 - `docs/architecture.md` — enduring architecture specification.
 - `docs/catalogs-and-ingestion.md` — catalog map and entry ingestion guide.

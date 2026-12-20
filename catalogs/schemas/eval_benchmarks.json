@@ -48,6 +48,11 @@
         "properties": {
           "case_id": { "type": "string", "minLength": 1 },
           "suite_id": { "type": "string", "minLength": 1 },
+          "split": {
+            "type": "string",
+            "enum": ["dev", "held_out"],
+            "description": "Evaluation partition separating iterative dev cases from frozen held_out anti-overfitting cases."
+          },
           "step_name": { "type": "string", "minLength": 1 },
           "prompt": { "type": "string", "minLength": 1 },
           "input_text": { "type": "string", "minLength": 1 },

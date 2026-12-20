@@ -515,7 +515,7 @@ class PublishFlowTests(unittest.TestCase):
         self.assertEqual(args.secret_backend, "bitwarden")
         captured: dict[str, Any] = {}
 
-        def fake(request: TriageRequest) -> dict[str, Any]:
+        def fake(request: TriageRequest | None = None) -> dict[str, Any]:
             captured["request"] = request
             return {"status": "completed", "rows": [], "summary": "Ready.", "dry_run": True}
 

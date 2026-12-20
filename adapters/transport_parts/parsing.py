@@ -3,12 +3,56 @@
 from __future__ import annotations
 
 import json
+import re
 from collections.abc import Mapping
 from typing import Any
 
 from adapters.contracts import REDACTED_SECRET_PLACEHOLDER, ModelInvocationRequest
 
 from .constants import _CODE_FENCE_RE, _SECRET_LIKE_RE, MAX_RAW_TEXT_CHARS, TOKENS_PER_MILLION
+
+_THINK_BLOCK_RE = re.compile(r"<think>([\s\S]*?)</think>", re.IGNORECASE)
+
+
+def _strip_think_blocks(content: str) -> str:
+    """Remove leading or inline reasoning ``<think>...</think>`` blocks ahead of JSON parsing."""
+    return _THINK_BLOCK_RE.sub("", content).strip()
+
+
+def _usage_reasoning_tokens(envelope: Mapping[str, Any]) -> int:
+    """Extract provider-reported reasoning tokens from the ``usage`` block."""
+    usage = envelope.get("usage")
+    if not isinstance(usage, Mapping):
+        return 0
+    details = usage.get("completion_tokens_details")
+    if isinstance(details, Mapping):
+        reported = _non_negative_int(details.get("reasoning_tokens"))
+        if reported > 0:
+            return reported
+    return _non_negative_int(usage.get("reasoning_tokens"))
+
+
+def _reasoning_content_text(envelope: Mapping[str, Any]) -> str:
+    """Return non-empty ``choices[0].message.reasoning_content`` when present."""
+    choices = envelope.get("choices")
+    if not (isinstance(choices, list) and choices and isinstance(choices[0], Mapping)):
+        return ""
+    message = choices[0].get("message")
+    rc = message.get("reasoning_content") if isinstance(message, Mapping) else None
+    return rc.strip() if isinstance(rc, str) else ""
+
+
+def _extract_reasoning_tokens(envelope: Mapping[str, Any], content: Any = None) -> int:
+    """Extract reported or estimated reasoning/thinking token overhead from a response envelope."""
+    if reported := _usage_reasoning_tokens(envelope):
+        return reported
+    if rc := _reasoning_content_text(envelope):
+        return max(1, len(rc) // 4)
+    if isinstance(content, str) and "<think>" in content.lower():
+        chars = sum(len(match.group(1).strip()) for match in _THINK_BLOCK_RE.finditer(content))
+        if chars > 0:
+            return max(1, chars // 4)
+    return 0
 
 
 def _redact_raw_excerpt(text: str) -> str:
@@ -66,7 +110,7 @@ def _parse_delta_payload(content: Any) -> dict[str, Any]:
         return dict(content)
     if not isinstance(content, str) or not content.strip():
         raise ValueError("model response content is empty or unsupported")
-    cleaned = _strip_json_fence(content)
+    cleaned = _strip_json_fence(_strip_think_blocks(content))
     try:
         parsed = json.loads(cleaned)
     except json.JSONDecodeError as exc:

@@ -58,15 +58,16 @@ def _assert_suite_links(catalog: Mapping[str, Any]) -> None:
 
 
 def benchmark_sweep_cases(
-    catalog: Mapping[str, Any], suite_id: str | None = None
+    catalog: Mapping[str, Any], suite_id: str | None = None, *, split: str = "all"
 ) -> list[dict[str, Any]]:
-    """Return sweep-ready golden cases for one suite or every active case."""
+    """Return sweep-ready golden cases for one suite and optional ``dev``/``held_out`` split."""
     index = {
         str(suite["suite_id"]): suite
         for suite in catalog.get("suites", [])
         if isinstance(suite, Mapping)
     }
     wanted = (suite_id or "").strip()
+    wanted_split = (split or "all").strip().lower()
     selected: list[dict[str, Any]] = []
     for case in catalog.get("cases", []):
         if not isinstance(case, Mapping):
@@ -74,9 +75,12 @@ def benchmark_sweep_cases(
         current = str(case.get("suite_id") or "")
         if wanted and wanted not in {"all", current}:
             continue
+        case_split = str(case.get("split") or "dev").strip().lower()
+        if wanted_split not in {"", "all", case_split}:
+            continue
         selected.append(_to_sweep_case(case, index.get(current, {})))
     if not selected:
-        raise ValueError(f"benchmark suite {wanted or 'all'} contains zero cases")
+        raise ValueError(f"benchmark suite {wanted or 'all'} ({wanted_split}) contains zero cases")
     return selected
 
 
@@ -85,6 +89,7 @@ def _to_sweep_case(case: Mapping[str, Any], suite: Mapping[str, Any]) -> dict[st
     payload = {
         "case_id": case_id,
         "kind": "benchmark",
+        "split": str(case.get("split") or "dev").strip().lower(),
         "role_id": None,
         "skill_id": None,
         "delegation_tier": case.get("delegation_tier"),
@@ -114,6 +119,7 @@ def select_cases(  # noqa: PLR0913, PLR0917
     max_cases: int,
     roles_catalog: Mapping[str, Any] | None,
     skills_catalog: Mapping[str, Any] | None,
+    split: str = "all",
 ) -> list[dict[str, Any]]:
     """Return golden cases when benchmarking, otherwise the standard sweep cases."""
     if benchmark:
@@ -122,7 +128,7 @@ def select_cases(  # noqa: PLR0913, PLR0917
             if isinstance(benchmarks_catalog, Mapping)
             else load_eval_benchmarks()
         )
-        return benchmark_sweep_cases(catalog, suite_id)
+        return benchmark_sweep_cases(catalog, suite_id, split=split)
     return build_eval_cases(
         include_roles,
         include_skills,
@@ -301,6 +307,7 @@ def attach_benchmark_grade(
     grade = grade_benchmark_response(case, _response_text(report))
     metric["benchmark_passed"] = grade["passed"]
     metric["failed_checks"] = grade["failed_checks"]
+    metric["split"] = str(case.get("split") or "dev")
     metric["suite_id"] = str(case.get("suite_id") or "all")
     metric["domain"] = str(case.get("domain") or case.get("suite_id") or "all")
     metric["latency_regression_ratio"] = float(case.get("latency_regression_ratio") or 1.25)

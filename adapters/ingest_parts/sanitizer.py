@@ -8,6 +8,7 @@ from collections.abc import Mapping, Sequence
 from pathlib import Path
 from typing import Any
 
+from adapters.ingest_parts.normalize import normalize_candidate_entry
 from adapters.ingest_parts.specs import (
     SUPPORTED_INGEST_ENTITIES,
     EntityCatalogSpec,
@@ -281,6 +282,7 @@ def sanitize_candidate_entry(
         redact_payload_values(copy.deepcopy(dict(raw_entry)), redact_pii=True)
     )
     reasons.extend(_apply_planned_and_scope_defaults(entity_type, sanitized_copy))
+    normalize_candidate_entry(entity_type, sanitized_copy)
     return {
         "index": index,
         "entity_type": entity_type,

@@ -13,9 +13,7 @@ VARIANT_STEP_PREFIX = "eval_variant_"
 _TRANSPORT_FAILURE_IDS: frozenset[str] = frozenset(
     {"rate_limit_exceeded", "billing_required", "model_unavailable", "provider_timeout"}
 )
-_CHECKER_INFRA_IDS: frozenset[str] = frozenset(
-    {"model_unavailable", "provider_timeout", "rate_limit_exceeded"}
-)
+_CHECKER_INFRA_IDS = frozenset({"model_unavailable", "provider_timeout", "rate_limit_exceeded"})
 
 
 def _num_int(value: Any) -> int:
@@ -53,9 +51,7 @@ def passing_latency_ms(run: Mapping[str, Any]) -> int | None:
 def variant_step_name(step_name: str) -> str:
     """Prefix a sweep step so variant trajectories stay distinct from the base slot."""
     clean = step_name.strip() or "trajectory_step"
-    if clean.startswith(VARIANT_STEP_PREFIX):
-        return clean
-    return f"{VARIANT_STEP_PREFIX}{clean}"
+    return clean if clean.startswith(VARIANT_STEP_PREFIX) else f"{VARIANT_STEP_PREFIX}{clean}"
 
 
 def _case_step_name(step_name: str) -> str:
@@ -311,6 +307,7 @@ def extract_run_metric(job: Mapping[str, Any], report: Mapping[str, Any]) -> dic
     lat_ms = max(0, int(drafter.get("latency_ms") or metrics.get("total_latency_ms") or 0))
     in_tok = max(0, int(drafter.get("input_tokens") or metrics.get("input_tokens") or 0))
     out_tok = max(0, int(drafter.get("output_tokens") or metrics.get("output_tokens") or 0))
+    think_tok = _num_int(drafter.get("thinking_tokens"))
     failure_reason = (
         infra
         if infra
@@ -341,6 +338,7 @@ def extract_run_metric(job: Mapping[str, Any], report: Mapping[str, Any]) -> dic
         "latency_ms": lat_ms,
         "input_tokens": in_tok,
         "output_tokens": out_tok,
+        "thinking_tokens": think_tok,
         "rate_limited": rate_limited,
         "billing_required": billing_required,
         "checker_infra": bool(infra),
