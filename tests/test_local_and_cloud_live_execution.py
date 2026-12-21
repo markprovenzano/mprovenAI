@@ -291,9 +291,9 @@ class TestCloudAndLocalLiveReadinessAndSecretRedaction(unittest.TestCase):
                 "cloud_openai_compatible_direct": "https://integrate.api.nvidia.com/v1",
             },
             upstream_model_overrides={
-                "local_cpu_fast": "qwen3:8b",
-                "local_gpu_default": "qwen2.5:14b",
-                "local_gpu_reasoning": "qwen3:32b",
+                "local_cpu_fast": "synth-local:8b",
+                "local_gpu_default": "synth-local:14b",
+                "local_gpu_reasoning": "synth-local:32b",
                 "cloud_openai_compatible_direct": "meta/llama-3.3-70b-instruct",
             },
             secret_ref_overrides={
@@ -350,7 +350,7 @@ class TestCloudAndLocalLiveReadinessAndSecretRedaction(unittest.TestCase):
             )
             self.assertEqual(res_local_reasoning["status"], "committed", res_local_reasoning)
             self.assertEqual(calls[-1]["url"], "http://localhost:11434/v1/chat/completions")
-            self.assertEqual(calls[-1]["model"], "qwen3:32b")
+            self.assertEqual(calls[-1]["model"], "synth-local:32b")
             self.assertNotIn("Authorization", calls[-1]["headers"])
             self.assertEqual(
                 res_local_reasoning["telemetry_events"][0]["selected_model_id"],

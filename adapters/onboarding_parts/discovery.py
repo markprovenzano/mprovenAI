@@ -22,6 +22,7 @@ from .discovery_helpers import (
 )
 from .namespace import live_onboarding
 from .ollama import _partition_slots_by_runtime
+from .provider_discovery import maybe_discover_cloud_models
 from .slots import (
     _normalize_model_entries,
     _slot_default_upstream_model,
@@ -319,6 +320,7 @@ def run_runtime_doctor(
     feedback = resolve_doctor_feedback(
         kwargs.get("routing_feedback"), kwargs.get("routing_feedback_path")
     )
+    cloud_disc = maybe_discover_cloud_models(models_catalog, slot_diagnostics=diags, opts=kwargs)
     report = {
         "status": status,
         "ready": bool(healthy),
@@ -334,6 +336,7 @@ def run_runtime_doctor(
         "default_secret_backend": default_b,
         "secret_backends": backends,
         "slot_diagnostics": diags,
+        "provider_model_discovery": cloud_disc,
         "usage_snapshot": snap,
         "next_steps": steps,
         "catalogs_mutated": False,

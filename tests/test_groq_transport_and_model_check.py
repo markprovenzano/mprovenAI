@@ -268,7 +268,10 @@ class TestCapabilityLabelsAndModelCheckUtility(unittest.TestCase):
             or profiles_map[("models.json", "local_gpu_default")]["default_upstream_model"]
         )
         self.assertTrue(expected_local_model)
-        ollama_profile = resolve_model_slot_profile(models_catalog, "local_gpu_default")
+        with patch.dict(
+            "os.environ", {"MPROVENAI_LOCAL_MODEL": "", "MPROVENAI_LOCAL_ENDPOINT": ""}
+        ):
+            ollama_profile = resolve_model_slot_profile(models_catalog, "local_gpu_default")
         self.assertEqual(ollama_profile["endpoint_url"], by_id["local_gpu_default"]["endpoint_url"])
         self.assertEqual(ollama_profile["upstream_model"], expected_local_model)
 
@@ -391,17 +394,20 @@ class TestCapabilityLabelsAndModelCheckUtility(unittest.TestCase):
                     "default_upstream_model"
                 ]
             )
-            ollama_res = run_model_check(
-                "local_gpu_default",
-                "Summarize the input cleanly.",
-                "Slice 5.8.8 adds configurable transport headers.",
-                models_catalog=models_catalog,
-                secrets_catalog=secrets_catalog,
-                secret_resolver=registry,
-                probe_first=True,
-                http_transport=fake_transport,
-                probe_transport=fake_probe,
-            )
+            with patch.dict(
+                "os.environ", {"MPROVENAI_LOCAL_MODEL": "", "MPROVENAI_LOCAL_ENDPOINT": ""}
+            ):
+                ollama_res = run_model_check(
+                    "local_gpu_default",
+                    "Summarize the input cleanly.",
+                    "Slice 5.8.8 adds configurable transport headers.",
+                    models_catalog=models_catalog,
+                    secrets_catalog=secrets_catalog,
+                    secret_resolver=registry,
+                    probe_first=True,
+                    http_transport=fake_transport,
+                    probe_transport=fake_probe,
+                )
             self.assertEqual(ollama_res["status"], "ok", ollama_res)
             self.assertEqual(ollama_res["upstream_model"], expected_local_model)
             self.assertEqual(ollama_res["output_text"], "Local Ollama draft ready.")

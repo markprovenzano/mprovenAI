@@ -8,6 +8,12 @@ import shutil
 import subprocess
 from pathlib import Path
 
+from mprovenAI.harness.code_check_rules.anti_hardcoding import (
+    CATALOG_LOADER_NAMES,
+    LIVE_MODEL_NAME_PATTERNS,
+    SYNTHETIC_FIXTURE_PREFIXES,
+    anti_hardcoding_check,
+)
 from mprovenAI.harness.code_check_rules.boundaries_and_deps import (
     FIRST_PARTY_ROOTS,
     PROJECTION_RESTRICTED_STDLIB,
@@ -45,17 +51,21 @@ from mprovenAI.harness.code_check_rules.secrets_and_pii import (
 )
 
 __all__ = [
+    "CATALOG_LOADER_NAMES",
     "FIRST_PARTY_ROOTS",
+    "LIVE_MODEL_NAME_PATTERNS",
     "LOCAL_ENDPOINT_REQUIRED_ADAPTERS",
     "PII_PATTERNS",
     "PROJECTION_RESTRICTED_STDLIB",
     "SECRET_PATTERNS",
     "SECRET_REF_PATTERN",
     "SKIP_SCAN_DIRS",
+    "SYNTHETIC_FIXTURE_PREFIXES",
     "UNSAFE_ATTR_CALLS",
     "UNSAFE_CALL_NAMES",
     "VALID_MODEL_ADAPTER_TYPES",
     "VALID_PRIVACY_TIERS",
+    "anti_hardcoding_check",
     "check_model_slot_readiness",
     "complexity_cap_check",
     "dev_preflight_check",

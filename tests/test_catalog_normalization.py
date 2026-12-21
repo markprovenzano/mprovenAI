@@ -8,6 +8,7 @@ import tempfile
 import unittest
 from pathlib import Path
 from typing import Any
+from unittest.mock import patch
 
 from adapters import (
     EnvSecretResolver,
@@ -82,7 +83,7 @@ class TestCatalogNormalizationAndOnboardingSplit(unittest.TestCase):
         models = _load_json("catalogs/models.json")["models"]
         by_id = {item["model_id"]: item for item in models}
         nim = by_id["cloud_nvidia_nim_default"]
-        self.assertEqual(nim["upstream_model"], "nvidia/nemotron-3.5-super-vl-120b-a12b")
+        self.assertTrue(str(nim.get("upstream_model") or "").strip())
         self.assertIs(nim["supports_vision"], True)
         self.assertEqual(nim["secret_ref"], "secret://local_env/workspace/nvidia_nim_api_key")
         for item in models:
@@ -113,21 +114,29 @@ class TestCatalogNormalizationAndOnboardingSplit(unittest.TestCase):
         self.assertIn("cloud_nvidia_nim_default", cap_map)
         self.assertIn(("models.json", "cloud_nvidia_nim_default"), prof_map)
         self.assertIn(("secrets.json", "bitwarden"), prof_map)
+        expected_nim_model = next(
+            m["upstream_model"]
+            for m in models_catalog["models"]
+            if m["model_id"] == "cloud_nvidia_nim_default"
+        )
         self.assertEqual(
             prof_map[("models.json", "cloud_nvidia_nim_default")]["default_upstream_model"],
-            "nvidia/nemotron-3.5-super-vl-120b-a12b",
+            expected_nim_model,
         )
 
         # Model slot helpers work seamlessly with normalized catalogs.
         nim_resolved = resolve_model_slot_profile(models_catalog, "cloud_nvidia_nim_default")
-        self.assertEqual(nim_resolved["upstream_model"], "nvidia/nemotron-3.5-super-vl-120b-a12b")
+        self.assertEqual(nim_resolved["upstream_model"], expected_nim_model)
         self.assertEqual(nim_resolved["capability_labels"]["provider_family"], "nvidia_nim")
 
         expected_local_model = prof_map[("models.json", "local_gpu_default")][
             "default_upstream_model"
         ]
         self.assertTrue(expected_local_model)
-        ollama_resolved = resolve_model_slot_profile(models_catalog, "local_gpu_default")
+        with patch.dict(
+            "os.environ", {"MPROVENAI_LOCAL_MODEL": "", "MPROVENAI_LOCAL_ENDPOINT": ""}
+        ):
+            ollama_resolved = resolve_model_slot_profile(models_catalog, "local_gpu_default")
         self.assertEqual(ollama_resolved["upstream_model"], expected_local_model)
         self.assertEqual(ollama_resolved["capability_labels"]["runtime_class"], "local_ollama")
 

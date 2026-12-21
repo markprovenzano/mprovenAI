@@ -210,15 +210,18 @@ class DynamicLocalDiscoveryAndDeduplicationTests(unittest.TestCase):
 
         probed_urls: list[str] = []
 
+        synth_model = "synth-local-model"
+        synth_latest = f"{synth_model}:latest"
+
         def probe_8080(url: str, _h: Mapping[str, str], _t: int) -> HttpTransportResponse:
             probed_urls.append(url)
             if ":8080/" in url:
                 return HttpTransportResponse(
-                    200, json.dumps({"data": [{"id": "muse-glimmer-1.5:latest"}]}), {}, latency_ms=4
+                    200, json.dumps({"data": [{"id": synth_latest}]}), {}, latency_ms=4
                 )
             raise ConnectionRefusedError("[WinError 10061] refused")
 
-        env = {"MPROVENAI_LOCAL_MODEL": "muse-glimmer-1.5"}
+        env = {"MPROVENAI_LOCAL_MODEL": synth_model, "MPROVENAI_LOCAL_ENDPOINT": ""}
         disc = discover_local_runtime_models(
             models_cat,
             onboarding_profiles=profiles_cat,
@@ -230,9 +233,7 @@ class DynamicLocalDiscoveryAndDeduplicationTests(unittest.TestCase):
         self.assertEqual(
             disc["resolved_local_endpoints"]["local_gpu_default"], "http://localhost:8080/v1"
         )
-        self.assertEqual(
-            disc["resolved_local_models"]["local_gpu_default"], "muse-glimmer-1.5:latest"
-        )
+        self.assertEqual(disc["resolved_local_models"]["local_gpu_default"], synth_latest)
 
         doc = run_runtime_doctor(
             models_cat,
@@ -244,9 +245,7 @@ class DynamicLocalDiscoveryAndDeduplicationTests(unittest.TestCase):
         self.assertEqual(
             doc["resolved_local_endpoints"]["local_gpu_default"], "http://localhost:8080/v1"
         )
-        self.assertEqual(
-            doc["resolved_local_models"]["local_gpu_default"], "muse-glimmer-1.5:latest"
-        )
+        self.assertEqual(doc["resolved_local_models"]["local_gpu_default"], synth_latest)
 
         called_post_urls: list[str] = []
         called_models: list[str] = []
@@ -276,23 +275,25 @@ class DynamicLocalDiscoveryAndDeduplicationTests(unittest.TestCase):
             )
         self.assertEqual(chk["status"], "ok", chk)
         self.assertTrue(called_post_urls[0].startswith("http://localhost:8080/v1"))
-        self.assertEqual(called_models[0], "muse-glimmer-1.5:latest")
+        self.assertEqual(called_models[0], synth_latest)
 
     def test_eval_sweep_deduplicates_local_aliases_preferring_local_gpu_default(self) -> None:
         models_cat, _ = load_catalog_payload(Path("catalogs/models.json"))
         profiles_cat, _ = load_catalog_payload(Path("catalogs/onboarding_profiles.json"))
         assert models_cat is not None and profiles_cat is not None
+        synth_model = "synth-local-model"
+        synth_latest = f"{synth_model}:latest"
 
         def probe_all(url: str, _h: Mapping[str, str], _t: int) -> HttpTransportResponse:
             if ":8080/" in url:
                 return HttpTransportResponse(
-                    200, json.dumps({"data": [{"id": "muse-glimmer-1.5:latest"}]}), {}, latency_ms=3
+                    200, json.dumps({"data": [{"id": synth_latest}]}), {}, latency_ms=3
                 )
             raise ConnectionRefusedError("refused")
 
         env = {
             "MPROVENAI_LOCAL_ENDPOINT": "http://localhost:8080/v1",
-            "MPROVENAI_LOCAL_MODEL": "muse-glimmer-1.5",
+            "MPROVENAI_LOCAL_MODEL": synth_model,
         }
         disc = discover_sweep_slots(
             "local",
@@ -360,7 +361,7 @@ class DynamicLocalDiscoveryAndDeduplicationTests(unittest.TestCase):
         self.assertEqual(seen_slots, ["local_gpu_default"])
         self.assertTrue(sweep["skipped_duplicate_aliases"])
         card = format_actionable_scoreboard(sweep)
-        self.assertIn("local_gpu_default (muse-glimmer-1.5:latest)", card)
+        self.assertIn(f"local_gpu_default ({synth_latest})", card)
         self.assertIn("Skipped duplicate local aliases:", card)
 
 
@@ -527,7 +528,7 @@ class ScoreboardNamingAndDoctorPausedDiagnosticsTests(unittest.TestCase):
                 },
                 {
                     "model_id": "cloud_gemini_free",
-                    "upstream_model": "gemini-3.8-flash",
+                    "upstream_model": "synth-cloud-flash",
                     "status_reason": "deprecated_or_unavailable",
                 },
             ],
@@ -541,7 +542,7 @@ class ScoreboardNamingAndDoctorPausedDiagnosticsTests(unittest.TestCase):
             expanded,
         )
         self.assertIn(
-            "cloud_gemini_free (gemini-3.8-flash) "
+            "cloud_gemini_free (synth-cloud-flash) "
             "[deprecated_or_unavailable; last observed: HTTP 404: model not found]",
             expanded,
         )

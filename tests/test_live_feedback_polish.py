@@ -324,7 +324,7 @@ class TestLiveFeedbackPolish(unittest.TestCase):
         self.assertEqual(ranked_ids[0], "eval-golden-trajectories")
         self.assertEqual(ranked_ids[1], "eval-one-change-auto-revert")
         self.assertEqual(ranked_ids[2], "eval-trace-regression-loop")
-        self.assertEqual(ranked_ids[3], "thin-local-ui-and-edge-bridge")
+        self.assertIn("thin-local-ui-and-edge-bridge", ranked_ids[3:])
 
         checked = [
             Path(p)

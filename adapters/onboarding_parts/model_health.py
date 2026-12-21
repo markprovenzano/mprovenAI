@@ -14,7 +14,11 @@ from adapters.onboarding_parts.model_health_signals import (
     _read_object,
     collect_failure_counts,
 )
-from adapters.transport import GenericCatalogModelAdapter
+from adapters.onboarding_parts.provider_discovery import (
+    format_provider_discovery_line,
+    maybe_discover_cloud_models,
+)
+from adapters.transport import GenericCatalogModelAdapter, HttpProbeCallable
 from mprovenAI.harness.catalog_hygiene import iter_catalog_source_files
 from mprovenAI.harness.runtime_policy import redact_payload_values
 from mprovenAI.harness.validate import load_schema, validate_payload
@@ -35,6 +39,8 @@ class ModelHealthRequest:
     routing_feedback_path: Path | None = None
     schema_path: Path | None = None
     repeat_threshold: int = DEFAULT_REPEAT_THRESHOLD
+    refresh_models: bool = False
+    provider_cache_path: Path | None = None
 
 
 def _load_slots(workspace: Path) -> tuple[dict[str, dict[str, Any]], dict[str, Path]]:
@@ -199,6 +205,7 @@ def maintain_model_slots(
     request: ModelHealthRequest | None = None,
     *,
     probe_fn: ProbeFn | None = None,
+    cloud_probe_transport: HttpProbeCallable | None = None,
 ) -> dict[str, Any]:
     """Inspect ledgers and propose paused status for chronically failing slots."""
     req = request or ModelHealthRequest()
@@ -236,12 +243,23 @@ def maintain_model_slots(
         else:
             written, errors = _apply_pauses(workspace, proposals, locations, schema_path)
     status = "blocked" if errors else "applied" if written else "dry_run"
+    cloud_disc = maybe_discover_cloud_models(
+        {"models": list(slots.values())},
+        slot_diagnostics=None,
+        opts={
+            "workspace_root": workspace,
+            "refresh_models": req.refresh_models,
+            "provider_cache_path": req.provider_cache_path,
+            "cloud_probe_transport": cloud_probe_transport,
+        },
+    )
     report: dict[str, Any] = {
         "status": status,
         "dry_run": status != "applied",
         "catalogs_mutated": bool(written),
         "repeat_threshold": threshold,
         "proposals": proposals,
+        "provider_model_discovery": cloud_disc,
         "written_files": written,
         "errors": errors,
         "summary": _summary_sentence(status, proposals),
@@ -275,6 +293,8 @@ def format_model_health_summary(report: Mapping[str, Any]) -> str:
         for item in proposals:
             if isinstance(item, Mapping):
                 lines.append(f"  - {item.get('summary', item.get('model_id', 'slot'))}")
+    if disc_line := format_provider_discovery_line(redacted.get("provider_model_discovery")):
+        lines.append(disc_line)
     errors = redacted.get("errors")
     if isinstance(errors, list) and errors:
         lines.append("Validation notes: " + "; ".join(str(item) for item in errors))

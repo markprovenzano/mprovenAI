@@ -14,12 +14,18 @@ import subprocess
 import sys
 import time
 from collections.abc import Callable, Mapping, Sequence
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
 DEFAULT_FAIL_UNDER = 80
+_MIN_PORCELAIN_LINE_LEN = 4
 SCRUBBED_ENV_PREFIXES: tuple[str, ...] = ("MPROVENAI_",)
+FAST_FALLBACK_TEST_TARGETS: tuple[str, ...] = (
+    "tests/test_projection_and_validation.py",
+    "tests/test_budget_shared_pools_and_quiet_runner.py",
+)
 ALL_CHECK_NAMES: tuple[str, ...] = (
     "gates",
     "tests",
@@ -108,19 +114,51 @@ def build_check_env(
     return env
 
 
+def discover_fast_test_targets(
+    repo_root: Path,
+    *,
+    git_runner: CommandRunner | None = None,
+) -> list[str]:
+    """Select changed ``tests/test_*.py`` files for ``--fast`` mode, or a compact core set."""
+    candidates: list[str] = []
+    exec_fn = git_runner or _default_runner
+    try:
+        proc = exec_fn(("git", "status", "--porcelain"), repo_root, os.environ)
+        if proc.returncode == 0 and proc.stdout:
+            for raw_line in proc.stdout.splitlines():
+                if len(raw_line) < _MIN_PORCELAIN_LINE_LEN:
+                    continue
+                path_text = raw_line[3:].strip().split(" -> ")[-1].strip().strip('"')
+                norm = path_text.replace("\\", "/")
+                if (
+                    norm.startswith("tests/test_")
+                    and norm.endswith(".py")
+                    and (repo_root / norm).is_file()
+                ):
+                    candidates.append(norm)
+    except OSError:
+        candidates = []
+    if candidates:
+        return sorted(dict.fromkeys(candidates))
+    return [rel for rel in FAST_FALLBACK_TEST_TARGETS if (repo_root / rel).is_file()]
+
+
 def build_check_specs(
     python_exe: str,
     *,
     selected: Sequence[str] | None = None,
     test_targets: Sequence[str] = (),
     fail_under: int = DEFAULT_FAIL_UNDER,
+    fast: bool = False,
 ) -> list[CheckSpec]:
-    """Assemble ordered verification specs honoring optional selection and targeted tests."""
+    """Assemble ordered verification specs honoring optional selection, fast mode, and targets."""
     clean_targets = [str(t).strip() for t in test_targets if str(t).strip()]
     if clean_targets:
         test_cmds: tuple[tuple[str, ...], ...] = (
             (python_exe, "-m", "unittest", "-q", *clean_targets),
         )
+    elif fast:
+        test_cmds = ((python_exe, "-m", "unittest", "discover", "-s", "tests", "-q"),)
     else:
         test_cmds = (
             (
@@ -137,10 +175,15 @@ def build_check_specs(
             ),
             (python_exe, "-m", "coverage", "report", f"--fail-under={int(fail_under)}"),
         )
+    ruff_fmt_cmd = (
+        (python_exe, "-m", "ruff", "format", "--check", "--no-cache")
+        if fast
+        else (python_exe, "-m", "ruff", "format", "--check")
+    )
     catalog: dict[str, CheckSpec] = {
         "gates": CheckSpec("gates", ((python_exe, "-m", "mprovenAI.harness.run_gates"),)),
         "tests": CheckSpec("tests", test_cmds, scrub_live_env=True),
-        "ruff_format": CheckSpec("ruff_format", ((python_exe, "-m", "ruff", "format", "--check"),)),
+        "ruff_format": CheckSpec("ruff_format", (ruff_fmt_cmd,)),
         "ruff_check": CheckSpec("ruff_check", ((python_exe, "-m", "ruff", "check"),)),
         "mypy": CheckSpec("mypy", ((python_exe, "-m", "mypy", "src", "adapters", "tests"),)),
         "vulture": CheckSpec("vulture", ((python_exe, "-m", "vulture", "src", "adapters"),)),
@@ -268,6 +311,11 @@ def build_arg_parser() -> argparse.ArgumentParser:
         help=f"Minimum coverage percentage (default: {DEFAULT_FAIL_UNDER}).",
     )
     parser.add_argument(
+        "--fast",
+        action="store_true",
+        help="Fast local mode: run gates, linters, and no-coverage targeted unittest.",
+    )
+    parser.add_argument(
         "--json", action="store_true", dest="json_output", help="Emit compact JSON."
     )
     return parser
@@ -286,6 +334,21 @@ def _select_check_names(args: argparse.Namespace) -> list[str]:
     return names
 
 
+def _execute_specs(
+    specs: Sequence[CheckSpec],
+    *,
+    cwd: Path,
+    env: Mapping[str, str],
+    runner: CommandRunner | None,
+    parallel: bool,
+) -> list[CheckOutcome]:
+    if not parallel or runner is not None or len(specs) <= 1:
+        return [run_check(spec, cwd=cwd, env=env, runner=runner) for spec in specs]
+    with ThreadPoolExecutor(max_workers=min(4, len(specs))) as pool:
+        futures = [pool.submit(run_check, spec, cwd=cwd, env=env, runner=None) for spec in specs]
+        return [fut.result() for fut in futures]
+
+
 def main(
     argv: Sequence[str] | None = None,
     *,
@@ -297,14 +360,19 @@ def main(
     root = resolve_repo_root(repo_root)
     python_exe = resolve_python_executable(root)
     env = build_check_env(root)
+    fast = bool(args.fast)
+    targets = list(args.test_target)
+    if fast and not targets:
+        targets = discover_fast_test_targets(root, git_runner=runner)
     specs = build_check_specs(
         python_exe,
         selected=_select_check_names(args),
-        test_targets=args.test_target,
+        test_targets=targets,
         fail_under=int(args.fail_under),
+        fast=fast,
     )
     started = time.monotonic()
-    outcomes = [run_check(spec, cwd=root, env=env, runner=runner) for spec in specs]
+    outcomes = _execute_specs(specs, cwd=root, env=env, runner=runner, parallel=fast)
     total_elapsed = round(time.monotonic() - started, 2)
     if args.json_output:
         payload: dict[str, Any] = {

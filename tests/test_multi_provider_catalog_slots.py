@@ -5,6 +5,7 @@ from __future__ import annotations
 import unittest
 from pathlib import Path
 from typing import Any
+from unittest.mock import patch
 
 from adapters import (
     DEFAULT_USER_AGENT,
@@ -202,7 +203,10 @@ class TestMultiProviderCatalogSlots(unittest.TestCase):
             or profiles_map[("models.json", "local_gpu_default")]["default_upstream_model"]
         )
         self.assertTrue(expected_local_model)
-        local_default = resolve_model_slot_profile(models_data, "local_gpu_default")
+        with patch.dict(
+            "os.environ", {"MPROVENAI_LOCAL_MODEL": "", "MPROVENAI_LOCAL_ENDPOINT": ""}
+        ):
+            local_default = resolve_model_slot_profile(models_data, "local_gpu_default")
         self.assertEqual(local_default["endpoint_url"], by_id["local_gpu_default"]["endpoint_url"])
         self.assertEqual(local_default["upstream_model"], expected_local_model)
         self.assertIsNone(by_id["local_gpu_default"]["secret_ref"])

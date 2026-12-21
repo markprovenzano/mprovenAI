@@ -105,6 +105,7 @@ from mprovenAI.harness.gate_runners.review_checks import (
 from mprovenAI.harness.gate_runners.scope_and_text import (
     HISTORY_PAYLOAD_KEYS,
     TEXT_DETECTORS,
+    _run_anti_hardcoding_gate,
     _run_projected_prompt_history_gate,
     _run_regex_exclusion_gate,
     check_source_files,
@@ -193,6 +194,7 @@ GATE_RUNNERS: dict[str, GateRunner] = {
     "disagreeable_crawl_check": _run_disagreeable_crawl_gate,
     "multi_source_pipeline_check": _run_multi_source_pipeline_gate,
     "gate_ratchet_check": _run_gate_ratchet_gate,
+    "anti_hardcoding_gate": _run_anti_hardcoding_gate,
     "secret_scan": _run_secret_scan_gate,
     "lockfile_check": _run_lockfile_gate,
     "module_boundary_check": _run_module_boundary_gate,

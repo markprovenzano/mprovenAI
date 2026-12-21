@@ -296,7 +296,10 @@ class TestDrafterCheckerGateLoop(unittest.TestCase):
                 latency_ms=32,
             )
 
-        with tempfile.TemporaryDirectory() as tmp_dir:
+        with (
+            patch.dict("os.environ", {"MPROVENAI_LOCAL_MODEL": "", "MPROVENAI_LOCAL_ENDPOINT": ""}),
+            tempfile.TemporaryDirectory() as tmp_dir,
+        ):
             report_path = Path(tmp_dir) / "gate_loop_agreed.json"
 
             # 1. Agreed run with dynamic slot discovery + step_decision schema validation.
