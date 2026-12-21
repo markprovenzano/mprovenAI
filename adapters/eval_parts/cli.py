@@ -28,6 +28,7 @@ from .digest import (
 )
 from .exploration import DEFAULT_EXPLORE_MAX_CANDIDATES, DEFAULT_EXPLORE_SPLIT
 from .exploration_pools import add_eval_exploration_args, extract_eval_explore_kwargs
+from .golden_trajectories import add_golden_trajectory_args, handle_golden_trajectory_cli
 from .runner import DEFAULT_MAX_CONCURRENCY, VALID_SWEEP_SCOPES, run_eval_sweep
 
 DEFAULT_EVAL_TRACE_PATH = Path("ledger/eval_traces.jsonl")
@@ -151,40 +152,22 @@ def build_eval_sweep_arg_parser() -> argparse.ArgumentParser:
         help="Preferred active secret backend adapter ID from catalogs/secrets.json.",
     )
     parser.add_argument(
-        "--max-iterations",
-        type=int,
-        default=None,
-        help="Hard cap on total eval sweep iterations/calls before halting cleanly.",
+        "--max-iterations", type=int, default=None, help="Hard cap on total eval sweep iterations."
     )
     parser.add_argument(
-        "--max-retries",
-        type=int,
-        default=None,
-        help="Hard cap on retry/repair calls during the sweep.",
+        "--max-retries", type=int, default=None, help="Hard cap on retry/repair calls."
     )
     parser.add_argument(
-        "--max-wall-clock",
-        type=float,
-        default=None,
-        help="Hard wall-clock seconds ceiling for the sweep.",
+        "--max-wall-clock", type=float, default=None, help="Hard wall-clock seconds ceiling."
     )
     parser.add_argument(
-        "--max-latency-ms",
-        type=int,
-        default=None,
-        help="Hard single-call latency cap in milliseconds before halting cleanly.",
+        "--max-latency-ms", type=int, default=None, help="Hard single-call latency cap in ms."
     )
     parser.add_argument(
-        "--max-tokens",
-        type=int,
-        default=None,
-        help="Hard cumulative input+output token budget for the sweep.",
+        "--max-tokens", type=int, default=None, help="Hard cumulative input+output token budget."
     )
     parser.add_argument(
-        "--max-cost-usd",
-        type=float,
-        default=None,
-        help="Hard cumulative USD spend budget for the sweep.",
+        "--max-cost-usd", type=float, default=None, help="Hard cumulative USD spend budget."
     )
     parser.add_argument(
         "--max-consecutive-failures",
@@ -197,6 +180,7 @@ def build_eval_sweep_arg_parser() -> argparse.ArgumentParser:
         default_split=DEFAULT_EXPLORE_SPLIT,
         default_max_candidates=DEFAULT_EXPLORE_MAX_CANDIDATES,
     )
+    add_golden_trajectory_args(parser)
     parser.add_argument(
         "--json",
         action="store_true",
@@ -297,6 +281,8 @@ def main(
     args = build_eval_sweep_arg_parser().parse_args(list(argv) if argv is not None else None)
     if args.feedback_out:
         _ensure_safe_output_path(args.feedback_out, catalogs_dir=catalogs_dir)
+    if getattr(args, "golden_trajectories", False):
+        return handle_golden_trajectory_cli(args)
     if args.digest_only:
         report = digest_trajectory_jsonl(
             args.digest_only, include_variants=bool(args.include_variants)

@@ -428,7 +428,7 @@ class QuietChecksAndRoadmapTests(unittest.TestCase):
         done_ids = {entry["slice_id"] for entry in completed["completed_slices"]}
         self.assertIn("eval-budget-retry-halt-conditions", done_ids)
         selection = select_next_roadmap_slice(Path("."))
-        self.assertEqual(selection["selected_slice"]["slice_id"], "eval-golden-trajectories")
+        self.assertEqual(selection["selected_slice"]["slice_id"], "eval-one-change-auto-revert")
 
 
 if __name__ == "__main__":

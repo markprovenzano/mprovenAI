@@ -1525,6 +1525,7 @@
       "status": "completed",
       "branch_name": "cross_provider_routing_fixes",
       "pr_ref": "#135",
+      "merged_commit": "f43fdfe",
       "objective": "Close 24h provider /models discovery cache gaps (composite (provider, endpoint_url) keys, catalog health_paths, reappeared_retired detection, and >50% partial-listing guard) and feed unaccounted chat-capable cloud models into bounded 80/15/5 rotating evaluation inside adapters/eval_sweep.py within budget and shared-pool guardrails.",
       "deliverables": [
         "Composite (provider, endpoint_url) cache keys, catalog health_paths probing, reappeared_retired detection in doctor and maintain summaries, and >50% partial-listing guard in adapters/onboarding_parts/provider_cache.py and provider_discovery.py.",
@@ -1543,9 +1544,39 @@
       "priority_signals": {
         "compounding_leverage": 0.82, "unblocks_count": 0.76, "risk_reduction": 0.78,
         "readiness": 0.84, "effort_inverse": 0.8, "priority_tier": "immediate",
-        "rationale": "Completed across PR #134 (8e2e424) and PR #135; archived so eval-golden-trajectories remains #1 next."
+        "rationale": "Completed across PR #134 (8e2e424) and PR #135 (f43fdfe); archived so eval-golden-trajectories became #1 next."
       },
-      "notes": "Part 1 landed in PR #134 (commit 8e2e424); Part 2 completed on branch cross_provider_routing_fixes (PR #135)."
+      "notes": "Part 1 landed in PR #134 (commit 8e2e424); Part 2 merged via PR #135 (commit f43fdfe)."
+    },
+    {
+      "slice_id": "eval-golden-trajectories",
+      "epic": "eval-guardrails",
+      "title": "Full-Run and Tool-Call Golden Trajectory Assertions, Skill-Contract Injection, and Live Run Fixes",
+      "status": "completed",
+      "branch_name": "eval_golden_trajectories",
+      "pr_ref": "#136",
+      "objective": "Grade full multi-step execution and tool-call trajectories across tool calls, retrieved context, state paths, diffs, telemetry redaction, budget bounds, and final states alongside dynamic skill-contract injection and live fault-attribution, exploration, and triage publish fixes.",
+      "deliverables": [
+        "Strict Draft 2020-12 golden trajectory contract in catalogs/schemas/golden_trajectory.json and catalogs/golden_trajectories.json registered in catalogs/meta.json and catalogs/gates/.",
+        "Deterministic evaluator in adapters/eval_parts/golden_trajectories.py and golden_trajectory_checks.py wired into adapters/eval_sweep.py (--golden-trajectories, --trajectory-input, --trajectory-id) for offline and live run grading.",
+        "Dynamic skill-contract loader in adapters/model_check_parts/skill_injection.py injecting structured contracts from catalogs/skills/ into eval_sweep --include-skills, triage prompts, and dogfood drafting prompts.",
+        "Live run fixes: Bitwarden sibling backend preservation and degraded-400 UPSTREAM_PROVIDER_FAULT attribution, scoreboard last_error_reason and fault_class surfacing, exploration max_output_tokens clamping (<= 2048) and --max-per-provider cap, exact triage --publish failing step and redacted stderr surfacing, and de-hardcoded local sampling assertions."
+      ],
+      "dependencies": ["golden-eval-benchmark-suite", "sandboxed-tool-calling-and-claim-grounding", "claim-vs-execution-verification"],
+      "exit_criteria": [
+        "Golden trajectory evaluation deterministically verifies tool calls, retrieved context, state paths, diffs, redaction, budgets, and final state across offline and recorded runs.",
+        "Local deterministic gates, full unittest coverage >= 80%, CI canary checks, and pre-commit hooks pass."
+      ],
+      "catalog_impacts": ["catalogs/golden_trajectories.json", "catalogs/schemas/golden_trajectory.json", "catalogs/meta.json", "catalogs/gates.json", "catalogs/roadmap.json", "catalogs/roadmap_completed.json"],
+      "adaptation_hooks": ["Add full-run golden trajectory contracts whenever new workspace tools, skills, or multi-step workflows onboard."],
+      "live_models_active": true,
+      "target_model_slots": ["local_gpu_default", "cloud_groq_fast", "cloud_nvidia_nim_default"],
+      "priority_signals": {
+        "compounding_leverage": 0.9, "unblocks_count": 0.86, "risk_reduction": 0.9,
+        "readiness": 0.86, "effort_inverse": 0.82, "priority_tier": "immediate",
+        "rationale": "Completed on branch eval_golden_trajectories (PR #136); unlocks eval-one-change-auto-revert as the next immediate slice."
+      },
+      "notes": "Delivered full-run golden trajectory assertions, dynamic skill-contract injection, and five live-run fixes on branch eval_golden_trajectories (PR #136)."
     }
   ]
 }

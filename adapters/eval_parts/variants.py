@@ -244,6 +244,7 @@ def build_sweep_execution_context(  # noqa: PLR0913
     env_getter: Any,
     http_transport: Any,
     probe_transport: Any,
+    explore_variant_pairs: set[tuple[str, str]] | None = None,
 ) -> dict[str, Any]:
     """Build the shared execution context dictionary consumed by scheduled eval sweep jobs."""
     return {
@@ -259,6 +260,7 @@ def build_sweep_execution_context(  # noqa: PLR0913
         "resolved_local_models": dict(discovery.get("resolved_local_models") or {}),
         "resolved_local_endpoints": dict(discovery.get("resolved_local_endpoints") or {}),
         "slot_upstream_models": dict(discovery.get("slot_upstream_models") or {}),
+        "explore_variant_pairs": set(explore_variant_pairs or ()),
         "rotate_checker": bool(rotate_checker) and not (checker_slot_id or "").strip(),
         "shared_loop_kwargs": {
             "harness_id": harness_id,

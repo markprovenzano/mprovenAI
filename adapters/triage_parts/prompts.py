@@ -5,6 +5,9 @@ from __future__ import annotations
 import json
 from collections.abc import Mapping, Sequence
 from pathlib import Path
+from typing import Any
+
+from adapters.model_check_parts.skill_injection import render_skill_contracts_section
 
 from .items import IntakeItem
 
@@ -40,11 +43,31 @@ def contract_schema_excerpt(workspace: Path) -> str:
     return body.strip()
 
 
-def classify_prompt(item: IntakeItem, id_excerpt: str) -> str:
+def _skill_block(
+    skill_ids: Sequence[str],
+    *,
+    skills_catalog: Mapping[str, Any] | None = None,
+) -> str:
+    """Render compact active skill contracts from ``catalogs/skills/`` when available."""
+    rendered = render_skill_contracts_section(
+        skill_ids,
+        skills_catalog=skills_catalog,
+        max_skills=len(skill_ids),
+    )
+    return f"{rendered}\n" if rendered else ""
+
+
+def classify_prompt(
+    item: IntakeItem,
+    id_excerpt: str,
+    *,
+    skills_catalog: Mapping[str, Any] | None = None,
+) -> str:
     """Ask for one four-bucket classification grounded in existing catalog IDs."""
     buckets = ", ".join(BUCKETS)
     return (
         "You are applying the idea-triage-and-scoring skill.\n"
+        f"{_skill_block(('idea-triage-and-scoring',), skills_catalog=skills_catalog)}"
         f"Assign exactly one bucket from: {buckets}.\n"
         "Use mprovenai_catalog when the idea is an inbound_core skill, role, tool, or model.\n"
         "Use mprovenai_roadmap when the idea is a future inbound_core mprovenAI slice.\n"
@@ -59,7 +82,13 @@ def classify_prompt(item: IntakeItem, id_excerpt: str) -> str:
     )
 
 
-def draft_prompt(items: Sequence[IntakeItem], id_excerpt: str, schema_excerpt: str = "") -> str:
+def draft_prompt(
+    items: Sequence[IntakeItem],
+    id_excerpt: str,
+    schema_excerpt: str = "",
+    *,
+    skills_catalog: Mapping[str, Any] | None = None,
+) -> str:
     """Ask the catalog curator for one planned candidate batch."""
     ideas = [
         {"title": item.title, "source_ref": item.source_ref, "text": item.raw_text}
@@ -68,6 +97,7 @@ def draft_prompt(items: Sequence[IntakeItem], id_excerpt: str, schema_excerpt: s
     rendered = json.dumps(ideas, indent=2)
     return (
         "You are the catalog_curator role using catalog-entry-onboarding.\n"
+        f"{_skill_block(('catalog-entry-onboarding',), skills_catalog=skills_catalog)}"
         "Emit one JSON object containing a single planned candidate batch.\n"
         "Include one planned entry for every idea listed below using skills, roles, tools, "
         "or models arrays. Set status to planned on every entry.\n"
@@ -84,11 +114,19 @@ def draft_prompt(items: Sequence[IntakeItem], id_excerpt: str, schema_excerpt: s
     )
 
 
-def audit_prompt(batch: Mapping[str, object]) -> str:
+def audit_prompt(
+    batch: Mapping[str, object],
+    *,
+    skills_catalog: Mapping[str, Any] | None = None,
+) -> str:
     """Ask the structured critic for one compact verdict."""
     rendered = json.dumps(batch, indent=2, sort_keys=True)
+    skills = _skill_block(
+        ("surface-disagreement", "positive-framing"), skills_catalog=skills_catalog
+    )
     return (
         "You are the structured_critic_checker role.\n"
+        f"{skills}"
         "Review this planned catalog batch for schema shape, unique IDs, and affirmative wording.\n"
         "Reply with one JSON object: "
         '{"verdict":"approved","plain_english_summary":"one sentence"}\n'
@@ -102,12 +140,15 @@ def repair_prompt(
     batch: Mapping[str, object],
     findings: Sequence[str],
     schema_excerpt: str = "",
+    *,
+    skills_catalog: Mapping[str, Any] | None = None,
 ) -> str:
     """Ask for one strict JSON repair of a schema-rejected batch."""
     rendered = json.dumps(batch, indent=2, sort_keys=True)
     notes = "\n".join(f"- {item}" for item in findings)
     return (
         "You are applying strict-json-self-repair.\n"
+        f"{_skill_block(('strict-json-self-repair',), skills_catalog=skills_catalog)}"
         "Return one corrected planned candidate batch JSON object.\n"
         "Preserve every classified idea across skills, roles, tools, and models while "
         "correcting every finding. Keep status planned, keep skill is_core false, "

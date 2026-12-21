@@ -18,6 +18,7 @@ from adapters.model_check_parts.telemetry_log import (
 from mprovenAI.harness.runtime_policy import build_trajectory_record
 
 from . import benchmarks as _benchmarks
+from .exploration import clamped_explore_max_tokens
 from .metrics import extract_run_metric, variant_step_name
 
 CHECKER_INFRA_REPEAT_LIMIT = 2
@@ -129,7 +130,7 @@ def _build_role_overrides(
     local_models = ctx.get("resolved_local_models") or {}
     local_endpoints = ctx.get("resolved_local_endpoints") or {}
     upstream_ovr = active.get("upstream_model_override") or local_models.get(slot_id)
-    base_d = {
+    base_d: dict[str, Any] = {
         k: str(v)
         for k, v in (
             ("upstream_model", upstream_ovr),
@@ -137,6 +138,10 @@ def _build_role_overrides(
         )
         if v
     }
+    explore_pairs = ctx.get("explore_variant_pairs") or set()
+    raw_variant = str(active.get("upstream_model_override") or "").strip()
+    if raw_variant and (slot_id, raw_variant) in explore_pairs:
+        base_d["max_output_tokens"] = clamped_explore_max_tokens(slot_id, ctx["models_catalog"])
     base_c = {
         k: str(v)
         for k, v in (

@@ -12,17 +12,25 @@ from adapters.contracts import (
     ModelInvocationRequest,
     SecretResolver,
     build_model_request_from_catalog,
+    parse_secret_ref,
 )
 from adapters.transport import GenericCatalogModelAdapter, HttpTransportCallable
-from adapters.transport_parts.constants import (
-    HTTP_NOT_FOUND,
-    HTTP_OK_MAX,
-    HTTP_OK_MIN,
-    HTTP_TOO_MANY_REQUESTS,
-)
+from adapters.transport_parts.constants import HTTP_OK_MAX, HTTP_OK_MIN
 from adapters.transport_parts.status import extract_http_error_detail
 from adapters.transport_parts.urls import is_valid_http_endpoint
 
+from .fault_classification import (
+    FAULT_FAILURE_IDS,
+    FAULT_INTERNAL_ADAPTER,
+    FAULT_INTERNAL_PARAM,
+    FAULT_INTERNAL_ROUTING,
+    FAULT_SKIPPED_BUDGET,
+    FAULT_SKIPPED_COOLING,
+    FAULT_UPSTREAM_DEPRECATED,
+    FAULT_UPSTREAM_PROVIDER,
+    INTERNAL_FAULT_CLASSES,
+    classify_from_probes,
+)
 from .namespace import live_model_check
 from .routing_signals import cooled_slot_ids
 
@@ -31,30 +39,6 @@ DEFAULT_PROBE_BUDGET = 2
 CONTROL_PROBE_MAX_TOKENS = 8
 CONTROL_PROBE_TIMEOUT_CAP = 15
 
-FAULT_INTERNAL_PARAM = "INTERNAL_PARAM"
-FAULT_INTERNAL_ROUTING = "INTERNAL_ROUTING"
-FAULT_INTERNAL_ADAPTER = "INTERNAL_ADAPTER"
-FAULT_UPSTREAM_DEPRECATED = "UPSTREAM_MODEL_DEPRECATED"
-FAULT_UPSTREAM_PROVIDER = "UPSTREAM_PROVIDER_FAULT"
-FAULT_SKIPPED_COOLING = "SKIPPED_POOL_COOLING"
-FAULT_SKIPPED_BUDGET = "SKIPPED_BUDGET_CAP"
-
-INTERNAL_FAULT_CLASSES: frozenset[str] = frozenset(
-    {FAULT_INTERNAL_PARAM, FAULT_INTERNAL_ROUTING, FAULT_INTERNAL_ADAPTER}
-)
-FAULT_FAILURE_IDS: dict[str, str] = {
-    FAULT_INTERNAL_PARAM: "internal_param_error",
-    FAULT_INTERNAL_ROUTING: "internal_routing_error",
-    FAULT_INTERNAL_ADAPTER: "internal_adapter_error",
-}
-_MISSING_MARKERS: tuple[str, ...] = (
-    "not found",
-    "does not exist",
-    "model_not_found",
-    "deprecated",
-    "decommissioned",
-    "unknown model",
-)
 _PROBE_ERRORS = (
     AdapterTransportError,
     TimeoutError,
@@ -182,69 +166,22 @@ def _run_minimal_probe(
     }
 
 
-def _classify_without_sibling(
-    orig_code: int, ctrl_code: Any, ctrl_detail: str, safe_detail: str
-) -> tuple[str, str, str]:
-    code = ctrl_code or orig_code
-    if ctrl_code in {404, 410} or any(m in ctrl_detail for m in _MISSING_MARKERS):
-        msg = (
-            f"Minimal control probe failed (HTTP {code}); model unavailable. Detail: {safe_detail}"
-        )
-        return (FAULT_UPSTREAM_DEPRECATED, "model_unavailable", msg)
-    if ctrl_code in {400, 422}:
-        msg = (
-            f"Minimal control probe returned HTTP {ctrl_code}; check adapter. Detail: {safe_detail}"
-        )
-        return (FAULT_INTERNAL_ADAPTER, FAULT_FAILURE_IDS[FAULT_INTERNAL_ADAPTER], msg)
-    msg = f"Control probe hit provider error (HTTP {code}). Detail: {safe_detail}"
-    return (FAULT_UPSTREAM_PROVIDER, "model_unavailable", msg)
-
-
-def _classify_with_sibling(
-    orig_code: int,
-    ctrl_code: Any,
-    ctrl_detail: str,
-    safe_detail: str,
-    sibling: Mapping[str, Any],
-) -> tuple[str, str, str]:
-    sib_code, code = sibling.get("status_code"), ctrl_code or orig_code
-    if sibling.get("passed"):
-        if ctrl_code in {404, 410} or any(m in ctrl_detail for m in _MISSING_MARKERS):
-            msg = f"Sibling passed; target failed (HTTP {code}). Detail: {safe_detail}"
-            return (FAULT_UPSTREAM_DEPRECATED, "model_unavailable", msg)
-        msg = f"Sibling passed; target returned HTTP {code}. Detail: {safe_detail}"
-        return (FAULT_INTERNAL_PARAM, FAULT_FAILURE_IDS[FAULT_INTERNAL_PARAM], msg)
-    if sib_code == HTTP_NOT_FOUND:
-        msg = f"Target and sibling hit HTTP 404; check endpoint_url. Detail: {safe_detail}"
-        return (FAULT_INTERNAL_ROUTING, FAULT_FAILURE_IDS[FAULT_INTERNAL_ROUTING], msg)
-    if sib_code in {400, 401, 403, 422}:
-        msg = f"Target and sibling failed (HTTP {sib_code}); check adapter. Detail: {safe_detail}"
-        return (FAULT_INTERNAL_ADAPTER, FAULT_FAILURE_IDS[FAULT_INTERNAL_ADAPTER], msg)
-    fid = "rate_limit_exceeded" if sib_code == HTTP_TOO_MANY_REQUESTS else "model_unavailable"
-    msg = f"Sibling hit transient status (HTTP {sib_code}); retain slot. Detail: {safe_detail}"
-    return (FAULT_UPSTREAM_PROVIDER, fid, msg)
-
-
-def _classify_from_probes(
-    orig_code: int,
-    safe_detail: str,
-    control: Mapping[str, Any],
-    sibling: Mapping[str, Any] | None,
-) -> tuple[str, str, str]:
-    """Map control and optional sibling probes to ``(fault_class, failure_id, guidance)``."""
-    if control.get("passed"):
-        return (
-            FAULT_INTERNAL_PARAM,
-            FAULT_FAILURE_IDS[FAULT_INTERNAL_PARAM],
-            f"Minimal 8-token control probe succeeded after HTTP {orig_code}; root cause is an "
-            "optional request parameter (response_format, reasoning_effort, or top_k). Adjust "
-            f"request parameters instead of retiring the model. Detail: {safe_detail}",
-        )
-    ctrl_code = control.get("status_code")
-    ctrl_detail = str(control.get("detail") or safe_detail).lower()
-    if sibling is None:
-        return _classify_without_sibling(orig_code, ctrl_code, ctrl_detail, safe_detail)
-    return _classify_with_sibling(orig_code, ctrl_code, ctrl_detail, safe_detail, sibling)
+def _resolve_sibling_secret_ref(
+    sib: Mapping[str, Any], request: ModelInvocationRequest
+) -> str | None:
+    """Preserve ``request.secret_ref`` backend when constructing a same-provider sibling probe."""
+    req_ref = str(request.secret_ref or "").strip()
+    sib_ref = str(sib.get("secret_ref") or "").strip()
+    if not req_ref:
+        return sib_ref or None
+    if not sib_ref:
+        return req_ref if sib.get("auth_header") else None
+    try:
+        req_parsed = parse_secret_ref(req_ref)
+        sib_parsed = parse_secret_ref(sib_ref)
+    except ValueError:
+        return req_ref
+    return f"secret://{req_parsed.adapter_id}/{sib_parsed.scope}/{sib_parsed.key_name}"
 
 
 def _budget_allows(tracker: Any, remaining: int) -> bool:
@@ -307,7 +244,10 @@ def attribute_http_fault(  # noqa: PLR0913
         if sib is not None:
             try:
                 sib_req = build_model_request_from_catalog(
-                    sib, {"role": "probe", "prompt": "Reply OK."}, environment=request.environment
+                    sib,
+                    {"role": "probe", "prompt": "Reply OK."},
+                    environment=request.environment,
+                    secret_ref_override=_resolve_sibling_secret_ref(sib, request),
                 )
             except ValueError:
                 sib_req = None
@@ -316,7 +256,7 @@ def attribute_http_fault(  # noqa: PLR0913
                     adapter, sib_req, secret_resolver=secret_resolver, http_transport=http_transport
                 )
                 probes_run += 1
-    fc, fid, guidance = _classify_from_probes(status_code, safe_detail, control, sibling_result)
+    fc, fid, guidance = classify_from_probes(status_code, safe_detail, control, sibling_result)
     return {
         "fault_class": fc,
         "failure_id": fid,

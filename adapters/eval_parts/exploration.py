@@ -30,6 +30,7 @@ from .exploration_pools import (
 
 DEFAULT_EXPLORE_SPLIT = "80/15/5"
 DEFAULT_EXPLORE_MAX_CANDIDATES = 4
+DEFAULT_EXPLORE_MAX_OUTPUT_TOKENS = 2048
 ONBOARD_PASS_RATE_FLOOR = 0.85
 _SPLIT_PART_COUNT = 3
 _SPLIT_PERCENT_TOTAL = 100
@@ -104,6 +105,7 @@ def plan_exploration_rotation(  # noqa: PLR0913
     established_count: int = 1,
     split_spec: str = DEFAULT_EXPLORE_SPLIT,
     max_candidates: int = DEFAULT_EXPLORE_MAX_CANDIDATES,
+    max_per_provider: int | None = None,
     max_iterations: int | None = None,
     workspace_root: Path | None = None,
     provider_cache_path: Path | str | None = None,
@@ -139,9 +141,21 @@ def plan_exploration_rotation(  # noqa: PLR0913
     state_path = resolve_rotation_state_path(explore_state_path, workspace_root=root)
     cursors = load_rotation_cursors(state_path)
     explore_picks = sample_round_robin(
-        explore_pools, base_slot_by_prov, cursors, exp_cap, "explore"
+        explore_pools,
+        base_slot_by_prov,
+        cursors,
+        exp_cap,
+        "explore",
+        max_per_provider=max_per_provider,
     )
-    recovery_picks = sample_round_robin(recovery_pools, base_slot_by_prov, {}, rec_cap, "recovery")
+    recovery_picks = sample_round_robin(
+        recovery_pools,
+        base_slot_by_prov,
+        {},
+        rec_cap,
+        "recovery",
+        max_per_provider=max_per_provider,
+    )
     if explore_picks:
         save_rotation_cursors(state_path, cursors)
     return {
@@ -154,6 +168,8 @@ def plan_exploration_rotation(  # noqa: PLR0913
         },
         "explore_variants": explore_picks,
         "recovery_variants": recovery_picks,
+        "max_per_provider": max_per_provider,
+        "max_output_tokens_cap": DEFAULT_EXPLORE_MAX_OUTPUT_TOKENS,
         "skipped_cooling_providers": skipped_cooling,
         "providers_sampled": sorted({p["provider"] for p in (*explore_picks, *recovery_picks)}),
         "cache_path": cache_path.as_posix() if cache_path is not None else None,
@@ -227,6 +243,7 @@ def merge_exploration_targets(  # noqa: PLR0913
     explore_discovered: bool,
     explore_split: str,
     explore_max_candidates: int,
+    explore_max_per_provider: int | None = None,
     provider_cache_path: Path | str | None,
     explore_state_path: Path | str | None,
     quota_state: Mapping[str, Any] | None,
@@ -242,6 +259,7 @@ def merge_exploration_targets(  # noqa: PLR0913
         established_count=len(discovery["selected_slots"]),
         split_spec=explore_split,
         max_candidates=int(explore_max_candidates),
+        max_per_provider=explore_max_per_provider,
         max_iterations=max_iterations,
         provider_cache_path=provider_cache_path,
         explore_state_path=explore_state_path,
@@ -256,12 +274,44 @@ def merge_exploration_targets(  # noqa: PLR0913
     return plan, combined, not variant_specs
 
 
+def extract_exploration_variant_pairs(
+    exploration_plan: Mapping[str, Any] | None,
+) -> set[tuple[str, str]]:
+    """Return ``{(slot_id, upstream_model)}`` pairs scheduled by ``--explore-discovered``."""
+    if not isinstance(exploration_plan, Mapping):
+        return set()
+    return {
+        (str(item["slot_id"]), str(item["upstream_model"]))
+        for key in ("explore_variants", "recovery_variants")
+        for item in exploration_plan.get(key) or ()
+        if isinstance(item, Mapping)
+    }
+
+
+def clamped_explore_max_tokens(
+    slot_id: str,
+    models_catalog: Any,
+    ceiling: int = DEFAULT_EXPLORE_MAX_OUTPUT_TOKENS,
+) -> int:
+    """Return ``min(slot.max_output_tokens, ceiling)`` for exploratory unknown-model variants."""
+    for entry in catalog_entries(models_catalog):
+        if str(entry.get("model_id") or "").strip() == slot_id:
+            slot_cap = entry.get("max_output_tokens")
+            if isinstance(slot_cap, int) and not isinstance(slot_cap, bool) and slot_cap > 0:
+                return min(slot_cap, ceiling)
+            break
+    return ceiling
+
+
 __all__ = [
     "DEFAULT_EXPLORE_MAX_CANDIDATES",
+    "DEFAULT_EXPLORE_MAX_OUTPUT_TOKENS",
     "DEFAULT_EXPLORE_ROTATION_STATE_PATH",
     "DEFAULT_EXPLORE_SPLIT",
     "EXPLORE_ROTATION_STATE_ENV",
     "build_exploration_recommendations",
+    "clamped_explore_max_tokens",
+    "extract_exploration_variant_pairs",
     "is_chat_capable_model",
     "merge_exploration_targets",
     "parse_capacity_split",

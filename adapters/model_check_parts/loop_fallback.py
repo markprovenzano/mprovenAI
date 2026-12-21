@@ -208,10 +208,7 @@ def _resolve_next_candidate(
     return (next_drafter, summary["drafter"]) if is_drafter else (next_checker, summary["checker"])
 
 
-def _invoke_role_slot(
-    slot_id: str, role: str, prompt_text: str, input_payload: str, ctx: Mapping[str, Any]
-) -> dict[str, Any]:
-    """Invoke one cataloged slot with auto-handed-off or overridden ``secret_ref``."""
+def _effective_role_overrides(slot_id: str, role: str, ctx: Mapping[str, Any]) -> dict[str, Any]:
     overrides = ctx["drafter_overrides"] if role == "drafter" else ctx["checker_overrides"]
     effective = _apply_secret_backend_override(
         slot_id,
@@ -227,9 +224,20 @@ def _invoke_role_slot(
         ovr["endpoint_url"] = local_ep
     if local_mod and not ovr.get("upstream_model"):
         ovr["upstream_model"] = local_mod
+    return ovr
+
+
+def _invoke_role_slot(
+    slot_id: str, role: str, prompt_text: str, input_payload: str, ctx: Mapping[str, Any]
+) -> dict[str, Any]:
+    """Invoke one cataloged slot with auto-handed-off or overridden ``secret_ref``."""
+    ovr = _effective_role_overrides(slot_id, role, ctx)
     is_drafter = role == "drafter"
     expect_key = "expect_step_decision" if is_drafter else "expect_audit_verdict"
     audit_system = drafter_audit_system(prompt_text) if is_drafter else None
+    extra_check_kw: dict[str, Any] = {}
+    if ovr.get("max_output_tokens") is not None:
+        extra_check_kw["max_output_tokens_override"] = ovr["max_output_tokens"]
     return dict(
         live_model_check("run_model_check")(
             slot_id,
@@ -245,6 +253,7 @@ def _invoke_role_slot(
             enable_fault_attribution=bool(ctx.get("enable_fault_attribution", True)),
             extra_headers=ovr.get("extra_headers"),
             user_agent=ovr.get("user_agent"),
+            **extra_check_kw,
             **{
                 f"{k}_override": ovr.get(k)
                 for k in ("endpoint_url", "upstream_model", "secret_ref")

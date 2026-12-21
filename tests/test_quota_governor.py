@@ -340,19 +340,19 @@ class RoadmapArchiveTests(unittest.TestCase):
         selected = select_next_roadmap_slice(Path("."), include_in_progress=True)
         self.assertEqual(
             selected["selected_slice"]["slice_id"],
-            "eval-golden-trajectories",
+            "eval-one-change-auto-revert",
         )
         ranked = [item["slice_id"] for item in selected["ranked_slices"]]
         self.assertEqual(
             ranked[:3],
             [
-                "eval-golden-trajectories",
                 "eval-one-change-auto-revert",
                 "eval-trace-regression-loop",
+                "eval-gate-ratchet-canaries-and-guards",
             ],
         )
         planned = select_next_roadmap_slice(Path("."))
         self.assertEqual(
             planned["selected_slice"]["slice_id"],
-            "eval-golden-trajectories",
+            "eval-one-change-auto-revert",
         )

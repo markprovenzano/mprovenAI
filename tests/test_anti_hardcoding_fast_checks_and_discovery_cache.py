@@ -402,7 +402,7 @@ class ProviderModelsDiscoveryCacheTests(unittest.TestCase):
         self.assertNotIn("routing-24h-endpoint-discovery-rotation", open_ids)
         self.assertEqual(
             select_next_roadmap_slice(Path("."))["selected_slice"]["slice_id"],
-            "eval-golden-trajectories",
+            "eval-one-change-auto-revert",
         )
 
 

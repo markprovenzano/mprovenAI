@@ -196,9 +196,9 @@ class RoadmapRankingTests(unittest.TestCase):
         self.assertEqual(
             ranked_ids[:3],
             [
-                "eval-golden-trajectories",
                 "eval-one-change-auto-revert",
                 "eval-trace-regression-loop",
+                "eval-gate-ratchet-canaries-and-guards",
             ],
         )
         self.assertEqual(

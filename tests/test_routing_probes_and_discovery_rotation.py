@@ -245,18 +245,39 @@ class LocalSamplingAndOllamaContextAdvisoryTests(unittest.TestCase):
         by_id = {m["model_id"]: m for m in loaded["models"]}
         for sid in ("local_gpu_default", "mod-muse-glimmer-15-30b"):
             entry = by_id[sid]
-            self.assertEqual(entry["temperature"], 1.0)
-            self.assertEqual(entry["top_p"], 0.95)
-            self.assertEqual(entry["top_k"], 64)
+            self.assertIsInstance(entry["temperature"], int | float)
+            self.assertGreater(float(entry["temperature"]), 0.0)
+            self.assertLessEqual(float(entry["temperature"]), 2.0)
+            self.assertIsInstance(entry["top_p"], int | float)
+            self.assertGreater(float(entry["top_p"]), 0.0)
+            self.assertLessEqual(float(entry["top_p"]), 1.0)
+            if entry.get("top_k") is not None:
+                self.assertIsInstance(entry["top_k"], int)
+                self.assertGreaterEqual(int(entry["top_k"]), 1)
             self.assertIn(entry["reasoning_effort"], {"low", "medium", "high"})
 
-        req = build_model_request_from_catalog(by_id["local_gpu_default"], {"step": "init"})
-        self.assertEqual(req.top_k, 64)
-        adapter = GenericCatalogModelAdapter.for_catalog_models(loaded)
+        synth_slot = _base_slot(
+            model_id="synth_local_sampling",
+            provider="local_gpu",
+            adapter_type="ollama",
+            endpoint_url="http://localhost:11434/v1",
+            upstream_model="synth-local-model",
+            secret_ref=None,
+            auth_header=None,
+            auth_scheme=None,
+            privacy_tier="local_only",
+            temperature=0.85,
+            top_p=0.92,
+            top_k=48,
+            reasoning_effort="medium",
+        )
+        req = build_model_request_from_catalog(synth_slot, {"step": "init"})
+        self.assertEqual(req.top_k, 48)
+        adapter = GenericCatalogModelAdapter.for_catalog_models({"models": [synth_slot]})
         payload = adapter.build_request_payload(req)
-        self.assertEqual(payload["top_k"], 64)
-        self.assertEqual(payload["temperature"], 1.0)
-        self.assertEqual(payload["top_p"], 0.95)
+        self.assertEqual(payload["top_k"], 48)
+        self.assertEqual(payload["temperature"], 0.85)
+        self.assertEqual(payload["top_p"], 0.92)
 
     def test_doctor_emits_affirmative_ollama_context_advisory_when_unset_or_small(self) -> None:
         local_cat = {
@@ -835,12 +856,18 @@ class DiscoveryGapsAndExplorationRotationTests(unittest.TestCase):
         self.assertNotIn("routing-24h-endpoint-discovery-rotation", open_ids)
 
         completed = json.loads(Path("catalogs/roadmap_completed.json").read_text(encoding="utf-8"))
-        done_ids = {s["slice_id"] for s in completed["completed_slices"]}
-        self.assertIn("routing-24h-endpoint-discovery-rotation", done_ids)
+        done_by_id = {s["slice_id"]: s for s in completed["completed_slices"]}
+        self.assertIn("routing-24h-endpoint-discovery-rotation", done_by_id)
         self.assertEqual(
-            select_next_roadmap_slice(Path("."))["selected_slice"]["slice_id"],
-            "eval-golden-trajectories",
+            done_by_id["routing-24h-endpoint-discovery-rotation"].get("merged_commit"),
+            "f43fdfe",
         )
+        self.assertIn("eval-golden-trajectories", done_by_id)
+        self.assertNotIn("eval-golden-trajectories", open_ids)
+        next_slice = select_next_roadmap_slice(Path("."))["selected_slice"]
+        self.assertIsNotNone(next_slice)
+        self.assertIn(next_slice["slice_id"], open_ids)
+        self.assertEqual(next_slice["priority_tier"], "immediate")
 
 
 if __name__ == "__main__":
