@@ -208,6 +208,29 @@
         "run_existing_tests"
       ],
       "version": "0.1.0"
+    },
+    {
+      "skill_id": "skill-archify-diagrams",
+      "description": "Converts plans, PR diffs, and codebases into standalone interactive HTML architecture, workflow, sequence, and data-flow diagrams.",
+      "file_path": null,
+      "is_core": false,
+      "purpose": "Generate interactive visual architecture maps from repository artifacts for non-technical system architects.",
+      "context_requirements": [
+        "Read the projected slice of repository plans, PR diffs, or codebase files.",
+        "Access target input paths specified by the invocation."
+      ],
+      "output_contract": [
+        "Emit one schema-valid primary output containing a compact handoff summary and a reference to the generated HTML diagram."
+      ],
+      "exit_condition": "The interactive HTML diagram file exists at the expected output path and the handoff summary confirms successful generation.",
+      "applies_to_harnesses": [
+        "dev"
+      ],
+      "status": "planned",
+      "version": "0.1.0",
+      "steps": [
+        "review"
+      ]
     }
   ]
 }
