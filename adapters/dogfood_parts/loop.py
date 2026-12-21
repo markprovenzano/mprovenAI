@@ -11,7 +11,14 @@ from collections.abc import Callable, Mapping, Sequence
 from pathlib import Path
 from typing import Any
 
+from adapters.budget import CycleBudgetConfig, CycleBudgetTracker
 from adapters.dogfood_parts.approval import finalize_dogfood_review
+from adapters.dogfood_parts.budget_state import (
+    attach_dogfood_budget,
+    draft_attempt_with_budget,
+    init_dogfood_budget_tracker,
+    settle_non_verified_outcome,
+)
 from adapters.dogfood_parts.claim_verification import (
     attach_claim_verification,
     settle_claim_gate,
@@ -76,7 +83,7 @@ def _run_attempt_loop(
 ) -> dict[str, Any]:
     """Execute bounded draft, confined patch, verify, and rollback-on-failure attempts."""
     root, max_attempts = cfg["root"], int(cfg["max_attempts"])
-    drafter_cb = cfg["drafter_callback"]
+    drafter_cb, tracker = cfg["drafter_callback"], cfg.get("budget_tracker")
     draft_cfg = {**cfg.get("anchored_catalogs", {}), **cfg["model_cfg"]}
     attempts: list[dict[str, Any]] = []
     prev_failure, last_verif, last_claim = "", None, None
@@ -90,7 +97,21 @@ def _run_attempt_loop(
             "target_file_context": cfg["target_file_context"],
             "previous_failure_summary": prev_failure,
         }
-        draft = drafter_cb(ctx) if drafter_cb else draft_with_catalog_failover(ctx, draft_cfg)
+        draft, halted = draft_attempt_with_budget(
+            idx,
+            ctx,
+            drafter_cb=drafter_cb,
+            draft_fn=draft_with_catalog_failover,
+            draft_cfg=draft_cfg,
+            tracker=tracker,
+        )
+        if halted or draft is None:
+            return {
+                "outcome": "halted",
+                "attempts": attempts,
+                "last_verification": last_verif,
+                "claim_verification": last_claim,
+            }
         plan = str(draft.get("plan", "")).strip()
         if draft.get("error"):
             prev_failure = str(draft["error"]).strip()
@@ -205,6 +226,8 @@ def run_dogfood_builder_loop(  # noqa: PLR0913
     protect_catalogs: bool = True,
     verification_options: Mapping[str, Any] | None = None,
     checker_options: Mapping[str, Any] | None = None,
+    budget_config: CycleBudgetConfig | Mapping[str, Any] | None = None,
+    budget_tracker: CycleBudgetTracker | None = None,
     **checker_kwargs: Any,
 ) -> dict[str, Any]:
     """Run one headless, bounded, workspace-confined dogfood loop awaiting approval."""
@@ -222,6 +245,14 @@ def run_dogfood_builder_loop(  # noqa: PLR0913
         harness_id=harness_id,
         resilience_policy_id=resilience_policy_id,
         resilience_policy=resilience_policy,
+        resilience_catalog_path=cat_paths["resilience"],
+        harnesses_catalog_path=cat_paths["harnesses"],
+    )
+    active_tracker = init_dogfood_budget_tracker(
+        budget_tracker=budget_tracker,
+        budget_config=budget_config,
+        harness_id=harness_id,
+        resilience_policy_id=resilience_policy_id,
         resilience_catalog_path=cat_paths["resilience"],
         harnesses_catalog_path=cat_paths["harnesses"],
     )
@@ -259,6 +290,7 @@ def run_dogfood_builder_loop(  # noqa: PLR0913
             "checker_loop_runner": checker_loop_runner,
             "model_cfg": model_cfg,
             "anchored_catalogs": anchored,
+            "budget_tracker": active_tracker,
             **shared,
         }
         verifier: VerificationRunner = verification_runner or run_dogfood_verification
@@ -267,42 +299,18 @@ def run_dogfood_builder_loop(  # noqa: PLR0913
         )
         raw_claim = state.get("claim_verification")
         claim_report = raw_claim if isinstance(raw_claim, Mapping) else None
-        if state["outcome"] == "unverified_claims":
-            summary = str((claim_report or {}).get("summary", "")).strip()
-            msg = summary or "Claim verification recorded unverified claims; workspace rolled back."
-            result = _build_result(
-                "blocked",
-                msg,
-                state["attempts"],
-                max_attempts,
-                verification=state["last_verification"],
-                rolled_back=True,
-                **shared,
-            )
-        elif state["outcome"] != "verified":
-            blocked = state["outcome"] == "blocked"
-            detail = "; ".join(state.get("violations", ()))
-            exhausted_msg = (
-                f"Self-repair cap reached after {max_attempts} attempt(s); workspace rolled back."
-            )
-            msg = (
-                f"Candidate patch blocked by workspace boundary policy: {detail}"
-                if blocked
-                else exhausted_msg
-            )
-            result = _build_result(
-                "blocked" if blocked else "exhausted",
-                msg,
-                state["attempts"],
-                max_attempts,
-                verification=state["last_verification"],
-                rolled_back=not blocked,
-                **shared,
+        if state["outcome"] != "verified":
+            result = settle_non_verified_outcome(
+                state,
+                max_attempts=max_attempts,
+                tracker=active_tracker,
+                shared=shared,
+                build_result=_build_result,
             )
         else:
             result = finalize_dogfood_review(state, run_cfg)
     return record_dogfood_trajectory(
-        attach_claim_verification(result, claim_report),
+        attach_dogfood_budget(attach_claim_verification(result, claim_report), active_tracker),
         trajectory_log_path,
         harness_id=harness_id,
         catalog_root=cat_root,

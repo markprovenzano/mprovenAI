@@ -8,7 +8,7 @@ from contextlib import contextmanager
 from typing import TYPE_CHECKING, Any
 
 from adapters.contracts import AdapterTransportError, ModelInvocationRequest
-from adapters.quota_parts.buckets import derive_bucket_key, is_loopback_endpoint
+from adapters.quota_parts.buckets import derive_bucket_key, derive_pool_key, is_loopback_endpoint
 from adapters.quota_parts.governor import QuotaGovernor
 from adapters.quota_parts.headers import parse_quota_headers
 from adapters.quota_parts.slot_faults import pressure_scope
@@ -34,10 +34,15 @@ class _ExchangeScope:
     """One in-flight cloud call bound to a governor bucket and one model slot."""
 
     def __init__(
-        self, governor: QuotaGovernor | None, bucket_key: str, request: ModelInvocationRequest
+        self,
+        governor: QuotaGovernor | None,
+        bucket_key: str,
+        pool_key: str | None,
+        request: ModelInvocationRequest,
     ) -> None:
         self._governor = governor
         self._bucket_key = bucket_key
+        self._pool_key = pool_key
         self._slot_id = request.model_id
         self._request = request
         self.observation: dict[str, Any] | None = None
@@ -89,10 +94,20 @@ class _ExchangeScope:
             )
         if scope == "shared":
             return governor.record_pressure(
-                self._bucket_key, observation, rpm_limit=rpm_limit, tpm_limit=tpm_limit
+                self._bucket_key,
+                observation,
+                rpm_limit=rpm_limit,
+                tpm_limit=tpm_limit,
+                slot_id=self._slot_id,
+                pool_key=self._pool_key,
             )
         return governor.record_success(
-            self._bucket_key, observation, rpm_limit=rpm_limit, tpm_limit=tpm_limit
+            self._bucket_key,
+            observation,
+            rpm_limit=rpm_limit,
+            tpm_limit=tpm_limit,
+            slot_id=self._slot_id,
+            pool_key=self._pool_key,
         )
 
 
@@ -101,9 +116,9 @@ def open_cloud_scope(
     request: ModelInvocationRequest,
     governor: QuotaGovernor | None,
 ) -> Iterator[_ExchangeScope]:
-    """Acquire a cloud permit for ``request`` and release it when the exchange finishes."""
+    """Acquire bucket and shared pool permits for ``request`` and release afterward."""
     if governor is None or governor.policy is None or is_loopback_endpoint(request.endpoint_url):
-        yield _ExchangeScope(None, "", request)
+        yield _ExchangeScope(None, "", None, request)
         return
     bucket_key = derive_bucket_key(
         provider=request.provider,
@@ -111,17 +126,24 @@ def open_cloud_scope(
         secret_ref=request.secret_ref,
         quota_bucket_key=request.quota_bucket_key,
     )
+    pool_key = derive_pool_key(
+        provider=request.provider,
+        endpoint_url=request.endpoint_url,
+        secret_ref=request.secret_ref,
+        quota_pool_key=request.quota_pool_key,
+    )
     governor.acquire(
         bucket_key,
         rpm_limit=request.rpm_limit,
         tpm_limit=request.tpm_limit,
         slot_id=request.model_id,
+        pool_key=pool_key,
     )
-    scope = _ExchangeScope(governor, bucket_key, request)
+    scope = _ExchangeScope(governor, bucket_key, pool_key, request)
     try:
         yield scope
     finally:
-        governor.release(bucket_key)
+        governor.release(bucket_key, pool_key=pool_key)
 
 
 def execute_governed_http(
@@ -164,4 +186,10 @@ def note_exchange_tokens(
         secret_ref=request.secret_ref,
         quota_bucket_key=request.quota_bucket_key,
     )
-    governor.add_tokens(bucket_key, tokens)
+    pool_key = derive_pool_key(
+        provider=request.provider,
+        endpoint_url=request.endpoint_url,
+        secret_ref=request.secret_ref,
+        quota_pool_key=request.quota_pool_key,
+    )
+    governor.add_tokens(bucket_key, tokens, pool_key=pool_key)

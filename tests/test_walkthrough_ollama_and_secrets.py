@@ -339,7 +339,7 @@ class TestMultiBackendSecretResolversAndRedaction(unittest.TestCase):
 
         # 2. Lazy module loader path with simulated keyring package.
         fake_mod = types.SimpleNamespace(
-            get_keyring=lambda: types.SimpleNamespace(),
+            get_keyring=types.SimpleNamespace,
             get_password=lambda svc, acct: store.get((svc, acct)),
         )
         mod_resolver = OsKeyringSecretResolver(module_loader=lambda _name: fake_mod)

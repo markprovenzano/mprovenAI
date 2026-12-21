@@ -241,15 +241,15 @@ class TestRescoredRoadmapRanking(unittest.TestCase):
         self.assertEqual(
             ranked_ids[:4],
             [
-                "eval-budget-retry-halt-conditions",
                 "eval-promote-via-pr-boundary",
                 "eval-golden-trajectories",
                 "eval-one-change-auto-revert",
+                "eval-trace-regression-loop",
             ],
         )
         self.assertEqual(
             selection["selected_slice"]["slice_id"],
-            "eval-budget-retry-halt-conditions",
+            "eval-promote-via-pr-boundary",
         )
         self.assertEqual(ranked[0]["priority_tier"], "immediate")
         self.assertEqual(ranked[0]["status"], "planned")

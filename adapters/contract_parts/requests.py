@@ -104,6 +104,7 @@ def build_model_request_from_catalog(  # noqa: PLR0913
         rpm_limit=_optional_limit(model_entry.get("rpm_limit")),
         tpm_limit=_optional_limit(model_entry.get("tpm_limit")),
         quota_bucket_key=_optional_clean_str(model_entry.get("quota_bucket_key")),
+        quota_pool_key=_optional_clean_str(model_entry.get("quota_pool_key")),
     )
 
 

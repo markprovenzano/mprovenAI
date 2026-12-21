@@ -186,6 +186,65 @@
             "type": "boolean",
             "description": "Provisional flag indicating whether tripping the circuit breaker emits a structured roadblock_record."
           },
+          "budget_guardrails": {
+            "type": "object",
+            "description": "Catalog-driven per-cycle iteration, retry, wall-clock, latency, token, cost, and consecutive-failure ceilings evaluated ahead of outbound calls.",
+            "additionalProperties": false,
+            "properties": {
+              "max_iterations": {
+                "type": "integer",
+                "minimum": 1,
+                "description": "Maximum bounded iterations or jobs permitted in one execution cycle."
+              },
+              "max_retries": {
+                "type": "integer",
+                "minimum": 0,
+                "description": "Maximum bounded retry or repair turns permitted in one execution cycle."
+              },
+              "max_wall_clock_seconds": {
+                "type": "number",
+                "exclusiveMinimum": 0,
+                "description": "Maximum wall-clock duration in seconds permitted for one bounded cycle."
+              },
+              "max_latency_ms": {
+                "type": "integer",
+                "minimum": 1,
+                "description": "Maximum single-call latency threshold in milliseconds before halting."
+              },
+              "max_total_tokens": {
+                "type": "integer",
+                "minimum": 1,
+                "description": "Maximum cumulative input and output tokens permitted in one bounded cycle."
+              },
+              "max_cost_usd": {
+                "type": "number",
+                "minimum": 0,
+                "description": "Maximum cumulative estimated USD spend permitted in one bounded cycle."
+              },
+              "halt_on_consecutive_failures": {
+                "type": "integer",
+                "minimum": 1,
+                "description": "Consecutive failed calls that cleanly halt the active cycle."
+              },
+              "halt_conditions": {
+                "type": "array",
+                "minItems": 1,
+                "description": "Active affirmative halt reason identifiers enforced by the cycle budget tracker.",
+                "items": {
+                  "type": "string",
+                  "enum": [
+                    "iteration_cap_reached",
+                    "retry_cap_reached",
+                    "wall_clock_cap_reached",
+                    "latency_cap_reached",
+                    "token_budget_reached",
+                    "cost_budget_reached",
+                    "consecutive_failure_cap_reached"
+                  ]
+                }
+              }
+            }
+          },
           "schema_maturity": {
             "type": "string",
             "enum": ["stable", "provisional"]

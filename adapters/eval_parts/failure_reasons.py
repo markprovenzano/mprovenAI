@@ -5,6 +5,7 @@ from __future__ import annotations
 from collections.abc import Mapping, Sequence
 from typing import Any
 
+from adapters.budget import VALID_HALT_CONDITIONS
 from mprovenAI.harness.runtime_policy import redact_sensitive_text
 
 from .quarantine import is_unreachable_error
@@ -109,6 +110,8 @@ def _gate_failure_reason(report: Mapping[str, Any]) -> str | None:
 def _transport_or_gate_reason(
     report: Mapping[str, Any], *, rate_limited: bool, billing_required: bool
 ) -> str | None:
+    if report.get("halted") and (halt_reason := str(report.get("halt_reason") or "").strip()):
+        return halt_reason
     if billing_required:
         return "billing_required"
     if rate_limited:
@@ -191,10 +194,15 @@ def trajectory_failure_reason(
     """Extract a specific failure reason from one offline RL trajectory record."""
     if status == "ok":
         return None
-    if "billing_required" in failure_ids:
-        return "billing_required"
-    if "rate_limit_exceeded" in failure_ids:
-        return "rate_limit_exceeded"
+    priority = (
+        *sorted(VALID_HALT_CONDITIONS),
+        "budget_cap_reached",
+        "billing_required",
+        "rate_limit_exceeded",
+    )
+    for token in priority:
+        if token in failure_ids:
+            return token
     if failure_ids:
         return str(failure_ids[0])
     if agreement == "disagreement_flagged":

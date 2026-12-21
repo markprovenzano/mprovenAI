@@ -326,6 +326,19 @@
       "ratchet_eligible": true,
       "retryable": false,
       "schema_maturity": "stable"
+    },
+    {
+      "failure_id": "budget_cap_reached",
+      "trigger_condition": "Active eval sweep, Drafter-Checker, or dogfood cycle reaches a catalog-declared iteration, retry, wall-clock, latency, token, spend, or consecutive-failure ceiling.",
+      "recovery_action": "halt_cycle_preserve_state",
+      "severity": "high",
+      "status": "active",
+      "resilience_policy_id": "eval_cycle_budget_guardrails",
+      "rl_penalty": -0.5,
+      "enforcing_gate_ids": [],
+      "ratchet_eligible": false,
+      "retryable": false,
+      "schema_maturity": "provisional"
     }
   ]
 }

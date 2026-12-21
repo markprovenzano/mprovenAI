@@ -51,12 +51,20 @@ def _classify_header(name: str) -> str:
     lowered = name.strip().lower()
     if lowered == "retry-after":
         return "retry_after"
-    if "remaining" in lowered and "token" in lowered:
-        return "remaining_tokens"
-    if "remaining" in lowered and "request" in lowered:
-        return "remaining_requests"
     if "reset" in lowered:
         return "reset"
+    if "remaining" in lowered:
+        return (
+            "remaining_tokens"
+            if "token" in lowered
+            else ("remaining_requests" if "request" in lowered else "other")
+        )
+    if "-limit-" in lowered or lowered.endswith("-limit"):
+        return (
+            "limit_tokens"
+            if "token" in lowered
+            else ("limit_requests" if "request" in lowered else "other")
+        )
     return "other"
 
 
@@ -151,6 +159,8 @@ def parse_quota_headers(
     captured = capture_rate_limit_headers(headers, patterns)
     return {
         "quota_source": "provider_header" if captured else "catalog_fallback",
+        "limit_requests": _named_int(captured, "limit_requests"),
+        "limit_tokens": _named_int(captured, "limit_tokens"),
         "remaining_requests": _named_int(captured, "remaining_requests"),
         "remaining_tokens": _named_int(captured, "remaining_tokens"),
         "retry_after_seconds": _named_seconds(captured, "retry_after", now=now),

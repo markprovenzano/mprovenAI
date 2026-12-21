@@ -6,11 +6,15 @@ from collections.abc import Callable, Collection, Mapping, Sequence
 from pathlib import Path
 from typing import Any
 
+from adapters.budget import CycleBudgetConfig, CycleBudgetTracker
 from adapters.contracts import SecretResolver
-from adapters.quota import attach_quota_status
 from adapters.transport import HttpProbeCallable, HttpTransportCallable
-from mprovenAI.harness.runtime_policy import build_trajectory_record, redact_payload_values
 
+from .budget_hook import (
+    build_budget_halted_loop_report,
+    ensure_budget_tracker,
+    finalize_gate_loop_report,
+)
 from .constants import DEFAULT_HARNESSES_CATALOG_PATH, DEFAULT_ROUTERS_CATALOG_PATH
 from .evaluation import (
     build_metrics_rollup,
@@ -24,13 +28,9 @@ from .loop_fallback import (
     execute_drafter_and_checker_with_failover,
 )
 from .namespace import live_model_check
-from .reports import _load_optional_json_catalog, _write_json_report
+from .reports import _load_optional_json_catalog
 from .slot_resolution import resolve_slots_with_optional_feedback
-from .telemetry_log import (
-    append_trajectory_jsonl,
-    collect_loop_failure_ids,
-    validate_and_redact_trajectory,
-)
+from .trajectory_builder import build_gate_loop_trajectory
 from .verdict import resolve_audit_verdict_checker_config
 from .verdict_repair import effective_distinct_checker as _effective_distinct_checker
 
@@ -68,99 +68,58 @@ def _resolve_loop_harness_profile(
     }
 
 
-def _compute_loop_reward(
-    profile: Mapping[str, Any], agreement_status: str, metrics: Mapping[str, Any]
-) -> float:
-    """Compute a catalog-weighted scalar reward signal from agreement, cost, and latency."""
-    rl_tuning = profile.get("rl_tuning")
-    raw_weights = rl_tuning.get("reward_weights") if isinstance(rl_tuning, Mapping) else None
-    weights: Mapping[str, Any] = raw_weights if isinstance(raw_weights, Mapping) else {}
-    gate_pass = float(weights.get("gate_pass_bonus", 1.0))
-    if agreement_status == "agreed":
-        base_reward = gate_pass
-    elif agreement_status == "disagreement_flagged":
-        base_reward = gate_pass + float(weights.get("escalation_penalty", -0.5))
-    else:
-        base_reward = float(weights.get("block_penalty", -1.0))
-    cost_w = float(weights.get("cost_penalty_weight", -0.1))
-    lat_w = float(weights.get("latency_penalty_weight", -0.02))
-    cost_term = cost_w * float(metrics.get("estimated_cost_usd", 0.0))
-    lat_term = lat_w * min(float(metrics.get("total_latency_ms", 0)) / 1000.0, 60.0) / 60.0
-    return round(base_reward + cost_term + lat_term, 6)
-
-
-def _build_gate_loop_trajectory(  # noqa: PLR0913
-    *,
-    profile: Mapping[str, Any],
-    step_name: str,
-    goal: Mapping[str, Any] | None,
-    drafter: Mapping[str, Any],
-    checker: Mapping[str, Any] | None,
-    agreement_status: str,
-    gate_summary: Mapping[str, Any],
-    metrics: Mapping[str, Any],
-    routing_summary: Mapping[str, Any],
-    trajectory_schema_path: Path | str | None = None,
-) -> dict[str, Any]:
-    """Build, redact, and schema-validate one ``rl_trajectory_record`` payload."""
-    traj_status = "blocked" if agreement_status == "blocked" else "reviewed"
-    failure_ids = collect_loop_failure_ids(drafter, checker, gate_summary)
-    reward_signal = _compute_loop_reward(profile, agreement_status, metrics)
-
-    drafter_id = str(drafter.get("model_id", "")).strip() or None
-    checker_id = (
-        str(checker.get("model_id", "")).strip() or None if isinstance(checker, Mapping) else None
-    )
-    raw_tier = drafter.get("delegation_tier")
-    clean_tier = raw_tier.strip() if isinstance(raw_tier, str) and raw_tier.strip() else None
-
-    record = build_trajectory_record(
-        profile=profile,
-        step_name=step_name,
-        phase_before="DRAFT_AND_CHECK",
-        phase_after="REVIEWED" if traj_status == "reviewed" else None,
-        status=traj_status,
-        reward_signal=reward_signal,
-        goal=goal,
-        stages_executed=["draft", "mismatch_check", "deterministic_gates", "emit_telemetry"],
-        failure_ids=failure_ids,
-        latency_ms=int(metrics["total_latency_ms"]),
-        router_id=routing_summary.get("router_id"),
-        selected_model_id=drafter_id,
-        selected_delegation_tier=clean_tier,
-        estimated_cost_usd=float(metrics["estimated_cost_usd"]),
-        input_tokens=int(metrics["input_tokens"]),
-        output_tokens=int(metrics["output_tokens"]),
-        attempt_count=max(1, len(metrics["attempted_models"])),
-        attempted_models=metrics["attempted_models"],
-        redact_pii=True,
-    )
-    gate_hit_ids = [
-        str(item["gate_id"])
-        for item in gate_summary.get("hits", [])
-        if isinstance(item, Mapping) and str(item.get("gate_id", "")).strip()
-    ]
-    record["checker_evaluation"] = {
-        "drafter_model_id": drafter_id,
-        "checker_model_id": checker_id,
-        "agreement_status": agreement_status,
-        "gate_passed": bool(gate_summary.get("passed", False)),
-        "gate_hit_count": int(gate_summary.get("hit_count", 0)),
-        "gate_hits": gate_hit_ids,
-        **{
-            k: int(metrics[k])
-            for k in ("drafter_latency_ms", "checker_latency_ms", "total_latency_ms")
-        },
-    }
-    return validate_and_redact_trajectory(record, schema_path=trajectory_schema_path)
-
-
 def _merge_attempted_models(metrics: dict[str, Any], attempted_models: Sequence[str]) -> None:
     """Record every attempted slot in ``metrics['attempted_models']`` preserving attempt order."""
     combined = (*attempted_models, *metrics.get("attempted_models", []))
     metrics["attempted_models"] = list(
         dict.fromkeys(c.strip() for c in combined if isinstance(c, str) and c.strip())
     )
+
+
+def _execute_or_halt(  # noqa: PLR0913
+    tracker: CycleBudgetTracker | None,
+    resolved_drafter: str,
+    resolved_checker: str,
+    *,
+    profile: Mapping[str, Any],
+    step_name: str,
+    goal: Mapping[str, Any] | None,
+    routing_summary: dict[str, Any],
+    working_usage: dict[str, Any] | None,
+    execution_ctx: Mapping[str, Any],
+    telemetry_callback: Callable[[dict[str, Any]], None] | None,
+    trajectory_log_path: Path | str | None,
+    trajectory_schema_path: Path | str | None,
+    output_path: Path | str | None,
+) -> tuple[dict[str, Any] | None, dict[str, Any] | None]:
+    """Run drafter+checker or return a halted report immediately when budget guardrails trip."""
+    halt_kw: dict[str, Any] = {
+        "profile": profile,
+        "step_name": step_name,
+        "goal": goal,
+        "routing_summary": routing_summary,
+        "telemetry_callback": telemetry_callback,
+        "trajectory_log_path": trajectory_log_path,
+        "trajectory_schema_path": trajectory_schema_path,
+        "output_path": output_path,
+    }
+    if tracker is not None and not tracker.check_before_call().allowed:
+        return None, build_budget_halted_loop_report(tracker, **halt_kw)
+    outcome = execute_drafter_and_checker_with_failover(
+        resolved_drafter,
+        resolved_checker,
+        routing_summary=routing_summary,
+        working_usage=working_usage,
+        ctx=execution_ctx,
+    )
+    if tracker is not None and tracker.halted:
+        return None, build_budget_halted_loop_report(
+            tracker,
+            drafter=outcome["drafter"],
+            checker=outcome["mismatch_checker"],
+            **halt_kw,
+        )
+    return outcome, None
 
 
 def run_drafter_checker_gate_loop(  # noqa: PLR0913
@@ -205,6 +164,8 @@ def run_drafter_checker_gate_loop(  # noqa: PLR0913
     http_transport: HttpTransportCallable | None = None,
     probe_transport: HttpProbeCallable | None = None,
     environment: str = "local",
+    budget_tracker: CycleBudgetTracker | None = None,
+    budget_config: CycleBudgetConfig | Mapping[str, Any] | None = None,
 ) -> dict[str, Any]:
     """Execute one unified Drafter-Checker-Gate loop with redacted rollups and RL telemetry.
 
@@ -223,6 +184,13 @@ def run_drafter_checker_gate_loop(  # noqa: PLR0913
     effective_checker_prompt, checker_sys_instruction = resolve_audit_verdict_checker_config(
         checker_prompt, expect_audit_verdict
     )
+    active_tracker = ensure_budget_tracker(
+        budget_tracker,
+        budget_config,
+        harness_id=harness_id,
+        harnesses_catalog_path=harnesses_catalog_path,
+    )
+    profile = _resolve_loop_harness_profile(harness_id, harnesses_catalog_path)
     execution_ctx: dict[str, Any] = {
         "prompt": prompt,
         "input_text": input_text,
@@ -251,6 +219,7 @@ def run_drafter_checker_gate_loop(  # noqa: PLR0913
         "http_transport": http_transport,
         "probe_transport": probe_transport,
         "environment": environment,
+        "budget_tracker": active_tracker,
     }
     working_usage, auto_probed, resolved_secret_backends = _resolve_live_usage_snapshot(
         usage_snapshot, loaded_models, execution_ctx
@@ -280,13 +249,23 @@ def run_drafter_checker_gate_loop(  # noqa: PLR0913
     routing_summary["usage_snapshot_auto_probed"] = auto_probed
     if resolved_secret_backends:
         routing_summary["resolved_secret_backends"] = dict(resolved_secret_backends)
-    execution_outcome = execute_drafter_and_checker_with_failover(
+    execution_outcome, halted_report = _execute_or_halt(
+        active_tracker,
         resolved_drafter,
         resolved_checker,
+        profile=profile,
+        step_name=step_name,
+        goal=goal,
         routing_summary=routing_summary,
         working_usage=working_usage,
-        ctx=execution_ctx,
+        execution_ctx=execution_ctx,
+        telemetry_callback=telemetry_callback,
+        trajectory_log_path=trajectory_log_path,
+        trajectory_schema_path=trajectory_schema_path,
+        output_path=output_path,
     )
+    if halted_report is not None or execution_outcome is None:
+        return halted_report or {}
     drafter, checker = execution_outcome["drafter"], execution_outcome["mismatch_checker"]
     working_usage = execution_outcome["usage_snapshot"]
     failover_occurred = bool(execution_outcome["failover_occurred"])
@@ -303,8 +282,8 @@ def run_drafter_checker_gate_loop(  # noqa: PLR0913
     )
     metrics = build_metrics_rollup(drafter, checker)
     _merge_attempted_models(metrics, execution_outcome["attempted_models"])
-    trajectory = _build_gate_loop_trajectory(
-        profile=_resolve_loop_harness_profile(harness_id, harnesses_catalog_path),
+    trajectory = build_gate_loop_trajectory(
+        profile=profile,
         step_name=step_name,
         goal=goal,
         drafter=drafter,
@@ -314,37 +293,22 @@ def run_drafter_checker_gate_loop(  # noqa: PLR0913
         metrics=metrics,
         routing_summary=routing_summary,
         trajectory_schema_path=trajectory_schema_path,
+        budget_tracker=active_tracker,
     )
-    if telemetry_callback is not None:
-        telemetry_callback(dict(trajectory))
-    logged_trajectory_path = (
-        append_trajectory_jsonl(trajectory_log_path, trajectory, schema_path=trajectory_schema_path)
-        if trajectory_log_path is not None
-        else None
+    return finalize_gate_loop_report(
+        agreement_status=agreement_status,
+        agreement_summary=agreement_summary,
+        routing_summary=routing_summary,
+        drafter=drafter,
+        checker=checker,
+        gate_summary=gate_summary,
+        metrics=metrics,
+        trajectory=trajectory,
+        telemetry_callback=telemetry_callback,
+        trajectory_log_path=trajectory_log_path,
+        trajectory_schema_path=trajectory_schema_path,
+        active_tracker=active_tracker,
+        include_usage=auto_probed or failover_occurred,
+        working_usage=working_usage,
+        output_path=output_path,
     )
-
-    report: dict[str, Any] = {
-        "status": "blocked" if agreement_status == "blocked" else "ok",
-        "agreement_status": agreement_status,
-        "agreement_summary": agreement_summary,
-        "routing": routing_summary,
-        "routing_feedback_applied": bool(routing_summary.get("routing_feedback_applied", False)),
-        "drafter": drafter,
-        "mismatch_checker": checker,
-        "gates": gate_summary,
-        "metrics": metrics,
-        **{
-            k: metrics[k]
-            for k in ("input_tokens", "output_tokens", "estimated_cost_usd", "total_latency_ms")
-        },
-        "rl_trajectory_record": trajectory,
-        "trajectory_log_path": logged_trajectory_path,
-        "catalogs_mutated": False,
-        "saved_output_path": None,
-    }
-    if (auto_probed or failover_occurred) and working_usage is not None:
-        report["usage_snapshot"] = dict(working_usage)
-    attach_quota_status(report)
-    redacted_report = dict(redact_payload_values(report, redact_pii=True))
-    redacted_report["saved_output_path"] = _write_json_report(redacted_report, output_path)
-    return redacted_report

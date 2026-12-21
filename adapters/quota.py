@@ -60,9 +60,9 @@ def quota_status_snapshot() -> dict[str, Any]:
 
 
 def attach_quota_status(report: dict[str, Any]) -> None:
-    """Attach a quota snapshot when at least one bucket is active."""
+    """Attach a quota snapshot when at least one bucket or pool is active."""
     snapshot = quota_status_snapshot()
-    if int(snapshot.get("active_buckets") or 0) > 0:
+    if int(snapshot.get("active_buckets") or 0) > 0 or int(snapshot.get("active_pools") or 0) > 0:
         report["quota_governor"] = snapshot
 
 
@@ -87,15 +87,31 @@ def _append_slot_cooldowns(lines: list[str], slots: Any) -> None:
         lines.append(f"- slot {fault_key}: cooldown_s={item.get('cooldown_seconds', 0)}")
 
 
+def _append_pool_lines(lines: list[str], pools: Any) -> None:
+    """Append up to three active shared provider pool rows."""
+    if not isinstance(pools, list):
+        return
+    for item in pools[:3]:
+        if not isinstance(item, Mapping):
+            continue
+        members = item.get("member_slots")
+        member_count = len(members) if isinstance(members, list) else 0
+        lines.append(
+            f"- pool {item.get('pool_key', 'pool')}: concurrency={item.get('concurrency', 0)} "
+            f"slots={member_count} source={item.get('quota_source', 'catalog_fallback')} "
+            f"cooldown_s={item.get('cooldown_seconds', 0)}"
+        )
+
+
 def format_quota_governor_lines(payload: Mapping[str, Any] | None) -> list[str]:
     """Render a compact quota-governor status block from a report snapshot."""
     if not isinstance(payload, Mapping):
         return []
     buckets = payload.get("buckets")
-    if not isinstance(buckets, list) or not buckets:
-        return []
-    visible = _visible_summary_buckets(buckets)
-    if not visible:
+    pools = payload.get("pools")
+    visible = _visible_summary_buckets(buckets) if isinstance(buckets, list) else []
+    has_pools = isinstance(pools, list) and bool(pools)
+    if not visible and not has_pools:
         return []
     lines = ["Quota governor:"]
     for item in visible[:4]:
@@ -104,6 +120,7 @@ def format_quota_governor_lines(payload: Mapping[str, Any] | None) -> list[str]:
             f"source={item.get('quota_source', 'catalog_fallback')} "
             f"cooldown_s={item.get('cooldown_seconds', 0)}"
         )
+    _append_pool_lines(lines, pools)
     _append_slot_cooldowns(lines, payload.get("slot_cooldowns"))
     return lines
 

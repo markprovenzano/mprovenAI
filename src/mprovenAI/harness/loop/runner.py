@@ -112,7 +112,7 @@ def _build_loop_response(  # noqa: PLR0913
     return response
 
 
-def run_loop(  # noqa: PLR0913
+def run_loop(  # noqa: PLR0913, PLR0917
     step_name: str = "init",
     ledger_path: Path | None = None,
     skill_names: Sequence[str] | None = None,

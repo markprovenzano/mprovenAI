@@ -5,6 +5,7 @@ from __future__ import annotations
 from collections.abc import Callable, Mapping, Sequence
 from typing import Any, NamedTuple
 
+from .budget_hook import record_role_call_budget
 from .verdict import validate_audit_verdict
 
 InvokeSlot = Callable[[str, str, str, str, Mapping[str, Any]], dict[str, Any]]
@@ -67,6 +68,48 @@ def _verdict_is_consistent(report: Mapping[str, Any]) -> bool:
     return report.get("status") == "ok" and not validate_audit_verdict(report.get("parsed_json"))
 
 
+def _budget_blocked_report(slot_id: str, role: str, reason: str, detail: str) -> dict[str, Any]:
+    """Return a clean halted role report when a budget guardrail blocks a call."""
+    return {
+        "status": "halted",
+        "role": role,
+        "model_id": slot_id,
+        "input_tokens": 0,
+        "output_tokens": 0,
+        "latency_ms": 0,
+        "estimated_cost_usd": 0.0,
+        "output_text": "",
+        "parsed_json": None,
+        "error": {"failure_id": reason, "status_code": None, "detail": detail},
+        "guidance": detail,
+    }
+
+
+def _invoke_with_budget(  # noqa: PLR0913
+    slot_id: str,
+    role: str,
+    prompt_text: str,
+    input_payload: str,
+    *,
+    ctx: Mapping[str, Any],
+    hooks: RoleAttemptHooks,
+    is_retry: bool = False,
+) -> dict[str, Any]:
+    tracker = ctx.get("budget_tracker")
+    if tracker is not None:
+        check = tracker.check_before_call(is_retry=is_retry)
+        if not check.allowed:
+            return _budget_blocked_report(
+                slot_id,
+                role,
+                str(check.halt_reason or "budget_cap_reached"),
+                check.halt_detail or "Cycle budget ceiling reached.",
+            )
+    report = hooks.invoke_slot(slot_id, role, prompt_text, input_payload, ctx)
+    record_role_call_budget(tracker, report, is_retry=is_retry)
+    return report
+
+
 def _failover_distinct_checker(
     current_slot: str,
     findings: list[str],
@@ -87,13 +130,17 @@ def _failover_distinct_checker(
     state["routing"]["checker"] = summary
     state["failover_occurred"] = True
     _remember_attempt(state, next_slot)
-    follow = hooks.invoke_slot(
+    follow = _invoke_with_budget(
         next_slot,
         "mismatch_checker",
         str(ctx["checker_prompt"]),
         str(state["checker_input"]),
-        ctx,
+        ctx=ctx,
+        hooks=hooks,
+        is_retry=True,
     )
+    if follow.get("status") == "halted":
+        return next_slot, follow
     outcome = "failover" if _verdict_is_consistent(follow) else "unresolved"
     return next_slot, _tag_repair(follow, findings, outcome)
 
@@ -112,13 +159,17 @@ def _repair_inconsistent_verdict(
     if not findings:
         return current_slot, dict(report)
     payload = build_audit_verdict_repair_input(str(state.get("checker_input") or ""), findings)
-    repaired = hooks.invoke_slot(
+    repaired = _invoke_with_budget(
         current_slot,
         "mismatch_checker",
         str(ctx["checker_prompt"]),
         payload,
-        ctx,
+        ctx=ctx,
+        hooks=hooks,
+        is_retry=True,
     )
+    if repaired.get("status") == "halted":
+        return current_slot, repaired
     if _verdict_is_consistent(repaired):
         return current_slot, _tag_repair(repaired, findings, "repaired")
     failover = _failover_distinct_checker(current_slot, findings, state, ctx, hooks)
@@ -159,10 +210,22 @@ def run_role_with_bounded_verdict_repair(
     pinned = ctx["drafter_slot_id"] if is_drafter else ctx["checker_slot_id"]
     routing_key = "drafter" if is_drafter else "checker"
     state["active_role"] = role
+    attempt_idx = 0
     while True:
         _remember_attempt(state, current_slot)
         prompt_text, input_payload = _role_prompt(role, state, ctx)
-        report = hooks.invoke_slot(current_slot, role, prompt_text, input_payload, ctx)
+        report = _invoke_with_budget(
+            current_slot,
+            role,
+            prompt_text,
+            input_payload,
+            ctx=ctx,
+            hooks=hooks,
+            is_retry=attempt_idx > 0,
+        )
+        attempt_idx += 1
+        if report.get("status") == "halted":
+            return current_slot, report
         if report.get("status") == "ok" and role == "mismatch_checker":
             return _repair_inconsistent_verdict(current_slot, report, state, ctx, hooks)
         if report.get("status") == "ok":

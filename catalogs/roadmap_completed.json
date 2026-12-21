@@ -1456,6 +1456,37 @@
         "rationale": "Archived after PR #123 through PR #128 delivered Google Doc contract publishing, Idea Hopper triage and publishing, retired-model tombstones, dead-model quarantine, and unified dynamic local discovery."
       },
       "notes": "Completed across PR #123 (f7e775cba3d47cde368b8fb8261cf326d83b4a7b), PR #124 (6b940a2), PR #125 (d169a15), PR #126 (531497a), PR #127 (59f2de4), and PR #128 (decb8dcef3082c0231fd1e63b21557e5fbc89f90)."
+    },
+    {
+      "slice_id": "eval-budget-retry-halt-conditions",
+      "epic": "eval-guardrails",
+      "title": "Hard Iteration, Token, and Dollar Spend Caps, Dynamic Shared Provider Pooling, and Quiet Verification Runner",
+      "status": "completed",
+      "branch_name": "feat/eval-budget-shared-pools-and-quiet-checks",
+      "pr_ref": "#131",
+      "merged_commit": null,
+      "objective": "Enforce catalog-driven per-cycle iteration, retry, wall-clock, latency, token, cost, and consecutive-failure guardrails across eval sweeps, Drafter-Checker, and dogfood loops, coordinate dynamic shared provider pools from live headers and observed pressure, and ship a Windows/PowerShell-safe quiet verification runner.",
+      "deliverables": [
+        "Declarative budget_guardrails policy (eval_cycle_budget_guardrails) in catalogs/resilience.json, token/budget defaults in catalogs/harnesses.json, active budget_cap_reached in catalogs/failures.json, and budget_halt telemetry in catalogs/schemas/rl_trajectory_record.json wired through adapters/budget.py across eval_parts, model_check_parts, and dogfood_parts.",
+        "Dynamic shared provider pooling in adapters/quota_parts/pools.py, buckets.py, governor.py, headers.py, integration.py, state.py, and routing_signals.py coordinating shared account/project concurrency, proactive live-header reset pacing, and 429 backoff across NVIDIA NIM and Gemini slots.",
+        "Windows/PowerShell-safe quiet verification helper scripts/quiet_checks.py and scripts/run_quiet_checks.ps1 with AGENTS.md defaulting builder verification to quiet checks and unittest -q."
+      ],
+      "dependencies": ["adaptive-quota-and-concurrency-governor", "golden-eval-benchmark-suite", "quota-and-pareto-aware-live-routing"],
+      "exit_criteria": [
+        "Eval sweeps, Drafter-Checker, and dogfood loops exit cleanly with redacted budget halt summaries and workspace preservation whenever iteration, retry, wall-clock, latency, token, spend, or failure ceilings are reached.",
+        "Shared provider pools coordinate concurrency, proactive header resets, and 429 cooldowns across concurrent slots with zero hardcoded static caps.",
+        "Quiet verification runner passes deterministic gates, unittest -q with >= 80% coverage, and linters."
+      ],
+      "catalog_impacts": ["catalogs/resilience.json", "catalogs/schemas/resilience.json", "catalogs/harnesses.json", "catalogs/schemas/harnesses.json", "catalogs/models.json", "catalogs/schemas/models.json", "catalogs/failures.json", "catalogs/schemas/rl_trajectory_record.json", "catalogs/roadmap.json", "catalogs/roadmap_completed.json"],
+      "adaptation_hooks": ["Tune budget_guardrails ceilings and AIMD header patterns declaratively in catalogs/resilience.json and catalogs/harnesses.json from live eval sweeps."],
+      "live_models_active": true,
+      "target_model_slots": ["local_gpu_default", "cloud_groq_fast", "cloud_nvidia_nim_default", "cloud_nvidia_nim_lightning", "cloud_gemini_flash_lite"],
+      "priority_signals": {
+        "compounding_leverage": 0.96, "unblocks_count": 0.94, "risk_reduction": 0.96,
+        "readiness": 0.95, "effort_inverse": 0.92, "priority_tier": "immediate",
+        "rationale": "Archived in PR #131 alongside dynamic shared provider pooling and quiet verification enforcement; unlocks eval-promote-via-pr-boundary and eval-golden-trajectories next."
+      },
+      "notes": "Shipped on branch feat/eval-budget-shared-pools-and-quiet-checks (PR #131) following PR #129 (d1cfc7d) and PR #130 (ac6e338)."
     }
   ]
 }

@@ -151,6 +151,48 @@ def build_eval_sweep_arg_parser() -> argparse.ArgumentParser:
         help="Preferred active secret backend adapter ID from catalogs/secrets.json.",
     )
     parser.add_argument(
+        "--max-iterations",
+        type=int,
+        default=None,
+        help="Hard cap on total eval sweep iterations/calls before halting cleanly.",
+    )
+    parser.add_argument(
+        "--max-retries",
+        type=int,
+        default=None,
+        help="Hard cap on retry/repair calls during the sweep.",
+    )
+    parser.add_argument(
+        "--max-wall-clock",
+        type=float,
+        default=None,
+        help="Hard wall-clock seconds ceiling for the sweep.",
+    )
+    parser.add_argument(
+        "--max-latency-ms",
+        type=int,
+        default=None,
+        help="Hard single-call latency cap in milliseconds before halting cleanly.",
+    )
+    parser.add_argument(
+        "--max-tokens",
+        type=int,
+        default=None,
+        help="Hard cumulative input+output token budget for the sweep.",
+    )
+    parser.add_argument(
+        "--max-cost-usd",
+        type=float,
+        default=None,
+        help="Hard cumulative USD spend budget for the sweep.",
+    )
+    parser.add_argument(
+        "--max-consecutive-failures",
+        type=int,
+        default=None,
+        help="Consecutive failed calls that halt the sweep cleanly.",
+    )
+    parser.add_argument(
         "--json",
         action="store_true",
         dest="json_output",
@@ -226,6 +268,20 @@ def _emit_cli_output(report: dict[str, Any], *, json_output: bool) -> None:
         print(format_actionable_scoreboard(report))
 
 
+def _extract_eval_budget_overrides(args: argparse.Namespace) -> dict[str, Any]:
+    raw = {
+        "max_iterations": getattr(args, "max_iterations", None),
+        "max_retries": getattr(args, "max_retries", None),
+        "max_wall_clock_seconds": getattr(args, "max_wall_clock", None),
+        "max_latency_ms": getattr(args, "max_latency_ms", None),
+        "max_total_tokens": getattr(args, "max_tokens", None),
+        "max_cost_usd": getattr(args, "max_cost_usd", None),
+        "halt_on_consecutive_failures": getattr(args, "max_consecutive_failures", None),
+    }
+    overrides = {k: v for k, v in raw.items() if v is not None}
+    return {"budget_config": overrides} if overrides else {}
+
+
 def main(
     argv: Sequence[str] | None = None,
     *,
@@ -247,6 +303,7 @@ def main(
     benchmarking = bool(args.benchmark or args.suite)
     trace_target = _benchmark_trace_target(args.trajectory_log, benchmarking=benchmarking)
     runner = sweep_runner or run_eval_sweep
+    extra_kw = _extract_eval_budget_overrides(args)
     report = dict(
         runner(
             scope=args.scope,
@@ -266,6 +323,7 @@ def main(
             split=str(args.split),
             catalogs_dir=catalogs_dir,
             probe_quarantined=bool(getattr(args, "probe_quarantined", False)),
+            **extra_kw,
         )
     )
     if benchmarking:

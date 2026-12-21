@@ -182,6 +182,7 @@ class ModelInvocationRequest:
     rpm_limit: int | None = None
     tpm_limit: int | None = None
     quota_bucket_key: str | None = None
+    quota_pool_key: str | None = None
 
     @property
     def effective_model_name(self) -> str:

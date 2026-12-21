@@ -6,6 +6,7 @@ from collections.abc import Mapping, Sequence
 from pathlib import Path
 from typing import Any
 
+from adapters.budget import format_budget_summary_lines
 from adapters.contracts import ModelInvocationRequest
 from adapters.quota import attach_quota_status, format_quota_governor_lines
 from mprovenAI.harness.catalog_hygiene import load_catalog_payload
@@ -282,6 +283,7 @@ def format_model_check_summary(report: Mapping[str, Any], *, max_excerpt_chars: 
     if traj := str(redacted.get("trajectory_log_path") or "").strip():
         lines.append(f"Trajectory log: {traj}")
     lines.extend(card_routing_and_errors(redacted))
+    lines.extend(format_budget_summary_lines(redacted.get("budget_guardrails")))
     lines.extend(format_quota_governor_lines(redacted.get("quota_governor")))
     lines.append("Run with --json for full redacted JSON output.")
     return "\n".join(lines)

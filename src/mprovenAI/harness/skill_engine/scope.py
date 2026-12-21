@@ -103,7 +103,7 @@ def _append_unique(items: list[str], candidate: str | None) -> None:
         items.append(candidate)
 
 
-def _match_rule_for_file(  # noqa: PLR0913
+def _match_rule_for_file(  # noqa: PLR0913, PLR0917
     path_str: str,
     rule: Mapping[str, Any],
     selected_checks: set[str],

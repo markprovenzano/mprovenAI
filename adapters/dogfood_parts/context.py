@@ -261,16 +261,16 @@ def draft_with_catalog_failover(ctx: Mapping[str, Any], cfg: Mapping[str, Any]) 
         "failover_occurred": bool(state["failover_occurred"]),
         "auto_probed": auto_probed,
         "routing_feedback_applied": fb_used,
+        **{k: int(report.get(k) or 0) for k in ("input_tokens", "output_tokens", "latency_ms")},
+        "estimated_cost_usd": float(report.get("estimated_cost_usd") or 0.0),
     }
     if report.get("status") != "ok":
         raw_err = str(report.get("error", {}).get("message", "drafter failed"))
         return {"error": str(redact_payload_values({"e": raw_err}, redact_pii=True)["e"]), **meta}
     parsed = report.get("parsed_json")
-    return (
-        {**dict(parsed), **meta}
-        if isinstance(parsed, Mapping)
-        else {"error": "drafter emitted non-JSON output", **meta}
-    )
+    if isinstance(parsed, Mapping):
+        return {**dict(parsed), **meta}
+    return {"error": "drafter emitted non-JSON output", **meta}
 
 
 __all__ = [

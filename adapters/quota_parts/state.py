@@ -20,7 +20,7 @@ QUOTA_STATE_ENV = "MPROVEN_QUOTA_STATE_PATH"
 
 def empty_quota_state() -> dict[str, Any]:
     """Return a fresh quota-state document."""
-    return {"version": 1, "buckets": {}, "slot_cooldowns": {}}
+    return {"version": 1, "buckets": {}, "pools": {}, "slot_cooldowns": {}}
 
 
 def load_quota_state(path: Path) -> dict[str, Any]:
@@ -34,9 +34,11 @@ def load_quota_state(path: Path) -> dict[str, Any]:
     if not isinstance(parsed, Mapping) or not isinstance(parsed.get("buckets"), Mapping):
         return empty_quota_state()
     slots = parsed.get("slot_cooldowns")
+    pools = parsed.get("pools")
     return {
         "version": 1,
         "buckets": dict(parsed["buckets"]),
+        "pools": dict(pools) if isinstance(pools, Mapping) else {},
         "slot_cooldowns": dict(slots) if isinstance(slots, Mapping) else {},
     }
 
@@ -68,12 +70,15 @@ def persisted_bucket(bucket: BucketState) -> dict[str, Any]:
     return {
         "concurrency": bucket.concurrency,
         "cooldown_until": bucket.cooldown_until,
+        "header_reset_until": bucket.header_reset_until,
         "requests_used": bucket.requests_used,
         "tokens_used": bucket.tokens_used,
         "window_started": bucket.window_started,
         "quota_source": bucket.quota_source,
         "rpm_limit": bucket.rpm_limit,
         "tpm_limit": bucket.tpm_limit,
+        "limit_requests": bucket.limit_requests,
+        "limit_tokens": bucket.limit_tokens,
         "remaining_requests": bucket.remaining_requests,
         "remaining_tokens": bucket.remaining_tokens,
         "success_count": bucket.success_count,
@@ -89,12 +94,15 @@ def bucket_from_stored(raw: Mapping[str, Any], minimum: int) -> BucketState:
     return BucketState(
         concurrency=max(minimum, _stored_int(raw, "concurrency", minimum)),
         cooldown_until=_stored_float(raw, "cooldown_until"),
+        header_reset_until=_stored_float(raw, "header_reset_until"),
         requests_used=max(0, _stored_int(raw, "requests_used", 0)),
         tokens_used=max(0, _stored_int(raw, "tokens_used", 0)),
         window_started=_stored_float(raw, "window_started"),
         quota_source=source,
         rpm_limit=_optional_int(raw.get("rpm_limit")),
         tpm_limit=_optional_int(raw.get("tpm_limit")),
+        limit_requests=_optional_int(raw.get("limit_requests")),
+        limit_tokens=_optional_int(raw.get("limit_tokens")),
         remaining_requests=_optional_int(raw.get("remaining_requests")),
         remaining_tokens=_optional_int(raw.get("remaining_tokens")),
         success_count=max(0, _stored_int(raw, "success_count", 0)),

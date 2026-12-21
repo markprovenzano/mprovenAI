@@ -9,11 +9,13 @@ from __future__ import annotations
 from collections.abc import Callable, Mapping
 from typing import Any
 
+from adapters.dogfood_parts.budget_state import attach_dogfood_budget, budget_halt_summary
 from adapters.dogfood_parts.external_workspace import (
-    build_dogfood_result as _build_result,
+    _supports_keyword,
+    merge_supported_checker_kwargs,
 )
 from adapters.dogfood_parts.external_workspace import (
-    merge_supported_checker_kwargs,
+    build_dogfood_result as _build_result,
 )
 from adapters.dogfood_parts.patcher import rollback_workspace_snapshot
 from adapters.model_check import run_drafter_checker_gate_loop
@@ -54,19 +56,34 @@ def finalize_dogfood_review(state: Mapping[str, Any], cfg: Mapping[str, Any]) ->
         "external_workspace": bool(cfg.get("external_workspace", False)),
     }
     max_attempts = cfg["max_attempts"]
+    tracker = cfg.get("budget_tracker")
+    if tracker is not None and not tracker.check_before_call().allowed:
+        rollback_workspace_snapshot(state.get("snapshot"))
+        return attach_dogfood_budget(
+            _build_result(
+                "halted",
+                budget_halt_summary(tracker),
+                state["attempts"],
+                max_attempts,
+                rolled_back=True,
+                **shared,
+            ),
+            tracker,
+        )
     diff_input = (
         f"Goal:\n{str(cfg['task_prompt']).strip()}\n\nChanged files:\n{', '.join(changed)}\n\n"
         f"Verification:\n{verif.get('summary', '')}\n\nUnified diff:\n{diff_text}"
     )
+    extra_call: dict[str, Any] = {
+        "harness_id": cfg["harness_id"],
+        "step_name": "dogfood_diff_review",
+        "checker_prompt": "Inspect diff and verification summary for mismatches or issues.",
+        **cfg["model_cfg"],
+    }
+    if tracker is not None and _supports_keyword(runner, "budget_tracker"):
+        extra_call["budget_tracker"] = tracker
     call_kwargs = merge_supported_checker_kwargs(
-        runner,
-        {
-            "harness_id": cfg["harness_id"],
-            "step_name": "dogfood_diff_review",
-            "checker_prompt": "Inspect diff and verification summary for mismatches or issues.",
-            **cfg["model_cfg"],
-        },
-        cfg.get("anchored_catalogs", {}),
+        runner, extra_call, cfg.get("anchored_catalogs", {})
     )
     try:
         prompt = "Review the verified workspace diff against the atomic slice goal for alignment."
@@ -88,6 +105,20 @@ def finalize_dogfood_review(state: Mapping[str, Any], cfg: Mapping[str, Any]) ->
         "metrics": dict(metrics) if isinstance(metrics, Mapping) else {},
         "rl_trajectory_record": gate.get("rl_trajectory_record"),
     }
+    if tracker is not None and tracker.halted:
+        rollback_workspace_snapshot(state.get("snapshot"))
+        return attach_dogfood_budget(
+            _build_result(
+                "halted",
+                budget_halt_summary(tracker),
+                state["attempts"],
+                max_attempts,
+                checker_verdict=verdict,
+                rolled_back=True,
+                **shared,
+            ),
+            tracker,
+        )
     status, msg, rolled, out_files, out_diff = _resolve_checker_outcome(
         verdict["agreement_status"],
         changed,
@@ -95,16 +126,19 @@ def finalize_dogfood_review(state: Mapping[str, Any], cfg: Mapping[str, Any]) ->
         state.get("snapshot"),
         dry_run=shared["dry_run"],
     )
-    return _build_result(
-        status,
-        msg,
-        state["attempts"],
-        max_attempts,
-        changed_files=out_files,
-        checker_verdict=verdict,
-        rolled_back=rolled,
-        diff_preview=out_diff,
-        **shared,
+    return attach_dogfood_budget(
+        _build_result(
+            status,
+            msg,
+            state["attempts"],
+            max_attempts,
+            changed_files=out_files,
+            checker_verdict=verdict,
+            rolled_back=rolled,
+            diff_preview=out_diff,
+            **shared,
+        ),
+        tracker,
     )
 
 
