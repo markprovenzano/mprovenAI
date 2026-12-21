@@ -1,4 +1,4 @@
-"""Dynamic slot order from the Pareto and quota-aware router."""
+"""Dynamic slot order and cross-provider reviewer panel from Pareto and quota signals."""
 
 from __future__ import annotations
 
@@ -6,6 +6,13 @@ from collections.abc import Mapping, Sequence
 from pathlib import Path
 from typing import Any
 
+from adapters.model_check_parts.feedback_routing import load_routing_feedback
+from adapters.model_check_parts.reviewer_routing import (
+    model_provider_identity,
+    resolve_reviewer_policy,
+    select_cross_provider_reviewers,
+)
+from adapters.model_check_parts.routing_signals import feedback_document, quota_document
 from adapters.model_check_parts.slot_resolution import resolve_slots_with_optional_feedback
 
 SELECTABLE_STATUSES = ("active", "planned")
@@ -45,6 +52,73 @@ def choose_slots(  # noqa: PLR0913
     except (ValueError, KeyError, TypeError):
         return "", "", ()
     return drafter, checker, _ordered_ids(drafter, checker, meta)
+
+
+def choose_triage_panel(  # noqa: PLR0913
+    models_catalog: Mapping[str, Any] | Sequence[Mapping[str, Any]],
+    routers_catalog: Mapping[str, Any] | Sequence[Mapping[str, Any]] | None = None,
+    *,
+    model_capabilities: Mapping[str, Any] | Sequence[Mapping[str, Any]] | None = None,
+    harnesses_catalog: Mapping[str, Any] | Sequence[Mapping[str, Any]] | None = None,
+    harnesses_catalog_path: Path | None = None,
+    harness_id: str = "dev",
+    stakes: str | None = None,
+    feedback: Mapping[str, Any] | None = None,
+    quota_state: Mapping[str, Any] | None = None,
+    quota_state_path: Path | None = None,
+    routing_feedback_path: Path | None = None,
+    drafter_slot_id: str | None = None,
+    now: float | None = None,
+) -> dict[str, Any]:
+    """Select ranked slots and a cross-provider reviewer panel honoring harness stakes."""
+    policy = resolve_reviewer_policy(
+        harness_id,
+        stakes=stakes,
+        harnesses_catalog=harnesses_catalog,
+        harnesses_catalog_path=harnesses_catalog_path,
+    )
+    drafter, _checker, ranked = choose_slots(
+        models_catalog,
+        routers_catalog,
+        feedback=feedback,
+        quota_state=quota_state,
+        quota_state_path=quota_state_path,
+        routing_feedback_path=routing_feedback_path,
+        now=now,
+    )
+    active_drafter = (drafter_slot_id or "").strip() or drafter
+    live_quota = quota_document(quota_state, quota_state_path)
+    live_feedback = feedback_document(feedback, routing_feedback_path, load_routing_feedback)
+    reviewers = select_cross_provider_reviewers(
+        drafter_slot_id=active_drafter,
+        models_catalog=models_catalog,
+        model_capabilities=model_capabilities,
+        feedback=live_feedback,
+        quota_state=live_quota,
+        allowed_model_statuses=SELECTABLE_STATUSES,
+        count=int(policy["reviewer_count"]),
+        require_distinct_provider=bool(policy["require_distinct_provider"]),
+        require_distinct_pool=bool(policy["require_distinct_pool"]),
+        task_domain="catalog_curation",
+        now=now,
+    )
+    raw_models = (
+        models_catalog.get("models", [])
+        if isinstance(models_catalog, Mapping)
+        else list(models_catalog)
+    )
+    provider_by_slot = {
+        str(m["model_id"]).strip(): model_provider_identity(m)
+        for m in raw_models
+        if isinstance(m, Mapping) and str(m.get("model_id") or "").strip()
+    }
+    return {
+        "drafter_slot_id": active_drafter,
+        "ranked_slots": ranked,
+        "reviewers": reviewers,
+        "provider_by_slot": provider_by_slot,
+        "policy": policy,
+    }
 
 
 def _ordered_ids(drafter: str, checker: str, meta: Mapping[str, Any]) -> tuple[str, ...]:

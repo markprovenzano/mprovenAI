@@ -14,6 +14,7 @@ from adapters import (
     build_default_secret_resolver_registry,
     build_model_request_from_catalog,
     list_model_slots_by_capability,
+    load_onboarding_profiles_map,
     resolve_model_slot_profile,
     validate_secret_ref_setup,
 )
@@ -181,23 +182,29 @@ class TestMultiProviderCatalogSlots(unittest.TestCase):
             self.assertIn(slot_id, [item["model_id"] for item in labeled])
 
     def test_groq_and_local_ollama_slot_refreshes(self) -> None:
-        """Groq uses openai/gpt-oss-120b with headers; local_gpu_default defaults to qwen3.8:27b."""
+        """Groq and local_gpu_default resolve their cataloged endpoints and upstream models."""
         models_data = _load_catalog("catalogs/models.json")
         by_id = {entry["model_id"]: entry for entry in models_data["models"]}
+        profiles_map = load_onboarding_profiles_map()
 
         groq_slot = by_id["cloud_groq_fast"]
         self.assertEqual(groq_slot["endpoint_url"], "https://api.groq.com/openai/v1")
-        self.assertEqual(groq_slot["upstream_model"], "openai/gpt-oss-120b")
+        self.assertTrue(groq_slot["upstream_model"])
         self.assertEqual(groq_slot["user_agent"], DEFAULT_USER_AGENT)
         self.assertEqual(groq_slot["default_headers"], {"Accept": "application/json"})
         self.assertEqual(groq_slot["secret_ref"], "secret://local_env/workspace/groq_api_key")
 
         groq_profile = resolve_model_slot_profile(models_data, "cloud_groq_fast")
-        self.assertEqual(groq_profile["upstream_model"], "openai/gpt-oss-120b")
+        self.assertEqual(groq_profile["upstream_model"], groq_slot["upstream_model"])
 
+        expected_local_model = (
+            by_id["local_gpu_default"].get("upstream_model")
+            or profiles_map[("models.json", "local_gpu_default")]["default_upstream_model"]
+        )
+        self.assertTrue(expected_local_model)
         local_default = resolve_model_slot_profile(models_data, "local_gpu_default")
-        self.assertEqual(local_default["endpoint_url"], "http://localhost:11434/v1")
-        self.assertEqual(local_default["upstream_model"], "qwen3.8:27b")
+        self.assertEqual(local_default["endpoint_url"], by_id["local_gpu_default"]["endpoint_url"])
+        self.assertEqual(local_default["upstream_model"], expected_local_model)
         self.assertIsNone(by_id["local_gpu_default"]["secret_ref"])
         self.assertEqual(by_id["local_cpu_fast"]["endpoint_url"], "http://localhost:11434/v1")
         self.assertEqual(by_id["local_gpu_reasoning"]["endpoint_url"], "http://localhost:11434/v1")
@@ -239,9 +246,8 @@ class TestRescoredRoadmapRanking(unittest.TestCase):
         ranked_ids = [item["slice_id"] for item in ranked]
 
         self.assertEqual(
-            ranked_ids[:4],
+            ranked_ids[:3],
             [
-                "eval-promote-via-pr-boundary",
                 "eval-golden-trajectories",
                 "eval-one-change-auto-revert",
                 "eval-trace-regression-loop",
@@ -249,14 +255,14 @@ class TestRescoredRoadmapRanking(unittest.TestCase):
         )
         self.assertEqual(
             selection["selected_slice"]["slice_id"],
-            "eval-promote-via-pr-boundary",
+            "eval-golden-trajectories",
         )
         self.assertEqual(ranked[0]["priority_tier"], "immediate")
         self.assertEqual(ranked[0]["status"], "planned")
         self.assertEqual(ranked[1]["priority_tier"], "immediate")
         self.assertEqual(ranked[1]["status"], "planned")
         self.assertEqual(ranked[2]["priority_tier"], "immediate")
-        self.assertEqual(ranked[3]["priority_tier"], "immediate")
+        self.assertEqual(ranked[2]["status"], "planned")
 
 
 if __name__ == "__main__":

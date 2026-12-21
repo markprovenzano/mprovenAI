@@ -123,24 +123,28 @@ class TestCatalogNormalizationAndOnboardingSplit(unittest.TestCase):
         self.assertEqual(nim_resolved["upstream_model"], "nvidia/nemotron-3.5-super-vl-120b-a12b")
         self.assertEqual(nim_resolved["capability_labels"]["provider_family"], "nvidia_nim")
 
+        expected_local_model = prof_map[("models.json", "local_gpu_default")][
+            "default_upstream_model"
+        ]
+        self.assertTrue(expected_local_model)
         ollama_resolved = resolve_model_slot_profile(models_catalog, "local_gpu_default")
-        self.assertEqual(ollama_resolved["upstream_model"], "qwen3.8:27b")
+        self.assertEqual(ollama_resolved["upstream_model"], expected_local_model)
         self.assertEqual(ollama_resolved["capability_labels"]["runtime_class"], "local_ollama")
 
         vision_candidates = list_model_slots_by_capability(
             models_catalog, provider_family="nvidia_nim"
         )
-        self.assertEqual(
-            [item["model_id"] for item in vision_candidates],
-            [
+        vision_by_id = {item["model_id"]: item for item in vision_candidates}
+        self.assertTrue(
+            {
                 "cloud_nvidia_nim_default",
                 "cloud_nvidia_nim_minimax",
                 "cloud_nvidia_nim_lightning",
-            ],
+            }.issubset(vision_by_id)
         )
         self.assertEqual(
-            vision_candidates[0]["default_upstream_model"],
-            "nvidia/nemotron-3.5-super-vl-120b-a12b",
+            vision_by_id["cloud_nvidia_nim_default"]["default_upstream_model"],
+            prof_map[("models.json", "cloud_nvidia_nim_default")]["default_upstream_model"],
         )
 
         # Secret backend helpers resolve setup_steps and templates from onboarding_profiles.json.

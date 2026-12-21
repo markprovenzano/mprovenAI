@@ -282,9 +282,9 @@ class GateOutputAndRoadmapTests(unittest.TestCase):
         planned = select_next_roadmap_slice(Path("."))
         self.assertEqual(
             selected["selected_slice"]["slice_id"],
-            "eval-promote-via-pr-boundary",
+            "eval-golden-trajectories",
         )
         self.assertEqual(
             planned["selected_slice"]["slice_id"],
-            "eval-promote-via-pr-boundary",
+            "eval-golden-trajectories",
         )

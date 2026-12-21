@@ -149,6 +149,46 @@
             "minLength": 1,
             "description": "Optional policy_id in catalogs/resilience.json supplying per-cycle budget_guardrails defaults."
           },
+          "reviewer_policy": {
+            "type": "object",
+            "description": "Declarative stakes-based cross-provider reviewer depth and disagreement surfacing policy.",
+            "additionalProperties": false,
+            "required": [
+              "default_stakes",
+              "require_distinct_provider",
+              "require_distinct_pool",
+              "stakes_depth"
+            ],
+            "properties": {
+              "default_stakes": {
+                "type": "string",
+                "enum": ["low", "medium", "high"],
+                "description": "Default stakes tier applied when a run omits an explicit stakes level."
+              },
+              "require_distinct_provider": {
+                "type": "boolean",
+                "description": "Prefer reviewer slots hosted by providers distinct from the drafter and from each other."
+              },
+              "require_distinct_pool": {
+                "type": "boolean",
+                "description": "Prefer reviewer slots belonging to shared quota pools distinct from the drafter and from each other."
+              },
+              "stakes_depth": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": ["low", "medium", "high"],
+                "properties": {
+                  "low": { "type": "integer", "minimum": 1, "maximum": 5 },
+                  "medium": { "type": "integer", "minimum": 1, "maximum": 5 },
+                  "high": { "type": "integer", "minimum": 1, "maximum": 5 }
+                }
+              },
+              "surface_disagreement": {
+                "type": "boolean",
+                "description": "Flag reviewer disagreement whenever participating reviewers emit diverging verdicts."
+              }
+            }
+          },
           "adaptive_loop_policy": {
             "type": "object",
             "description": "Bounds governing dynamic goal-driven expansion and contraction of execution stages and iterations.",

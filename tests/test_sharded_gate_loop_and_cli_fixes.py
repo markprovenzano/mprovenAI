@@ -178,7 +178,7 @@ class ShardedGateLoopRollbackAndCliTests(unittest.TestCase):
             "ready_slots": ["local_gpu_default", "cloud_groq_fast"],
             "ready_local_slots": ["local_gpu_default"],
             "ready_cloud_slots": ["cloud_groq_fast"],
-            "discovered_local_models": ["qwen3.8:27b"],
+            "discovered_local_models": ["fixture-local-model:1"],
             "default_secret_backend": "bitwarden",
             "slot_diagnostics": [
                 {"model_id": "local_gpu_default", "health_status": "healthy", "reason": "ok"},
@@ -211,7 +211,7 @@ class ShardedGateLoopRollbackAndCliTests(unittest.TestCase):
             "Status: ready_local_and_cloud",
             "Default secret backend: bitwarden",
             "Ready local slots: local_gpu_default",
-            "Discovered local models: qwen3.8:27b",
+            "Discovered local models: fixture-local-model:1",
             "Ready cloud slots: cloud_groq_fast",
             "cloud_mistral_free (secret unset)",
             "--json",

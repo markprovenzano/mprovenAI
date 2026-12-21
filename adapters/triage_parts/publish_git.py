@@ -12,12 +12,17 @@ from pathlib import Path
 from typing import Any
 
 from adapters.ingest_parts.pipeline import ingest_candidate_batch
+from adapters.model_check_parts.reviewer_routing import format_participants_markdown
 from mprovenAI.harness.runtime_policy import redact_sensitive_text
 
 REPO = "markprovenzano/mprovenAI"
 CommandRunner = Callable[[Sequence[str], Path], tuple[int, str, str]]
 _GATE_HIT_RE = re.compile(r"^(?:HIT|FAIL|FAILURE_CONTEXT|ERROR)\s+([A-Za-z0-9_.-]+)")
 _MAX_GATE_ERROR_LINES = 12
+_PRE_PR_TEST_TARGETS: tuple[str, ...] = (
+    "tests/test_modular_catalog_ingestion.py",
+    "tests/test_catalog_normalization.py",
+)
 _BUCKET_LABELS = {
     "mprovenai_catalog": "Added",
     "mprovenai_roadmap": "Roadmap",
@@ -26,12 +31,26 @@ _BUCKET_LABELS = {
 }
 
 
-def summarize_rows(rows: Sequence[Mapping[str, Any]]) -> str:
-    """Render a plain-English added-versus-recorded pull request body."""
+def summarize_rows(
+    rows: Sequence[Mapping[str, Any]],
+    *,
+    written_by_title: Mapping[str, str] | None = None,
+    participants: Mapping[str, Any] | None = None,
+) -> str:
+    """Render a plain-English added-versus-recorded pull request body with review panel."""
     lines = ["## Summary", "", "Checker-approved planned entries are ready for review.", ""]
     for row in rows:
-        label = _BUCKET_LABELS.get(str(row.get("bucket") or ""), "Recorded")
-        lines.append(f"- {label}: {row.get('title') or 'idea'}")
+        bucket = str(row.get("bucket") or "")
+        title = str(row.get("title") or "idea").strip() or "idea"
+        if bucket == "mprovenai_catalog" and written_by_title is not None:
+            if entry_id := written_by_title.get(title):
+                lines.append(f"- Added: {title} (`{entry_id}`)")
+            else:
+                lines.append(f"- Held (omitted from diff): {title}")
+            continue
+        label = _BUCKET_LABELS.get(bucket, "Recorded")
+        lines.append(f"- {label}: {title}")
+    lines.extend(format_participants_markdown(participants))
     return "\n".join(lines) + "\n"
 
 
@@ -81,16 +100,20 @@ def parse_gate_failure_output(raw_text: str) -> tuple[list[str], list[str]]:
     return gate_ids, error_lines
 
 
-def default_gates(workspace: Path) -> tuple[int, str]:
-    """Run ``python -m mprovenAI.harness.run_gates`` in ``workspace``."""
-    env = os.environ.copy()
+def _scrubbed_python_env() -> dict[str, str]:
+    env = {k: v for k, v in os.environ.items() if not k.upper().startswith("MPROVENAI_")}
     env["PYTHONUTF8"] = "1"
     src = os.pathsep.join(["src", env.get("PYTHONPATH", "")]).strip(os.pathsep)
     env["PYTHONPATH"] = src
+    return env
+
+
+def default_gates(workspace: Path) -> tuple[int, str]:
+    """Run ``python -m mprovenAI.harness.run_gates`` in ``workspace``."""
     proc = subprocess.run(
         [sys.executable, "-m", "mprovenAI.harness.run_gates"],
         cwd=workspace,
-        env=env,
+        env=_scrubbed_python_env(),
         capture_output=True,
         text=True,
         encoding="utf-8",
@@ -103,24 +126,62 @@ def default_gates(workspace: Path) -> tuple[int, str]:
     return proc.returncode, (condensed or output)[-6000:]
 
 
-def commit_push_pr(
+def default_pre_pr_check(workspace: Path) -> tuple[int, str]:
+    """Run fast catalog ingestion and normalization unit tests ahead of pushing a triage PR."""
+    targets = [t for t in _PRE_PR_TEST_TARGETS if (workspace / t).is_file()]
+    if not targets:
+        return 0, ""
+    proc = subprocess.run(
+        [sys.executable, "-m", "unittest", "-q", *targets],
+        cwd=workspace,
+        env=_scrubbed_python_env(),
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        errors="replace",
+        check=False,
+    )
+    output = f"{proc.stdout or ''}\n{proc.stderr or ''}".strip()
+    return proc.returncode, output[-6000:]
+
+
+def stage_catalog_diff(run: CommandRunner, workspace: Path) -> tuple[bool, str]:
+    """Stage catalog and contract updates and return ``(ok, staged_catalogs_diff)``."""
+    if not _ok(run(("git", "add", "--", "catalogs", "docs/INGESTION_CONTRACT.md"), workspace)):
+        return False, ""
+    code, diff_out, _err = run(("git", "diff", "--cached", "--", "catalogs"), workspace)
+    if code != 0:
+        return False, ""
+    return True, diff_out
+
+
+def commit_push_pr(  # noqa: PLR0913
     run: CommandRunner,
     workspace: Path,
     branch: str,
     rows: Sequence[Mapping[str, Any]],
+    *,
+    already_staged: bool = False,
+    written_by_title: Mapping[str, str] | None = None,
+    participants: Mapping[str, Any] | None = None,
 ) -> tuple[str, bool]:
     """Commit the catalog update, push it, and open the pull request."""
     message = (
         "feat: ingest planned hopper ideas\n\n"
         "Stage checker-approved planned catalog entries from idea triage.\n"
     )
-    if not _ok(run(("git", "add", "--", "catalogs", "docs/INGESTION_CONTRACT.md"), workspace)):
+    if not already_staged and not _ok(
+        run(("git", "add", "--", "catalogs", "docs/INGESTION_CONTRACT.md"), workspace)
+    ):
         return "", False
     if not _ok(run(("git", "commit", "-m", message), workspace)):
         return "", False
     if not _ok(run(("git", "push", "-u", "origin", "HEAD"), workspace)):
         return "", False
-    code, out, _err = run(_pr_argv(branch, rows), workspace)
+    code, out, _err = run(
+        _pr_argv(branch, rows, written_by_title=written_by_title, participants=participants),
+        workspace,
+    )
     if code != 0:
         return "", True
     return _pr_url(out), True
@@ -140,6 +201,7 @@ def create_branch(run: CommandRunner, workspace: Path, branch: str) -> str:
 
 def restore_uncommitted(run: CommandRunner, workspace: Path, original: str, branch: str) -> None:
     """Return the working tree to ``original`` and drop the local hopper branch."""
+    run(("git", "reset", "--", "catalogs", "docs/INGESTION_CONTRACT.md"), workspace)
     run(("git", "checkout", "--", "catalogs", "docs/INGESTION_CONTRACT.md"), workspace)
     run(("git", "clean", "-fd", "--", "catalogs"), workspace)
     run(("git", "checkout", original), workspace)
@@ -157,7 +219,13 @@ def branch_name(clock: Callable[[], datetime] | None) -> str:
     return moment.strftime("ingest/hopper-%Y%m%d-%H%M%S")
 
 
-def _pr_argv(branch: str, rows: Sequence[Mapping[str, Any]]) -> tuple[str, ...]:
+def _pr_argv(
+    branch: str,
+    rows: Sequence[Mapping[str, Any]],
+    *,
+    written_by_title: Mapping[str, str] | None = None,
+    participants: Mapping[str, Any] | None = None,
+) -> tuple[str, ...]:
     """Build the ``gh pr create`` command for markprovenzano/mprovenAI."""
     return (
         "gh",
@@ -172,7 +240,7 @@ def _pr_argv(branch: str, rows: Sequence[Mapping[str, Any]]) -> tuple[str, ...]:
         "--title",
         "feat: ingest planned hopper ideas",
         "--body",
-        summarize_rows(rows),
+        summarize_rows(rows, written_by_title=written_by_title, participants=participants),
     )
 
 

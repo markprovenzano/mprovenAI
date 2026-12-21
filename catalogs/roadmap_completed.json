@@ -1464,7 +1464,7 @@
       "status": "completed",
       "branch_name": "feat/eval-budget-shared-pools-and-quiet-checks",
       "pr_ref": "#131",
-      "merged_commit": null,
+      "merged_commit": "1248a65",
       "objective": "Enforce catalog-driven per-cycle iteration, retry, wall-clock, latency, token, cost, and consecutive-failure guardrails across eval sweeps, Drafter-Checker, and dogfood loops, coordinate dynamic shared provider pools from live headers and observed pressure, and ship a Windows/PowerShell-safe quiet verification runner.",
       "deliverables": [
         "Declarative budget_guardrails policy (eval_cycle_budget_guardrails) in catalogs/resilience.json, token/budget defaults in catalogs/harnesses.json, active budget_cap_reached in catalogs/failures.json, and budget_halt telemetry in catalogs/schemas/rl_trajectory_record.json wired through adapters/budget.py across eval_parts, model_check_parts, and dogfood_parts.",
@@ -1486,7 +1486,37 @@
         "readiness": 0.95, "effort_inverse": 0.92, "priority_tier": "immediate",
         "rationale": "Archived in PR #131 alongside dynamic shared provider pooling and quiet verification enforcement; unlocks eval-promote-via-pr-boundary and eval-golden-trajectories next."
       },
-      "notes": "Shipped on branch feat/eval-budget-shared-pools-and-quiet-checks (PR #131) following PR #129 (d1cfc7d) and PR #130 (ac6e338)."
+      "notes": "Merged to main via PR #131 (commit 1248a65) following PR #129 (d1cfc7d) and PR #130 (ac6e338)."
+    },
+    {
+      "slice_id": "eval-promote-via-pr-boundary",
+      "epic": "eval-guardrails",
+      "title": "Automated Sweep Scorecard Diffs Behind PR Merge Approval, Cross-Provider Reviewers, and Hopper Safety",
+      "status": "completed",
+      "branch_name": "roadmap_iteration_resilience_and_routing",
+      "pr_ref": "#133",
+      "merged_commit": null,
+      "objective": "Formalize the PR-only promotion boundary with eval scorecard diffs, local pre-push main protection, stakes-based cross-provider reviewer routing, Hopper tool ingestion and cleanup safety, and offline test env scrubbing.",
+      "deliverables": [
+        "Deterministic scorecard diff generator and PR-only promotion boundary in adapters/promote.py and adapters/promote_parts/ plus local pre-push main guard scripts/block_direct_main_push.py in .pre-commit-config.yaml.",
+        "Catalog-driven stakes-based cross-provider reviewer policy in catalogs/harnesses.json and adapters/model_check_parts/reviewer_routing.py wired into triage and dogfood with Drafter and Reviewers visibility in CLI summaries and PR bodies.",
+        "Hopper tool normalization, omitted-idea repair guard, PR-diff card attribution guarding Google Doc cleanup, fast pre-PR triage check, dynamic test invariants, and MPROVENAI_* env scrubbing in scripts/quiet_checks.py."
+      ],
+      "dependencies": ["golden-eval-benchmark-suite", "quota-and-pareto-aware-live-routing", "cli-simplification-model-health-and-contract-export"],
+      "exit_criteria": [
+        "Automated eval scorecards and dogfood loops promote strictly via feature-branch pull requests while local pre-push hooks block direct pushes to main.",
+        "Local deterministic gates, unit tests with MPROVENAI_* scrubbed, coverage threshold, and pre-commit checks pass."
+      ],
+      "catalog_impacts": ["catalogs/harnesses.json", "catalogs/schemas/harnesses.json", "catalogs/roadmap.json", "catalogs/roadmap_completed.json"],
+      "adaptation_hooks": ["Tune stakes_depth reviewer counts in catalogs/harnesses.json as multi-provider headroom grows."],
+      "live_models_active": true,
+      "target_model_slots": ["local_gpu_default", "cloud_groq_fast", "cloud_nvidia_nim_default"],
+      "priority_signals": {
+        "compounding_leverage": 0.92, "unblocks_count": 0.9, "risk_reduction": 0.94,
+        "readiness": 0.9, "effort_inverse": 0.86, "priority_tier": "immediate",
+        "rationale": "Archived in PR #133; unlocks eval-golden-trajectories as the next immediate build slice."
+      },
+      "notes": "Shipped on branch roadmap_iteration_resilience_and_routing (PR #133) from main 1248a65."
     }
   ]
 }

@@ -35,6 +35,13 @@ def add_triage_parser(verbs: Any) -> None:
         action="store_true",
         help="Keep published cards in the hopper Google Doc after opening a pull request.",
     )
+    parser.add_argument(
+        "--stakes",
+        choices=["low", "medium", "high"],
+        default=None,
+        help="Reviewer stakes depth (low=1 reviewer, medium/high=2+ distinct-provider reviewers).",
+    )
+    parser.add_argument("--harness-id", default="dev", help="Harness profile ID (default: dev).")
     parser.add_argument("--workspace", default=".", metavar="PATH")
     parser.add_argument("--json", action="store_true", dest="json_output")
 
@@ -56,6 +63,8 @@ def handle_triage(args: Any) -> int:
             secret_backend=getattr(args, "secret_backend", None),
             publish=bool(getattr(args, "publish", False)),
             keep_hopper_cards=bool(getattr(args, "keep_hopper_cards", False)),
+            harness_id=str(getattr(args, "harness_id", "dev") or "dev"),
+            stakes=getattr(args, "stakes", None),
         )
     )
     redacted = dict(redact_payload_values(report, redact_pii=True))

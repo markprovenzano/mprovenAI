@@ -5,6 +5,8 @@ from __future__ import annotations
 from collections.abc import Mapping
 from typing import Any
 
+from adapters.model_check_parts.reviewer_routing import format_participants_lines
+
 
 def _optional_publish_lines(report: Mapping[str, Any]) -> list[str]:
     lines: list[str] = []
@@ -16,6 +18,9 @@ def _optional_publish_lines(report: Mapping[str, Any]) -> list[str]:
         value = str(report.get(key) or "").strip()
         if value:
             lines.append(f"{label}: {value}")
+    omitted = report.get("omitted_card_titles")
+    if isinstance(omitted, list) and omitted:
+        lines.append(f"Omitted from PR diff (kept in hopper): {', '.join(str(t) for t in omitted)}")
     return lines
 
 
@@ -39,6 +44,9 @@ def format_triage_summary(report: Mapping[str, Any]) -> str:
         f"Run: {report.get('run_id', '')}",
         f"Processed: {report.get('processed_count', 0)}",
         f"Staged: {report.get('staged_path') or 'none'}",
+        *format_participants_lines(
+            report.get("participants") if isinstance(report.get("participants"), Mapping) else None
+        ),
         *_optional_publish_lines(report),
         f"{'item':<12} {'bucket':<20} {'status':<10} rationale",
     ]

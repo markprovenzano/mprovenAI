@@ -19,6 +19,7 @@ from pathlib import Path
 from typing import Any
 
 DEFAULT_FAIL_UNDER = 80
+SCRUBBED_ENV_PREFIXES: tuple[str, ...] = ("MPROVENAI_",)
 ALL_CHECK_NAMES: tuple[str, ...] = (
     "gates",
     "tests",
@@ -38,6 +39,7 @@ class CheckSpec:
 
     name: str
     commands: tuple[tuple[str, ...], ...]
+    scrub_live_env: bool = False
 
 
 @dataclass(frozen=True)
@@ -76,9 +78,29 @@ def resolve_python_executable(repo_root: Path) -> str:
     return sys.executable
 
 
-def build_check_env(repo_root: Path, base_env: Mapping[str, str] | None = None) -> dict[str, str]:
+def scrub_live_env_overrides(
+    env: Mapping[str, str],
+    *,
+    prefixes: Sequence[str] = SCRUBBED_ENV_PREFIXES,
+) -> dict[str, str]:
+    """Remove live workstation override variables so offline unit tests stay isolated."""
+    upper_prefixes = tuple(str(prefix).upper() for prefix in prefixes if str(prefix))
+    return {
+        key: value
+        for key, value in env.items()
+        if not any(key.upper().startswith(prefix) for prefix in upper_prefixes)
+    }
+
+
+def build_check_env(
+    repo_root: Path,
+    base_env: Mapping[str, str] | None = None,
+    *,
+    scrub_mprovenai: bool = False,
+) -> dict[str, str]:
     """Construct a UTF-8, ``PYTHONPATH=src`` environment dictionary without shell syntax."""
-    env = dict(os.environ if base_env is None else base_env)
+    raw_env = dict(os.environ if base_env is None else base_env)
+    env = scrub_live_env_overrides(raw_env) if scrub_mprovenai else raw_env
     src_dir = str((repo_root / "src").resolve())
     existing = env.get("PYTHONPATH", "").strip()
     env["PYTHONPATH"] = f"{src_dir}{os.pathsep}{existing}" if existing else src_dir
@@ -117,7 +139,7 @@ def build_check_specs(
         )
     catalog: dict[str, CheckSpec] = {
         "gates": CheckSpec("gates", ((python_exe, "-m", "mprovenAI.harness.run_gates"),)),
-        "tests": CheckSpec("tests", test_cmds),
+        "tests": CheckSpec("tests", test_cmds, scrub_live_env=True),
         "ruff_format": CheckSpec("ruff_format", ((python_exe, "-m", "ruff", "format", "--check"),)),
         "ruff_check": CheckSpec("ruff_check", ((python_exe, "-m", "ruff", "check"),)),
         "mypy": CheckSpec("mypy", ((python_exe, "-m", "mypy", "src", "adapters", "tests"),)),
@@ -170,11 +192,12 @@ def run_check(
 ) -> CheckOutcome:
     """Run all commands in ``spec`` quietly, returning full diagnostics only on failure."""
     exec_fn = runner or _default_runner
+    effective_env = scrub_live_env_overrides(env) if spec.scrub_live_env else env
     started = time.monotonic()
     out_parts: list[str] = []
     err_parts: list[str] = []
     for argv in spec.commands:
-        proc = exec_fn(argv, cwd, env)
+        proc = exec_fn(argv, cwd, effective_env)
         if proc.stdout:
             out_parts.append(proc.stdout)
         if proc.stderr:

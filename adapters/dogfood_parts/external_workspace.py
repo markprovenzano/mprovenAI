@@ -118,6 +118,8 @@ def build_dogfood_result(
         "diff_preview": str(extra.get("diff_preview", "")),
         "trajectory_log_path": extra.get("trajectory_log_path"),
     }
+    if isinstance(extra.get("participants"), Mapping):
+        payload["participants"] = dict(extra["participants"])
     return dict(redact_payload_values(payload, redact_pii=True))
 
 

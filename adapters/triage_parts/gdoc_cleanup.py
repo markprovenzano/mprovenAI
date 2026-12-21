@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Callable, Collection, Mapping, Sequence
 from pathlib import Path
 from typing import Any
 
@@ -14,15 +14,29 @@ Notice = Callable[[str], None]
 CLEANUP_SKIP = "Hopper cleanup is waiting on Docs credentials."
 
 
-def published_card_titles(rows: Sequence[Mapping[str, Any]]) -> set[str]:
-    """Return card titles that were published in the catalog pull request."""
+def published_card_titles(
+    rows: Sequence[Mapping[str, Any]],
+    *,
+    written_titles: Collection[str] | None = None,
+) -> set[str]:
+    """Return card titles whose catalog entries were actually written to the pull request."""
+    allowed = (
+        {str(title).strip() for title in written_titles if str(title).strip()}
+        if written_titles is not None
+        else None
+    )
     titles: set[str] = set()
     for row in rows:
         if str(row.get("bucket") or "").strip() != "mprovenai_catalog":
             continue
+        if row.get("written_in_pr") is False:
+            continue
         title = str(row.get("title") or "").strip()
-        if title:
-            titles.add(title)
+        if not title:
+            continue
+        if allowed is not None and title not in allowed:
+            continue
+        titles.add(title)
     return titles
 
 
@@ -48,9 +62,11 @@ def _card_heading_positions(blocks: Sequence[Mapping[str, Any]]) -> list[tuple[i
 def build_cleanup_requests(
     document: Mapping[str, Any],
     rows: Sequence[Mapping[str, Any]],
+    *,
+    written_titles: Collection[str] | None = None,
 ) -> dict[str, Any]:
-    """Build Docs ``deleteContentRange`` requests removing published card sections only."""
-    targets = published_card_titles(rows)
+    """Build Docs ``deleteContentRange`` requests removing written published card sections only."""
+    targets = published_card_titles(rows, written_titles=written_titles)
     if not targets:
         return {"requests": []}
     blocks = _blocks(document)
@@ -82,9 +98,11 @@ def remove_published_hopper_cards(  # noqa: PLR0913, PLR0917
     rows: Sequence[Mapping[str, Any]],
     notice: Notice = print,
     transport: Any | None = None,
+    *,
+    written_titles: Collection[str] | None = None,
 ) -> str:
-    """Remove published catalog cards from the hopper Google Doc, keeping all others intact."""
-    if not published_card_titles(rows):
+    """Remove published catalog cards written to the PR diff, keeping omitted cards intact."""
+    if not published_card_titles(rows, written_titles=written_titles):
         return ""
     settings = resolve_hopper_settings(environ, workspace)
     if settings is None:
@@ -97,6 +115,7 @@ def remove_published_hopper_cards(  # noqa: PLR0913, PLR0917
         payload = build_cleanup_requests(
             document if isinstance(document, Mapping) else {},
             rows,
+            written_titles=written_titles,
         )
         count = len(payload["requests"])
         if count == 0:
