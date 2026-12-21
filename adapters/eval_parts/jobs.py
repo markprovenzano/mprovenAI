@@ -2,13 +2,20 @@
 
 from __future__ import annotations
 
+import inspect
 import threading
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from concurrent.futures import ThreadPoolExecutor
 from typing import Any
 
+from adapters.budget import CycleBudgetConfig, CycleBudgetTracker, resolve_cycle_budget
+from adapters.model_check_parts.gate_loop import _resolve_loop_harness_profile
 from adapters.model_check_parts.loop_fallback import _apply_secret_backend_override
-from adapters.model_check_parts.telemetry_log import append_trajectory_jsonl
+from adapters.model_check_parts.telemetry_log import (
+    append_trajectory_jsonl,
+    validate_and_redact_trajectory,
+)
+from mprovenAI.harness.runtime_policy import build_trajectory_record
 
 from . import benchmarks as _benchmarks
 from .metrics import extract_run_metric, variant_step_name
@@ -70,6 +77,95 @@ def _prepared_job(job: Mapping[str, Any], health: CheckerHealth, ctx: Mapping[st
     return updated
 
 
+def _accepts_kwarg(func: Callable[..., Any], name: str) -> bool:
+    try:
+        params = inspect.signature(func).parameters.values()
+    except (TypeError, ValueError):
+        return False
+    kinds = (inspect.Parameter.POSITIONAL_OR_KEYWORD, inspect.Parameter.KEYWORD_ONLY)
+    return any(
+        p.kind == inspect.Parameter.VAR_KEYWORD or (p.name == name and p.kind in kinds)
+        for p in params
+    )
+
+
+def _append_sweep_halt_trace(
+    tracker: CycleBudgetTracker, ctx: Mapping[str, Any], log_lock: threading.Lock
+) -> None:
+    log_path = ctx.get("trajectory_log_path")
+    if log_path is None or not tracker.halted:
+        return
+    shared_kw = ctx.get("shared_loop_kwargs") or {}
+    harness_id = str(shared_kw.get("harness_id") or "dev")
+    profile = _resolve_loop_harness_profile(harness_id)
+    halt = tracker.to_trajectory_budget_halt()
+    reason = str(tracker.halt_reason or "budget_cap_reached")
+    record = build_trajectory_record(
+        profile=profile,
+        step_name="eval_sweep_budget_halt",
+        phase_before="EVAL_SWEEP",
+        phase_after=None,
+        status="blocked",
+        reward_signal=-0.5,
+        stages_executed=["budget_guardrail_halt", "emit_telemetry"],
+        failure_ids=list(dict.fromkeys(["budget_cap_reached", reason])),
+        latency_ms=int(halt.get("elapsed_ms") or 0),
+        estimated_cost_usd=float(halt.get("estimated_cost_usd") or 0.0),
+        input_tokens=int(halt.get("total_tokens_used") or 0),
+        output_tokens=0,
+        attempt_count=max(1, int(halt.get("iterations_used") or 1)),
+        redact_pii=True,
+    )
+    record["budget_halt"] = halt
+    validated = validate_and_redact_trajectory(record)
+    with log_lock:
+        append_trajectory_jsonl(log_path, validated, catalogs_dir=ctx.get("catalogs_dir"))
+
+
+def _build_role_overrides(
+    active: Mapping[str, Any], slot_id: str, checker_id: str, ctx: Mapping[str, Any]
+) -> tuple[Mapping[str, Any] | None, Mapping[str, Any] | None]:
+    ovr_args = (ctx["models_catalog"], ctx["preferred_secret_backend"], ctx["backends"])
+    local_models = ctx.get("resolved_local_models") or {}
+    local_endpoints = ctx.get("resolved_local_endpoints") or {}
+    upstream_ovr = active.get("upstream_model_override") or local_models.get(slot_id)
+    base_d = {
+        k: str(v)
+        for k, v in (
+            ("upstream_model", upstream_ovr),
+            ("endpoint_url", local_endpoints.get(slot_id)),
+        )
+        if v
+    }
+    base_c = {
+        k: str(v)
+        for k, v in (
+            ("upstream_model", local_models.get(checker_id)),
+            ("endpoint_url", local_endpoints.get(checker_id)),
+        )
+        if v
+    }
+    return (
+        _apply_secret_backend_override(slot_id, base_d or None, *ovr_args),
+        _apply_secret_backend_override(checker_id, base_c or None, *ovr_args),
+    )
+
+
+def _record_job_budget(
+    tracker: CycleBudgetTracker | None,
+    report: Mapping[str, Any],
+    metric: Mapping[str, Any],
+) -> None:
+    if tracker is None or isinstance(report.get("budget_guardrails"), Mapping):
+        return
+    tracker.record_call(
+        tokens=int(metric.get("input_tokens") or 0) + int(metric.get("output_tokens") or 0),
+        cost_usd=float(metric.get("estimated_cost_usd") or 0.0),
+        latency_ms=int(metric.get("latency_ms") or 0),
+        succeeded=metric.get("status") == "ok",
+    )
+
+
 def _execute_job(
     job: Mapping[str, Any],
     *,
@@ -77,7 +173,11 @@ def _execute_job(
     health: CheckerHealth,
     local_lock: threading.Lock,
     log_lock: threading.Lock,
-) -> dict[str, Any]:
+) -> dict[str, Any] | None:
+    tracker: CycleBudgetTracker | None = ctx.get("budget_tracker")
+    if tracker is not None and not tracker.check_before_call().allowed:
+        tracker.note_skipped_item()
+        return None
     active = _prepared_job(job, health, ctx)
     slot_id, checker_id = str(active["slot_id"]), str(active["checker_slot_id"])
     case = active["case"]
@@ -85,39 +185,26 @@ def _execute_job(
     goal: dict[str, Any] = {"complexity": "standard"}
     if case.get("delegation_tier"):
         goal["delegation_tier"] = str(case["delegation_tier"])
-    ovr_args = (ctx["models_catalog"], ctx["preferred_secret_backend"], ctx["backends"])
-    local_models = ctx.get("resolved_local_models") or {}
-    local_endpoints = ctx.get("resolved_local_endpoints") or {}
-    upstream_ovr = active.get("upstream_model_override") or local_models.get(slot_id)
-    base_d_ovr: dict[str, Any] = {}
-    if upstream_ovr:
-        base_d_ovr["upstream_model"] = str(upstream_ovr)
-    if local_endpoints.get(slot_id):
-        base_d_ovr["endpoint_url"] = str(local_endpoints[slot_id])
-    base_c_ovr: dict[str, Any] = {}
-    if local_models.get(checker_id):
-        base_c_ovr["upstream_model"] = str(local_models[checker_id])
-    if local_endpoints.get(checker_id):
-        base_c_ovr["endpoint_url"] = str(local_endpoints[checker_id])
+    d_ovr, c_ovr = _build_role_overrides(active, slot_id, checker_id, ctx)
     step_name = str(case["step_name"])
     kw: dict[str, Any] = {
         **ctx["shared_loop_kwargs"],
         "drafter_slot_id": slot_id,
         "checker_slot_id": checker_id,
         "checker_prompt": str(case["checker_prompt"]),
-        "step_name": variant_step_name(step_name)
-        if active.get("upstream_model_override")
-        else step_name,
+        "step_name": (
+            variant_step_name(step_name) if active.get("upstream_model_override") else step_name
+        ),
         "expect_step_decision": bool(case.get("expect_step_decision")),
         "goal": goal,
-        "drafter_overrides": _apply_secret_backend_override(slot_id, base_d_ovr or None, *ovr_args),
-        "checker_overrides": _apply_secret_backend_override(
-            checker_id, base_c_ovr or None, *ovr_args
-        ),
+        "drafter_overrides": d_ovr,
+        "checker_overrides": c_ovr,
         "expect_audit_verdict": True,
         "auto_probe": False,
     }
     runner = ctx["gate_loop_runner"]
+    if tracker is not None and _accepts_kwarg(runner, "budget_tracker"):
+        kw["budget_tracker"] = tracker
     if uses_local:
         with local_lock:
             report = dict(runner(str(case["prompt"]), str(case["input_text"]), **kw))
@@ -130,6 +217,7 @@ def _execute_job(
                 ctx["trajectory_log_path"], traj, catalogs_dir=ctx.get("catalogs_dir")
             )
     metric = extract_run_metric(active, report)
+    _record_job_budget(tracker, report, metric)
     if ctx.get("rotate_checker") and metric.get("checker_infra"):
         health.note_infra(checker_id)
     return _benchmarks.attach_benchmark_grade(metric, active, report)
@@ -138,10 +226,11 @@ def _execute_job(
 def run_scheduled_jobs(
     jobs: Sequence[Mapping[str, Any]], *, ctx: Mapping[str, Any], max_concurrency: int
 ) -> list[dict[str, Any]]:
-    """Run each scheduled job once, retargeting rotated checkers that repeat faults."""
+    """Run each scheduled job once, retargeting rotated checkers and honoring cycle budgets."""
     if not jobs:
         return []
     health, local_lock, log_lock = CheckerHealth(), threading.Lock(), threading.Lock()
+    tracker: CycleBudgetTracker | None = ctx.get("budget_tracker")
     with ThreadPoolExecutor(max_workers=min(max_concurrency, len(jobs))) as pool:
         futures = [
             pool.submit(
@@ -154,4 +243,31 @@ def run_scheduled_jobs(
             )
             for job in jobs
         ]
-        return [future.result() for future in futures]
+        results = [item for future in futures if (item := future.result()) is not None]
+    if tracker is not None and tracker.halted:
+        _append_sweep_halt_trace(tracker, ctx, log_lock)
+    return results
+
+
+def init_sweep_tracker(
+    harness_id: str,
+    budget_tracker: CycleBudgetTracker | None,
+    budget_config: CycleBudgetConfig | Mapping[str, Any] | None,
+) -> CycleBudgetTracker:
+    """Return ``budget_tracker`` or initialize a catalog-backed tracker for one eval sweep."""
+    if budget_tracker is not None:
+        return budget_tracker
+    return CycleBudgetTracker(
+        resolve_cycle_budget(
+            harness_id=harness_id,
+            budget_config=budget_config,
+            apply_default_iteration_cap=False,
+        )
+    )
+
+
+def sweep_report_status(tracker: CycleBudgetTracker, runs: Sequence[Mapping[str, Any]]) -> str:
+    """Resolve top-level eval sweep report status accounting for budget halts."""
+    if tracker.halted:
+        return "halted"
+    return "ok" if runs else "needs_setup"

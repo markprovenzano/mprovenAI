@@ -139,6 +139,16 @@
             "minimum": 0,
             "description": "Provisional hard monetary spend ceiling in US dollars for a bounded harness loop."
           },
+          "max_total_tokens_per_run": {
+            "type": "integer",
+            "minimum": 1,
+            "description": "Provisional hard combined input and output token ceiling for a bounded harness or eval cycle."
+          },
+          "budget_resilience_policy_id": {
+            "type": "string",
+            "minLength": 1,
+            "description": "Optional policy_id in catalogs/resilience.json supplying per-cycle budget_guardrails defaults."
+          },
           "adaptive_loop_policy": {
             "type": "object",
             "description": "Bounds governing dynamic goal-driven expansion and contraction of execution stages and iterations.",

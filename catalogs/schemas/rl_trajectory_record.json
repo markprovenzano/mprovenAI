@@ -256,6 +256,23 @@
         "checker_latency_ms": { "type": "integer", "minimum": 0 },
         "total_latency_ms": { "type": "integer", "minimum": 0 }
       }
+    },
+    "budget_halt": {
+      "type": ["object", "null"],
+      "description": "Provisional structured budget and halt-condition telemetry emitted when per-cycle guardrails track usage or conclude a run cleanly.",
+      "additionalProperties": false,
+      "required": ["halted", "halt_reason"],
+      "properties": {
+        "halted": { "type": "boolean" },
+        "halt_reason": { "type": ["string", "null"], "minLength": 1 },
+        "policy_id": { "type": ["string", "null"], "minLength": 1 },
+        "iterations_used": { "type": "integer", "minimum": 0 },
+        "retries_used": { "type": "integer", "minimum": 0 },
+        "total_tokens_used": { "type": "integer", "minimum": 0 },
+        "estimated_cost_usd": { "type": "number", "minimum": 0 },
+        "elapsed_ms": { "type": "integer", "minimum": 0 },
+        "consecutive_failures": { "type": "integer", "minimum": 0 }
+      }
     }
   }
 }

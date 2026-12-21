@@ -202,6 +202,11 @@
             "minLength": 1,
             "description": "Optional explicit quota bucket identifier. When null or omitted, the quota governor derives the bucket from the resolved provider, endpoint host, and secret reference identifier."
           },
+          "quota_pool_key": {
+            "type": ["string", "null"],
+            "minLength": 1,
+            "description": "Optional explicit shared provider account or project pool identifier coordinating concurrency, headroom, and backoff across sibling slots sharing one credential or project."
+          },
           "temperature": {
             "type": "number",
             "minimum": 0,

@@ -71,32 +71,6 @@
       }
     },
     {
-      "slice_id": "eval-budget-retry-halt-conditions",
-      "epic": "eval-guardrails",
-      "title": "Hard Iteration, Token, and Dollar Spend Caps for Drafter-Checker Loops",
-      "status": "planned",
-      "objective": "Enforce hard iteration, token, and dollar spend caps across Drafter-Checker and evaluation loops so bounded runs exit cleanly with a compact redacted summary while preserving cloud quota.",
-      "deliverables": [
-        "Declarative iteration, token, and USD spend cap fields in catalogs/resilience.json and catalogs/harnesses.json evaluated deterministically ahead of every outbound adapter call.",
-        "Bounded halt-condition enforcement inside adapters/model_check_parts/ and adapters/dogfood_parts/ exiting cleanly with a compact redacted summary when any budget ceiling is reached.",
-        "Unit tests verifying iteration, token, and dollar spend halts across single-slot, Drafter-Checker, and dogfood loops."
-      ],
-      "dependencies": ["adaptive-quota-and-concurrency-governor", "golden-eval-benchmark-suite", "quota-and-pareto-aware-live-routing"],
-      "exit_criteria": [
-        "Drafter-Checker and dogfood loops exit cleanly with a redacted budget summary whenever iteration, token, or dollar spend ceilings are reached.",
-        "Local deterministic gates, unit tests, coverage threshold, and pre-commit checks pass."
-      ],
-      "catalog_impacts": ["catalogs/resilience.json", "catalogs/harnesses.json", "catalogs/schemas/resilience.json", "catalogs/roadmap.json"],
-      "adaptation_hooks": ["Tune default iteration, token, and spend ceilings declaratively in catalogs/resilience.json and catalogs/harnesses.json from live eval sweeps."],
-      "live_models_active": true,
-      "target_model_slots": ["local_gpu_default", "cloud_groq_fast", "cloud_nvidia_nim_default"],
-      "priority_signals": {
-        "compounding_leverage": 0.96, "unblocks_count": 0.94, "risk_reduction": 0.96,
-        "readiness": 0.95, "effort_inverse": 0.92, "priority_tier": "immediate",
-        "rationale": "Immediate next build slice: hard iteration, token, and spend caps protect cloud quota across every automated eval and Drafter-Checker loop."
-      }
-    },
-    {
       "slice_id": "eval-promote-via-pr-boundary",
       "epic": "eval-guardrails",
       "title": "Automated Sweep Scorecard Diffs Behind PR Merge Approval",

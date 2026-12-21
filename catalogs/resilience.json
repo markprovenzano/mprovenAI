@@ -231,6 +231,7 @@
         "default_cooldown_seconds": 30,
         "routing_feedback_max_age_seconds": 259200,
         "header_name_patterns": [
+          "x-ratelimit-limit-*",
           "x-ratelimit-remaining-*",
           "x-ratelimit-reset-*",
           "retry-after"
@@ -253,6 +254,59 @@
       "schema_maturity": "provisional",
       "status": "active",
       "description": "Active catalog AIMD quota governor pacing cloud calls from live rate-limit headers, with catalog rpm_limit, tpm_limit, and cooldown fallback when those headers are absent."
+    },
+    {
+      "policy_id": "eval_cycle_budget_guardrails",
+      "retry_triggers": [
+        "budget_cap_reached",
+        "max_iterations_exceeded",
+        "provider_timeout",
+        "rate_limit_exceeded"
+      ],
+      "escalation_sequence": [
+        "halt_cycle",
+        "preserve_workspace_state",
+        "emit_compact_budget_summary"
+      ],
+      "max_retries": 2,
+      "backoff_strategy": "fixed",
+      "base_delay_ms": 250,
+      "pacing_mode": "schedule_only",
+      "usage_update_policy": {
+        "mode": "in_memory_retry",
+        "rate_limit_cooldown_seconds": 30,
+        "offline_cooldown_seconds": 15,
+        "mark_degraded_on_timeout": true
+      },
+      "circuit_breaker_threshold": 5,
+      "idempotency_required": true,
+      "rl_reward_penalty": -0.5,
+      "inject_error_trace": true,
+      "expand_context_on_retry": false,
+      "temperature_bump": 0.0,
+      "retry_input_format_id": null,
+      "emit_roadblock_on_trip": true,
+      "budget_guardrails": {
+        "max_iterations": 25,
+        "max_retries": 2,
+        "max_wall_clock_seconds": 600,
+        "max_latency_ms": 120000,
+        "max_total_tokens": 250000,
+        "max_cost_usd": 5.0,
+        "halt_on_consecutive_failures": 5,
+        "halt_conditions": [
+          "iteration_cap_reached",
+          "retry_cap_reached",
+          "wall_clock_cap_reached",
+          "latency_cap_reached",
+          "token_budget_reached",
+          "cost_budget_reached",
+          "consecutive_failure_cap_reached"
+        ]
+      },
+      "schema_maturity": "provisional",
+      "status": "active",
+      "description": "Active per-cycle budget and halt guardrail policy capping iterations, retries, wall-clock duration, latency, token volume, USD spend, and consecutive failures across eval sweeps and bounded builder loops."
     }
   ]
 }

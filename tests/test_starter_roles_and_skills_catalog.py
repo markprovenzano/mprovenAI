@@ -250,7 +250,7 @@ class TestStarterRolesAndSkillsCatalog(unittest.TestCase):
         self.assertEqual(selection["errors"], [])
         self.assertEqual(
             selection["selected_slice"]["slice_id"],
-            "eval-budget-retry-halt-conditions",
+            "eval-promote-via-pr-boundary",
         )
 
 

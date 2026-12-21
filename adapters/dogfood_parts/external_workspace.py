@@ -13,6 +13,10 @@ from collections.abc import Callable, Mapping, Sequence
 from pathlib import Path
 from typing import Any
 
+from adapters.dogfood_parts.budget_state import (
+    collect_dogfood_models as _collect_dogfood_models,
+)
+from adapters.dogfood_parts.budget_state import extract_trajectory_budget_fields
 from adapters.model_check_parts.gate_loop import _resolve_loop_harness_profile
 from adapters.model_check_parts.telemetry_log import append_trajectory_jsonl
 from adapters.sandbox import SandboxPolicy, resolve_confined_path, run_sandboxed_command
@@ -255,21 +259,6 @@ def run_external_workspace_checks(  # noqa: PLR0913
     return checks
 
 
-def _collect_dogfood_models(result: Mapping[str, Any]) -> tuple[str | None, list[str]]:
-    """Extract last selected drafter slot and unique attempted slots from a dogfood report."""
-    selected: str | None = None
-    attempted: list[str] = []
-    for entry in result.get("attempts") or ():
-        if not isinstance(entry, Mapping):
-            continue
-        if isinstance(entry.get("drafter_slot_id"), str) and entry["drafter_slot_id"].strip():
-            selected = entry["drafter_slot_id"].strip()
-        raw_models = entry.get("attempted_models")
-        if isinstance(raw_models, Sequence) and not isinstance(raw_models, str | bytes):
-            attempted.extend(c for m in raw_models if (c := str(m).strip()) and c not in attempted)
-    return selected, attempted
-
-
 def synthesize_dogfood_trajectory(
     result: Mapping[str, Any], *, harness_id: str, catalog_root: Path
 ) -> dict[str, Any]:
@@ -287,7 +276,8 @@ def synthesize_dogfood_trajectory(
     if isinstance(result.get("checker_verdict"), Mapping):
         stages.append("diff_review")
     attempts = result.get("attempts")
-    return build_trajectory_record(
+    fids, latency, b_cost, budget_halt = extract_trajectory_budget_fields(result, verif)
+    record = build_trajectory_record(
         profile=profile,
         step_name="dogfood_builder_loop",
         phase_before="DOGFOOD_DRAFT",
@@ -295,14 +285,17 @@ def synthesize_dogfood_trajectory(
         status="reviewed" if is_ready else "blocked",
         reward_signal=reward,
         stages_executed=stages,
-        failure_ids=[str(i).strip() for i in (verif.get("failed_checks") or ()) if str(i).strip()],
-        latency_ms=int(verif.get("duration_ms", 0) or 0),
+        failure_ids=fids,
+        latency_ms=latency,
         selected_model_id=selected_model,
-        estimated_cost_usd=0.0,
+        estimated_cost_usd=b_cost,
         attempt_count=max(1, len(attempts) if isinstance(attempts, Sequence) else 1),
         attempted_models=attempted_models,
         redact_pii=True,
     )
+    if budget_halt is not None:
+        record["budget_halt"] = budget_halt
+    return record
 
 
 def record_dogfood_trajectory(

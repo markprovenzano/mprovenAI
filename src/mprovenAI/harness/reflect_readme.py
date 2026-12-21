@@ -53,11 +53,7 @@ def summarize_catalog_status(source_path: Path) -> str:
 
 def render_status_block(source_name: str, summary: str) -> str:
     """Render the marker-delimited derived status block for ``README.md``."""
-    return (
-        f"{STATUS_START_MARKER}\n"
-        f"Derived from `{source_name}`: {summary}\n"
-        f"{STATUS_END_MARKER}"
-    )
+    return f"{STATUS_START_MARKER}\nDerived from `{source_name}`: {summary}\n{STATUS_END_MARKER}"
 
 
 def _replace_marked_status(existing_text: str, status_block: str) -> str | None:

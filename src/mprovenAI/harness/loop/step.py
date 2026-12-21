@@ -46,7 +46,7 @@ from mprovenAI.harness.runtime_policy import (
 from mprovenAI.projection.project import SkillLoader
 
 
-def run_step(  # noqa: PLR0913
+def run_step(  # noqa: PLR0913, PLR0917
     state: dict[str, Any] | None = None,
     step_name: str = "init",
     ledger_path: Path | None = None,

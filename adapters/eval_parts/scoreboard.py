@@ -5,6 +5,7 @@ from __future__ import annotations
 from collections.abc import Mapping, Sequence
 from typing import Any
 
+from adapters.budget import format_budget_summary_lines
 from adapters.quota import format_quota_governor_lines
 from mprovenAI.harness.runtime_policy import redact_payload_values
 
@@ -300,6 +301,7 @@ def format_actionable_scoreboard(report: Mapping[str, Any]) -> str:
     lines.extend(_format_pareto_and_taxonomy_lines(summary))
     lines.append("Actionable Findings:")
     lines.extend(f"- {item}" for item in recs[:MAX_RECOMMENDATIONS])
+    lines.extend(format_budget_summary_lines(redacted.get("budget_guardrails")))
     lines.extend(format_quota_governor_lines(redacted.get("quota_governor")))
     lines.extend(_format_footer_lines(redacted, summary, len(by_slot)))
     return "\n".join(lines)

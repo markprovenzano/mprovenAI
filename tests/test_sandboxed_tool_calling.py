@@ -209,12 +209,12 @@ class RoadmapArchiveTests(unittest.TestCase):
         planned = select_next_roadmap_slice(Path("."))
         self.assertEqual(
             selected["selected_slice"]["slice_id"],
-            "eval-budget-retry-halt-conditions",
+            "eval-promote-via-pr-boundary",
         )
         self.assertEqual(selected["selected_slice"]["status"], "planned")
         self.assertEqual(
             planned["selected_slice"]["slice_id"],
-            "eval-budget-retry-halt-conditions",
+            "eval-promote-via-pr-boundary",
         )
 
 

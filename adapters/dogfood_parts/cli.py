@@ -7,6 +7,14 @@ import json
 from collections.abc import Callable, Mapping, Sequence
 from typing import Any
 
+from adapters.budget import format_budget_summary_lines
+from adapters.dogfood_parts.budget_state import (
+    add_dogfood_budget_args,
+    extract_dogfood_budget_overrides,
+)
+from adapters.dogfood_parts.budget_state import (
+    collect_dogfood_cli_models as _collect_models_summary,
+)
 from adapters.dogfood_parts.loop import DEFAULT_HARNESS_ID, run_dogfood_builder_loop
 from mprovenAI.harness.runtime_policy import redact_payload_values
 
@@ -67,6 +75,7 @@ def build_dogfood_arg_parser() -> argparse.ArgumentParser:
         help="Run deterministic gates while skipping unittest discovery for docs/catalog slices.",
     )
     parser.add_argument("--max-retries", type=int, default=None, metavar="N", help="Retry cap.")
+    add_dogfood_budget_args(parser)
     parser.add_argument("--slot", default=None, metavar="SLOT_ID", help="Explicit drafter slot.")
     parser.add_argument(
         "--checker-slot", default=None, metavar="SLOT_ID", help="Explicit checker slot."
@@ -84,39 +93,6 @@ def build_dogfood_arg_parser() -> argparse.ArgumentParser:
         help="Emit redacted JSON on stdout instead of the plain-English summary card.",
     )
     return parser
-
-
-def _append_unique(items: list[str], value: Any) -> None:
-    if isinstance(value, str) and value.strip() and value.strip() not in items:
-        items.append(value.strip())
-
-
-def _extend_unique(items: list[str], raw_values: Any) -> None:
-    if isinstance(raw_values, Sequence) and not isinstance(raw_values, str | bytes):
-        for val in raw_values:
-            _append_unique(items, val)
-
-
-def _collect_models_summary(result: Mapping[str, Any]) -> tuple[list[str], list[str]]:
-    selected: list[str] = []
-    attempted: list[str] = []
-    raw_attempts = result.get("attempts")
-    for entry in raw_attempts if isinstance(raw_attempts, Sequence) else ():
-        if isinstance(entry, Mapping):
-            _append_unique(selected, entry.get("drafter_slot_id"))
-            _extend_unique(attempted, entry.get("attempted_models"))
-    verdict = result.get("checker_verdict")
-    if isinstance(verdict, Mapping):
-        routing = verdict.get("routing")
-        if isinstance(routing, Mapping):
-            for role_key in ("drafter", "checker"):
-                role_meta = routing.get(role_key)
-                if isinstance(role_meta, Mapping):
-                    _append_unique(selected, role_meta.get("model_id"))
-        metrics = verdict.get("metrics")
-        if isinstance(metrics, Mapping):
-            _extend_unique(attempted, metrics.get("attempted_models"))
-    return selected, attempted
 
 
 def _format_claim_line(result: Mapping[str, Any]) -> str:
@@ -186,6 +162,7 @@ def format_dogfood_summary(
     ]
     if traj := str(redacted.get("trajectory_log_path") or "").strip():
         lines.append(f"Trajectory log: {traj}")
+    lines.extend(format_budget_summary_lines(redacted.get("budget_guardrails")))
     if redacted.get("routing_feedback_applied"):
         lines.append("Routing feedback: applied")
     lines.append(
@@ -221,6 +198,8 @@ def main(
         extra_kwargs["external_workspace"] = True
     if args.skip_tests:
         extra_kwargs["verification_options"] = {"run_tests_enabled": False}
+    if budget_overrides := extract_dogfood_budget_overrides(args):
+        extra_kwargs["budget_config"] = budget_overrides
     raw_result = runner(
         args.task,
         args.workspace,

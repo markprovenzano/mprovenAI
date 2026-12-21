@@ -7,6 +7,7 @@ from collections.abc import Callable, Mapping, Sequence
 from pathlib import Path
 from typing import Any
 
+from adapters.budget import CycleBudgetConfig, CycleBudgetTracker
 from adapters.contracts import DEFAULT_ONBOARDING_PROFILES_CATALOG_PATH, SecretResolver
 from adapters.model_check_parts.constants import (
     DEFAULT_MODELS_CATALOG_PATH,
@@ -38,7 +39,7 @@ from .digest import (
     derive_actionable_recommendations,
     summarize_sweep_results,
 )
-from .jobs import run_scheduled_jobs
+from .jobs import init_sweep_tracker, run_scheduled_jobs, sweep_report_status
 from .metrics import RATE_LIMIT_STATUS_CODE
 from .quarantine import exclude_quarantined_defaults, quarantined_slot_ids_from_feedback
 from .variants import (
@@ -206,6 +207,8 @@ def run_eval_sweep(  # noqa: PLR0913
     probe_quarantined: bool = False,
     routing_feedback: Mapping[str, Any] | None = None,
     routing_feedback_path: Path | str | None = None,
+    budget_config: CycleBudgetConfig | Mapping[str, Any] | None = None,
+    budget_tracker: CycleBudgetTracker | None = None,
 ) -> dict[str, Any]:
     """Run an async multi-slot eval sweep with VRAM-safe local serialization and digest."""
     if int(passes) < 1 or int(max_concurrency) < 1:
@@ -258,6 +261,7 @@ def run_eval_sweep(  # noqa: PLR0913
         rotate_checker=rotate_checker,
         variant_specs=variant_specs,
     )
+    active_tracker = init_sweep_tracker(harness_id, budget_tracker, budget_config)
     ctx: dict[str, Any] = {
         "local_slot_set": set(discovery["all_ready_local_slots"]),
         "models_catalog": loaded_models,
@@ -267,6 +271,7 @@ def run_eval_sweep(  # noqa: PLR0913
         "trajectory_log_path": safe_log,
         "catalogs_dir": catalogs_dir,
         "discovery": discovery,
+        "budget_tracker": active_tracker,
         "resolved_local_models": dict(discovery.get("resolved_local_models") or {}),
         "resolved_local_endpoints": dict(discovery.get("resolved_local_endpoints") or {}),
         "slot_upstream_models": dict(discovery.get("slot_upstream_models") or {}),
@@ -294,7 +299,10 @@ def run_eval_sweep(  # noqa: PLR0913
     )
     selected_labels = resolve_selected_labels(discovery, variant_specs)
     report: dict[str, Any] = {
-        "status": "ok" if runs else "needs_setup",
+        "status": sweep_report_status(active_tracker, runs),
+        "halted": active_tracker.halted,
+        "halt_reason": active_tracker.halt_reason,
+        "budget_guardrails": active_tracker.snapshot(),
         "mode": "eval_sweep",
         "scope": discovery["scope"],
         "passes": int(passes),
