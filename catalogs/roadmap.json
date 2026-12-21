@@ -71,32 +71,6 @@
       }
     },
     {
-      "slice_id": "eval-golden-trajectories",
-      "epic": "eval-guardrails",
-      "title": "Full-Run and Tool-Call Golden Trajectory Assertions",
-      "status": "planned",
-      "objective": "Grade full multi-step execution and tool-call trajectories across step sequence, retrieved context, intermediate state, and final state rather than final-answer checks alone.",
-      "deliverables": [
-        "Trajectory assertion schema extensions in catalogs/eval_benchmarks.json and catalogs/schemas/eval_benchmarks.json declaring expected call order, retrieved context markers, intermediate checkpoints, and final state invariants.",
-        "Deterministic trajectory grader in adapters/eval_parts/ validating full run traces and sandboxed tool receipts alongside final-answer rubrics.",
-        "Golden trajectory fixture tests catching sequence, context, and state regressions even when final output text looks plausible."
-      ],
-      "dependencies": ["golden-eval-benchmark-suite", "sandboxed-tool-calling-and-claim-grounding", "claim-vs-execution-verification"],
-      "exit_criteria": [
-        "Golden eval runs assert call sequence, retrieved context, intermediate state, and final state deterministically across tool-using trajectories.",
-        "Local deterministic gates, unit tests, coverage threshold, and pre-commit checks pass."
-      ],
-      "catalog_impacts": ["catalogs/eval_benchmarks.json", "catalogs/schemas/eval_benchmarks.json", "catalogs/roadmap.json"],
-      "adaptation_hooks": ["Add multi-step trajectory assertions for newly onboarded workspace tools and skills."],
-      "live_models_active": true,
-      "target_model_slots": ["local_gpu_default", "cloud_groq_fast", "cloud_nvidia_nim_default"],
-      "priority_signals": {
-        "compounding_leverage": 0.9, "unblocks_count": 0.86, "risk_reduction": 0.9,
-        "readiness": 0.86, "effort_inverse": 0.82, "priority_tier": "immediate",
-        "rationale": "Elevates golden eval coverage from final-answer checks to full sequence, retrieved context, and intermediate-state trajectory verification."
-      }
-    },
-    {
       "slice_id": "eval-one-change-auto-revert",
       "epic": "eval-guardrails",
       "title": "Single-Diff Improvement Cycles with Automatic Gate and Budget Revert",

@@ -321,9 +321,9 @@ class TestLiveFeedbackPolish(unittest.TestCase):
             s["slice_id"]
             for s in select_next_roadmap_slice(Path("."), include_in_progress=True)["ranked_slices"]
         ]
-        self.assertEqual(ranked_ids[0], "eval-golden-trajectories")
-        self.assertEqual(ranked_ids[1], "eval-one-change-auto-revert")
-        self.assertEqual(ranked_ids[2], "eval-trace-regression-loop")
+        self.assertEqual(ranked_ids[0], "eval-one-change-auto-revert")
+        self.assertEqual(ranked_ids[1], "eval-trace-regression-loop")
+        self.assertEqual(ranked_ids[2], "eval-gate-ratchet-canaries-and-guards")
         self.assertIn("thin-local-ui-and-edge-bridge", ranked_ids[3:])
 
         checked = [

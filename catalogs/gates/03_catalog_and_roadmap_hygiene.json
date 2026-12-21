@@ -73,6 +73,7 @@
         "failures.json": "catalogs/schemas/failures.json",
         "file_relationships.json": "catalogs/schemas/file_relationships.json",
         "gates.json": "catalogs/schemas/gates.json",
+        "golden_trajectories.json": "catalogs/schemas/golden_trajectory.json",
         "harnesses.json": "catalogs/schemas/harnesses.json",
         "input_formats.json": "catalogs/schemas/input_formats.json",
         "loop_topologies.json": "catalogs/schemas/loop_topologies.json",

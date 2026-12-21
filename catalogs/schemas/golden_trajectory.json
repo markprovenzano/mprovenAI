@@ -1,0 +1,196 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Golden Trajectory Evaluation Catalog Schema",
+  "description": "Strict Draft 2020-12 schema for full-run golden trajectory assertions covering tool calls, retrieved context, state paths, diffs, telemetry redaction, budget bounds, and final state.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["trajectories"],
+  "properties": {
+    "schema_version": {
+      "type": "string",
+      "minLength": 1,
+      "description": "Semantic version of the golden trajectories catalog format."
+    },
+    "schema_maturity": {
+      "type": "string",
+      "enum": ["stable", "provisional"]
+    },
+    "trajectories": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["trajectory_id", "title", "domain", "status", "assertions"],
+        "properties": {
+          "trajectory_id": { "type": "string", "minLength": 1 },
+          "title": { "type": "string", "minLength": 1 },
+          "domain": {
+            "type": "string",
+            "enum": [
+              "tool_calling",
+              "dogfood_patch",
+              "harness_loop",
+              "security_redaction",
+              "budget_guardrails",
+              "triage_pipeline"
+            ]
+          },
+          "split": {
+            "type": "string",
+            "enum": ["dev", "held_out"]
+          },
+          "status": { "type": "string", "enum": ["active", "planned"] },
+          "description": { "type": "string", "minLength": 1 },
+          "assertions": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["final_state"],
+            "properties": {
+              "tool_calls": {
+                "type": "object",
+                "additionalProperties": false,
+                "properties": {
+                  "subsequence": {
+                    "type": "array",
+                    "items": { "type": "string", "minLength": 1 }
+                  },
+                  "unordered_contains": {
+                    "type": "array",
+                    "items": { "type": "string", "minLength": 1 }
+                  },
+                  "forbidden": {
+                    "type": "array",
+                    "items": { "type": "string", "minLength": 1 }
+                  },
+                  "count_range": {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "properties": {
+                      "min": { "type": "integer", "minimum": 0 },
+                      "max": { "type": "integer", "minimum": 0 }
+                    }
+                  }
+                }
+              },
+              "retrieved_context": {
+                "type": "object",
+                "additionalProperties": false,
+                "properties": {
+                  "must_include_paths": {
+                    "type": "array",
+                    "items": { "type": "string", "minLength": 1 }
+                  },
+                  "must_not_include_paths": {
+                    "type": "array",
+                    "items": { "type": "string", "minLength": 1 }
+                  },
+                  "max_projection_tokens": { "type": "integer", "minimum": 0 }
+                }
+              },
+              "state_path": {
+                "type": "string",
+                "minLength": 1,
+                "description": "Regular expression matched against arrow-delimited loop or subtask transitions."
+              },
+              "final_diff": {
+                "type": "object",
+                "additionalProperties": false,
+                "properties": {
+                  "must_touch": {
+                    "type": "array",
+                    "items": { "type": "string", "minLength": 1 }
+                  },
+                  "must_not_touch": {
+                    "type": "array",
+                    "items": { "type": "string", "minLength": 1 }
+                  },
+                  "changed_lines_range": {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "properties": {
+                      "min": { "type": "integer", "minimum": 0 },
+                      "max": { "type": "integer", "minimum": 0 }
+                    }
+                  }
+                }
+              },
+              "telemetry_redaction": {
+                "type": "object",
+                "additionalProperties": false,
+                "properties": {
+                  "require_zero_secrets": { "type": "boolean" },
+                  "require_zero_pii": { "type": "boolean" }
+                }
+              },
+              "budget_bounds": {
+                "type": "object",
+                "additionalProperties": false,
+                "properties": {
+                  "max_tokens": { "type": "integer", "minimum": 0 },
+                  "max_cost_usd": { "type": "number", "minimum": 0 },
+                  "max_wall_clock_ms": { "type": "integer", "minimum": 0 }
+                }
+              },
+              "final_state": {
+                "type": "string",
+                "enum": ["ADVANCED", "HALTED", "BLOCKED"]
+              }
+            }
+          },
+          "reference_trace": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["final_state"],
+            "properties": {
+              "tool_calls": {
+                "type": "array",
+                "items": { "type": "string", "minLength": 1 }
+              },
+              "retrieved_context": {
+                "type": "object",
+                "additionalProperties": false,
+                "properties": {
+                  "paths": {
+                    "type": "array",
+                    "items": { "type": "string", "minLength": 1 }
+                  },
+                  "projection_tokens": { "type": "integer", "minimum": 0 }
+                }
+              },
+              "state_transitions": {
+                "type": "array",
+                "items": { "type": "string", "minLength": 1 }
+              },
+              "final_diff": {
+                "type": "object",
+                "additionalProperties": false,
+                "properties": {
+                  "touched_files": {
+                    "type": "array",
+                    "items": { "type": "string", "minLength": 1 }
+                  },
+                  "changed_lines": { "type": "integer", "minimum": 0 }
+                }
+              },
+              "telemetry_summary": { "type": "string" },
+              "budget": {
+                "type": "object",
+                "additionalProperties": false,
+                "properties": {
+                  "total_tokens": { "type": "integer", "minimum": 0 },
+                  "cost_usd": { "type": "number", "minimum": 0 },
+                  "wall_clock_ms": { "type": "integer", "minimum": 0 }
+                }
+              },
+              "final_state": {
+                "type": "string",
+                "enum": ["ADVANCED", "HALTED", "BLOCKED"]
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+}

@@ -178,17 +178,36 @@ def build_provider_pools(
     return explore_pools, recovery_pools
 
 
-def sample_round_robin(
+def _positive_optional_int(value: int | None) -> int | None:
+    if isinstance(value, int) and not isinstance(value, bool):
+        return max(1, value)
+    return None
+
+
+def _advance_provider_cursors(
+    pools_by_provider: Mapping[str, list[str]],
+    cursors: dict[str, int],
+    offsets: Mapping[str, int],
+) -> None:
+    for prov, used in offsets.items():
+        if used > 0 and pools_by_provider[prov]:
+            cursors[prov] = (cursors.get(prov, 0) + used) % len(pools_by_provider[prov])
+
+
+def sample_round_robin(  # noqa: PLR0913
     pools_by_provider: Mapping[str, list[str]],
     base_slot_by_provider: Mapping[str, str],
     cursors: dict[str, int],
     limit: int,
     tier: str,
+    *,
+    max_per_provider: int | None = None,
 ) -> list[dict[str, str]]:
     """Sample up to ``limit`` candidates round-robin across providers, advancing cursors."""
     selected: list[dict[str, str]] = []
     if limit <= 0:
         return selected
+    per_prov_cap = _positive_optional_int(max_per_provider)
     active = [p for p in sorted(pools_by_provider) if pools_by_provider[p]]
     offsets = dict.fromkeys(active, 0)
     while len(selected) < limit and active:
@@ -208,12 +227,10 @@ def sample_round_robin(
                     "tier": tier,
                 }
             )
-            if offsets[prov] < len(pool):
+            if offsets[prov] < len(pool) and (per_prov_cap is None or offsets[prov] < per_prov_cap):
                 next_active.append(prov)
         active = next_active
-    for prov, used in offsets.items():
-        if used > 0 and pools_by_provider[prov]:
-            cursors[prov] = (cursors.get(prov, 0) + used) % len(pools_by_provider[prov])
+    _advance_provider_cursors(pools_by_provider, cursors, offsets)
     return selected
 
 
@@ -241,6 +258,15 @@ def add_eval_exploration_args(
         help=f"Max rotating exploration candidates per sweep (default: {default_max_candidates}).",
     )
     parser.add_argument(
+        "--max-per-provider",
+        type=int,
+        default=None,
+        help=(
+            "Optional cap on sampled exploration candidates per provider "
+            "to keep shared accounts lean."
+        ),
+    )
+    parser.add_argument(
         "--provider-cache",
         default=None,
         help="Optional path to provider_models_cache.json outside catalogs/.",
@@ -258,12 +284,14 @@ def extract_eval_explore_kwargs(
     """Extract optional exploration keyword arguments from parsed CLI args."""
     if not getattr(args, "explore_discovered", False):
         return {}
+    raw_cap = getattr(args, "max_per_provider", None)
     return {
         "explore_discovered": True,
         "explore_split": str(getattr(args, "explore_split", default_split)),
         "explore_max_candidates": int(
             getattr(args, "explore_max_candidates", default_max_candidates)
         ),
+        "explore_max_per_provider": int(raw_cap) if raw_cap is not None else None,
         "provider_cache_path": getattr(args, "provider_cache", None),
         "explore_state_path": getattr(args, "explore_state", None),
     }

@@ -18,12 +18,14 @@ from .publish_git import (
     CommandRunner,
     branch_name,
     checkout_branch,
-    commit_push_pr,
+    commit_push_pr_detailed,
     create_branch,
     default_apply,
     default_gates,
     default_pre_pr_check,
+    format_publish_git_hold_message,
     parse_gate_failure_output,
+    preflight_publish_git,
     restore_uncommitted,
     run_command,
     stage_catalog_diff,
@@ -73,6 +75,8 @@ class _Outcome:
 
     pr_url: str = ""
     message: str = ""
+    failed_step: str = ""
+    publish_error_tail: str = ""
     failing_gate_ids: tuple[str, ...] = ()
     gate_failure_lines: tuple[str, ...] = ()
     written_titles: tuple[str, ...] = ()
@@ -141,6 +145,8 @@ def publish_approved_batch(job: PublishJob) -> dict[str, Any]:
             outcome.message,
             failing_gate_ids=outcome.failing_gate_ids,
             gate_failure_lines=outcome.gate_failure_lines,
+            failed_step=outcome.failed_step,
+            publish_error_tail=outcome.publish_error_tail,
         )
     record_publish_url(
         job.ledger_path,
@@ -211,7 +217,7 @@ def _mutate_and_verify(
     if hold_outcome is not None or attr is None:
         restore_uncommitted(run, job.workspace, original, feature)
         return hold_outcome or _Outcome(message="Publish held before staging.")
-    pr_url, pushed = commit_push_pr(
+    git_res = commit_push_pr_detailed(
         run,
         job.workspace,
         feature,
@@ -220,43 +226,29 @@ def _mutate_and_verify(
         written_by_title=attr["matched_by_title"],
         participants=job.participants,
     )
-    if pr_url:
+    if git_res.pr_url:
         checkout_branch(run, job.workspace, original)
         return _Outcome(
-            pr_url=pr_url,
+            pr_url=git_res.pr_url,
             written_titles=tuple(attr["written_titles"]),
             omitted_titles=tuple(attr["omitted_titles"]),
             written_entry_ids=tuple(attr["written_entry_ids"]),
         )
-    if pushed:
+    if git_res.pushed:
         checkout_branch(run, job.workspace, original)
     else:
         restore_uncommitted(run, job.workspace, original, feature)
     return _Outcome(
-        message=(
-            "Publish is waiting on a GitHub pull request. "
-            "The working tree is back on the original branch."
-        )
+        message=format_publish_git_hold_message(git_res),
+        failed_step=git_res.failed_step,
+        publish_error_tail=git_res.error_tail,
     )
 
 
 def _preflight(run: CommandRunner, workspace: Path) -> dict[str, Any] | None:
     """Hold publish until the working tree is clean and gh is available."""
-    code, out, _err = run(("git", "status", "--porcelain"), workspace)
-    if code != 0:
-        return _held("Publish is waiting on a readable Git working tree.")
-    if out.strip():
-        return _held(
-            "Publish runs from a clean working tree so the hopper branch carries "
-            "the staged catalog batch."
-        )
-    code, _out, _err = run(("gh", "--version"), workspace)
-    if code != 0:
-        return _held(
-            "Publish is waiting on the GitHub CLI. Install gh, sign in, "
-            "and rerun triage with --publish."
-        )
-    return None
+    hold_msg = preflight_publish_git(run, workspace)
+    return _held(hold_msg) if hold_msg else None
 
 
 def _apply_tree(job: PublishJob) -> dict[str, Any] | None:
@@ -351,6 +343,8 @@ def _held(
     *,
     failing_gate_ids: Sequence[str] = (),
     gate_failure_lines: Sequence[str] = (),
+    failed_step: str = "",
+    publish_error_tail: str = "",
 ) -> dict[str, Any]:
     """Return a publish hold that leaves catalogs on the original branch."""
     report: dict[str, Any] = {
@@ -365,6 +359,10 @@ def _held(
         report["failing_gate_ids"] = list(failing_gate_ids)
     if gate_failure_lines:
         report["gate_failure_lines"] = list(gate_failure_lines)
+    if failed_step:
+        report["failed_step"] = failed_step
+    if publish_error_tail:
+        report["publish_error_tail"] = publish_error_tail
     return report
 
 

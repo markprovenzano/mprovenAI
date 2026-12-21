@@ -44,6 +44,7 @@ from .exploration import (
     DEFAULT_EXPLORE_MAX_CANDIDATES,
     DEFAULT_EXPLORE_SPLIT,
     build_exploration_recommendations,
+    extract_exploration_variant_pairs,
     merge_exploration_targets,
 )
 from .jobs import (
@@ -208,6 +209,7 @@ def run_eval_sweep(  # noqa: PLR0913
     explore_discovered: bool = False,
     explore_split: str = DEFAULT_EXPLORE_SPLIT,
     explore_max_candidates: int = DEFAULT_EXPLORE_MAX_CANDIDATES,
+    explore_max_per_provider: int | None = None,
     provider_cache_path: Path | str | None = None,
     explore_state_path: Path | str | None = None,
     quota_state: Mapping[str, Any] | None = None,
@@ -265,6 +267,7 @@ def run_eval_sweep(  # noqa: PLR0913
         explore_discovered=explore_discovered,
         explore_split=explore_split,
         explore_max_candidates=explore_max_candidates,
+        explore_max_per_provider=explore_max_per_provider,
         provider_cache_path=provider_cache_path,
         explore_state_path=explore_state_path,
         quota_state=quota_state,
@@ -299,6 +302,7 @@ def run_eval_sweep(  # noqa: PLR0913
         env_getter=env_getter,
         http_transport=http_transport,
         probe_transport=probe_transport,
+        explore_variant_pairs=extract_exploration_variant_pairs(exp_plan),
     )
     runs = run_scheduled_jobs(jobs, ctx=ctx, max_concurrency=int(max_concurrency))
     summary = _variants.attach_slot_upstream_models(

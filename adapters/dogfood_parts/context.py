@@ -19,6 +19,7 @@ from adapters.model_check_parts.loop_fallback import (
     _resolve_live_usage_snapshot,
     _run_role_with_failover,
 )
+from adapters.model_check_parts.skill_injection import resolve_dogfood_skill_block
 from adapters.model_check_parts.slot_resolution import resolve_slots_with_optional_feedback
 from adapters.sandbox import resolve_confined_path
 from mprovenAI.harness.runtime_policy import redact_payload_values
@@ -130,10 +131,7 @@ def collect_target_file_context(
         }
         return dict(redact_payload_values(empty, redact_pii=True))
     resolved_root, budget = root_path.resolve(), max(0, int(max_chars))
-    files: list[dict[str, Any]] = []
-    blocks: list[str] = []
-    blocked_paths: list[str] = []
-    violations: list[str] = []
+    files, blocks, blocked_paths, violations = [], [], [], []
     seen: set[str] = set()
     truncated, used_chars = False, 0
     for item in target_files:
@@ -164,9 +162,11 @@ def collect_target_file_context(
     return dict(redact_payload_values(payload, redact_pii=True))
 
 
-def _build_drafter_input(ctx: Mapping[str, Any]) -> str:
-    """Assemble drafter user input with bounded target-file context and repair summary."""
+def _build_drafter_input(ctx: Mapping[str, Any], cfg: Mapping[str, Any] | None = None) -> str:
+    """Assemble drafter user input with active skill contracts, target context, and repair notes."""
     parts = [f"Task:\n{ctx['task']}", f"Attempt: {ctx['attempt']}/{ctx['max_attempts']}"]
+    if skill_block := resolve_dogfood_skill_block(ctx, cfg):
+        parts.append(skill_block)
     if target_ctx := str(ctx.get("target_file_context", "")).strip():
         parts.append(f"Bounded target file snapshots:\n{target_ctx}")
     if prev := str(ctx.get("previous_failure_summary", "")).strip():
@@ -210,7 +210,7 @@ def draft_with_catalog_failover(ctx: Mapping[str, Any], cfg: Mapping[str, Any]) 
     routers = _load_catalog(cfg.get("routers_catalog"), DEFAULT_ROUTERS_CATALOG_PATH) or None
     secrets = _load_catalog(cfg.get("secrets_catalog"), DEFAULT_SECRETS_CATALOG_PATH) or None
     exec_ctx = _build_failover_context(
-        _build_drafter_input(ctx), cfg, models=models, routers=routers, secrets=secrets
+        _build_drafter_input(ctx, cfg), cfg, models=models, routers=routers, secrets=secrets
     )
     working_usage, auto_probed, resolved_backends = _resolve_live_usage_snapshot(
         cfg.get("usage_snapshot"), models, exec_ctx

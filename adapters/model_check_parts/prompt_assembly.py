@@ -9,6 +9,12 @@ from typing import Any
 from mprovenAI.harness.catalog_hygiene import load_catalog_payload
 from mprovenAI.harness.validate import load_schema
 
+from .skill_injection import (
+    format_skill_contract_block,
+    load_skill_contracts,
+    render_skill_contracts_section,
+)
+
 _TEMPLATES_PATH = Path("catalogs/templates.json")
 _ROLES_PATH = Path("catalogs/roles.json")
 _SKILLS_PATH = Path("catalogs/skills.json")
@@ -221,3 +227,17 @@ def assemble_workflow_preamble(
 def assemble_session_kickoff(values: Mapping[str, str]) -> str:
     """Render the active session-kickoff block when the caller supplies live values."""
     return render_prompt_block("session_kickoff_brief_block", values)
+
+
+__all__ = [
+    "align_audit_benchmark_prompt",
+    "assemble_session_kickoff",
+    "assemble_workflow_preamble",
+    "audit_contract_values",
+    "drafter_audit_system",
+    "format_skill_contract_block",
+    "load_skill_contracts",
+    "render_audit_verdict_contract",
+    "render_prompt_block",
+    "render_skill_contracts_section",
+]

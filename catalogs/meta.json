@@ -128,6 +128,31 @@
       "description": "Declares active and planned deterministic zero-token gates, execution phases, scopes, and RL penalty weights."
     },
     {
+      "catalog_file": "golden_trajectories.json",
+      "schema_path": "catalogs/schemas/golden_trajectory.json",
+      "collection_key": "trajectories",
+      "entry_id_field": "trajectory_id",
+      "retention_class": "curated_operational",
+      "allow_retirement": false,
+      "onboarding_status": "active",
+      "curation_policy": {
+        "max_recommended_lines": 400,
+        "max_recommended_entries": 40,
+        "split_strategy": "keep_unified",
+        "overlap_watch_targets": ["eval_benchmarks.json", "telemetry.json"],
+        "split_plan_note": null
+      },
+      "entry_onboarding_requirements": {
+        "require_schema_validation": true,
+        "require_unique_id": true,
+        "require_positive_framing": true,
+        "require_secret_scan": true,
+        "required_fields": ["trajectory_id", "title", "domain", "status", "assertions"],
+        "cross_catalog_checks": []
+      },
+      "description": "Defines full-run golden trajectory assertions over tool calls, retrieved context, state transitions, diffs, telemetry redaction, budget bounds, and final states."
+    },
+    {
       "catalog_file": "harnesses.json",
       "schema_path": "catalogs/schemas/harnesses.json",
       "collection_key": "harnesses",

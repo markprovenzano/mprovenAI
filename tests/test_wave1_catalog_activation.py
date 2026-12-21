@@ -317,11 +317,11 @@ class Wave1CatalogActivationTests(unittest.TestCase):
         planned = select_next_roadmap_slice(Path("."))
         self.assertEqual(
             selected["selected_slice"]["slice_id"],
-            "eval-golden-trajectories",
+            "eval-one-change-auto-revert",
         )
         self.assertEqual(
             planned["selected_slice"]["slice_id"],
-            "eval-golden-trajectories",
+            "eval-one-change-auto-revert",
         )
 
 

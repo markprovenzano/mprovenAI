@@ -160,6 +160,7 @@ def run_model_check(  # noqa: PLR0913
     endpoint_url_override: str | None = None,
     upstream_model_override: str | None = None,
     secret_ref_override: str | None = None,
+    max_output_tokens_override: int | None = None,
     extra_headers: Mapping[str, str] | None = None,
     user_agent: str | None = None,
     system_instruction: str | None = None,
@@ -181,17 +182,18 @@ def run_model_check(  # noqa: PLR0913
     loaded_models, _loaded_secrets, active_resolver = _resolve_check_dependencies(
         models_catalog, secrets_catalog, secret_resolver
     )
-    slot = live_model_check("resolve_model_slot_profile")(
-        loaded_models,
-        slot_id,
-        endpoint_url_override=endpoint_url_override,
-        upstream_model_override=upstream_model_override,
-        secret_ref_override=secret_ref_override,
-        extra_headers=extra_headers,
-        user_agent=user_agent,
-        model_capabilities=model_capabilities,
-        onboarding_profiles=onboarding_profiles,
-    )
+    slot_kw: dict[str, Any] = {
+        "endpoint_url_override": endpoint_url_override,
+        "upstream_model_override": upstream_model_override,
+        "secret_ref_override": secret_ref_override,
+        "extra_headers": extra_headers,
+        "user_agent": user_agent,
+        "model_capabilities": model_capabilities,
+        "onboarding_profiles": onboarding_profiles,
+    }
+    if max_output_tokens_override is not None:
+        slot_kw["max_output_tokens_override"] = max_output_tokens_override
+    slot = live_model_check("resolve_model_slot_profile")(loaded_models, slot_id, **slot_kw)
     adapter = live_model_check("GenericCatalogModelAdapter").for_catalog_models(
         loaded_models,
         http_transport=http_transport,

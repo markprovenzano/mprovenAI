@@ -6,11 +6,15 @@ from collections.abc import Mapping, Sequence
 from typing import Any
 
 from adapters.budget import format_budget_summary_lines
-from adapters.model_check_parts.fault_attribution import INTERNAL_FAULT_CLASSES
 from adapters.quota import format_quota_governor_lines
 from mprovenAI.harness.runtime_policy import redact_payload_values
 
-from .failure_reasons import format_scoreboard_issue, format_slot_with_model
+from .failure_reasons import (
+    fault_and_quarantine_findings,
+    format_issue_detail,
+    format_scoreboard_issue,
+    format_slot_with_model,
+)
 from .pareto import disagreement_lines, format_pareto_line
 
 FAST_LATENCY_MS = 2500.0
@@ -58,52 +62,26 @@ def _promotion_finding(
 
 def _slot_findings(slot_id: str, stats: Mapping[str, Any]) -> list[str]:
     """Generate affirmative tagged finding lines for one evaluated model slot."""
-    findings: list[str] = []
     pass_rate = _num_float(stats.get("pass_rate"))
     verdict_rate = _num_float(stats.get("verdict_compliance_rate"))
     avg_out = _num_float(stats.get("avg_output_tokens"))
     rate_hits = _num_int(stats.get("rate_limit_hits"))
-    billing_hits = _num_int(stats.get("billing_required_hits"))
     reason = str(stats.get("failure_reason") or "mixed outcomes").strip()
     fault_class = str(stats.get("fault_class") or "").strip().upper()
     last_err = str(stats.get("last_error_reason") or "").strip()
-    is_internal = fault_class in INTERNAL_FAULT_CLASSES
-    is_billing = billing_hits > 0 or reason == "billing_required"
-    is_quarantined = not is_internal and (
-        _num_int(stats.get("dead_model_hits")) > 0
-        or (
-            reason == "model_unavailable"
-            and pass_rate == 0.0
-            and rate_hits == 0
-            and _num_int(stats.get("transient_error_hits")) == 0
-        )
+    findings, is_billing = fault_and_quarantine_findings(
+        slot_id, stats, reason=reason, fault_class=fault_class, last_err=last_err
     )
     evaluable = _num_int(stats.get("evaluable_runs", stats.get("runs", 1)))
-    if is_internal:
-        detail = f" ({last_err})" if last_err else ""
-        findings.append(
-            f"[{fault_class}] {slot_id}: control/sibling probes classified failure as "
-            f"{fault_class}{detail}; tune request parameters or routing instead of retiring."
-        )
-    if is_quarantined:
-        findings.append(
-            f"[QUARANTINED] {slot_id}: recorded unavailable/missing model outcomes ({reason}); "
-            "quarantined at zero weight until --probe-quarantined or retirement in "
-            "catalogs/models_retired.json."
-        )
-    if is_billing:
-        findings.append(
-            f"[BILLING_REQUIRED] {slot_id}: recorded {max(1, billing_hits)} HTTP 402 billing "
-            "response(s); pause this slot in catalogs/models/ or route to free-tier/local slots."
-        )
     if rate_hits > 0:
         findings.append(
             f"[RATE_LIMITED] {slot_id}: recorded {rate_hits} rate-limit hit(s); "
             "spread traffic across alternate ready slots or lower concurrency."
         )
     if evaluable > 0 and pass_rate < UNRELIABLE_PASS_FLOOR:
+        issue_ctx = format_issue_detail(reason, fault_class, last_err)
         findings.append(
-            f"[UNRELIABLE] {slot_id}: pass rate {pass_rate:.0%} (top issue: {reason}); "
+            f"[UNRELIABLE] {slot_id}: pass rate {pass_rate:.0%} ({issue_ctx}); "
             "route primary traffic to higher-pass slots while diagnosing."
         )
     if evaluable > 0 and verdict_rate < VERDICT_COMPLIANCE_FLOOR:
@@ -117,10 +95,7 @@ def _slot_findings(slot_id: str, stats: Mapping[str, Any]) -> list[str]:
             "apply tighter max_output_tokens or compact-handoff framing."
         )
     if promo := _promotion_finding(
-        slot_id,
-        stats,
-        evaluable=evaluable,
-        blocked_signal=rate_hits > 0 or is_billing,
+        slot_id, stats, evaluable=evaluable, blocked_signal=rate_hits > 0 or is_billing
     ):
         findings.append(promo)
     return findings

@@ -7,6 +7,7 @@ import re
 import subprocess
 import sys
 from collections.abc import Callable, Mapping, Sequence
+from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
@@ -155,6 +156,98 @@ def stage_catalog_diff(run: CommandRunner, workspace: Path) -> tuple[bool, str]:
     return True, diff_out
 
 
+_MAX_ERROR_TAIL_CHARS = 360
+
+
+@dataclass(frozen=True)
+class PublishGitResult:
+    """Outcome and redacted failure diagnostics for commit, push, and PR creation."""
+
+    pr_url: str = ""
+    pushed: bool = False
+    failed_step: str = ""
+    error_tail: str = ""
+
+
+def _extract_error_tail(stdout: str, stderr: str, max_chars: int = _MAX_ERROR_TAIL_CHARS) -> str:
+    """Return a compact, secret/PII-redacted stderr (or stdout fallback) diagnostic tail."""
+    raw = stderr.strip() or stdout.strip()
+    if not raw:
+        return ""
+    lines = [line.strip() for line in raw.splitlines() if line.strip()]
+    joined = " | ".join(lines[-4:])
+    redacted = redact_sensitive_text(joined, redact_pii=True).strip()
+    if len(redacted) <= max_chars:
+        return redacted
+    return f"...{redacted[-(max_chars - 3) :].lstrip()}"
+
+
+def _commit_failure_step(stdout: str, stderr: str) -> str:
+    combined = f"{stdout}\n{stderr}".lower()
+    if "pre-commit" in combined or "hook" in combined:
+        return "pre-commit"
+    return "git commit"
+
+
+def format_publish_git_hold_message(result: PublishGitResult) -> str:
+    """Render a specific plain-English hold summary naming the failing step and error tail."""
+    step = result.failed_step or "gh pr create"
+    tail = result.error_tail.strip()
+    detail = f": {tail}" if tail else ""
+    return f"Publish held during {step}{detail}. The working tree is back on the original branch."
+
+
+def commit_push_pr_detailed(  # noqa: PLR0913
+    run: CommandRunner,
+    workspace: Path,
+    branch: str,
+    rows: Sequence[Mapping[str, Any]],
+    *,
+    already_staged: bool = False,
+    written_by_title: Mapping[str, str] | None = None,
+    participants: Mapping[str, Any] | None = None,
+) -> PublishGitResult:
+    """Commit, push, and open a PR, returning the exact failing step and redacted stderr tail."""
+    message = (
+        "feat: ingest planned hopper ideas\n\n"
+        "Stage checker-approved planned catalog entries from idea triage.\n"
+    )
+    if not already_staged:
+        code, out, err = run(
+            ("git", "add", "--", "catalogs", "docs/INGESTION_CONTRACT.md"), workspace
+        )
+        if code != 0:
+            return PublishGitResult(failed_step="git add", error_tail=_extract_error_tail(out, err))
+    code, out, err = run(("git", "commit", "-m", message), workspace)
+    if code != 0:
+        return PublishGitResult(
+            failed_step=_commit_failure_step(out, err),
+            error_tail=_extract_error_tail(out, err),
+        )
+    code, out, err = run(("git", "push", "-u", "origin", "HEAD"), workspace)
+    if code != 0:
+        return PublishGitResult(failed_step="git push", error_tail=_extract_error_tail(out, err))
+    code, out, err = run(
+        _pr_argv(branch, rows, written_by_title=written_by_title, participants=participants),
+        workspace,
+    )
+    if code != 0:
+        return PublishGitResult(
+            pushed=True,
+            failed_step="gh pr create",
+            error_tail=_extract_error_tail(out, err),
+        )
+    url = _pr_url(out)
+    if not url:
+        return PublishGitResult(
+            pushed=True,
+            failed_step="gh pr create",
+            error_tail=_extract_error_tail(out, err)
+            or "gh pr create returned zero pull request URL",
+        )
+    return PublishGitResult(pr_url=url, pushed=True)
+
+
 def commit_push_pr(  # noqa: PLR0913
     run: CommandRunner,
     workspace: Path,
@@ -166,25 +259,16 @@ def commit_push_pr(  # noqa: PLR0913
     participants: Mapping[str, Any] | None = None,
 ) -> tuple[str, bool]:
     """Commit the catalog update, push it, and open the pull request."""
-    message = (
-        "feat: ingest planned hopper ideas\n\n"
-        "Stage checker-approved planned catalog entries from idea triage.\n"
-    )
-    if not already_staged and not _ok(
-        run(("git", "add", "--", "catalogs", "docs/INGESTION_CONTRACT.md"), workspace)
-    ):
-        return "", False
-    if not _ok(run(("git", "commit", "-m", message), workspace)):
-        return "", False
-    if not _ok(run(("git", "push", "-u", "origin", "HEAD"), workspace)):
-        return "", False
-    code, out, _err = run(
-        _pr_argv(branch, rows, written_by_title=written_by_title, participants=participants),
+    result = commit_push_pr_detailed(
+        run,
         workspace,
+        branch,
+        rows,
+        already_staged=already_staged,
+        written_by_title=written_by_title,
+        participants=participants,
     )
-    if code != 0:
-        return "", True
-    return _pr_url(out), True
+    return result.pr_url, result.pushed
 
 
 def create_branch(run: CommandRunner, workspace: Path, branch: str) -> str:
@@ -251,6 +335,25 @@ def _pr_url(output: str) -> str:
         if cleaned.startswith("https://"):
             return cleaned
     return ""
+
+
+def preflight_publish_git(run: CommandRunner, workspace: Path) -> str | None:
+    """Return a hold message if git status is dirty/unreadable or gh is unavailable."""
+    code, out, _err = run(("git", "status", "--porcelain"), workspace)
+    if code != 0:
+        return "Publish is waiting on a readable Git working tree."
+    if out.strip():
+        return (
+            "Publish runs from a clean working tree so the hopper branch carries "
+            "the staged catalog batch."
+        )
+    code, _out, _err = run(("gh", "--version"), workspace)
+    if code != 0:
+        return (
+            "Publish is waiting on the GitHub CLI. Install gh, sign in, "
+            "and rerun triage with --publish."
+        )
+    return None
 
 
 def _ok(result: tuple[int, str, str]) -> bool:

@@ -6,6 +6,7 @@ from collections.abc import Mapping, Sequence
 from pathlib import Path
 from typing import Any
 
+from adapters.model_check_parts.skill_injection import format_skill_contract_block
 from mprovenAI.harness.catalog_hygiene import load_catalog_payload
 
 from .variants import format_variant_label
@@ -116,6 +117,12 @@ def _build_skill_cases(skills_catalog: Mapping[str, Any]) -> list[dict[str, Any]
         prompt, expect_decision = _skill_eval_prompt(
             skill_id, str(entry.get("output_schema") or "")
         )
+        contract_block = format_skill_contract_block(entry)
+        input_text = (
+            contract_block
+            if contract_block
+            else f"Skill purpose: {purpose} Exit condition: {exit_cond}"
+        )
         cases.append(
             {
                 "case_id": f"skill:{skill_id}",
@@ -126,10 +133,10 @@ def _build_skill_cases(skills_catalog: Mapping[str, Any]) -> list[dict[str, Any]
                 "step_name": f"eval_skill_{skill_id.replace('-', '_')}",
                 "expect_step_decision": expect_decision,
                 "prompt": prompt,
-                "input_text": f"Skill purpose: {purpose} Exit condition: {exit_cond}",
+                "input_text": input_text,
                 "checker_prompt": (
-                    f"Verify the draft satisfies skill {skill_id} exit condition accurately and "
-                    "return a strict AuditVerdict JSON object."
+                    f"Verify the draft satisfies skill {skill_id} contract and exit condition "
+                    "accurately and return a strict AuditVerdict JSON object."
                 ),
             }
         )

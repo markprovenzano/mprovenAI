@@ -12,6 +12,8 @@ def _optional_publish_lines(report: Mapping[str, Any]) -> list[str]:
     lines: list[str] = []
     for key, label in (
         ("publish_status", "Publish"),
+        ("failed_step", "Failed step"),
+        ("publish_error_tail", "Publish error"),
         ("pr_url", "Pull request"),
         ("hopper_cleanup", "Hopper cleanup"),
     ):

@@ -6,7 +6,10 @@ from collections.abc import Mapping, Sequence
 from typing import Any
 
 from adapters.budget import VALID_HALT_CONDITIONS
-from adapters.model_check_parts.fault_attribution import INTERNAL_FAULT_CLASSES
+from adapters.model_check_parts.fault_attribution import (
+    FAULT_UPSTREAM_PROVIDER,
+    INTERNAL_FAULT_CLASSES,
+)
 from adapters.transport_parts.status import (
     DEFAULT_ERROR_DETAIL_MAX_CHARS,
     extract_http_error_detail,
@@ -159,7 +162,7 @@ def format_scoreboard_issue(stats: Mapping[str, Any]) -> str:
     raw = str(stats.get("failure_reason") or "").strip()
     code = stats.get("last_http_status")
     fault_class = str(stats.get("fault_class") or "").strip().upper()
-    if fault_class in INTERNAL_FAULT_CLASSES:
+    if fault_class in INTERNAL_FAULT_CLASSES or fault_class == FAULT_UPSTREAM_PROVIDER:
         return f"{fault_class.lower()} (http_{code})" if isinstance(code, int) else fault_class
     if raw == "billing_required" or code == BILLING_REQUIRED_STATUS_CODE:
         return "http_402"
@@ -221,6 +224,68 @@ def trajectory_failure_reason(
     if agreement == "disagreement_flagged":
         return "disagreement_flagged"
     return "audit_verdict_invalid" if ok_gate else "gate_rejected"
+
+
+def format_issue_detail(reason: str, fault_class: str, last_err: str) -> str:
+    """Format concise inline issue context including ``fault_class`` and redacted error detail."""
+    bits: list[str] = [f"top issue: {reason}"]
+    if fault_class:
+        bits.append(f"fault_class: {fault_class}")
+    if last_err and last_err != reason:
+        bits.append(f"detail: {last_err}")
+    return "; ".join(bits)
+
+
+def fault_and_quarantine_findings(  # noqa: PLR0913
+    slot_id: str,
+    stats: Mapping[str, Any],
+    *,
+    reason: str,
+    fault_class: str,
+    last_err: str,
+) -> tuple[list[str], bool]:
+    """Emit tagged fault-attribution, provider-fault, quarantine, and billing findings."""
+    findings: list[str] = []
+    pass_rate = float(stats.get("pass_rate") or 0.0)
+    rate_hits = int(stats.get("rate_limit_hits") or 0)
+    billing_hits = int(stats.get("billing_required_hits") or 0)
+    is_internal = fault_class in INTERNAL_FAULT_CLASSES
+    is_provider_fault = fault_class == FAULT_UPSTREAM_PROVIDER
+    is_billing = billing_hits > 0 or reason == "billing_required"
+    is_quarantined = not (is_internal or is_provider_fault) and (
+        int(stats.get("dead_model_hits") or 0) > 0
+        or (
+            reason == "model_unavailable"
+            and pass_rate == 0.0
+            and rate_hits == 0
+            and int(stats.get("transient_error_hits") or 0) == 0
+        )
+    )
+    if is_internal:
+        detail = f" ({last_err})" if last_err else ""
+        findings.append(
+            f"[{fault_class}] {slot_id}: control/sibling probes classified failure as "
+            f"{fault_class}{detail}; tune request parameters or routing instead of retiring."
+        )
+    if is_provider_fault:
+        detail = f" ({last_err})" if last_err else f" ({reason})"
+        findings.append(
+            f"[{FAULT_UPSTREAM_PROVIDER}] {slot_id}: upstream provider fault{detail}; "
+            "retain slot and retry after provider recovery."
+        )
+    if is_quarantined:
+        detail = f"; {last_err}" if last_err and last_err != reason else ""
+        findings.append(
+            f"[QUARANTINED] {slot_id}: recorded unavailable/missing model outcomes "
+            f"({reason}{detail}); quarantined at zero weight until --probe-quarantined or "
+            "retirement in catalogs/models_retired.json."
+        )
+    if is_billing:
+        findings.append(
+            f"[BILLING_REQUIRED] {slot_id}: recorded {max(1, billing_hits)} HTTP 402 billing "
+            "response(s); pause this slot in catalogs/models/ or route to free-tier/local slots."
+        )
+    return findings, is_billing
 
 
 def top_observed_error(bucket_runs: Sequence[Mapping[str, Any]]) -> tuple[int | None, str | None]:
