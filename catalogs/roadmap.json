@@ -71,32 +71,6 @@
       }
     },
     {
-      "slice_id": "eval-promote-via-pr-boundary",
-      "epic": "eval-guardrails",
-      "title": "Automated Sweep Scorecard Diffs Behind PR Merge Approval",
-      "status": "planned",
-      "objective": "Propose automated eval sweep scorecard diffs and catalog promotion candidates through pull requests while keeping main and active catalog promotions strictly behind human merge approval.",
-      "deliverables": [
-        "Deterministic scorecard diff generator comparing candidate eval sweeps against saved baselines under ledger/eval_baselines/ and rendering a compact pull-request review summary.",
-        "PR-only promotion boundary in adapters/ keeping main protected and requiring explicit human merge approval ahead of activating any catalog promotion.",
-        "Unit tests verifying redacted scorecard diffs, clean hold behavior on regression, and zero direct mutations to main."
-      ],
-      "dependencies": ["golden-eval-benchmark-suite", "quota-and-pareto-aware-live-routing", "cli-simplification-model-health-and-contract-export"],
-      "exit_criteria": [
-        "Automated sweep scorecards open reviewable PR diffs while main and active catalog status transitions stay gated behind human merge approval.",
-        "Local deterministic gates, unit tests, coverage threshold, and pre-commit checks pass."
-      ],
-      "catalog_impacts": ["catalogs/eval_benchmarks.json", "catalogs/harnesses.json", "catalogs/roadmap.json"],
-      "adaptation_hooks": ["Extend PR scorecard templates with per-domain Pareto deltas as benchmark suites grow."],
-      "live_models_active": true,
-      "target_model_slots": ["local_gpu_default", "cloud_groq_fast", "cloud_nvidia_nim_default"],
-      "priority_signals": {
-        "compounding_leverage": 0.92, "unblocks_count": 0.9, "risk_reduction": 0.94,
-        "readiness": 0.9, "effort_inverse": 0.86, "priority_tier": "immediate",
-        "rationale": "Keeps automated eval sweep promotions auditable through pull request diffs with explicit human merge approval."
-      }
-    },
-    {
       "slice_id": "eval-golden-trajectories",
       "epic": "eval-guardrails",
       "title": "Full-Run and Tool-Call Golden Trajectory Assertions",

@@ -173,7 +173,18 @@ def select_slots_with_feedback(  # noqa: PLR0913
     d_pin = (drafter_slot_id or "").strip()
     c_pin = (checker_slot_id or "").strip()
     drafter = d_pin or ranked[0]
-    other = next((c for c in ranked if c != drafter), drafter)
+    d_prov = str(by_id.get(drafter, {}).get("provider") or "").strip().lower()
+    cross = next(
+        (
+            c
+            for c in ranked
+            if c != drafter
+            and d_prov
+            and str(by_id.get(c, {}).get("provider") or "").strip().lower() != d_prov
+        ),
+        "",
+    )
+    other = cross or next((c for c in ranked if c != drafter), drafter)
     checker = c_pin or (other if prefer_distinct_checker else ranked[0])
     meta = {
         "router_id": "empirical_feedback_router",

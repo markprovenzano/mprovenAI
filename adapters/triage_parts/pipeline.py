@@ -1,4 +1,4 @@
-"""Dry-run triage pipeline: classify, draft, check, and stage."""
+"""Dry-run and publish triage pipeline: classify, draft, review, and stage."""
 
 from __future__ import annotations
 
@@ -28,7 +28,7 @@ from .ledger import (
 from .path_reader import read_intake_path
 from .prompts import contract_id_excerpt, contract_schema_excerpt
 from .publish import PublishHooks, publish_ready_batch
-from .routing import choose_slots
+from .routing import choose_triage_panel
 
 CompleteFn = Callable[[str, str, str], str]
 Notice = Callable[[str], None]
@@ -36,7 +36,7 @@ Notice = Callable[[str], None]
 
 @dataclass(frozen=True)
 class TriageRequest:
-    """Inputs for one dry-run triage invocation."""
+    """Inputs for one triage invocation."""
 
     workspace_root: Path = Path(".")
     from_paths: tuple[str, ...] = ()
@@ -54,6 +54,8 @@ class TriageRequest:
     publish: bool = False
     keep_hopper_cards: bool = False
     publish_hooks: PublishHooks | None = None
+    harness_id: str = "dev"
+    stakes: str | None = None
 
 
 def run_triage(request: TriageRequest | None = None) -> dict[str, Any]:
@@ -83,14 +85,15 @@ def run_triage(request: TriageRequest | None = None) -> dict[str, Any]:
             "Every selected idea hash is already recorded. "
             "Pass --publish or --reprocess-staged to run staged dry-run items.",
         )
-    slots = req.slots if req.slots is not None else _live_slots(workspace)
+    panel = _resolve_panel(workspace, req) if req.slots is None else {}
+    slots = req.slots if req.slots is not None else tuple(panel.get("ranked_slots") or ())
     try:
         complete = req.complete or _live_complete(workspace, req.secret_backend, environ)
     except ValueError as exc:
         return _report(items, [], "", None, "", str(exc), status="held")
     excerpts = (contract_id_excerpt(workspace), contract_schema_excerpt(workspace))
     rows, winners = _classify_rows(pending, slots, complete, excerpts[0])
-    catalog = _stage_winners(winners, slots, complete, workspace, excerpts, rows)
+    catalog = _stage_winners(winners, slots, complete, workspace, excerpts, rows, panel)
     run_id = _run_id(pending)
     staged_path = _maybe_stage(req, workspace, run_id, catalog)
     _persist(ledger_path, ledger, rows, run_id)
@@ -146,11 +149,24 @@ def _stage_winners(  # noqa: PLR0913, PLR0917
     workspace: Path,
     excerpts: tuple[str, str],
     rows: list[dict[str, str]],
+    panel: Mapping[str, Any],
 ) -> dict[str, Any] | None:
     """Draft catalog winners and mark their rows with the batch status."""
     if not winners:
         return None
-    catalog = stage_catalog_batch(winners, slots, complete, workspace, excerpts)
+    raw_policy = panel.get("policy")
+    policy: Mapping[str, Any] = raw_policy if isinstance(raw_policy, Mapping) else {}
+    catalog = stage_catalog_batch(
+        winners,
+        slots,
+        complete,
+        workspace,
+        excerpts,
+        reviewer_slots=panel.get("reviewers"),
+        provider_by_slot=panel.get("provider_by_slot"),
+        stakes=str(policy.get("stakes") or "low"),
+        reviewer_count=int(policy.get("reviewer_count") or 1),
+    )
     status = str(catalog.get("status") or "held")
     for row in rows:
         if row.get("bucket") == "mprovenai_catalog":
@@ -194,18 +210,22 @@ def _persist(
     save_triage_ledger(path, document)
 
 
-def _live_slots(workspace: Path) -> tuple[str, ...]:
-    """Rank healthy slots from the workspace catalogs and runtime ledgers."""
+def _resolve_panel(workspace: Path, request: TriageRequest) -> dict[str, Any]:
+    """Resolve ranked slots and cross-provider reviewers from workspace catalogs and ledgers."""
     models, routers = _load_pair(workspace)
     if models is None:
-        return ()
-    _ranked_choice = choose_slots(
+        return {}
+    caps, cap_err = load_catalog_payload(workspace / "catalogs" / "model_capabilities.json")
+    return choose_triage_panel(
         models,
         routers,
+        model_capabilities=caps if cap_err is None else None,
+        harnesses_catalog_path=workspace / "catalogs" / "harnesses.json",
+        harness_id=request.harness_id,
+        stakes=request.stakes,
         quota_state_path=workspace / "ledger" / "quota_state.json",
         routing_feedback_path=workspace / "ledger" / "routing_feedback.json",
     )
-    return _ranked_choice[2]
 
 
 def _live_complete(
@@ -291,8 +311,8 @@ def _report(  # noqa: PLR0913, PLR0917
     summary: str,
     status: str = "completed",
 ) -> dict[str, Any]:
-    """Assemble the redacted dry-run report."""
-    report = {
+    """Assemble the redacted triage report."""
+    report: dict[str, Any] = {
         "status": status,
         "dry_run": True,
         "catalogs_mutated": False,
@@ -305,5 +325,7 @@ def _report(  # noqa: PLR0913, PLR0917
         "rows": list(rows),
         "summary": summary,
     }
+    if isinstance(catalog, Mapping) and isinstance(catalog.get("participants"), Mapping):
+        report["participants"] = dict(catalog["participants"])
     redacted = redact_payload_values(report, redact_pii=True)
     return dict(redacted) if isinstance(redacted, Mapping) else report

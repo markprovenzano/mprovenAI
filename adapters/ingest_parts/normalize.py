@@ -52,6 +52,50 @@ def _coerce_string_list(value: Any) -> Any:
 
 
 _LOCAL_MODEL_ADAPTERS: frozenset[str] = frozenset({"ollama", "vllm", "local_subprocess"})
+_TOOL_ADAPTER_ALIASES: dict[str, str] = {
+    "mcp": "mcp_server",
+    "library": "python_library",
+    "python": "python_library",
+    "api": "http_api",
+    "command": "cli",
+}
+
+
+def _ensure_tool_planned_defaults(entry: dict[str, Any], notes: list[str]) -> None:
+    """Populate missing safe read-only defaults on planned tools with core identity fields."""
+    raw_adapter = entry.get("adapter_type")
+    if isinstance(raw_adapter, str) and raw_adapter.strip().lower() in _TOOL_ADAPTER_ALIASES:
+        entry["adapter_type"] = _TOOL_ADAPTER_ALIASES[raw_adapter.strip().lower()]
+        notes.append("Normalized tool adapter_type alias to canonical enum value.")
+    has_core = all(
+        isinstance(entry.get(key), str) and str(entry.get(key)).strip()
+        for key in ("tool_id", "category", "description")
+    )
+    if not has_core:
+        return
+    adapter = str(entry.get("adapter_type") or "").strip().lower()
+    if adapter != "mcp_server" and (
+        "mcp_server" not in entry
+        or (isinstance(entry.get("mcp_server"), str) and not entry["mcp_server"].strip())
+    ):
+        entry["mcp_server"] = None
+        notes.append("Normalized non-MCP tool mcp_server to null.")
+    defaults: dict[str, Any] = {
+        "input_schema": {"type": "object", "properties": {}},
+        "output_schema": {"type": "object", "properties": {}},
+        "return_truncation_limit": 4000,
+        "mutability": "read_only",
+        "reversible": True,
+        "requires_confirmation": False,
+        "timeout_ms": 15000,
+        "retry_policy": {"max_retries": 0, "backoff_strategy": "none", "base_delay_ms": 0},
+        "cacheable": True,
+        "rate_limit": {"requests_per_minute": 0, "burst_limit": 0},
+    }
+    for key, default_val in defaults.items():
+        if key not in entry:
+            entry[key] = default_val
+            notes.append(f"Populated planned tool default for {key!r}.")
 
 
 def _is_local_model_entry(entry: dict[str, Any]) -> bool:
@@ -145,6 +189,8 @@ def normalize_candidate_entry(entity_type: str, entry: dict[str, Any]) -> list[s
                 notes.append(f"Coerced scalar string {field!r} into a single-item array.")
     if entity_type == "models":
         _ensure_model_extended_defaults(entry, notes)
+    elif entity_type == "tools":
+        _ensure_tool_planned_defaults(entry, notes)
     return notes
 
 

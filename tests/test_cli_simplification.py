@@ -27,9 +27,9 @@ from mprovenAI.harness.runtime_policy import select_next_roadmap_slice
 _SHA = "7fdc049fc8d458201958aa2b9b52f39553bce1c4"
 _CLI_SHA = "12e865144cc4f3adf399e9d835971e7a78d07006"
 _TOP = (
-    "eval-promote-via-pr-boundary",
     "eval-golden-trajectories",
     "eval-one-change-auto-revert",
+    "eval-trace-regression-loop",
 )
 
 

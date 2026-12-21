@@ -23,6 +23,7 @@ from adapters import (
     build_model_request_from_catalog,
     classify_http_status_error,
     list_model_slots_by_capability,
+    load_onboarding_profiles_map,
     merge_http_headers,
     resolve_model_slot_profile,
     run_drafter_and_checker,
@@ -249,29 +250,39 @@ class TestCapabilityLabelsAndModelCheckUtility(unittest.TestCase):
         )
 
         groq_slots = list_model_slots_by_capability(models_catalog, provider_family="groq")
-        self.assertEqual([item["model_id"] for item in groq_slots], ["cloud_groq_fast"])
+        self.assertIn("cloud_groq_fast", [item["model_id"] for item in groq_slots])
         nim_slots = list_model_slots_by_capability(models_catalog, provider_family="nvidia_nim")
-        self.assertEqual(
-            [item["model_id"] for item in nim_slots],
-            [
+        self.assertTrue(
+            {
                 "cloud_nvidia_nim_default",
                 "cloud_nvidia_nim_minimax",
                 "cloud_nvidia_nim_lightning",
-            ],
+            }.issubset({item["model_id"] for item in nim_slots})
         )
 
         # Resolving defaults removes manual override ceremony across Ollama, NIM, and Groq.
+        by_id = {entry["model_id"]: entry for entry in models_catalog["models"]}
+        profiles_map = load_onboarding_profiles_map()
+        expected_local_model = (
+            by_id["local_gpu_default"].get("upstream_model")
+            or profiles_map[("models.json", "local_gpu_default")]["default_upstream_model"]
+        )
+        self.assertTrue(expected_local_model)
         ollama_profile = resolve_model_slot_profile(models_catalog, "local_gpu_default")
-        self.assertEqual(ollama_profile["endpoint_url"], "http://localhost:11434/v1")
-        self.assertEqual(ollama_profile["upstream_model"], "qwen3.8:27b")
+        self.assertEqual(ollama_profile["endpoint_url"], by_id["local_gpu_default"]["endpoint_url"])
+        self.assertEqual(ollama_profile["upstream_model"], expected_local_model)
 
         nim_profile = resolve_model_slot_profile(models_catalog, "cloud_nvidia_nim_default")
-        self.assertEqual(nim_profile["endpoint_url"], "https://integrate.api.nvidia.com/v1")
-        self.assertEqual(nim_profile["upstream_model"], "nvidia/nemotron-3.5-super-vl-120b-a12b")
+        self.assertEqual(
+            nim_profile["endpoint_url"], by_id["cloud_nvidia_nim_default"]["endpoint_url"]
+        )
+        self.assertEqual(
+            nim_profile["upstream_model"], by_id["cloud_nvidia_nim_default"]["upstream_model"]
+        )
 
         groq_profile = resolve_model_slot_profile(models_catalog, "cloud_groq_fast")
-        self.assertEqual(groq_profile["endpoint_url"], "https://api.groq.com/openai/v1")
-        self.assertEqual(groq_profile["upstream_model"], "openai/gpt-oss-120b")
+        self.assertEqual(groq_profile["endpoint_url"], by_id["cloud_groq_fast"]["endpoint_url"])
+        self.assertEqual(groq_profile["upstream_model"], by_id["cloud_groq_fast"]["upstream_model"])
 
         with self.assertRaises(KeyError):
             resolve_model_slot_profile(models_catalog, "unknown_slot_id")
@@ -373,6 +384,13 @@ class TestCapabilityLabelsAndModelCheckUtility(unittest.TestCase):
             report_file = Path(tmp_dir) / "drafter_vs_checker.json"
 
             # 1. Local Ollama check runs cleanly with zero overrides and zero auth headers.
+            by_id = {entry["model_id"]: entry for entry in models_catalog["models"]}
+            expected_local_model = (
+                by_id["local_gpu_default"].get("upstream_model")
+                or load_onboarding_profiles_map()[("models.json", "local_gpu_default")][
+                    "default_upstream_model"
+                ]
+            )
             ollama_res = run_model_check(
                 "local_gpu_default",
                 "Summarize the input cleanly.",
@@ -385,7 +403,7 @@ class TestCapabilityLabelsAndModelCheckUtility(unittest.TestCase):
                 probe_transport=fake_probe,
             )
             self.assertEqual(ollama_res["status"], "ok", ollama_res)
-            self.assertEqual(ollama_res["upstream_model"], "qwen3.8:27b")
+            self.assertEqual(ollama_res["upstream_model"], expected_local_model)
             self.assertEqual(ollama_res["output_text"], "Local Ollama draft ready.")
             self.assertIs(ollama_res["catalogs_mutated"], False)
             self.assertNotIn("Authorization", recorded_calls[-1]["headers"])

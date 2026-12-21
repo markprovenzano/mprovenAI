@@ -16,6 +16,8 @@ from adapters.dogfood_parts.budget_state import (
     collect_dogfood_cli_models as _collect_models_summary,
 )
 from adapters.dogfood_parts.loop import DEFAULT_HARNESS_ID, run_dogfood_builder_loop
+from adapters.model_check_parts.reviewer_routing import format_participants_lines
+from adapters.promote import promote_dogfood_result_via_pr
 from mprovenAI.harness.runtime_policy import redact_payload_values
 
 DEFAULT_SUMMARY_DIFF_CHARS = 2400
@@ -31,67 +33,27 @@ def build_dogfood_arg_parser() -> argparse.ArgumentParser:
         ),
     )
     parser.add_argument("--task", required=True, help="Plain-English atomic slice goal.")
-    parser.add_argument(
-        "--target-file", action="append", default=[], metavar="PATH", help="Target context file."
-    )
-    parser.add_argument(
-        "--test-target", action="append", default=[], metavar="TARGET", help="Unittest target."
-    )
-    parser.add_argument("--workspace", default=".", metavar="PATH", help="Workspace root path.")
-    parser.add_argument(
-        "--external-workspace",
-        action="store_true",
-        help="Run lightweight confined checks for an external low-stakes repository.",
-    )
-    parser.add_argument(
-        "--catalog-root", default=None, metavar="PATH", help="Repository root for catalogs/."
-    )
-    parser.add_argument(
-        "--trajectory-log", default=None, metavar="PATH", help="Optional redacted JSONL log path."
-    )
-    parser.add_argument(
-        "--routing-feedback",
-        default=None,
-        metavar="PATH",
-        help="Optional empirical routing_feedback.json path for dynamic --auto-probe routing.",
-    )
-    parser.add_argument(
-        "--auto-probe", action="store_true", help="Auto-probe runtimes and secret backends."
-    )
-    parser.add_argument(
-        "--dry-run", action="store_true", help="Verify and review, then roll back workspace."
-    )
-    parser.add_argument(
-        "--allow-catalog-edits",
-        action="store_true",
-        help="Explicitly unlock catalogs/ edits for this run (protected by default).",
-    )
-    parser.add_argument(
-        "--scoped-gates", action="store_true", help="Scope deterministic gates to changed files."
-    )
-    parser.add_argument(
-        "--skip-tests",
-        action="store_true",
-        help="Run deterministic gates while skipping unittest discovery for docs/catalog slices.",
-    )
-    parser.add_argument("--max-retries", type=int, default=None, metavar="N", help="Retry cap.")
+    parser.add_argument("--target-file", action="append", default=[], metavar="PATH")
+    parser.add_argument("--test-target", action="append", default=[], metavar="TARGET")
+    parser.add_argument("--workspace", default=".", metavar="PATH")
+    parser.add_argument("--external-workspace", action="store_true")
+    parser.add_argument("--catalog-root", default=None, metavar="PATH")
+    parser.add_argument("--trajectory-log", default=None, metavar="PATH")
+    parser.add_argument("--routing-feedback", default=None, metavar="PATH")
+    parser.add_argument("--auto-probe", action="store_true")
+    parser.add_argument("--dry-run", action="store_true")
+    parser.add_argument("--allow-catalog-edits", action="store_true")
+    parser.add_argument("--scoped-gates", action="store_true")
+    parser.add_argument("--skip-tests", action="store_true")
+    parser.add_argument("--max-retries", type=int, default=None, metavar="N")
     add_dogfood_budget_args(parser)
-    parser.add_argument("--slot", default=None, metavar="SLOT_ID", help="Explicit drafter slot.")
-    parser.add_argument(
-        "--checker-slot", default=None, metavar="SLOT_ID", help="Explicit checker slot."
-    )
-    parser.add_argument(
-        "--secret-backend", default=None, metavar="ADAPTER_ID", help="Secret backend override."
-    )
-    parser.add_argument(
-        "--harness-id", default=DEFAULT_HARNESS_ID, help="Harness profile ID (default: dev)."
-    )
-    parser.add_argument(
-        "--json",
-        action="store_true",
-        dest="json_output",
-        help="Emit redacted JSON on stdout instead of the plain-English summary card.",
-    )
+    parser.add_argument("--slot", default=None, metavar="SLOT_ID")
+    parser.add_argument("--checker-slot", default=None, metavar="SLOT_ID")
+    parser.add_argument("--secret-backend", default=None, metavar="ADAPTER_ID")
+    parser.add_argument("--harness-id", default=DEFAULT_HARNESS_ID)
+    parser.add_argument("--stakes", choices=["low", "medium", "high"], default=None)
+    parser.add_argument("--open-pr", action="store_true")
+    parser.add_argument("--json", action="store_true", dest="json_output")
     return parser
 
 
@@ -151,6 +113,11 @@ def format_dogfood_summary(
         f"Status: {status}",
         f"Summary: {summary}",
         f"Mode: {_format_mode_label(redacted)}",
+        *format_participants_lines(
+            redacted.get("participants")
+            if isinstance(redacted.get("participants"), Mapping)
+            else None
+        ),
         f"Models selected: {', '.join(selected) or 'custom callback / none'}",
         f"Models attempted: {', '.join(attempted) or 'none recorded'}",
         f"Verification: {_format_verification_line(redacted)}",
@@ -165,11 +132,25 @@ def format_dogfood_summary(
     lines.extend(format_budget_summary_lines(redacted.get("budget_guardrails")))
     if redacted.get("routing_feedback_applied"):
         lines.append("Routing feedback: applied")
+    pr_promo = redacted.get("pr_promotion")
+    if isinstance(pr_promo, Mapping) and (pr_url := str(pr_promo.get("pr_url") or "").strip()):
+        lines.append(f"Pull request: {pr_url}")
     lines.append(
         "Human approval required: review the verified diff and run Git commit, push, "
         "and pull request commands manually."
     )
     return "\n".join(lines)
+
+
+def _maybe_attach_pr_promotion(args: Any, redacted: dict[str, Any]) -> None:
+    """Promote a verified dogfood diff via feature-branch PR when ``--open-pr`` is set."""
+    if getattr(args, "open_pr", False) and redacted.get("status") == "ready_for_approval":
+        redacted["pr_promotion"] = promote_dogfood_result_via_pr(
+            redacted,
+            workspace_root=args.workspace,
+            task_prompt=args.task,
+            dry_run=bool(args.dry_run),
+        )
 
 
 def main(
@@ -191,6 +172,7 @@ def main(
             ("catalog_root", args.catalog_root),
             ("trajectory_log_path", args.trajectory_log),
             ("routing_feedback_path", args.routing_feedback),
+            ("stakes", getattr(args, "stakes", None)),
         )
         if v
     }
@@ -214,6 +196,7 @@ def main(
         **extra_kwargs,
     )
     redacted = dict(redact_payload_values(raw_result, redact_pii=True))
+    _maybe_attach_pr_promotion(args, redacted)
     if args.json_output:
         print(json.dumps(redacted, indent=2, sort_keys=True))
     else:

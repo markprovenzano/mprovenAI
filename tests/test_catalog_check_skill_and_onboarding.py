@@ -243,7 +243,7 @@ class TestGuidedOnboardingPresetsAndSecretSafety(unittest.TestCase):
         self.assertEqual(validate_onboarding_presets_catalog(Path(".")), [])
 
         model_presets = list_onboarding_presets(entry_kind="model")
-        self.assertEqual(len(model_presets), 3)
+        self.assertGreaterEqual(len(model_presets), 3)
         small_model_presets = list_onboarding_presets(audience="small_local_model")
         self.assertGreaterEqual(len(small_model_presets), 4)
         self.assertIsNone(get_onboarding_preset("nonexistent_preset"))

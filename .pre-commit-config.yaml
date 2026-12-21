@@ -29,3 +29,9 @@ repos:
         entry: python -c "import sys; sys.path.insert(0, 'src'); from mprovenAI.harness.run_gates import main; raise SystemExit(main())"
         language: system
         pass_filenames: false
+      - id: block-direct-main-push
+        name: block-direct-main-push
+        entry: python scripts/block_direct_main_push.py
+        language: system
+        pass_filenames: false
+        stages: [pre-push]

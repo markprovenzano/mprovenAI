@@ -212,7 +212,7 @@ class TestLiveFeedbackPolish(unittest.TestCase):
             "status": "ok",
             "role": "drafter",
             "model_id": "local_gpu_default",
-            "upstream_model": "qwen3.8:27b",
+            "upstream_model": "fixture-local-model:1",
             "latency_ms": 42,
             "input_tokens": 50,
             "output_tokens": 20,
@@ -254,7 +254,7 @@ class TestLiveFeedbackPolish(unittest.TestCase):
         self.assertEqual((rc1, rc2), (0, 0))
         with self.assertRaises(json.JSONDecodeError):
             json.loads(s_plain)
-        self.assertIn("local_gpu_default (qwen3.8:27b)", s_plain)
+        self.assertIn("local_gpu_default (fixture-local-model:1)", s_plain)
         self.assertTrue(secret not in s_plain and email not in s_plain)
         self.assertEqual(json.loads(s_json)["model_id"], "local_gpu_default")
 
@@ -265,7 +265,7 @@ class TestLiveFeedbackPolish(unittest.TestCase):
         self.assertLessEqual(len(card.strip().splitlines()), 12)
         for needle in (
             "Status: blocked (agreement: blocked)",
-            "local_gpu_default (qwen3.8:27b)",
+            "local_gpu_default (fixture-local-model:1)",
             "cloud_groq_fast (openai/gpt-oss-120b)",
             "Gates: blocked (1 hit(s): secret_redaction_gate)",
             "Draft excerpt:",
@@ -321,10 +321,10 @@ class TestLiveFeedbackPolish(unittest.TestCase):
             s["slice_id"]
             for s in select_next_roadmap_slice(Path("."), include_in_progress=True)["ranked_slices"]
         ]
-        self.assertEqual(ranked_ids[0], "eval-promote-via-pr-boundary")
-        self.assertEqual(ranked_ids[1], "eval-golden-trajectories")
-        self.assertEqual(ranked_ids[2], "eval-one-change-auto-revert")
-        self.assertEqual(ranked_ids[3], "eval-trace-regression-loop")
+        self.assertEqual(ranked_ids[0], "eval-golden-trajectories")
+        self.assertEqual(ranked_ids[1], "eval-one-change-auto-revert")
+        self.assertEqual(ranked_ids[2], "eval-trace-regression-loop")
+        self.assertEqual(ranked_ids[3], "thin-local-ui-and-edge-bridge")
 
         checked = [
             Path(p)

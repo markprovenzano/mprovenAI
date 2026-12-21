@@ -37,6 +37,13 @@
       "max_cost_usd_per_run": 5.0,
       "max_total_tokens_per_run": 250000,
       "budget_resilience_policy_id": "eval_cycle_budget_guardrails",
+      "reviewer_policy": {
+        "default_stakes": "low",
+        "require_distinct_provider": true,
+        "require_distinct_pool": true,
+        "stakes_depth": { "low": 1, "medium": 2, "high": 2 },
+        "surface_disagreement": true
+      },
       "adaptive_loop_policy": {
         "allow_stage_expansion": true,
         "allow_stage_contraction": true,
@@ -134,6 +141,13 @@
       "max_cost_usd_per_run": 2.0,
       "max_total_tokens_per_run": 120000,
       "budget_resilience_policy_id": "eval_cycle_budget_guardrails",
+      "reviewer_policy": {
+        "default_stakes": "medium",
+        "require_distinct_provider": true,
+        "require_distinct_pool": true,
+        "stakes_depth": { "low": 1, "medium": 2, "high": 3 },
+        "surface_disagreement": true
+      },
       "adaptive_loop_policy": {
         "allow_stage_expansion": true,
         "allow_stage_contraction": false,
@@ -219,6 +233,13 @@
         "cloud_zero_retention"
       ],
       "max_cost_usd_per_run": 1.0,
+      "reviewer_policy": {
+        "default_stakes": "medium",
+        "require_distinct_provider": true,
+        "require_distinct_pool": true,
+        "stakes_depth": { "low": 1, "medium": 2, "high": 2 },
+        "surface_disagreement": true
+      },
       "adaptive_loop_policy": {
         "allow_stage_expansion": true,
         "allow_stage_contraction": true,
@@ -308,6 +329,13 @@
         "cloud_zero_retention"
       ],
       "max_cost_usd_per_run": 3.0,
+      "reviewer_policy": {
+        "default_stakes": "medium",
+        "require_distinct_provider": true,
+        "require_distinct_pool": true,
+        "stakes_depth": { "low": 1, "medium": 2, "high": 2 },
+        "surface_disagreement": true
+      },
       "adaptive_loop_policy": {
         "allow_stage_expansion": true,
         "allow_stage_contraction": true,
@@ -396,6 +424,13 @@
         "cloud_zero_retention"
       ],
       "max_cost_usd_per_run": 10.0,
+      "reviewer_policy": {
+        "default_stakes": "high",
+        "require_distinct_provider": true,
+        "require_distinct_pool": true,
+        "stakes_depth": { "low": 1, "medium": 2, "high": 3 },
+        "surface_disagreement": true
+      },
       "adaptive_loop_policy": {
         "allow_stage_expansion": false,
         "allow_stage_contraction": false,

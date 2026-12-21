@@ -228,6 +228,7 @@ def run_dogfood_builder_loop(  # noqa: PLR0913
     checker_options: Mapping[str, Any] | None = None,
     budget_config: CycleBudgetConfig | Mapping[str, Any] | None = None,
     budget_tracker: CycleBudgetTracker | None = None,
+    stakes: str | None = None,
     **checker_kwargs: Any,
 ) -> dict[str, Any]:
     """Run one headless, bounded, workspace-confined dogfood loop awaiting approval."""
@@ -282,6 +283,7 @@ def run_dogfood_builder_loop(  # noqa: PLR0913
             "task_prompt": task_prompt,
             "root": root,
             "harness_id": harness_id,
+            "stakes": stakes,
             "max_attempts": max_attempts,
             "protect_catalogs": protect_catalogs,
             "target_files": resolved_targets,

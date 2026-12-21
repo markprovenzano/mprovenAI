@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import json
 import os
-from collections.abc import Mapping, Sequence
+from collections.abc import Collection, Mapping, Sequence
 from pathlib import Path
 from typing import Any
 
@@ -104,18 +104,37 @@ def remember_rows(
     return ledger
 
 
-def record_publish_url(path: Path, run_id: str, pr_url: str) -> None:
-    """Store the opened pull request URL on the ledger and mark this run published."""
+def record_publish_url(
+    path: Path,
+    run_id: str,
+    pr_url: str,
+    *,
+    published_titles: Collection[str] | None = None,
+) -> None:
+    """Store the opened pull request URL and mark written catalog rows published."""
+    allowed = (
+        {str(title).strip() for title in published_titles if str(title).strip()}
+        if published_titles is not None
+        else None
+    )
     ledger = load_triage_ledger(path)
     ledger["latest_pr_url"] = pr_url
     stored = ledger.get("items")
     if isinstance(stored, dict):
         for row in stored.values():
-            if isinstance(row, dict) and str(row.get("run_id") or "") == run_id:
-                row["pr_url"] = pr_url
-                row["published"] = True
-                row["ledger_state"] = "published"
-                row["status"] = "published"
+            if not isinstance(row, dict) or str(row.get("run_id") or "") != run_id:
+                continue
+            is_catalog = str(row.get("bucket") or "").strip() == "mprovenai_catalog"
+            title = str(row.get("title") or "").strip()
+            if is_catalog and allowed is not None and title not in allowed:
+                row["published"] = False
+                row["ledger_state"] = "staged"
+                row["status"] = "omitted_from_pr"
+                continue
+            row["pr_url"] = pr_url
+            row["published"] = True
+            row["ledger_state"] = "published"
+            row["status"] = "published"
     save_triage_ledger(path, ledger)
 
 

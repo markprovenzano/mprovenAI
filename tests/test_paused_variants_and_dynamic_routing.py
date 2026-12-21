@@ -103,7 +103,7 @@ class TestPausedVariantsAndDynamicRouting(unittest.TestCase):
 
         def probe(url: str, _h: Any, _t: int) -> transport.HttpTransportResponse:
             probed.append(url)
-            return transport.HttpTransportResponse(200, '{"data":[{"id":"qwen3.8:27b"}]}', {})
+            return transport.HttpTransportResponse(200, '{"data":[{"id":"syn-local:1"}]}', {})
 
         cat = {
             "models": [

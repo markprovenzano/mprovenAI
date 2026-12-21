@@ -194,17 +194,16 @@ class RoadmapRankingTests(unittest.TestCase):
         ranked = selection["ranked_slices"]
         ranked_ids = [item["slice_id"] for item in ranked]
         self.assertEqual(
-            ranked_ids[:4],
+            ranked_ids[:3],
             [
-                "eval-promote-via-pr-boundary",
                 "eval-golden-trajectories",
                 "eval-one-change-auto-revert",
                 "eval-trace-regression-loop",
             ],
         )
         self.assertEqual(
-            [item["priority_tier"] for item in ranked[:4]],
-            ["immediate", "immediate", "immediate", "immediate"],
+            [item["priority_tier"] for item in ranked[:3]],
+            ["immediate", "immediate", "immediate"],
         )
         self.assertEqual(ranked[0]["status"], "planned")
         self.assertIsInstance(selection["selected_slice"], Mapping)

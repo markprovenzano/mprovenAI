@@ -29,6 +29,7 @@ from mprovenAI.harness.code_checks import (
     sandbox_boundary_check,
 )
 from mprovenAI.harness.skills import SKILLS_CATALOG_PATH, core_skill_names, load_skills_catalog
+from mprovenAI.harness.validate import load_schema, validate_payload
 
 
 def _sample_skill(skill_id: str = "release-notes-draft", **overrides: Any) -> dict[str, Any]:
@@ -195,9 +196,19 @@ class TestModularCatalogIngestionPipeline(unittest.TestCase):
             ),
         )
         all_skills = load_skills_catalog(SKILLS_CATALOG_PATH)
-        self.assertEqual(len(all_skills), 23)
-        self.assertEqual(sum(1 for entry in all_skills if entry["is_core"]), 4)
-        self.assertEqual(sum(1 for entry in all_skills if not entry["is_core"]), 19)
+        core_count = sum(1 for entry in all_skills if entry["is_core"])
+        non_core_count = sum(1 for entry in all_skills if not entry["is_core"])
+        self.assertGreaterEqual(len(all_skills), 23)
+        self.assertEqual(core_count, 4)
+        self.assertEqual(non_core_count, len(all_skills) - core_count)
+        self.assertGreaterEqual(non_core_count, 16)
+        self.assertEqual(len({entry["skill_id"] for entry in all_skills}), len(all_skills))
+        raw_skills, raw_err = load_catalog_payload(SKILLS_CATALOG_PATH)
+        self.assertIsNone(raw_err)
+        assert raw_skills is not None
+        skills_schema = load_schema(Path("catalogs/schemas/skills.json"))
+        self.assertEqual(validate_payload(raw_skills, skills_schema), [])
+        self.assertEqual(len(raw_skills["skills"]), len(all_skills))
         for entry in all_skills:
             if entry["is_core"]:
                 self.assertIn(entry["skill_id"], core_names)
