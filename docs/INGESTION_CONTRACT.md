@@ -237,7 +237,7 @@ Keep raw credentials outside the batch and record only `secret://` logical refer
 
 ## Existing IDs
 
-### skills (23)
+### skills (24)
 
 - `adversarial-challenge`
 - `builder-prompt-synthesis`
@@ -256,6 +256,7 @@ Keep raw credentials outside the batch and record only `secret://` logical refer
 - `scope-to-projected-slice`
 - `scoped-verification-checks`
 - `session-kickoff-brief`
+- `skill-archify-diagrams`
 - `source-of-truth-alignment`
 - `strict-json-self-repair`
 - `structured-diff-review`
@@ -276,7 +277,7 @@ Keep raw credentials outside the batch and record only `secret://` logical refer
 - `strategic_advisor`
 - `structured_critic_checker`
 
-### tools (34)
+### tools (36)
 
 - `arize-phoenix`
 - `codecov`
@@ -308,6 +309,8 @@ Keep raw credentials outside the batch and record only `secret://` logical refer
 - `tach`
 - `temporal`
 - `tenacity`
+- `tool-basic-memory`
+- `tool-google-langextract`
 - `trivy`
 - `vulture`
 - `workspace-text-search`

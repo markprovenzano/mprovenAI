@@ -208,6 +208,28 @@
         "run_existing_tests"
       ],
       "version": "0.1.0"
+    },
+    {
+      "skill_id": "skill-archify-diagrams",
+      "description": "Agent skill and CLI workflow for turning plans, PR diffs, and codebases into standalone interactive HTML architecture, workflow, sequence, and data-flow diagrams.",
+      "file_path": null,
+      "is_core": false,
+      "purpose": "Generate interactive HTML architecture diagrams from repository plans, PR diffs, and codebase structures.",
+      "context_requirements": [
+        "Read repository plans, PR diffs, and codebase structure inputs."
+      ],
+      "output_contract": [
+        "Emit one standalone interactive HTML architecture diagram with a compact handoff summary."
+      ],
+      "exit_condition": "Verifiable condition confirming the interactive HTML architecture diagram generated completely.",
+      "applies_to_harnesses": [
+        "dev"
+      ],
+      "status": "planned",
+      "version": "0.1.0",
+      "steps": [
+        "review"
+      ]
     }
   ]
 }

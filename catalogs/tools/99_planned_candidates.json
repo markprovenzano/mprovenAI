@@ -1,0 +1,85 @@
+{
+  "tools": [
+    {
+      "tool_id": "tool-google-langextract",
+      "category": "code_analysis",
+      "adapter_type": "python_library",
+      "mcp_server": null,
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "text": {
+            "type": "string"
+          },
+          "schema": {
+            "type": "object"
+          }
+        }
+      },
+      "output_schema": {
+        "type": "object",
+        "properties": {
+          "extractions": {
+            "type": "array"
+          }
+        }
+      },
+      "return_truncation_limit": 4000,
+      "mutability": "read_only",
+      "reversible": true,
+      "requires_confirmation": false,
+      "timeout_ms": 15000,
+      "retry_policy": {
+        "max_retries": 0,
+        "backoff_strategy": "none",
+        "base_delay_ms": 0
+      },
+      "cacheable": true,
+      "rate_limit": {
+        "requests_per_minute": 0,
+        "burst_limit": 0
+      },
+      "status": "planned",
+      "description": "Python library for structured information extraction from unstructured text with exact character-level source grounding and schema-enforced outputs."
+    },
+    {
+      "tool_id": "tool-basic-memory",
+      "category": "code_analysis",
+      "adapter_type": "mcp_server",
+      "mcp_server": "basic-memory-mcp",
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "query": {
+            "type": "string"
+          }
+        }
+      },
+      "output_schema": {
+        "type": "object",
+        "properties": {
+          "nodes": {
+            "type": "array"
+          }
+        }
+      },
+      "return_truncation_limit": 4000,
+      "mutability": "mutable",
+      "reversible": true,
+      "requires_confirmation": false,
+      "timeout_ms": 15000,
+      "retry_policy": {
+        "max_retries": 0,
+        "backoff_strategy": "none",
+        "base_delay_ms": 0
+      },
+      "cacheable": true,
+      "rate_limit": {
+        "requests_per_minute": 0,
+        "burst_limit": 0
+      },
+      "status": "planned",
+      "description": "Local-first Markdown knowledge graph and semantic memory protocol using plain files and MCP/CLI access for durable cross-session context."
+    }
+  ]
+}
