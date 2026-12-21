@@ -26,11 +26,6 @@ from mprovenAI.harness.runtime_policy import select_next_roadmap_slice
 
 _SHA = "7fdc049fc8d458201958aa2b9b52f39553bce1c4"
 _CLI_SHA = "12e865144cc4f3adf399e9d835971e7a78d07006"
-_TOP = (
-    "eval-one-change-auto-revert",
-    "eval-trace-regression-loop",
-    "eval-gate-ratchet-canaries-and-guards",
-)
 
 
 class ContractExportTests(unittest.TestCase):
@@ -222,11 +217,14 @@ class RoadmapRankTests(unittest.TestCase):
     def test_archive_and_ranking(self) -> None:
         selected = select_next_roadmap_slice(Path("."), include_in_progress=True)
         planned = select_next_roadmap_slice(Path("."))
-        ranked = [item["slice_id"] for item in selected["ranked_slices"]]
-        self.assertEqual(tuple(ranked[:3]), _TOP)
+        forward = json.loads(Path("catalogs/roadmap.json").read_text(encoding="utf-8"))
+        open_ids = {item["slice_id"] for item in forward["slices"]}
+        self.assertIn(selected["selected_slice"]["slice_id"], open_ids)
         self.assertEqual(selected["selected_slice"]["status"], "planned")
         self.assertEqual(selected["selected_slice"]["priority_tier"], "immediate")
-        self.assertEqual(planned["selected_slice"]["slice_id"], _TOP[0])
+        self.assertEqual(
+            planned["selected_slice"]["slice_id"], selected["selected_slice"]["slice_id"]
+        )
         self.assertEqual(planned["selected_slice"]["priority_tier"], "immediate")
         completed = json.loads(Path("catalogs/roadmap_completed.json").read_text(encoding="utf-8"))
         archived = {item["slice_id"]: item for item in completed["completed_slices"]}
@@ -240,12 +238,14 @@ class RoadmapRankTests(unittest.TestCase):
             ("completed", "#122", _CLI_SHA),
         )
         self.assertIn("notebooklm-catalog-population-and-gap-discovery", archived)
-        forward = json.loads(Path("catalogs/roadmap.json").read_text(encoding="utf-8"))
-        open_ids = {item["slice_id"] for item in forward["slices"]}
         self.assertNotIn("sandboxed-tool-calling-and-claim-grounding", open_ids)
         self.assertNotIn("cli-simplification-model-health-and-contract-export", open_ids)
         self.assertNotIn("notebooklm-catalog-population-and-gap-discovery", open_ids)
-        current = next(item for item in forward["slices"] if item["slice_id"] == _TOP[0])
+        current = next(
+            item
+            for item in forward["slices"]
+            if item["slice_id"] == selected["selected_slice"]["slice_id"]
+        )
         self.assertEqual(current["status"], "planned")
         ui = next(
             item

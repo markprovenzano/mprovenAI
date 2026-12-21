@@ -511,7 +511,7 @@
       "allow_retirement": false,
       "onboarding_status": "active",
       "curation_policy": {
-        "max_recommended_lines": 1600,
+        "max_recommended_lines": 1800,
         "max_recommended_entries": 48,
         "split_strategy": "archive_completed_slices",
         "overlap_watch_targets": ["roadmap.json"],

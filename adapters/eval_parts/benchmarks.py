@@ -13,7 +13,8 @@ from adapters.model_check_parts.prompt_assembly import align_audit_benchmark_pro
 from mprovenAI.harness.catalog_hygiene import load_catalog_payload
 from mprovenAI.harness.validate import load_schema, validate_payload
 
-from .cases import build_eval_cases
+from .canary_eval import attach_reviewer_canary_grade, build_reviewer_canary_cases
+from .cases import build_eval_cases, build_role_and_skill_cases
 
 DEFAULT_EVAL_BENCHMARKS_PATH = Path("catalogs/eval_benchmarks.json")
 DEFAULT_EVAL_BENCHMARKS_SCHEMA = Path("catalogs/schemas/eval_benchmarks.json")
@@ -120,22 +121,39 @@ def select_cases(  # noqa: PLR0913, PLR0917
     roles_catalog: Mapping[str, Any] | None,
     skills_catalog: Mapping[str, Any] | None,
     split: str = "all",
+    *,
+    include_reviewer_canaries: bool = False,
 ) -> list[dict[str, Any]]:
-    """Return golden cases when benchmarking, otherwise the standard sweep cases."""
+    """Return golden benchmark cases plus optional role, skill, and reviewer canary cases."""
+    cases: list[dict[str, Any]]
     if benchmark:
         catalog = (
             benchmarks_catalog
             if isinstance(benchmarks_catalog, Mapping)
             else load_eval_benchmarks()
         )
-        return benchmark_sweep_cases(catalog, suite_id, split=split)
-    return build_eval_cases(
-        include_roles,
-        include_skills,
-        max_cases,
-        roles_catalog=roles_catalog,
-        skills_catalog=skills_catalog,
-    )
+        cases = benchmark_sweep_cases(catalog, suite_id, split=split)
+        if include_roles or include_skills:
+            cases.extend(
+                build_role_and_skill_cases(
+                    include_roles=include_roles,
+                    include_skills=include_skills,
+                    max_cases=max_cases,
+                    roles_catalog=roles_catalog,
+                    skills_catalog=skills_catalog,
+                )
+            )
+    else:
+        cases = build_eval_cases(
+            include_roles,
+            include_skills,
+            max_cases,
+            roles_catalog=roles_catalog,
+            skills_catalog=skills_catalog,
+        )
+    if include_reviewer_canaries:
+        cases.extend(build_reviewer_canary_cases(skills_catalog=skills_catalog))
+    return cases
 
 
 def _fenced_body(text: str) -> str | None:
@@ -300,8 +318,10 @@ def _response_text(report: Mapping[str, Any]) -> str:
 def attach_benchmark_grade(
     metric: dict[str, Any], job: Mapping[str, Any], report: Mapping[str, Any]
 ) -> dict[str, Any]:
-    """Attach deterministic rubric results when the sweep case carries a rubric."""
+    """Attach deterministic rubric or reviewer-canary results when present on the case."""
     case = job.get("case")
+    if isinstance(case, Mapping) and case.get("kind") == "reviewer_canary":
+        return attach_reviewer_canary_grade(metric, job, report)
     if not isinstance(case, Mapping) or not isinstance(case.get("rubric"), Mapping):
         return metric
     grade = grade_benchmark_response(case, _response_text(report))

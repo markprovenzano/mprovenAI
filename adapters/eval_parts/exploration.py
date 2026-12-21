@@ -21,11 +21,14 @@ from .exploration_pools import (
     build_provider_pools,
     catalog_entries,
     is_chat_capable_model,
-    load_rotation_cursors,
     provider_models_from_cache,
     resolve_rotation_state_path,
     sample_round_robin,
-    save_rotation_cursors,
+)
+from .explore_state import (
+    active_degraded_cooldown_keys,
+    load_explore_state,
+    save_explore_state,
 )
 
 DEFAULT_EXPLORE_SPLIT = "80/15/5"
@@ -125,12 +128,20 @@ def plan_exploration_rotation(  # noqa: PLR0913
         if isinstance(quota_state, Mapping)
         else (load_live_quota_state(quota_state_path) or {})
     )
-    cooled = cooled_slot_ids(live_quota, entries, time.time() if now is None else float(now))
+    moment = time.time() if now is None else float(now)
+    cooled = cooled_slot_ids(live_quota, entries, moment)
     base_slot_by_prov, skipped_cooling = _partition_open_providers(ready_cloud_slots, by_id, cooled)
     cache_path = resolve_provider_cache_path(provider_cache_path, workspace_root=root)
     cached_by_prov = provider_models_from_cache(load_provider_models_cache(cache_path))
+    state_path = resolve_rotation_state_path(explore_state_path, workspace_root=root)
+    explore_state = load_explore_state(state_path)
+    degraded_keys = active_degraded_cooldown_keys(explore_state, now=moment)
     explore_pools, recovery_pools = build_provider_pools(
-        base_slot_by_prov, cached_by_prov, accounted_by_prov, retired_by_prov
+        base_slot_by_prov,
+        cached_by_prov,
+        accounted_by_prov,
+        retired_by_prov,
+        degraded_keys=degraded_keys,
     )
     est_cap, exp_cap, rec_cap = _compute_capacity_caps(
         established_count=established_count,
@@ -138,8 +149,8 @@ def plan_exploration_rotation(  # noqa: PLR0913
         max_candidates=max_candidates,
         max_iterations=max_iterations,
     )
-    state_path = resolve_rotation_state_path(explore_state_path, workspace_root=root)
-    cursors = load_rotation_cursors(state_path)
+    cursors = dict(explore_state.get("cursors") or {})
+    provider_cursor_box = {"provider_cursor": int(explore_state.get("provider_cursor") or 0)}
     explore_picks = sample_round_robin(
         explore_pools,
         base_slot_by_prov,
@@ -147,6 +158,7 @@ def plan_exploration_rotation(  # noqa: PLR0913
         exp_cap,
         "explore",
         max_per_provider=max_per_provider,
+        provider_cursor_state=provider_cursor_box,
     )
     recovery_picks = sample_round_robin(
         recovery_pools,
@@ -157,7 +169,9 @@ def plan_exploration_rotation(  # noqa: PLR0913
         max_per_provider=max_per_provider,
     )
     if explore_picks:
-        save_rotation_cursors(state_path, cursors)
+        explore_state["cursors"] = cursors
+        explore_state["provider_cursor"] = provider_cursor_box["provider_cursor"]
+        save_explore_state(state_path, explore_state)
     return {
         "enabled": True,
         "split": f"{split[0]}/{split[1]}/{split[2]}",
@@ -170,7 +184,9 @@ def plan_exploration_rotation(  # noqa: PLR0913
         "recovery_variants": recovery_picks,
         "max_per_provider": max_per_provider,
         "max_output_tokens_cap": DEFAULT_EXPLORE_MAX_OUTPUT_TOKENS,
+        "provider_cursor": provider_cursor_box["provider_cursor"],
         "skipped_cooling_providers": skipped_cooling,
+        "skipped_degraded_models": sorted(f"{p}|{m}" for p, m in degraded_keys),
         "providers_sampled": sorted({p["provider"] for p in (*explore_picks, *recovery_picks)}),
         "cache_path": cache_path.as_posix() if cache_path is not None else None,
         "rotation_state_path": state_path.as_posix() if state_path is not None else None,
@@ -224,8 +240,14 @@ def build_exploration_recommendations(
         passed = sum(
             1
             for r in items
-            if str(r.get("status") or "") == "ok"
-            and str(r.get("agreement_status") or "") == "agreed"
+            if (
+                bool(r.get("benchmark_passed"))
+                if "benchmark_passed" in r
+                else (
+                    str(r.get("status") or "") == "ok"
+                    and str(r.get("agreement_status") or "") == "agreed"
+                )
+            )
         )
         rate = passed / len(items) if items else 0.0
         if rate >= ONBOARD_PASS_RATE_FLOOR:

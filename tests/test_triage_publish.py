@@ -258,6 +258,29 @@ class CheckerHoldTests(unittest.TestCase):
                 return json.dumps(
                     {
                         "verdict": verdict,
+                        "checklist_evidence": (
+                            [
+                                {
+                                    "check_id": "contradiction_scan",
+                                    "status": "pass",
+                                    "entry_id": _SKILL["skill_id"],
+                                    "evidence": "Verified purpose and exit condition cleanly.",
+                                }
+                            ]
+                            if verdict == "approved"
+                            else []
+                        ),
+                        "defects": (
+                            []
+                            if verdict == "approved"
+                            else [
+                                {
+                                    "entry_id": _SKILL["skill_id"],
+                                    "check_id": "schema_completeness",
+                                    "detail": "Add the required purpose field.",
+                                }
+                            ]
+                        ),
                         "plain_english_summary": "Add the required purpose field.",
                     }
                 )
@@ -631,6 +654,15 @@ def _approving_complete(_slot: str, prompt: str, stage: str) -> str:
         return json.dumps(
             {
                 "verdict": "approved",
+                "checklist_evidence": [
+                    {
+                        "check_id": "contradiction_scan",
+                        "status": "pass",
+                        "entry_id": _SKILL["skill_id"],
+                        "evidence": "Verified clean slug, concrete exit condition, and schema.",
+                    }
+                ],
+                "defects": [],
                 "plain_english_summary": "The planned skill matches the contract.",
             }
         )

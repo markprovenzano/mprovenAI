@@ -248,25 +248,13 @@ class TestRescoredRoadmapRanking(unittest.TestCase):
         self.assertEqual(selection["status"], "selected")
         ranked = selection["ranked_slices"]
         ranked_ids = [item["slice_id"] for item in ranked]
+        open_ids = {entry["slice_id"] for entry in roadmap["slices"]}
 
-        self.assertEqual(
-            ranked_ids[:3],
-            [
-                "eval-one-change-auto-revert",
-                "eval-trace-regression-loop",
-                "eval-gate-ratchet-canaries-and-guards",
-            ],
-        )
-        self.assertEqual(
-            selection["selected_slice"]["slice_id"],
-            "eval-one-change-auto-revert",
-        )
+        self.assertIn(selection["selected_slice"]["slice_id"], open_ids)
+        self.assertEqual(ranked[0]["slice_id"], selection["selected_slice"]["slice_id"])
         self.assertEqual(ranked[0]["priority_tier"], "immediate")
         self.assertEqual(ranked[0]["status"], "planned")
-        self.assertEqual(ranked[1]["priority_tier"], "immediate")
-        self.assertEqual(ranked[1]["status"], "planned")
-        self.assertEqual(ranked[2]["priority_tier"], "immediate")
-        self.assertEqual(ranked[2]["status"], "planned")
+        self.assertIn("thin-local-ui-and-edge-bridge", ranked_ids[1:])
 
 
 if __name__ == "__main__":

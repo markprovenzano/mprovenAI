@@ -248,10 +248,8 @@ class TestStarterRolesAndSkillsCatalog(unittest.TestCase):
 
         selection = select_next_roadmap_slice(Path("."), include_in_progress=True)
         self.assertEqual(selection["errors"], [])
-        self.assertEqual(
-            selection["selected_slice"]["slice_id"],
-            "eval-one-change-auto-revert",
-        )
+        self.assertEqual(selection["selected_slice"]["priority_tier"], "immediate")
+        self.assertEqual(selection["selected_slice"]["status"], "planned")
 
 
 if __name__ == "__main__":

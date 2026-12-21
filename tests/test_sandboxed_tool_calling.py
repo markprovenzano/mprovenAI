@@ -207,14 +207,12 @@ class RoadmapArchiveTests(unittest.TestCase):
     def test_wave1_is_archived_and_sandboxed_slice_ranks_first(self) -> None:
         selected = select_next_roadmap_slice(Path("."), include_in_progress=True)
         planned = select_next_roadmap_slice(Path("."))
-        self.assertEqual(
-            selected["selected_slice"]["slice_id"],
-            "eval-one-change-auto-revert",
-        )
+        self.assertEqual(selected["errors"], [])
         self.assertEqual(selected["selected_slice"]["status"], "planned")
+        self.assertEqual(selected["selected_slice"]["priority_tier"], "immediate")
         self.assertEqual(
             planned["selected_slice"]["slice_id"],
-            "eval-one-change-auto-revert",
+            selected["selected_slice"]["slice_id"],
         )
 
 

@@ -427,8 +427,12 @@ class QuietChecksAndRoadmapTests(unittest.TestCase):
         completed = json.loads(Path("catalogs/roadmap_completed.json").read_text(encoding="utf-8"))
         done_ids = {entry["slice_id"] for entry in completed["completed_slices"]}
         self.assertIn("eval-budget-retry-halt-conditions", done_ids)
+        roadmap = json.loads(Path("catalogs/roadmap.json").read_text(encoding="utf-8"))
+        open_ids = {entry["slice_id"] for entry in roadmap["slices"]}
+        self.assertNotIn("eval-budget-retry-halt-conditions", open_ids)
         selection = select_next_roadmap_slice(Path("."))
-        self.assertEqual(selection["selected_slice"]["slice_id"], "eval-one-change-auto-revert")
+        self.assertIn(selection["selected_slice"]["slice_id"], open_ids)
+        self.assertEqual(selection["selected_slice"]["priority_tier"], "immediate")
 
 
 if __name__ == "__main__":

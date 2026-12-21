@@ -41,7 +41,7 @@
         "default_stakes": "low",
         "require_distinct_provider": true,
         "require_distinct_pool": true,
-        "stakes_depth": { "low": 1, "medium": 2, "high": 2 },
+        "stakes_depth": { "low": 1, "medium": 2, "high": 3 },
         "surface_disagreement": true
       },
       "adaptive_loop_policy": {
@@ -237,7 +237,7 @@
         "default_stakes": "medium",
         "require_distinct_provider": true,
         "require_distinct_pool": true,
-        "stakes_depth": { "low": 1, "medium": 2, "high": 2 },
+        "stakes_depth": { "low": 1, "medium": 2, "high": 3 },
         "surface_disagreement": true
       },
       "adaptive_loop_policy": {
@@ -333,7 +333,7 @@
         "default_stakes": "medium",
         "require_distinct_provider": true,
         "require_distinct_pool": true,
-        "stakes_depth": { "low": 1, "medium": 2, "high": 2 },
+        "stakes_depth": { "low": 1, "medium": 2, "high": 3 },
         "surface_disagreement": true
       },
       "adaptive_loop_policy": {

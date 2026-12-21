@@ -132,6 +132,14 @@ class TriagePipelineTests(unittest.TestCase):
                     {
                         "verdict": "approved",
                         "plain_english_summary": "The planned skill matches the contract.",
+                        "checklist_evidence": [
+                            {
+                                "check_id": "contract_alignment",
+                                "status": "pass",
+                                "entry_id": _SKILL["skill_id"],
+                                "evidence": "Planned skill fields and exit condition verified.",
+                            }
+                        ],
                     }
                 )
             return json.dumps({"skills": [_SKILL]})

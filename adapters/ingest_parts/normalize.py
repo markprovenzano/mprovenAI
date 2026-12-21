@@ -80,16 +80,17 @@ def _ensure_tool_planned_defaults(entry: dict[str, Any], notes: list[str]) -> No
     ):
         entry["mcp_server"] = None
         notes.append("Normalized non-MCP tool mcp_server to null.")
+    is_mutable = str(entry.get("mutability") or "read_only").strip().lower() == "mutable"
     defaults: dict[str, Any] = {
         "input_schema": {"type": "object", "properties": {}},
         "output_schema": {"type": "object", "properties": {}},
         "return_truncation_limit": 4000,
-        "mutability": "read_only",
-        "reversible": True,
-        "requires_confirmation": False,
+        "mutability": "mutable" if is_mutable else "read_only",
+        "reversible": not is_mutable,
+        "requires_confirmation": is_mutable,
         "timeout_ms": 15000,
         "retry_policy": {"max_retries": 0, "backoff_strategy": "none", "base_delay_ms": 0},
-        "cacheable": True,
+        "cacheable": not is_mutable,
         "rate_limit": {"requests_per_minute": 0, "burst_limit": 0},
     }
     for key, default_val in defaults.items():

@@ -71,32 +71,6 @@
       }
     },
     {
-      "slice_id": "eval-one-change-auto-revert",
-      "epic": "eval-guardrails",
-      "title": "Single-Diff Improvement Cycles with Automatic Gate and Budget Revert",
-      "status": "planned",
-      "objective": "Isolate each automated self-improvement cycle to one scoped diff and automatically revert the workspace snapshot whenever deterministic gates fail or observed latency or cost exceeds its declared cap.",
-      "deliverables": [
-        "Single-change scope guard in adapters/dogfood_parts/ restricting each automated improvement cycle to one isolated diff with clean snapshot capture.",
-        "Automatic rollback trigger reverting the candidate diff whenever deterministic gates fail, claim verification flags an ungrounded claim, or measured latency or token cost exceeds catalog caps.",
-        "Unit tests verifying clean commit-ready preview on passing single diffs and deterministic workspace restore on gate, latency, or cost breaches."
-      ],
-      "dependencies": ["autonomous-dogfood-builder-loop", "golden-eval-benchmark-suite", "claim-vs-execution-verification"],
-      "exit_criteria": [
-        "Each automated improvement cycle isolates one diff and reverts cleanly on any deterministic gate failure or latency or cost ceiling breach.",
-        "Local deterministic gates, unit tests, coverage threshold, and pre-commit checks pass."
-      ],
-      "catalog_impacts": ["catalogs/resilience.json", "catalogs/eval_benchmarks.json", "catalogs/roadmap.json"],
-      "adaptation_hooks": ["Calibrate latency and cost revert thresholds from baseline eval sweeps under ledger/eval_baselines/."],
-      "live_models_active": true,
-      "target_model_slots": ["local_gpu_default", "cloud_groq_fast", "cloud_nvidia_nim_default"],
-      "priority_signals": {
-        "compounding_leverage": 0.88, "unblocks_count": 0.84, "risk_reduction": 0.92,
-        "readiness": 0.84, "effort_inverse": 0.8, "priority_tier": "immediate",
-        "rationale": "Isolates each automated improvement cycle to a single diff with deterministic auto-revert on gate, latency, or cost regression."
-      }
-    },
-    {
       "slice_id": "eval-trace-regression-loop",
       "epic": "eval-guardrails",
       "title": "Version-Linked Eval Scores and Failing-Trace Regression Capture",

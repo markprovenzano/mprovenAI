@@ -6,19 +6,23 @@ import inspect
 import threading
 from collections.abc import Callable, Mapping, Sequence
 from concurrent.futures import ThreadPoolExecutor
+from dataclasses import replace
 from typing import Any
 
 from adapters.budget import CycleBudgetConfig, CycleBudgetTracker, resolve_cycle_budget
-from adapters.model_check_parts.gate_loop import _resolve_loop_harness_profile
 from adapters.model_check_parts.loop_fallback import _apply_secret_backend_override
-from adapters.model_check_parts.telemetry_log import (
-    append_trajectory_jsonl,
-    validate_and_redact_trajectory,
-)
-from mprovenAI.harness.runtime_policy import build_trajectory_record
+from adapters.model_check_parts.telemetry_log import append_trajectory_jsonl
 
 from . import benchmarks as _benchmarks
 from .exploration import clamped_explore_max_tokens
+from .job_guards import (
+    SlotFaultShortCircuit,
+    append_sweep_halt_trace,
+    build_timeout_metric,
+    enrich_trajectory_for_case,
+    invoke_with_job_timeout,
+    resolve_job_timeout_seconds,
+)
 from .metrics import extract_run_metric, variant_step_name
 
 CHECKER_INFRA_REPEAT_LIMIT = 2
@@ -90,39 +94,6 @@ def _accepts_kwarg(func: Callable[..., Any], name: str) -> bool:
     )
 
 
-def _append_sweep_halt_trace(
-    tracker: CycleBudgetTracker, ctx: Mapping[str, Any], log_lock: threading.Lock
-) -> None:
-    log_path = ctx.get("trajectory_log_path")
-    if log_path is None or not tracker.halted:
-        return
-    shared_kw = ctx.get("shared_loop_kwargs") or {}
-    harness_id = str(shared_kw.get("harness_id") or "dev")
-    profile = _resolve_loop_harness_profile(harness_id)
-    halt = tracker.to_trajectory_budget_halt()
-    reason = str(tracker.halt_reason or "budget_cap_reached")
-    record = build_trajectory_record(
-        profile=profile,
-        step_name="eval_sweep_budget_halt",
-        phase_before="EVAL_SWEEP",
-        phase_after=None,
-        status="blocked",
-        reward_signal=-0.5,
-        stages_executed=["budget_guardrail_halt", "emit_telemetry"],
-        failure_ids=list(dict.fromkeys(["budget_cap_reached", reason])),
-        latency_ms=int(halt.get("elapsed_ms") or 0),
-        estimated_cost_usd=float(halt.get("estimated_cost_usd") or 0.0),
-        input_tokens=int(halt.get("total_tokens_used") or 0),
-        output_tokens=0,
-        attempt_count=max(1, int(halt.get("iterations_used") or 1)),
-        redact_pii=True,
-    )
-    record["budget_halt"] = halt
-    validated = validate_and_redact_trajectory(record)
-    with log_lock:
-        append_trajectory_jsonl(log_path, validated, catalogs_dir=ctx.get("catalogs_dir"))
-
-
 def _build_role_overrides(
     active: Mapping[str, Any], slot_id: str, checker_id: str, ctx: Mapping[str, Any]
 ) -> tuple[Mapping[str, Any] | None, Mapping[str, Any] | None]:
@@ -171,20 +142,28 @@ def _record_job_budget(
     )
 
 
-def _execute_job(
+def _execute_job(  # noqa: PLR0913
     job: Mapping[str, Any],
     *,
     ctx: Mapping[str, Any],
     health: CheckerHealth,
+    short_circuit: SlotFaultShortCircuit,
     local_lock: threading.Lock,
     log_lock: threading.Lock,
 ) -> dict[str, Any] | None:
     tracker: CycleBudgetTracker | None = ctx.get("budget_tracker")
+    if short_circuit.is_tripped(job):
+        short_circuit.note_skipped(job)
+        return None
     if tracker is not None and not tracker.check_before_call().allowed:
         tracker.note_skipped_item()
         return None
     active = _prepared_job(job, health, ctx)
     slot_id, checker_id = str(active["slot_id"]), str(active["checker_slot_id"])
+    explore_pairs = ctx.get("explore_variant_pairs") or set()
+    raw_variant = str(active.get("upstream_model_override") or "").strip()
+    is_explore = bool(raw_variant and (slot_id, raw_variant) in explore_pairs)
+    active["is_exploration_variant"] = is_explore
     case = active["case"]
     uses_local = slot_id in ctx["local_slot_set"] or checker_id in ctx["local_slot_set"]
     goal: dict[str, Any] = {"complexity": "standard"}
@@ -210,31 +189,45 @@ def _execute_job(
     runner = ctx["gate_loop_runner"]
     if tracker is not None and _accepts_kwarg(runner, "budget_tracker"):
         kw["budget_tracker"] = tracker
-    if uses_local:
-        with local_lock:
-            report = dict(runner(str(case["prompt"]), str(case["input_text"]), **kw))
-    else:
-        report = dict(runner(str(case["prompt"]), str(case["input_text"]), **kw))
+
+    def _call() -> dict[str, Any]:
+        if uses_local:
+            with local_lock:
+                return dict(runner(str(case["prompt"]), str(case["input_text"]), **kw))
+        return dict(runner(str(case["prompt"]), str(case["input_text"]), **kw))
+
+    timeout_s = resolve_job_timeout_seconds(ctx, tracker)
+    report, timed_out, elapsed_ms = invoke_with_job_timeout(_call, timeout_seconds=timeout_s)
+    if timed_out or report is None:
+        metric = build_timeout_metric(active, elapsed_ms)
+        _record_job_budget(tracker, {}, metric)
+        return metric
+    metric = extract_run_metric(active, report)
+    metric["is_exploration_variant"] = is_explore
+    metric = _benchmarks.attach_benchmark_grade(metric, active, report)
     traj = report.get("rl_trajectory_record")
     if ctx["trajectory_log_path"] is not None and isinstance(traj, Mapping):
+        enriched_traj = enrich_trajectory_for_case(traj, case, metric)
         with log_lock:
             append_trajectory_jsonl(
-                ctx["trajectory_log_path"], traj, catalogs_dir=ctx.get("catalogs_dir")
+                ctx["trajectory_log_path"], enriched_traj, catalogs_dir=ctx.get("catalogs_dir")
             )
-    metric = extract_run_metric(active, report)
     _record_job_budget(tracker, report, metric)
+    short_circuit.maybe_trip_from_metric(active, metric)
     if ctx.get("rotate_checker") and metric.get("checker_infra"):
         health.note_infra(checker_id)
-    return _benchmarks.attach_benchmark_grade(metric, active, report)
+    return metric
 
 
 def run_scheduled_jobs(
     jobs: Sequence[Mapping[str, Any]], *, ctx: Mapping[str, Any], max_concurrency: int
 ) -> list[dict[str, Any]]:
-    """Run each scheduled job once, retargeting rotated checkers and honoring cycle budgets."""
+    """Run each scheduled job once with per-job timeout isolation and terminal short-circuiting."""
     if not jobs:
         return []
-    health, local_lock, log_lock = CheckerHealth(), threading.Lock(), threading.Lock()
+    health = CheckerHealth()
+    short_circuit = SlotFaultShortCircuit()
+    local_lock, log_lock = threading.Lock(), threading.Lock()
     tracker: CycleBudgetTracker | None = ctx.get("budget_tracker")
     with ThreadPoolExecutor(max_workers=min(max_concurrency, len(jobs))) as pool:
         futures = [
@@ -243,14 +236,17 @@ def run_scheduled_jobs(
                 job,
                 ctx=ctx,
                 health=health,
+                short_circuit=short_circuit,
                 local_lock=local_lock,
                 log_lock=log_lock,
             )
             for job in jobs
         ]
         results = [item for future in futures if (item := future.result()) is not None]
+    if isinstance(ctx, dict):
+        ctx["short_circuited_slots"] = short_circuit.snapshot()
     if tracker is not None and tracker.halted:
-        _append_sweep_halt_trace(tracker, ctx, log_lock)
+        append_sweep_halt_trace(tracker, ctx, log_lock)
     return results
 
 
@@ -259,16 +255,18 @@ def init_sweep_tracker(
     budget_tracker: CycleBudgetTracker | None,
     budget_config: CycleBudgetConfig | Mapping[str, Any] | None,
 ) -> CycleBudgetTracker:
-    """Return ``budget_tracker`` or initialize a catalog-backed tracker for one eval sweep."""
+    """Return ``budget_tracker`` or initialize a sweep tracker with isolated per-job latency."""
     if budget_tracker is not None:
         return budget_tracker
-    return CycleBudgetTracker(
-        resolve_cycle_budget(
-            harness_id=harness_id,
-            budget_config=budget_config,
-            apply_default_iteration_cap=False,
-        )
+    resolved = resolve_cycle_budget(
+        harness_id=harness_id,
+        budget_config=budget_config,
+        apply_default_iteration_cap=False,
     )
+    isolated_conditions = tuple(
+        cond for cond in resolved.halt_conditions if cond != "latency_cap_reached"
+    )
+    return CycleBudgetTracker(replace(resolved, halt_conditions=isolated_conditions))
 
 
 def sweep_report_status(tracker: CycleBudgetTracker, runs: Sequence[Mapping[str, Any]]) -> str:

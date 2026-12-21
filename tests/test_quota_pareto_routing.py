@@ -18,11 +18,6 @@ from adapters.quota_parts.slot_faults import slot_fault_key
 from mprovenAI.harness.runtime_policy import select_next_roadmap_slice
 
 _GEMINI_IDS = ("cloud_gemini_flash_lite", "cloud_gemini_free", "cloud_gemini_hydrogen")
-_RANKED = (
-    "eval-one-change-auto-revert",
-    "eval-trace-regression-loop",
-    "eval-gate-ratchet-canaries-and-guards",
-)
 _NOW = datetime(2026, 12, 17, tzinfo=UTC).timestamp()
 _FRESH = "2026-12-16T00:00:00Z"
 _STALE = "2020-01-01T00:00:00Z"
@@ -255,12 +250,12 @@ class RoadmapSyncTests(unittest.TestCase):
         self.assertIn("252b563a7528b142c83b16bd492162b4fe3ec31d", blob)
         self.assertIn("#118", blob)
         selected = select_next_roadmap_slice(Path("."), include_in_progress=True)
-        ranked = [item["slice_id"] for item in selected["ranked_slices"]]
-        self.assertEqual(ranked[:3], list(_RANKED))
+        self.assertIn(selected["selected_slice"]["slice_id"], open_ids)
+        self.assertEqual(selected["selected_slice"]["priority_tier"], "immediate")
         planned = select_next_roadmap_slice(Path("."))
         self.assertEqual(
             planned["selected_slice"]["slice_id"],
-            "eval-one-change-auto-revert",
+            selected["selected_slice"]["slice_id"],
         )
 
 

@@ -95,6 +95,17 @@ def build_eval_sweep_arg_parser() -> argparse.ArgumentParser:
         help="Add deterministic eval cases from non-core/planned catalogs/skills.json entries.",
     )
     parser.add_argument(
+        "--reviewer-canaries",
+        action="store_true",
+        help="Run paired poisoned/clean reviewer canaries (baseline and skill-assisted).",
+    )
+    parser.add_argument(
+        "--job-timeout-seconds",
+        type=float,
+        default=None,
+        help="Optional per-job timeout in seconds isolating slow cloud calls from sibling slots.",
+    )
+    parser.add_argument(
         "--max-cases",
         type=int,
         default=DEFAULT_MAX_CASES,
@@ -195,38 +206,27 @@ def _benchmark_feedback_target(explicit: str | None) -> str | None:
     if explicit:
         return explicit
     live = isolated_default_feedback_path(DEFAULT_ROUTING_FEEDBACK_PATH)
-    return None if live is None else str(live)
+    return str(live) if live is not None else None
 
 
 def _benchmark_trace_target(explicit: str | None, *, benchmarking: bool) -> str | None:
     """Default benchmark sweeps to ``ledger/eval_traces.jsonl`` outside unit tests."""
-    if explicit:
+    if explicit or not benchmarking:
         return explicit
-    if not benchmarking:
-        return None
-    override = os.environ.get(EVAL_TRACE_PATH_ENV, "").strip()
-    if override:
+    if override := os.environ.get(EVAL_TRACE_PATH_ENV, "").strip():
         return override
-    if "unittest" in sys.modules:
-        return None
-    return str(DEFAULT_EVAL_TRACE_PATH)
+    return None if "unittest" in sys.modules else str(DEFAULT_EVAL_TRACE_PATH)
 
 
 def _persist_feedback_if_requested(
-    report: dict[str, Any],
-    feedback_out: str | None,
-    *,
-    catalogs_dir: Path | None = None,
+    report: dict[str, Any], feedback_out: str | None, *, catalogs_dir: Path | None = None
 ) -> None:
     """Write ``report['routing_feedback']`` outside ``catalogs/`` when ``feedback_out`` is set."""
     if not feedback_out:
         return
-    saved = write_routing_feedback_json(
-        report.get("routing_feedback", {}),
-        feedback_out,
-        catalogs_dir=catalogs_dir,
+    report["feedback_output_path"] = write_routing_feedback_json(
+        report.get("routing_feedback", {}), feedback_out, catalogs_dir=catalogs_dir
     )
-    report["feedback_output_path"] = saved
 
 
 def _sync_benchmark_baseline(report: dict[str, Any], *, save: bool) -> None:
@@ -236,10 +236,9 @@ def _sync_benchmark_baseline(report: dict[str, Any], *, save: bool) -> None:
         return
     path = baseline_file(str(summary.get("suite_id") or "all"))
     if save:
-        saved_path = save_eval_baseline(summary, path)
-        summary["baseline_status"] = "saved"
-        summary["baseline_path"] = str(saved_path)
-        report["baseline_path"] = str(saved_path)
+        saved_path = str(save_eval_baseline(summary, path))
+        summary.update({"baseline_status": "saved", "baseline_path": saved_path})
+        report["baseline_path"] = saved_path
         return
     saved = load_eval_baseline(path)
     summary["baseline_path"] = str(path)
@@ -251,10 +250,11 @@ def _sync_benchmark_baseline(report: dict[str, Any], *, save: bool) -> None:
 
 def _emit_cli_output(report: dict[str, Any], *, json_output: bool) -> None:
     """Print either full redacted JSON or the compact plain-English scoreboard card."""
-    if json_output:
-        print(json.dumps(report, indent=2, sort_keys=True))
-    else:
-        print(format_actionable_scoreboard(report))
+    print(
+        json.dumps(report, indent=2, sort_keys=True)
+        if json_output
+        else format_actionable_scoreboard(report)
+    )
 
 
 def _extract_eval_budget_overrides(args: argparse.Namespace) -> dict[str, Any]:
@@ -269,6 +269,22 @@ def _extract_eval_budget_overrides(args: argparse.Namespace) -> dict[str, Any]:
     )
     overrides = {dst: val for src, dst in keys if (val := getattr(args, src, None)) is not None}
     return {"budget_config": overrides} if overrides else {}
+
+
+def _extract_sweep_extra_kwargs(args: argparse.Namespace) -> dict[str, Any]:
+    extra = {
+        **_extract_eval_budget_overrides(args),
+        **extract_eval_explore_kwargs(
+            args,
+            default_split=DEFAULT_EXPLORE_SPLIT,
+            default_max_candidates=DEFAULT_EXPLORE_MAX_CANDIDATES,
+        ),
+    }
+    if getattr(args, "reviewer_canaries", False):
+        extra["include_reviewer_canaries"] = True
+    if getattr(args, "job_timeout_seconds", None) is not None:
+        extra["job_timeout_seconds"] = float(args.job_timeout_seconds)
+    return extra
 
 
 def main(
@@ -294,14 +310,7 @@ def main(
     benchmarking = bool(args.benchmark or args.suite)
     trace_target = _benchmark_trace_target(args.trajectory_log, benchmarking=benchmarking)
     runner = sweep_runner or run_eval_sweep
-    extra_kw = {
-        **_extract_eval_budget_overrides(args),
-        **extract_eval_explore_kwargs(
-            args,
-            default_split=DEFAULT_EXPLORE_SPLIT,
-            default_max_candidates=DEFAULT_EXPLORE_MAX_CANDIDATES,
-        ),
-    }
+    extra_kw = _extract_sweep_extra_kwargs(args)
     report = dict(
         runner(
             scope=args.scope,

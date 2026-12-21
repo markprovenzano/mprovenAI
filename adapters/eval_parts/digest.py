@@ -14,6 +14,7 @@ from typing import Any
 from adapters.model_check_parts.reports import _ensure_safe_output_path
 from mprovenAI.harness.runtime_policy import redact_payload_values
 
+from .canary_eval import summarize_skill_lift_telemetry
 from .failure_reasons import top_observed_error
 from .metrics import VARIANT_STEP_PREFIX, trajectory_to_run_record
 from .pareto import attach_finops_profile
@@ -31,45 +32,41 @@ def _safe_float(value: Any) -> float:
 
 
 def _safe_int(value: Any) -> int:
-    return (
-        max(0, int(value)) if isinstance(value, int | float) and not isinstance(value, bool) else 0
-    )
+    is_num = isinstance(value, int | float) and not isinstance(value, bool)
+    return max(0, int(value)) if is_num else 0
 
 
 def _is_passed_run(run: Mapping[str, Any]) -> bool:
-    return (
-        str(run.get("status", "")).strip() == "ok"
-        and str(run.get("agreement_status", "")).strip() == "agreed"
+    if run.get("benchmark_passed") is False:
+        return False
+    return str(run.get("status", "")).strip() == "ok" and (
+        str(run.get("agreement_status", "")).strip() == "agreed"
     )
 
 
 def _top_failure_reason(bucket_runs: Sequence[Mapping[str, Any]]) -> str | None:
-    reasons: Counter[str] = Counter()
-    for run in bucket_runs:
-        if run.get("fault_owner") == "checker":
-            continue
-        raw = run.get("failure_reason")
-        if isinstance(raw, str) and raw.strip():
-            reasons[raw.strip()] += 1
-    if not reasons:
-        return None
-    return sorted(reasons.items(), key=lambda pair: (-pair[1], pair[0]))[0][0]
+    reasons = Counter(
+        raw.strip()
+        for run in bucket_runs
+        if run.get("fault_owner") != "checker"
+        and isinstance((raw := run.get("failure_reason")), str)
+        and raw.strip()
+    )
+    return sorted(reasons.items(), key=lambda p: (-p[1], p[0]))[0][0] if reasons else None
 
 
-def _collect_bucket_series(
-    bucket_runs: Sequence[Mapping[str, Any]],
-) -> dict[str, Any]:
+def _collect_bucket_series(bucket_runs: Sequence[Mapping[str, Any]]) -> dict[str, Any]:
     passed = verdict_ok = rate_hits = billing_hits = dead_hits = transient_hits = checker_faults = 0
     latencies: list[int] = []
     in_tok: list[int] = []
     out_tok: list[int] = []
     rewards: list[float] = []
     for run in bucket_runs:
-        is_checker_fault = run.get("fault_owner") == "checker"
+        is_checker_fault = run.get("fault_owner") == "checker" or bool(run.get("checker_infra"))
         checker_faults += int(is_checker_fault)
-        passed += int(_is_passed_run(run))
         verdict_ok += int(bool(run.get("verdict_valid", False)))
         if not is_checker_fault:
+            passed += int(_is_passed_run(run))
             rate_hits += int(bool(run.get("rate_limited", False)))
             billing_hits += int(
                 bool(run.get("billing_required", False))
@@ -191,7 +188,7 @@ def summarize_sweep_results(runs: Sequence[Mapping[str, Any]]) -> dict[str, Any]
     clean = [run for run in runs if isinstance(run, Mapping)]
     by_slot = _group_and_summarize(clean, "slot_id")
     overall = _aggregate_bucket(clean)
-    return attach_taxonomy_and_cost(
+    summary = attach_taxonomy_and_cost(
         attach_finops_profile(
             {
                 "total_runs": overall["runs"],
@@ -208,6 +205,10 @@ def summarize_sweep_results(runs: Sequence[Mapping[str, Any]]) -> dict[str, Any]
         ),
         clean,
     )
+    skill_lift = summarize_skill_lift_telemetry(clean)
+    if skill_lift["profiles"]:
+        summary["skill_lift_telemetry"] = skill_lift
+    return summary
 
 
 def _as_map(value: Any) -> Mapping[str, Any]:
@@ -235,25 +236,20 @@ def build_routing_feedback_snapshot(
     summary: Mapping[str, Any], *, now_utc: str | None = None
 ) -> dict[str, Any]:
     """Convert aggregated per-slot empirical metrics into a redacted routing-feedback snapshot."""
-    ts = (
-        now_utc.strip()
-        if isinstance(now_utc, str) and now_utc.strip()
-        else datetime.now(UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
-    )
-    by_slot = _as_map(summary.get("by_slot"))
+    ts = now_utc.strip() if isinstance(now_utc, str) and now_utc.strip() else ""
+    ts = ts or datetime.now(UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
     slot_outcomes: dict[str, dict[str, Any]] = {}
     usage_models: list[dict[str, Any]] = []
     quarantined_slots: list[str] = []
     totals = [0, 0, 0]
-    for slot_id, raw_stats in sorted(by_slot.items()):
+    for slot_id, raw_stats in sorted(_as_map(summary.get("by_slot")).items()):
         if not isinstance(raw_stats, Mapping):
             continue
-        health = _slot_health(raw_stats)
         quarantined, q_reason = slot_quarantine_state(raw_stats)
         outcome, usage_row, (runs, in_tok, out_tok) = build_slot_feedback_rows(
             str(slot_id),
             raw_stats,
-            health=health,
+            health=_slot_health(raw_stats),
             quarantined=quarantined,
             quarantine_reason=q_reason,
         )
@@ -262,6 +258,7 @@ def build_routing_feedback_snapshot(
         totals = [totals[0] + runs, totals[1] + in_tok, totals[2] + out_tok]
         slot_outcomes[str(slot_id)] = outcome
         usage_models.append(usage_row)
+    lift = _as_map(summary.get("skill_lift_telemetry"))
     payload: dict[str, Any] = {
         "snapshot_at_utc": ts,
         "schema_maturity": "provisional",
@@ -279,6 +276,8 @@ def build_routing_feedback_snapshot(
         "domain_scores": summary.get("domain_scores") or {},
         "pareto_frontier": list(summary.get("pareto_frontier") or []),
         "bias_calibration": summary.get("bias_calibration") or {},
+        "skill_lift_profiles": list(lift.get("profiles") or ()),
+        "recommended_skill_bindings": list(lift.get("recommended_skill_bindings") or ()),
         "catalogs_mutated": False,
     }
     return dict(redact_payload_values(payload, redact_pii=True))
@@ -303,8 +302,10 @@ def digest_trajectory_jsonl(
         if not isinstance(parsed, Mapping):
             malformed += 1
             continue
-        step_name = str(parsed.get("step_name") or "")
-        if step_name.startswith(VARIANT_STEP_PREFIX) and not include_variants:
+        if (
+            str(parsed.get("step_name") or "").startswith(VARIANT_STEP_PREFIX)
+            and not include_variants
+        ):
             excluded_variants += 1
             continue
         runs.append(trajectory_to_run_record(parsed))
@@ -331,11 +332,11 @@ def write_routing_feedback_json(
     feedback: Mapping[str, Any], output_path: Path | str, *, catalogs_dir: Path | None = None
 ) -> str:
     """Persist a redacted routing-feedback snapshot strictly outside ``catalogs/``."""
-    safe_target = _ensure_safe_output_path(output_path, catalogs_dir=catalogs_dir)
-    safe_target.parent.mkdir(parents=True, exist_ok=True)
+    target = _ensure_safe_output_path(output_path, catalogs_dir=catalogs_dir)
+    target.parent.mkdir(parents=True, exist_ok=True)
     redacted = dict(redact_payload_values(feedback, redact_pii=True))
-    safe_target.write_text(json.dumps(redacted, indent=2, sort_keys=True) + "\n", encoding="utf-8")
-    return str(safe_target)
+    target.write_text(json.dumps(redacted, indent=2, sort_keys=True) + "\n", encoding="utf-8")
+    return str(target)
 
 
 __all__ = [

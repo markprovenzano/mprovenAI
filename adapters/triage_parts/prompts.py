@@ -82,6 +82,24 @@ def classify_prompt(
     )
 
 
+_GOLDEN_EXAMPLES_BLOCK = (
+    "Golden examples (follow these exact naming, category, exit-condition, and safety patterns):\n"
+    '1) Clean read-only tool: {"tool_id":"doc-record-extractor","category":"structured_extraction",'
+    '"adapter_type":"python_library","mcp_server":null,"mutability":"read_only","reversible":true,'
+    '"requires_confirmation":false,"cacheable":true,"status":"planned",'
+    '"description":"Extracts schema-validated JSON records from local documents cleanly."}\n'
+    '2) Clean mutable tool: {"tool_id":"markdown-graph-writer","category":"knowledge_graph",'
+    '"adapter_type":"cli","mcp_server":null,"mutability":"mutable","reversible":false,'
+    '"requires_confirmation":true,"cacheable":false,"status":"planned",'
+    '"description":"Persists local markdown graph nodes after explicit user confirmation."}\n'
+    '3) Clean skill: {"skill_id":"plan-diagram-renderer","is_core":false,"file_path":null,'
+    '"purpose":"Render repository plans into compact standalone HTML diagrams.",'
+    '"context_requirements":["Read only the projected plan slice."],'
+    '"exit_condition":"Generated HTML diagram validates with zero broken node references.",'
+    '"status":"planned"}\n'
+)
+
+
 def draft_prompt(
     items: Sequence[IntakeItem],
     id_excerpt: str,
@@ -101,13 +119,18 @@ def draft_prompt(
         "Emit one JSON object containing a single planned candidate batch.\n"
         "Include one planned entry for every idea listed below using skills, roles, tools, "
         "or models arrays. Set status to planned on every entry.\n"
+        "Use direct concise slugs free of redundant entity-type prefixes (omit tool-, skill-, "
+        "role-, or model- prefixes).\n"
         "Set is_core to false and file_path to null on every skill, and include "
-        "purpose, exit_condition, and context_requirements as a JSON array of strings.\n"
+        "purpose, a concrete measurable exit_condition, and context_requirements as a JSON array "
+        "of strings.\n"
         "For every tool, include tool_id, category, adapter_type, mcp_server, input_schema, "
         "output_schema, return_truncation_limit, mutability, reversible, requires_confirmation, "
-        "timeout_ms, retry_policy, cacheable, rate_limit, status, and description.\n"
+        "timeout_ms, retry_policy, cacheable, rate_limit, status, and description. "
+        "Set cacheable to false and requires_confirmation to true whenever mutability is mutable.\n"
         "Use a new identifier that is absent from the existing IDs. "
         "Phrase every description affirmatively.\n"
+        f"{_GOLDEN_EXAMPLES_BLOCK}"
         f"{_schema_block(schema_excerpt)}"
         f"Existing IDs:\n{id_excerpt}\n"
         f"Ideas:\n{rendered}\n"
@@ -119,7 +142,7 @@ def audit_prompt(
     *,
     skills_catalog: Mapping[str, Any] | None = None,
 ) -> str:
-    """Ask the structured critic for one compact verdict."""
+    """Ask the structured critic for one compact evidence-backed verdict."""
     rendered = json.dumps(batch, indent=2, sort_keys=True)
     skills = _skill_block(
         ("surface-disagreement", "positive-framing"), skills_catalog=skills_catalog
@@ -127,10 +150,13 @@ def audit_prompt(
     return (
         "You are the structured_critic_checker role.\n"
         f"{skills}"
-        "Review this planned catalog batch for schema shape, unique IDs, and affirmative wording.\n"
+        "Review this planned catalog batch for mutability safety, clean IDs, accurate "
+        "categories, concrete exit conditions, and affirmative wording.\n"
         "Reply with one JSON object: "
-        '{"verdict":"approved","plain_english_summary":"one sentence"}\n'
-        'Use verdict "changes_requested" when the batch still needs a schema field.\n'
+        '{"verdict":"approved","checklist_evidence":[{"check_id":"schema_hygiene",'
+        '"status":"pass","entry_id":"...","evidence":"concrete verification"}],'
+        '"defects":[],"plain_english_summary":"one sentence"}\n'
+        'Use verdict "changes_requested" with concrete defects whenever any field needs repair.\n'
         'Use verdict "blocked" when the batch stays in review for a later pass.\n'
         f"Batch:\n{rendered}\n"
     )
@@ -142,19 +168,28 @@ def repair_prompt(
     schema_excerpt: str = "",
     *,
     skills_catalog: Mapping[str, Any] | None = None,
+    failing_entry_ids: Sequence[str] = (),
 ) -> str:
-    """Ask for one strict JSON repair of a schema-rejected batch."""
+    """Ask for one strict JSON repair targeting only failing entries."""
     rendered = json.dumps(batch, indent=2, sort_keys=True)
     notes = "\n".join(f"- {item}" for item in findings)
+    scope_line = (
+        f"Modify only failing entry IDs ({', '.join(failing_entry_ids)}) and preserve every "
+        "passing entry unchanged.\n"
+        if failing_entry_ids
+        else ""
+    )
     return (
         "You are applying strict-json-self-repair.\n"
         f"{_skill_block(('strict-json-self-repair',), skills_catalog=skills_catalog)}"
         "Return one corrected planned candidate batch JSON object.\n"
+        f"{scope_line}"
         "Preserve every classified idea across skills, roles, tools, and models while "
         "correcting every finding. Keep status planned, keep skill is_core false, "
+        "keep mutable tools uncacheable with requires_confirmation true, use concise slug IDs, "
         "and include every required field.\n"
         f"{_schema_block(schema_excerpt)}"
-        f"Validation findings:\n{notes}\n"
+        f"Validation and checklist findings:\n{notes}\n"
         f"Previous batch:\n{rendered}\n"
     )
 

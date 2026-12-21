@@ -245,6 +245,7 @@ def build_sweep_execution_context(  # noqa: PLR0913
     http_transport: Any,
     probe_transport: Any,
     explore_variant_pairs: set[tuple[str, str]] | None = None,
+    job_timeout_seconds: float | None = None,
 ) -> dict[str, Any]:
     """Build the shared execution context dictionary consumed by scheduled eval sweep jobs."""
     return {
@@ -257,6 +258,7 @@ def build_sweep_execution_context(  # noqa: PLR0913
         "catalogs_dir": catalogs_dir,
         "discovery": discovery,
         "budget_tracker": active_tracker,
+        "job_timeout_seconds": job_timeout_seconds,
         "resolved_local_models": dict(discovery.get("resolved_local_models") or {}),
         "resolved_local_endpoints": dict(discovery.get("resolved_local_endpoints") or {}),
         "slot_upstream_models": dict(discovery.get("slot_upstream_models") or {}),

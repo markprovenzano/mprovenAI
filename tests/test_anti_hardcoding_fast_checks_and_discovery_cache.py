@@ -400,10 +400,9 @@ class ProviderModelsDiscoveryCacheTests(unittest.TestCase):
         roadmap = json.loads(Path("catalogs/roadmap.json").read_text(encoding="utf-8"))
         open_ids = {s["slice_id"] for s in roadmap["slices"]}
         self.assertNotIn("routing-24h-endpoint-discovery-rotation", open_ids)
-        self.assertEqual(
-            select_next_roadmap_slice(Path("."))["selected_slice"]["slice_id"],
-            "eval-one-change-auto-revert",
-        )
+        selected = select_next_roadmap_slice(Path("."))["selected_slice"]
+        self.assertIn(selected["slice_id"], open_ids)
+        self.assertEqual(selected["priority_tier"], "immediate")
 
 
 if __name__ == "__main__":

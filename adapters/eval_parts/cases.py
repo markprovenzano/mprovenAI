@@ -33,9 +33,9 @@ def _load_mapping_catalog(
     supplied: Mapping[str, Any] | None, default_path: Path
 ) -> Mapping[str, Any]:
     loaded = load_required_catalog(supplied, default_path)
-    if not isinstance(loaded, Mapping):
-        raise ValueError(f"expected JSON object catalog at {default_path}")
-    return loaded
+    if isinstance(loaded, Mapping):
+        return loaded
+    raise ValueError(f"expected JSON object catalog at {default_path}")
 
 
 def _build_role_cases(roles_catalog: Mapping[str, Any]) -> list[dict[str, Any]]:
@@ -143,6 +143,33 @@ def _build_skill_cases(skills_catalog: Mapping[str, Any]) -> list[dict[str, Any]
     return cases
 
 
+def build_role_and_skill_cases(  # noqa: PLR0913
+    *,
+    include_roles: bool = False,
+    include_skills: bool = False,
+    max_cases: int = DEFAULT_MAX_CASES,
+    roles_catalog: Mapping[str, Any] | None = None,
+    skills_catalog: Mapping[str, Any] | None = None,
+    roles_catalog_path: Path = DEFAULT_ROLES_CATALOG_PATH,
+    skills_catalog_path: Path = DEFAULT_SKILLS_CATALOG_PATH,
+) -> list[dict[str, Any]]:
+    """Build interleaved role and non-core/planned skill cases up to ``max_cases``."""
+    cap = max(1, int(max_cases))
+    r_cat = _load_mapping_catalog(roles_catalog, roles_catalog_path) if include_roles else {}
+    s_cat = _load_mapping_catalog(skills_catalog, skills_catalog_path) if include_skills else {}
+    role_cases = _build_role_cases(r_cat) if include_roles else []
+    skill_cases = _build_skill_cases(s_cat) if include_skills else []
+    extra: list[dict[str, Any]] = []
+    for idx in range(max(len(role_cases), len(skill_cases))):
+        if idx < len(role_cases):
+            extra.append(role_cases[idx])
+        if idx < len(skill_cases):
+            extra.append(skill_cases[idx])
+        if len(extra) >= cap:
+            break
+    return extra[:cap]
+
+
 def build_eval_cases(  # noqa: PLR0913
     include_roles: bool = False,
     include_skills: bool = False,
@@ -176,36 +203,29 @@ def build_eval_cases(  # noqa: PLR0913
         ),
     }
     cases: list[dict[str, Any]] = [baseline]
-    role_cases = (
-        _build_role_cases(_load_mapping_catalog(roles_catalog, roles_catalog_path))
-        if include_roles
-        else []
-    )
-    skill_cases = (
-        _build_skill_cases(_load_mapping_catalog(skills_catalog, skills_catalog_path))
-        if include_skills
-        else []
-    )
-    for index in range(max(len(role_cases), len(skill_cases))):
-        if index < len(role_cases):
-            cases.append(role_cases[index])
-        if index < len(skill_cases):
-            cases.append(skill_cases[index])
-        if len(cases) >= cap:
-            break
+    if include_roles or include_skills:
+        cases.extend(
+            build_role_and_skill_cases(
+                include_roles=include_roles,
+                include_skills=include_skills,
+                max_cases=max(1, cap - 1),
+                roles_catalog=roles_catalog,
+                skills_catalog=skills_catalog,
+                roles_catalog_path=roles_catalog_path,
+                skills_catalog_path=skills_catalog_path,
+            )
+        )
     return cases[:cap]
 
 
 def _checker_pool(drafter_id: str, discovery: Mapping[str, Any], *, rotate: bool) -> list[str]:
     """Return in-scope checker peers, keeping cloud drafters on cloud peers by default."""
     selected = [s for s in discovery.get("selected_slots", []) if s != drafter_id]
-    local_set = set(discovery["all_ready_local_slots"])
-    cloud_peers = [s for s in discovery["all_ready_cloud_slots"] if s != drafter_id]
-    all_peers = [s for s in discovery["all_ready_slots"] if s != drafter_id]
     if rotate and selected:
         return selected
-    if drafter_id in local_set or not cloud_peers:
-        return all_peers
+    cloud_peers = [s for s in discovery["all_ready_cloud_slots"] if s != drafter_id]
+    if drafter_id in set(discovery["all_ready_local_slots"]) or not cloud_peers:
+        return [s for s in discovery["all_ready_slots"] if s != drafter_id]
     return cloud_peers
 
 

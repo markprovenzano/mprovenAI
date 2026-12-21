@@ -55,12 +55,20 @@ def summarize_rows(
     return "\n".join(lines) + "\n"
 
 
-def run_command(argv: Sequence[str], cwd: Path) -> tuple[int, str, str]:
-    """Run one git or gh command with prompts disabled."""
-    env = os.environ.copy()
-    env["GIT_TERMINAL_PROMPT"] = "0"
-    env["GH_PROMPT_DISABLED"] = "1"
-    proc = subprocess.run(
+def _prepend_venv_scripts_path(env: dict[str, str]) -> dict[str, str]:
+    """Prepend the active Python executable directory so pre-commit/hooks work unactivated."""
+    bin_dir = str(Path(sys.executable).parent)
+    existing = env.get("PATH", "")
+    parts = [p for p in existing.split(os.pathsep) if p]
+    if not parts or os.path.normcase(parts[0]) != os.path.normcase(bin_dir):
+        env["PATH"] = os.pathsep.join([bin_dir, *parts]) if parts else bin_dir
+    return env
+
+
+def _run_proc(
+    argv: Sequence[str], cwd: Path, env: dict[str, str]
+) -> subprocess.CompletedProcess[str]:
+    return subprocess.run(
         list(argv),
         cwd=cwd,
         env=env,
@@ -70,6 +78,13 @@ def run_command(argv: Sequence[str], cwd: Path) -> tuple[int, str, str]:
         errors="replace",
         check=False,
     )
+
+
+def run_command(argv: Sequence[str], cwd: Path) -> tuple[int, str, str]:
+    """Run one git or gh command with prompts disabled and active venv Scripts on PATH."""
+    env = _prepend_venv_scripts_path(os.environ.copy())
+    env.update({"GIT_TERMINAL_PROMPT": "0", "GH_PROMPT_DISABLED": "1"})
+    proc = _run_proc(argv, cwd, env)
     return proc.returncode, proc.stdout or "", proc.stderr or ""
 
 
@@ -102,29 +117,24 @@ def parse_gate_failure_output(raw_text: str) -> tuple[list[str], list[str]]:
 
 
 def _scrubbed_python_env() -> dict[str, str]:
-    env = {k: v for k, v in os.environ.items() if not k.upper().startswith("MPROVENAI_")}
+    env = _prepend_venv_scripts_path(
+        {k: v for k, v in os.environ.items() if not k.upper().startswith("MPROVENAI_")}
+    )
     env["PYTHONUTF8"] = "1"
-    src = os.pathsep.join(["src", env.get("PYTHONPATH", "")]).strip(os.pathsep)
-    env["PYTHONPATH"] = src
+    env["PYTHONPATH"] = os.pathsep.join(["src", env.get("PYTHONPATH", "")]).strip(os.pathsep)
     return env
+
+
+def _run_py(argv: Sequence[str], cwd: Path) -> subprocess.CompletedProcess[str]:
+    return _run_proc([sys.executable, *argv], cwd, _scrubbed_python_env())
 
 
 def default_gates(workspace: Path) -> tuple[int, str]:
     """Run ``python -m mprovenAI.harness.run_gates`` in ``workspace``."""
-    proc = subprocess.run(
-        [sys.executable, "-m", "mprovenAI.harness.run_gates"],
-        cwd=workspace,
-        env=_scrubbed_python_env(),
-        capture_output=True,
-        text=True,
-        encoding="utf-8",
-        errors="replace",
-        check=False,
-    )
+    proc = _run_py(["-m", "mprovenAI.harness.run_gates"], workspace)
     output = f"{proc.stdout or ''}\n{proc.stderr or ''}"
     non_pass = [line for line in output.splitlines() if not line.strip().startswith("PASS ")]
-    condensed = "\n".join(non_pass).strip()
-    return proc.returncode, (condensed or output)[-6000:]
+    return proc.returncode, ("\n".join(non_pass).strip() or output)[-6000:]
 
 
 def default_pre_pr_check(workspace: Path) -> tuple[int, str]:
@@ -132,18 +142,8 @@ def default_pre_pr_check(workspace: Path) -> tuple[int, str]:
     targets = [t for t in _PRE_PR_TEST_TARGETS if (workspace / t).is_file()]
     if not targets:
         return 0, ""
-    proc = subprocess.run(
-        [sys.executable, "-m", "unittest", "-q", *targets],
-        cwd=workspace,
-        env=_scrubbed_python_env(),
-        capture_output=True,
-        text=True,
-        encoding="utf-8",
-        errors="replace",
-        check=False,
-    )
-    output = f"{proc.stdout or ''}\n{proc.stderr or ''}".strip()
-    return proc.returncode, output[-6000:]
+    proc = _run_py(["-m", "unittest", "-q", *targets], workspace)
+    return proc.returncode, f"{proc.stdout or ''}\n{proc.stderr or ''}".strip()[-6000:]
 
 
 def stage_catalog_diff(run: CommandRunner, workspace: Path) -> tuple[bool, str]:
@@ -171,29 +171,22 @@ class PublishGitResult:
 
 def _extract_error_tail(stdout: str, stderr: str, max_chars: int = _MAX_ERROR_TAIL_CHARS) -> str:
     """Return a compact, secret/PII-redacted stderr (or stdout fallback) diagnostic tail."""
-    raw = stderr.strip() or stdout.strip()
-    if not raw:
+    if not (raw := stderr.strip() or stdout.strip()):
         return ""
-    lines = [line.strip() for line in raw.splitlines() if line.strip()]
-    joined = " | ".join(lines[-4:])
+    joined = " | ".join([line.strip() for line in raw.splitlines() if line.strip()][-4:])
     redacted = redact_sensitive_text(joined, redact_pii=True).strip()
-    if len(redacted) <= max_chars:
-        return redacted
-    return f"...{redacted[-(max_chars - 3) :].lstrip()}"
+    return redacted if len(redacted) <= max_chars else f"...{redacted[-(max_chars - 3) :].lstrip()}"
 
 
 def _commit_failure_step(stdout: str, stderr: str) -> str:
     combined = f"{stdout}\n{stderr}".lower()
-    if "pre-commit" in combined or "hook" in combined:
-        return "pre-commit"
-    return "git commit"
+    return "pre-commit" if ("pre-commit" in combined or "hook" in combined) else "git commit"
 
 
 def format_publish_git_hold_message(result: PublishGitResult) -> str:
     """Render a specific plain-English hold summary naming the failing step and error tail."""
     step = result.failed_step or "gh pr create"
-    tail = result.error_tail.strip()
-    detail = f": {tail}" if tail else ""
+    detail = f": {result.error_tail.strip()}" if result.error_tail.strip() else ""
     return f"Publish held during {step}{detail}. The working tree is back on the original branch."
 
 
@@ -259,7 +252,7 @@ def commit_push_pr(  # noqa: PLR0913
     participants: Mapping[str, Any] | None = None,
 ) -> tuple[str, bool]:
     """Commit the catalog update, push it, and open the pull request."""
-    result = commit_push_pr_detailed(
+    res = commit_push_pr_detailed(
         run,
         workspace,
         branch,
@@ -268,7 +261,7 @@ def commit_push_pr(  # noqa: PLR0913
         written_by_title=written_by_title,
         participants=participants,
     )
-    return result.pr_url, result.pushed
+    return res.pr_url, res.pushed
 
 
 def create_branch(run: CommandRunner, workspace: Path, branch: str) -> str:
@@ -311,6 +304,7 @@ def _pr_argv(
     participants: Mapping[str, Any] | None = None,
 ) -> tuple[str, ...]:
     """Build the ``gh pr create`` command for markprovenzano/mprovenAI."""
+    body = summarize_rows(rows, written_by_title=written_by_title, participants=participants)
     return (
         "gh",
         "pr",
@@ -324,17 +318,13 @@ def _pr_argv(
         "--title",
         "feat: ingest planned hopper ideas",
         "--body",
-        summarize_rows(rows, written_by_title=written_by_title, participants=participants),
+        body,
     )
 
 
 def _pr_url(output: str) -> str:
     """Return the first URL printed by ``gh pr create``."""
-    for line in output.splitlines():
-        cleaned = line.strip()
-        if cleaned.startswith("https://"):
-            return cleaned
-    return ""
+    return next((ln.strip() for ln in output.splitlines() if ln.strip().startswith("https://")), "")
 
 
 def preflight_publish_git(run: CommandRunner, workspace: Path) -> str | None:
@@ -347,8 +337,7 @@ def preflight_publish_git(run: CommandRunner, workspace: Path) -> str | None:
             "Publish runs from a clean working tree so the hopper branch carries "
             "the staged catalog batch."
         )
-    code, _out, _err = run(("gh", "--version"), workspace)
-    if code != 0:
+    if not _ok(run(("gh", "--version"), workspace)):
         return (
             "Publish is waiting on the GitHub CLI. Install gh, sign in, "
             "and rerun triage with --publish."

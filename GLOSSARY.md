@@ -399,3 +399,9 @@ A deterministic check in `src/mprovenAI/harness/gates.py` (invoked via `src/mpro
 
 **Retired models catalog**:
 The strict Draft 2020-12 tombstone catalog (`catalogs/models_retired.json`, validated by `catalogs/schemas/models_retired.json` and registered in `catalogs/meta.json`) recording minimal tombstones (`slot_id`, `provider`, `upstream_model`, `retired_reason`, `retired_at`, and optional `replacement_hint`) for deprecated or unavailable model slots kept outside active `catalogs/models/` routing while blocking re-discovery churn across ingestion, contract export, and model-health maintenance.
+
+**One-change auto-revert**:
+The atomic single-diff experiment workflow (`adapters/promote_parts/one_change.py` and `adapters/dogfood_parts/one_change_guard.py`, re-exported via `adapters/promote.py`, `adapters/dogfood.py`, and `adapters/eval_sweep.py`) that snapshots workspace state ahead of applying one isolated change, runs deterministic gates, tests, golden trajectory checks, benchmark regression comparisons, and budget ceilings, automatically rolls the workspace back on any regression with zero catalog mutation, and appends a redacted JSONL audit entry under `ledger/one_change_audit.jsonl`.
+
+**Skill-lift telemetry**:
+The structured paired canary evaluation metrics (`adapters/eval_parts/canary_eval.py`, persisted inside `rl_trajectory_record` and `ledger/routing_feedback.json`) measuring `defect_catch_rate`, `false_positive_rate`, `rubber_stamp_rate`, `skill_lift_delta`, failure taxonomy counts, and `recommended_skill_bindings` per `(slot_id, role_id, skill_ids, input_format_id, output_format_id)` so models that perform reliably once paired with specialist skill contracts receive targeted skill bindings ahead of demotion.

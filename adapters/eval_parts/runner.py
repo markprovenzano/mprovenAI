@@ -22,6 +22,8 @@ from adapters.transport import HttpProbeCallable, HttpTransportCallable
 from mprovenAI.harness.runtime_policy import redact_payload_values
 
 from . import benchmarks as _benchmarks
+from . import exploration as _exp
+from . import jobs as _jobs
 from . import variants as _variants
 from .baseline import build_benchmark_summary
 from .cases import (
@@ -40,18 +42,7 @@ from .digest import (
     derive_actionable_recommendations,
     summarize_sweep_results,
 )
-from .exploration import (
-    DEFAULT_EXPLORE_MAX_CANDIDATES,
-    DEFAULT_EXPLORE_SPLIT,
-    build_exploration_recommendations,
-    extract_exploration_variant_pairs,
-    merge_exploration_targets,
-)
-from .jobs import (
-    assemble_eval_sweep_report,
-    init_sweep_tracker,
-    run_scheduled_jobs,
-)
+from .job_guards import sync_degraded_cooldowns_from_runs
 from .metrics import RATE_LIMIT_STATUS_CODE
 from .quarantine import exclude_quarantined_defaults, quarantined_slot_ids_from_feedback
 
@@ -207,13 +198,15 @@ def run_eval_sweep(  # noqa: PLR0913
     budget_config: CycleBudgetConfig | Mapping[str, Any] | None = None,
     budget_tracker: CycleBudgetTracker | None = None,
     explore_discovered: bool = False,
-    explore_split: str = DEFAULT_EXPLORE_SPLIT,
-    explore_max_candidates: int = DEFAULT_EXPLORE_MAX_CANDIDATES,
+    explore_split: str = _exp.DEFAULT_EXPLORE_SPLIT,
+    explore_max_candidates: int = _exp.DEFAULT_EXPLORE_MAX_CANDIDATES,
     explore_max_per_provider: int | None = None,
     provider_cache_path: Path | str | None = None,
     explore_state_path: Path | str | None = None,
     quota_state: Mapping[str, Any] | None = None,
     quota_state_path: Path | None = None,
+    include_reviewer_canaries: bool = False,
+    job_timeout_seconds: float | None = None,
 ) -> dict[str, Any]:
     """Run an async multi-slot eval sweep with VRAM-safe local serialization and digest."""
     if int(passes) < 1 or int(max_concurrency) < 1:
@@ -257,9 +250,10 @@ def run_eval_sweep(  # noqa: PLR0913
         roles_catalog,
         skills_catalog,
         split=split,
+        include_reviewer_canaries=include_reviewer_canaries,
     )
-    active_tracker = init_sweep_tracker(harness_id, budget_tracker, budget_config)
-    exp_plan, all_variants, keep_sel = merge_exploration_targets(
+    active_tracker = _jobs.init_sweep_tracker(harness_id, budget_tracker, budget_config)
+    exp_plan, all_variants, keep_sel = _exp.merge_exploration_targets(
         loaded_models,
         discovery,
         variant_specs,
@@ -302,15 +296,19 @@ def run_eval_sweep(  # noqa: PLR0913
         env_getter=env_getter,
         http_transport=http_transport,
         probe_transport=probe_transport,
-        explore_variant_pairs=extract_exploration_variant_pairs(exp_plan),
+        explore_variant_pairs=_exp.extract_exploration_variant_pairs(exp_plan),
+        job_timeout_seconds=job_timeout_seconds,
     )
-    runs = run_scheduled_jobs(jobs, ctx=ctx, max_concurrency=int(max_concurrency))
+    runs = _jobs.run_scheduled_jobs(jobs, ctx=ctx, max_concurrency=int(max_concurrency))
+    cooldowns_recorded = sync_degraded_cooldowns_from_runs(
+        runs, models_catalog=loaded_models, explore_state_path=explore_state_path
+    )
     summary = _variants.attach_slot_upstream_models(
         summarize_sweep_results(runs), discovery.get("slot_upstream_models") or {}
     )
-    explore_recs = build_exploration_recommendations(runs, exp_plan)
+    explore_recs = _exp.build_exploration_recommendations(runs, exp_plan)
     all_recs = list(dict.fromkeys([*explore_recs, *derive_actionable_recommendations(summary)]))
-    report = assemble_eval_sweep_report(
+    report = _jobs.assemble_eval_sweep_report(
         tracker=active_tracker,
         discovery=discovery,
         cases=cases,
@@ -328,6 +326,10 @@ def run_eval_sweep(  # noqa: PLR0913
         elapsed_ms=int((time.monotonic() - started) * 1000),
         safe_log=safe_log,
     )
+    if short_circuited := ctx.get("short_circuited_slots"):
+        report["short_circuited_slots"] = dict(short_circuited)
+    if cooldowns_recorded:
+        report["degraded_cooldowns_recorded"] = cooldowns_recorded
     attach_quota_status(report)
     return dict(redact_payload_values(report, redact_pii=True))
 

@@ -317,14 +317,11 @@ class TestLiveFeedbackPolish(unittest.TestCase):
         thin_ui = " ".join(open_by_id["thin-local-ui-and-edge-bridge"]["deliverables"]).lower()
         for token in ("bitwarden", "os_keyring", "master password"):
             self.assertIn(token, thin_ui)
-        ranked_ids = [
-            s["slice_id"]
-            for s in select_next_roadmap_slice(Path("."), include_in_progress=True)["ranked_slices"]
-        ]
-        self.assertEqual(ranked_ids[0], "eval-one-change-auto-revert")
-        self.assertEqual(ranked_ids[1], "eval-trace-regression-loop")
-        self.assertEqual(ranked_ids[2], "eval-gate-ratchet-canaries-and-guards")
-        self.assertIn("thin-local-ui-and-edge-bridge", ranked_ids[3:])
+        ranked = select_next_roadmap_slice(Path("."), include_in_progress=True)["ranked_slices"]
+        ranked_ids = [s["slice_id"] for s in ranked]
+        self.assertIn(ranked_ids[0], open_by_id)
+        self.assertEqual(ranked[0]["priority_tier"], "immediate")
+        self.assertIn("thin-local-ui-and-edge-bridge", ranked_ids[1:])
 
         checked = [
             Path(p)

@@ -280,11 +280,9 @@ class GateOutputAndRoadmapTests(unittest.TestCase):
         )
         selected = select_next_roadmap_slice(Path("."), include_in_progress=True)
         planned = select_next_roadmap_slice(Path("."))
-        self.assertEqual(
-            selected["selected_slice"]["slice_id"],
-            "eval-one-change-auto-revert",
-        )
+        self.assertIn(selected["selected_slice"]["slice_id"], open_ids)
+        self.assertEqual(selected["selected_slice"]["priority_tier"], "immediate")
         self.assertEqual(
             planned["selected_slice"]["slice_id"],
-            "eval-one-change-auto-revert",
+            selected["selected_slice"]["slice_id"],
         )

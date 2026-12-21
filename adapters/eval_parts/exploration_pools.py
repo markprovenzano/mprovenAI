@@ -2,18 +2,21 @@
 
 from __future__ import annotations
 
-import json
-import os
-import sys
 from collections.abc import Mapping, Sequence
 from pathlib import Path
 from typing import Any
 
+from adapters.eval_parts.explore_state import (
+    DEFAULT_EXPLORE_STATE_PATH,
+    EXPLORE_STATE_ENV,
+    load_explore_state,
+    resolve_explore_state_path,
+    save_explore_state,
+)
 from adapters.onboarding_parts.provider_cache import norm_model_key, read_retired_by_provider
-from mprovenAI.harness.runtime_policy import redact_payload_values
 
-DEFAULT_EXPLORE_ROTATION_STATE_PATH = Path("ledger/explore_rotation_state.json")
-EXPLORE_ROTATION_STATE_ENV = "MPROVEN_EXPLORE_ROTATION_STATE_PATH"
+DEFAULT_EXPLORE_ROTATION_STATE_PATH = DEFAULT_EXPLORE_STATE_PATH
+EXPLORE_ROTATION_STATE_ENV = EXPLORE_STATE_ENV
 
 _NON_CHAT_TOKENS: tuple[str, ...] = (
     "embed",
@@ -57,45 +60,22 @@ def is_chat_capable_model(model_id: str, provider: str = "") -> bool:
 def resolve_rotation_state_path(
     state_path: Path | str | None, workspace_root: Path | None = None
 ) -> Path | None:
-    """Resolve the persistent exploration rotation cursor path outside ``catalogs/``."""
-    if state_path is not None:
-        return Path(state_path)
-    if override := os.environ.get(EXPLORE_ROTATION_STATE_ENV, "").strip():
-        return Path(override)
-    if "unittest" in sys.modules:
-        return None
-    return (workspace_root or Path(".")) / DEFAULT_EXPLORE_ROTATION_STATE_PATH
+    """Resolve the persistent exploration rotation and cooldown path outside ``catalogs/``."""
+    return resolve_explore_state_path(state_path, workspace_root=workspace_root)
 
 
 def load_rotation_cursors(path: Path | None) -> dict[str, int]:
     """Load persisted per-provider exploration cursors."""
-    if path is None or not path.is_file():
-        return {}
-    try:
-        parsed = json.loads(path.read_text(encoding="utf-8"))
-    except (OSError, json.JSONDecodeError):
-        return {}
-    raw = parsed.get("cursors") if isinstance(parsed, Mapping) else None
-    if not isinstance(raw, Mapping):
-        return {}
-    return {
-        str(k): max(0, int(v))
-        for k, v in raw.items()
-        if isinstance(v, int) and not isinstance(v, bool)
-    }
+    return dict(load_explore_state(path).get("cursors") or {})
 
 
 def save_rotation_cursors(path: Path | None, cursors: Mapping[str, int]) -> None:
     """Atomically write redacted per-provider rotation cursors outside ``catalogs/``."""
     if path is None:
         return
-    if "catalogs" in [part.lower() for part in path.resolve().parts]:
-        raise ValueError(f"explore rotation state path must stay outside catalogs/: {path}")
-    payload = redact_payload_values({"version": 1, "cursors": dict(cursors)}, redact_pii=True)
-    path.parent.mkdir(parents=True, exist_ok=True)
-    tmp = path.with_name(f".{path.name}.{os.getpid()}.tmp")
-    tmp.write_text(json.dumps(dict(payload), indent=2, sort_keys=True) + "\n", encoding="utf-8")
-    os.replace(tmp, path)
+    existing = load_explore_state(path)
+    existing["cursors"] = dict(cursors)
+    save_explore_state(path, existing)
 
 
 def catalog_entries(
@@ -151,21 +131,27 @@ def build_provider_pools(
     cached_by_prov: Mapping[str, list[str]],
     accounted_by_prov: Mapping[str, set[str]],
     retired_by_prov: Mapping[str, set[str]],
+    *,
+    degraded_keys: set[tuple[str, str]] | None = None,
 ) -> tuple[dict[str, list[str]], dict[str, list[str]]]:
-    """Build per-provider chat-capable explore and recovery pools from cached discovery."""
+    """Build per-provider chat-capable explore and recovery pools skipping 24h degraded models."""
     explore_pools: dict[str, list[str]] = {}
     recovery_pools: dict[str, list[str]] = {}
+    blocked = degraded_keys or set()
     for prov in sorted(base_slot_by_prov):
         discovered = cached_by_prov.get(prov, [])
         if not discovered:
             continue
+        prov_l = prov.strip().lower()
         acct = accounted_by_prov.get(prov, set())
         unaccounted = [
             mid
             for mid in discovered
-            if norm_model_key(mid) not in acct and is_chat_capable_model(mid, prov)
+            if norm_model_key(mid) not in acct
+            and is_chat_capable_model(mid, prov)
+            and (prov_l, mid.strip().lower()) not in blocked
         ]
-        if prov.lower() == "openrouter":
+        if prov_l == "openrouter":
             free_only = [mid for mid in unaccounted if ":free" in mid.lower()]
             unaccounted = free_only or unaccounted
         explore_pools[prov] = unaccounted
@@ -173,7 +159,9 @@ def build_provider_pools(
         recovery_pools[prov] = [
             mid
             for mid in discovered
-            if norm_model_key(mid) in ret_set and is_chat_capable_model(mid, prov)
+            if norm_model_key(mid) in ret_set
+            and is_chat_capable_model(mid, prov)
+            and (prov_l, mid.strip().lower()) not in blocked
         ]
     return explore_pools, recovery_pools
 
@@ -194,6 +182,39 @@ def _advance_provider_cursors(
             cursors[prov] = (cursors.get(prov, 0) + used) % len(pools_by_provider[prov])
 
 
+def _sample_one_round(  # noqa: PLR0913, PLR0917
+    active: list[str],
+    pools_by_provider: Mapping[str, list[str]],
+    base_slot_by_provider: Mapping[str, str],
+    cursors: Mapping[str, int],
+    offsets: dict[str, int],
+    selected: list[dict[str, str]],
+    *,
+    limit: int,
+    tier: str,
+    per_prov_cap: int | None,
+) -> list[str]:
+    next_active: list[str] = []
+    for prov in active:
+        if len(selected) >= limit:
+            next_active.append(prov)
+            continue
+        pool = pools_by_provider[prov]
+        idx = (cursors.get(prov, 0) + offsets[prov]) % len(pool)
+        offsets[prov] += 1
+        selected.append(
+            {
+                "slot_id": base_slot_by_provider[prov],
+                "provider": prov,
+                "upstream_model": pool[idx],
+                "tier": tier,
+            }
+        )
+        if offsets[prov] < len(pool) and (per_prov_cap is None or offsets[prov] < per_prov_cap):
+            next_active.append(prov)
+    return next_active
+
+
 def sample_round_robin(  # noqa: PLR0913
     pools_by_provider: Mapping[str, list[str]],
     base_slot_by_provider: Mapping[str, str],
@@ -202,35 +223,37 @@ def sample_round_robin(  # noqa: PLR0913
     tier: str,
     *,
     max_per_provider: int | None = None,
+    provider_cursor_state: dict[str, int] | None = None,
 ) -> list[dict[str, str]]:
-    """Sample up to ``limit`` candidates round-robin across providers, advancing cursors."""
+    """Sample up to ``limit`` candidates rotating fairly across providers and model cursors."""
     selected: list[dict[str, str]] = []
-    if limit <= 0:
+    base_active = [p for p in sorted(pools_by_provider) if pools_by_provider[p]]
+    if limit <= 0 or not base_active:
         return selected
     per_prov_cap = _positive_optional_int(max_per_provider)
-    active = [p for p in sorted(pools_by_provider) if pools_by_provider[p]]
+    start_idx = (
+        int(provider_cursor_state.get("provider_cursor", 0)) % len(base_active)
+        if isinstance(provider_cursor_state, dict)
+        else 0
+    )
+    active = [*base_active[start_idx:], *base_active[:start_idx]]
     offsets = dict.fromkeys(active, 0)
     while len(selected) < limit and active:
-        next_active: list[str] = []
-        for prov in active:
-            if len(selected) >= limit:
-                next_active.append(prov)
-                continue
-            pool = pools_by_provider[prov]
-            idx = (cursors.get(prov, 0) + offsets[prov]) % len(pool)
-            offsets[prov] += 1
-            selected.append(
-                {
-                    "slot_id": base_slot_by_provider[prov],
-                    "provider": prov,
-                    "upstream_model": pool[idx],
-                    "tier": tier,
-                }
-            )
-            if offsets[prov] < len(pool) and (per_prov_cap is None or offsets[prov] < per_prov_cap):
-                next_active.append(prov)
-        active = next_active
+        active = _sample_one_round(
+            active,
+            pools_by_provider,
+            base_slot_by_provider,
+            cursors,
+            offsets,
+            selected,
+            limit=limit,
+            tier=tier,
+            per_prov_cap=per_prov_cap,
+        )
     _advance_provider_cursors(pools_by_provider, cursors, offsets)
+    if isinstance(provider_cursor_state, dict) and selected:
+        sampled_provs = sum(1 for count in offsets.values() if count > 0)
+        provider_cursor_state["provider_cursor"] = (start_idx + sampled_provs) % len(base_active)
     return selected
 
 
@@ -274,7 +297,7 @@ def add_eval_exploration_args(
     parser.add_argument(
         "--explore-state",
         default=None,
-        help="Optional path to explore_rotation_state.json outside catalogs/.",
+        help="Optional path to explore_state.json outside catalogs/.",
     )
 
 
