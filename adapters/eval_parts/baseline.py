@@ -203,11 +203,16 @@ def _split_pass_stats(
 
 
 def build_benchmark_summary(runs: Sequence[Mapping[str, Any]]) -> dict[str, Any] | None:
-    """Summarize graded benchmark runs for the scoreboard and baseline comparison."""
+    """Summarize established graded benchmark runs, excluding exploration probe variants."""
     graded: list[Mapping[str, Any]] = []
+    excluded_exploration = 0
     passed = 0
     for run in runs:
         if "benchmark_passed" not in run:
+            continue
+        if bool(run.get("is_exploration_variant")) or isinstance(run.get("canary_grade"), Mapping):
+            if bool(run.get("is_exploration_variant")):
+                excluded_exploration += 1
             continue
         graded.append(run)
         if run.get("benchmark_passed"):
@@ -223,6 +228,7 @@ def build_benchmark_summary(runs: Sequence[Mapping[str, Any]]) -> dict[str, Any]
         "pass_rate": passed / len(graded),
         "passed_runs": passed,
         "total_runs": len(graded),
+        "excluded_exploration_runs": excluded_exploration,
         "dev_runs": dev_total,
         "dev_passed_runs": dev_passed,
         "dev_pass_rate": dev_rate,

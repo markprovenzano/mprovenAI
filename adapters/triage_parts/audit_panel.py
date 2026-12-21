@@ -8,7 +8,12 @@ from typing import Any
 from adapters.model_check_parts.reviewer_routing import aggregate_reviewer_verdicts
 
 from .json_text import extract_json_object
-from .prompts import audit_prompt
+from .micro_reviewers import (
+    ADVERSARIAL_DEFECT_SPECIALIST,
+    build_specialist_audit_prompt,
+    parse_specialist_verdict,
+    select_micro_reviewer_specialists,
+)
 
 CompleteFn = Callable[[str, str, str], str]
 
@@ -23,19 +28,48 @@ _REVIEWER_TRANSPORT_ERRORS = (
 )
 
 
-def audit_batch(complete: CompleteFn, checker_id: str, batch: Mapping[str, Any]) -> tuple[str, str]:
-    """Return ``(verdict, summary)`` from an independent checker slot."""
+def audit_batch_specialist(
+    complete: CompleteFn,
+    checker_id: str,
+    batch: Mapping[str, Any],
+    *,
+    specialist: Mapping[str, Any] | None = None,
+    skills_catalog: Mapping[str, Any] | None = None,
+) -> dict[str, Any]:
+    """Run one checklist-driven specialist micro-reviewer pass with fail-closed evidence checks."""
+    active_spec = specialist or ADVERSARIAL_DEFECT_SPECIALIST
+    sid = str(active_spec.get("specialist_id") or "adversarial_defect_hunter")
     if not checker_id:
-        return "unparsed", "The checker response stayed outside verdict JSON."
+        return parse_specialist_verdict(None, active_spec)
+    prompt = build_specialist_audit_prompt(batch, active_spec, skills_catalog=skills_catalog)
     try:
-        parsed = extract_json_object(complete(checker_id, audit_prompt(batch), "check"))
+        parsed = extract_json_object(complete(checker_id, prompt, "check"))
     except _REVIEWER_TRANSPORT_ERRORS:
-        return "unparsed", "The checker slot encountered a transport or credential error."
-    if parsed is None:
-        return "unparsed", "The checker response stayed outside verdict JSON."
-    verdict = str(parsed.get("verdict") or "").strip().lower() or "unparsed"
-    summary = str(parsed.get("plain_english_summary") or "").strip()
-    return verdict, summary or "Checker completed the review."
+        return {
+            "specialist_id": sid,
+            "verdict": "unparsed",
+            "summary": "The checker slot encountered a transport or credential error.",
+            "checklist_evidence": [],
+            "findings": [],
+            "failing_entry_ids": [],
+            "bare_approval_rejected": False,
+        }
+    return parse_specialist_verdict(parsed, active_spec)
+
+
+def audit_batch(
+    complete: CompleteFn,
+    checker_id: str,
+    batch: Mapping[str, Any],
+    *,
+    specialist: Mapping[str, Any] | None = None,
+    skills_catalog: Mapping[str, Any] | None = None,
+) -> tuple[str, str]:
+    """Return ``(verdict, summary)`` from an independent checklist-backed checker slot."""
+    outcome = audit_batch_specialist(
+        complete, checker_id, batch, specialist=specialist, skills_catalog=skills_catalog
+    )
+    return str(outcome["verdict"]), str(outcome["summary"])
 
 
 def _ordered_audit_candidates(
@@ -67,6 +101,8 @@ def _run_audit_pass(
     require_distinct_prov: bool,
 ) -> None:
     """Attempt unused candidates for one diversity pass until ``needed`` valid verdicts arrive."""
+    specialists = state["specialists"]
+    skills_catalog = state.get("skills_catalog")
     for cand in candidates:
         if len(state["outcomes"]) >= state["needed"]:
             return
@@ -76,14 +112,37 @@ def _run_audit_pass(
         if require_distinct_prov and prov != "unknown" and prov in state["used_provs"]:
             continue
         state["tried"].add(sid)
-        verdict, summary = audit_batch(complete, sid, batch)
-        row = {"slot_id": sid, "provider": prov, "verdict": verdict, "summary": summary}
+        spec = specialists[len(state["outcomes"]) % len(specialists)]
+        parsed = audit_batch_specialist(
+            complete, sid, batch, specialist=spec, skills_catalog=skills_catalog
+        )
+        verdict = str(parsed["verdict"])
+        row = {
+            "slot_id": sid,
+            "provider": prov,
+            "specialist_id": str(parsed["specialist_id"]),
+            "verdict": verdict,
+            "summary": str(parsed["summary"]),
+            "checklist_evidence": list(parsed["checklist_evidence"]),
+            "findings": list(parsed["findings"]),
+            "failing_entry_ids": list(parsed["failing_entry_ids"]),
+            "bare_approval_rejected": bool(parsed["bare_approval_rejected"]),
+        }
         if verdict in _VALID_REVIEWER_VERDICTS:
             state["outcomes"].append(row)
             if prov != "unknown":
                 state["used_provs"].add(prov)
         else:
             state["failed"].append(row)
+
+
+def _collect_panel_findings(rows: Sequence[Mapping[str, Any]]) -> tuple[list[str], list[str]]:
+    findings: list[str] = []
+    failing_ids: list[str] = []
+    for row in rows:
+        findings.extend(str(f) for f in row.get("findings", ()) if str(f).strip())
+        failing_ids.extend(str(e) for e in row.get("failing_entry_ids", ()) if str(e).strip())
+    return list(dict.fromkeys(findings)), list(dict.fromkeys(failing_ids))
 
 
 def run_audit_panel(  # noqa: PLR0913
@@ -95,8 +154,9 @@ def run_audit_panel(  # noqa: PLR0913
     drafter_slot_id: str = "",
     drafter_provider: str = "",
     target_count: int | None = None,
+    skills_catalog: Mapping[str, Any] | None = None,
 ) -> dict[str, Any]:
-    """Run audit across cross-provider reviewers, failing over cleanly on transport/unparsed."""
+    """Run specialized micro-reviewers across cross-provider slots with clean failover."""
     candidates = _ordered_audit_candidates(reviewers, fallback_reviewers, drafter_slot_id.strip())
     if not candidates:
         return {
@@ -105,11 +165,16 @@ def run_audit_panel(  # noqa: PLR0913
             "disagreement_detected": False,
             "summary": "",
             "reviewers": [],
+            "checklist_findings": [],
+            "failing_entry_ids": [],
         }
+    needed = max(1, int(target_count)) if target_count is not None else max(1, len(reviewers))
     clean_dprov = drafter_provider.strip().lower()
     used_provs: set[str] = {clean_dprov} if clean_dprov and clean_dprov != "unknown" else set()
     state: dict[str, Any] = {
-        "needed": max(1, int(target_count)) if target_count is not None else max(1, len(reviewers)),
+        "needed": needed,
+        "specialists": select_micro_reviewer_specialists(needed),
+        "skills_catalog": skills_catalog,
         "used_provs": used_provs,
         "tried": set(),
         "outcomes": [],
@@ -121,6 +186,10 @@ def run_audit_panel(  # noqa: PLR0913
     if len(final_rows) < state["needed"] and state["failed"]:
         final_rows.append(state["failed"][-1])
     aggregated = aggregate_reviewer_verdicts(final_rows)
+    aggregated["reviewers"] = final_rows
+    findings, failing_ids = _collect_panel_findings(final_rows)
+    aggregated["checklist_findings"] = findings
+    aggregated["failing_entry_ids"] = failing_ids
     if state["failed"]:
         aggregated["failed_reviewers"] = list(state["failed"])
     return aggregated

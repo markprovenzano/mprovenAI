@@ -17,7 +17,7 @@ from adapters.dogfood_parts.budget_state import (
 )
 from adapters.dogfood_parts.loop import DEFAULT_HARNESS_ID, run_dogfood_builder_loop
 from adapters.model_check_parts.reviewer_routing import format_participants_lines
-from adapters.promote import promote_dogfood_result_via_pr
+from adapters.promote_parts.pr_boundary import promote_dogfood_result_via_pr
 from mprovenAI.harness.runtime_policy import redact_payload_values
 
 DEFAULT_SUMMARY_DIFF_CHARS = 2400
@@ -52,6 +52,9 @@ def build_dogfood_arg_parser() -> argparse.ArgumentParser:
     parser.add_argument("--secret-backend", default=None, metavar="ADAPTER_ID")
     parser.add_argument("--harness-id", default=DEFAULT_HARNESS_ID)
     parser.add_argument("--stakes", choices=["low", "medium", "high"], default=None)
+    parser.add_argument("--single-diff", action="store_true")
+    parser.add_argument("--max-changed-files", type=int, default=None, metavar="N")
+    parser.add_argument("--audit-log", default=None, metavar="PATH")
     parser.add_argument("--open-pr", action="store_true")
     parser.add_argument("--json", action="store_true", dest="json_output")
     return parser
@@ -153,16 +156,8 @@ def _maybe_attach_pr_promotion(args: Any, redacted: dict[str, Any]) -> None:
         )
 
 
-def main(
-    argv: Sequence[str] | None = None,
-    *,
-    loop_runner: Callable[..., Mapping[str, Any]] | None = None,
-) -> int:
-    """Run ``python -m adapters.dogfood`` and print a plain-English card or redacted JSON."""
-    args = build_dogfood_arg_parser().parse_args(list(argv) if argv is not None else None)
-    runner: Callable[..., Mapping[str, Any]] = run_dogfood_builder_loop
-    if loop_runner is not None:
-        runner = loop_runner
+def _build_dogfood_extra_kwargs(args: Any) -> dict[str, Any]:
+    """Build optional keyword overrides for ``run_dogfood_builder_loop`` from CLI args."""
     extra_kwargs: dict[str, Any] = {
         k: v
         for k, v in (
@@ -173,15 +168,32 @@ def main(
             ("trajectory_log_path", args.trajectory_log),
             ("routing_feedback_path", args.routing_feedback),
             ("stakes", getattr(args, "stakes", None)),
+            ("audit_log_path", getattr(args, "audit_log", None)),
         )
         if v
     }
+    if getattr(args, "single_diff", False):
+        extra_kwargs["single_diff_only"] = True
+    if getattr(args, "max_changed_files", None) is not None:
+        extra_kwargs["max_changed_files"] = int(args.max_changed_files)
     if args.external_workspace:
         extra_kwargs["external_workspace"] = True
     if args.skip_tests:
         extra_kwargs["verification_options"] = {"run_tests_enabled": False}
     if budget_overrides := extract_dogfood_budget_overrides(args):
         extra_kwargs["budget_config"] = budget_overrides
+    return extra_kwargs
+
+
+def main(
+    argv: Sequence[str] | None = None,
+    *,
+    loop_runner: Callable[..., Mapping[str, Any]] | None = None,
+) -> int:
+    """Run ``python -m adapters.dogfood`` and print a plain-English card or redacted JSON."""
+    args = build_dogfood_arg_parser().parse_args(list(argv) if argv is not None else None)
+    runner: Callable[..., Mapping[str, Any]] = loop_runner or run_dogfood_builder_loop
+    extra_kwargs = _build_dogfood_extra_kwargs(args)
     raw_result = runner(
         args.task,
         args.workspace,

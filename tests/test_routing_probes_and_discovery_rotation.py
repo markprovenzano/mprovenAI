@@ -190,7 +190,7 @@ class ReviewerEligibilityRankingAndFailoverTests(unittest.TestCase):
             raw_text="Extracts structured records cleanly.",
         )
         tool_entry = {
-            "tool_id": "tool-synth-failover-check",
+            "tool_id": "synth-failover-check",
             "category": "structured_extraction",
             "adapter_type": "library",
             "status": "planned",
@@ -206,7 +206,21 @@ class ReviewerEligibilityRankingAndFailoverTests(unittest.TestCase):
                 raise RuntimeError("synthetic transport failure")
             if stage == "check" and slot_id == "slot_rev_unparsed":
                 return "not json"
-            return json.dumps({"verdict": "approved", "plain_english_summary": "Aligned."})
+            return json.dumps(
+                {
+                    "verdict": "approved",
+                    "checklist_evidence": [
+                        {
+                            "check_id": "contradiction_scan",
+                            "status": "pass",
+                            "entry_id": "synth-failover-check",
+                            "evidence": "Verified clean slug and safe read-only defaults.",
+                        }
+                    ],
+                    "defects": [],
+                    "plain_english_summary": "Aligned.",
+                }
+            )
 
         staged = stage_catalog_batch(
             [item],

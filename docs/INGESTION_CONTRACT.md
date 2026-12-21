@@ -59,7 +59,7 @@ Keep raw credentials outside the batch and record only `secret://` logical refer
       "output_contract": [
         "Emit one schema-valid primary output with a compact handoff summary."
       ],
-      "exit_condition": "Verifiable condition confirming the skill completed cleanly.",
+      "exit_condition": "Primary JSON output passes schema validation and deterministic gates cleanly.",
       "applies_to_harnesses": [
         "dev"
       ],

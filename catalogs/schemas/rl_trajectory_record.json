@@ -179,6 +179,24 @@
       "minLength": 1,
       "description": "Provisional format_id from catalogs/input_formats.json selected for projecting this step."
     },
+    "output_format_id": {
+      "type": ["string", "null"],
+      "minLength": 1,
+      "description": "Provisional format_id from catalogs/output_formats.json targeted for this step."
+    },
+    "role_id": {
+      "type": ["string", "null"],
+      "minLength": 1,
+      "description": "Provisional catalog role_id invoked or evaluated during this step."
+    },
+    "skill_ids": {
+      "type": "array",
+      "description": "Provisional catalog skill_id list injected or evaluated during this step.",
+      "items": {
+        "type": "string",
+        "minLength": 1
+      }
+    },
     "loop_topology_id": {
       "type": ["string", "null"],
       "minLength": 1,
@@ -272,6 +290,25 @@
         "estimated_cost_usd": { "type": "number", "minimum": 0 },
         "elapsed_ms": { "type": "integer", "minimum": 0 },
         "consecutive_failures": { "type": "integer", "minimum": 0 }
+      }
+    },
+    "skill_lift_telemetry": {
+      "type": ["object", "null"],
+      "description": "Provisional paired canary evaluation and skill-lift learning signals emitted per slot, role, skill set, and I/O format.",
+      "additionalProperties": false,
+      "required": ["canary_mode", "canary_label", "defect_caught", "false_positive", "rubber_stamped"],
+      "properties": {
+        "canary_mode": { "type": "string", "enum": ["baseline", "skill_assisted"] },
+        "canary_label": { "type": "string", "enum": ["poisoned", "clean"] },
+        "expected_verdict": { "type": "string", "enum": ["approved", "reject"] },
+        "observed_verdict": { "type": "string", "minLength": 1 },
+        "defect_caught": { "type": "boolean" },
+        "false_positive": { "type": "boolean" },
+        "rubber_stamped": { "type": "boolean" },
+        "defect_taxonomy": {
+          "type": "array",
+          "items": { "type": "string", "minLength": 1 }
+        }
       }
     }
   }

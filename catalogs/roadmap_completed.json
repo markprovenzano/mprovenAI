@@ -1555,6 +1555,7 @@
       "status": "completed",
       "branch_name": "eval_golden_trajectories",
       "pr_ref": "#136",
+      "merged_commit": "00f5a0f",
       "objective": "Grade full multi-step execution and tool-call trajectories across tool calls, retrieved context, state paths, diffs, telemetry redaction, budget bounds, and final states alongside dynamic skill-contract injection and live fault-attribution, exploration, and triage publish fixes.",
       "deliverables": [
         "Strict Draft 2020-12 golden trajectory contract in catalogs/schemas/golden_trajectory.json and catalogs/golden_trajectories.json registered in catalogs/meta.json and catalogs/gates/.",
@@ -1574,9 +1575,39 @@
       "priority_signals": {
         "compounding_leverage": 0.9, "unblocks_count": 0.86, "risk_reduction": 0.9,
         "readiness": 0.86, "effort_inverse": 0.82, "priority_tier": "immediate",
-        "rationale": "Completed on branch eval_golden_trajectories (PR #136); unlocks eval-one-change-auto-revert as the next immediate slice."
+        "rationale": "Merged to main via PR #136 (commit 00f5a0f); unlocked eval-one-change-auto-revert."
       },
-      "notes": "Delivered full-run golden trajectory assertions, dynamic skill-contract injection, and five live-run fixes on branch eval_golden_trajectories (PR #136)."
+      "notes": "Merged to main via PR #136 (commit 00f5a0f)."
+    },
+    {
+      "slice_id": "eval-one-change-auto-revert",
+      "epic": "eval-guardrails",
+      "title": "Single-Diff Improvement Cycles with Automatic Revert, Specialized Micro-Reviewers, Canary Skill-Lift Telemetry, and 24h Degraded Cooldown",
+      "status": "completed",
+      "branch_name": "eval_one_change_auto_revert",
+      "pr_ref": "#138",
+      "objective": "Isolate each automated improvement cycle to one scoped diff with automatic workspace revert and redacted ledger audit logging, alongside deterministic ingest hygiene guards, anti-rubber-stamp specialist micro-reviewers, paired reviewer canaries with RL/ML skill-lift telemetry, 24-hour degraded-model cooldown, cross-provider cursor rotation, and live eval sweep and test-isolation fixes.",
+      "deliverables": [
+        "Atomic one-change experiment runner (adapters/promote_parts/one_change.py) and dogfood single-diff guard (adapters/dogfood_parts/one_change_guard.py) wired into adapters/promote.py, adapters/dogfood.py, and adapters/eval_sweep.py with automatic rollback and redacted ledger/one_change_audit.jsonl logging.",
+        "Zero-token ingest hygiene guards (adapters/ingest_parts/hygiene_guards.py) enforcing mutable tool cacheable/confirmation invariants, clean slug IDs, and concrete exit conditions, plus golden examples and 3-specialist checklist micro-reviewers (adapters/triage_parts/micro_reviewers.py, audit_panel.py, draft.py) failing closed on bare approvals.",
+        "Paired poisoned/clean reviewer canary cases and RL/ML skill-lift telemetry (adapters/eval_parts/canary_eval.py, catalogs/schemas/rl_trajectory_record.json, routing_feedback.json) measuring defect catch, false positive, rubber-stamp rates, and skill_lift_delta.",
+        "In-sweep terminal-fault short-circuiting, persistent 24h degraded cooldown and provider_cursor rotation in ledger/explore_state.json (adapters/eval_parts/explore_state.py, job_guards.py), benchmark + role/skill case preservation, rubric pass-rate accounting, exploration baseline exclusion, per-job latency timeout isolation, venv PATH prepending in publish_git.py, synthetic Hopper test isolation, and dynamic roadmap invariants."
+      ],
+      "dependencies": ["autonomous-dogfood-builder-loop", "golden-eval-benchmark-suite", "claim-vs-execution-verification"],
+      "exit_criteria": [
+        "Single-diff experiments revert cleanly on any gate, golden trajectory, benchmark, latency, or cost regression while writing redacted audit records strictly outside catalogs/.",
+        "Local deterministic gates, full unittest coverage >= 80%, CI canary checks, golden trajectories, and pre-commit hooks pass."
+      ],
+      "catalog_impacts": ["catalogs/harnesses.json", "catalogs/schemas/rl_trajectory_record.json", "catalogs/meta.json", "catalogs/roadmap.json", "catalogs/roadmap_completed.json"],
+      "adaptation_hooks": ["Calibrate specialist reviewer skill bindings and 24h degraded cooldown windows from empirical eval_sweep skill_lift_profiles and explore_state.json telemetry."],
+      "live_models_active": true,
+      "target_model_slots": ["local_gpu_default", "cloud_groq_fast", "cloud_nvidia_nim_default"],
+      "priority_signals": {
+        "compounding_leverage": 0.88, "unblocks_count": 0.84, "risk_reduction": 0.92,
+        "readiness": 0.84, "effort_inverse": 0.8, "priority_tier": "immediate",
+        "rationale": "Completed on branch eval_one_change_auto_revert (PR #138); unlocks eval-trace-regression-loop next."
+      },
+      "notes": "Delivered atomic one-change auto-revert, deterministic ingest hygiene guards, anti-rubber-stamp micro-reviewers, paired reviewer canaries with skill-lift telemetry, 24h degraded cooldown, and live eval/test isolation fixes on branch eval_one_change_auto_revert (PR #138)."
     }
   ]
 }

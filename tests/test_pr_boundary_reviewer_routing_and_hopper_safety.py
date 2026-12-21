@@ -163,14 +163,14 @@ class HopperToolIngestionAndCleanupSafetyTests(unittest.TestCase):
         minimal_tools = {
             "tools": [
                 {
-                    "tool_id": "tool-google-langextract",
+                    "tool_id": "synth-extract-alpha",
                     "category": "structured_extraction",
                     "adapter_type": "library",
                     "status": "planned",
                     "description": "Extracts structured JSON records from source documents.",
                 },
                 {
-                    "tool_id": "tool-basic-memory",
+                    "tool_id": "synth-graph-beta",
                     "category": "knowledge_graph",
                     "adapter_type": "cli",
                     "status": "planned",
@@ -180,12 +180,12 @@ class HopperToolIngestionAndCleanupSafetyTests(unittest.TestCase):
         }
         report = ingest_candidate_batch(minimal_tools, source="manual", apply=False)
         self.assertEqual(report["status"], "validated", report)
-        self.assertEqual(report["accepted_ids"], ["tool-google-langextract", "tool-basic-memory"])
+        self.assertEqual(report["accepted_ids"], ["synth-extract-alpha", "synth-graph-beta"])
 
         broken_mcp = {
             "tools": [
                 {
-                    "tool_id": "tool-missing-mcp-server",
+                    "tool_id": "synth-missing-mcp-server",
                     "category": "workspace",
                     "adapter_type": "mcp_server",
                     "mcp_server": None,
@@ -201,24 +201,24 @@ class HopperToolIngestionAndCleanupSafetyTests(unittest.TestCase):
             make_item(
                 source_type="gdoc",
                 source_ref="doc#1",
-                title="Google LangExtract (src-google-langextract)",
+                title="Alpha Structured Extractor (src-alpha-extractor)",
                 raw_text="Structured extraction library.",
             ),
             make_item(
                 source_type="gdoc",
                 source_ref="doc#2",
-                title="Archify Interactive Architecture Diagrams Skill (src-tt-a1i-archify)",
+                title="Gamma Interactive Diagrams Skill (src-gamma-diagrams)",
                 raw_text="Converts plans into HTML diagrams.",
             ),
             make_item(
                 source_type="gdoc",
                 source_ref="doc#3",
-                title="Basic Memory Local-First Markdown Protocol (src-basic-memory-repo)",
+                title="Beta Markdown Knowledge Protocol (src-beta-graph)",
                 raw_text="Local markdown knowledge protocol.",
             ),
         ]
         skill_entry = {
-            "skill_id": "skill-archify-diagrams-test",
+            "skill_id": "synth-gamma-diagrams",
             "description": "Converts repository plans into standalone interactive HTML diagrams.",
             "file_path": None,
             "is_core": False,
@@ -232,14 +232,14 @@ class HopperToolIngestionAndCleanupSafetyTests(unittest.TestCase):
         }
         tool_entries = [
             {
-                "tool_id": "tool-google-langextract",
+                "tool_id": "synth-alpha-extractor",
                 "category": "structured_extraction",
                 "adapter_type": "python_library",
                 "status": "planned",
                 "description": "Extracts structured records from source documents cleanly.",
             },
             {
-                "tool_id": "tool-basic-memory",
+                "tool_id": "synth-beta-graph",
                 "category": "knowledge_graph",
                 "adapter_type": "cli",
                 "status": "planned",
@@ -254,7 +254,21 @@ class HopperToolIngestionAndCleanupSafetyTests(unittest.TestCase):
             if stage == "repair":
                 repair_prompts.append(prompt)
                 return json.dumps({"skills": [skill_entry], "tools": tool_entries})
-            return json.dumps({"verdict": "approved", "plain_english_summary": "Batch aligned."})
+            return json.dumps(
+                {
+                    "verdict": "approved",
+                    "checklist_evidence": [
+                        {
+                            "check_id": "contradiction_scan",
+                            "status": "pass",
+                            "entry_id": "synth-gamma-diagrams",
+                            "evidence": "Verified clean slugs, safe defaults, and concrete exit.",
+                        }
+                    ],
+                    "defects": [],
+                    "plain_english_summary": "Batch aligned.",
+                }
+            )
 
         staged = stage_catalog_batch(
             items,
@@ -275,11 +289,11 @@ class HopperToolIngestionAndCleanupSafetyTests(unittest.TestCase):
             {"title": items[1].title, "bucket": "mprovenai_catalog", "content_hash": "h2"},
             {"title": items[2].title, "bucket": "mprovenai_catalog", "content_hash": "h3"},
         ]
-        diff_only_skill = '+"skill_id": "skill-archify-diagrams-test"\n'
+        diff_only_skill = '+"skill_id": "synth-gamma-diagrams"\n'
         attr = attribute_written_cards(
             rows,
             {"skills": [skill_entry], "tools": tool_entries},
-            accepted_ids=["skill-archify-diagrams-test"],
+            accepted_ids=["synth-gamma-diagrams"],
             diff_text=diff_only_skill,
         )
         self.assertEqual(attr["written_titles"], [items[1].title])
@@ -289,11 +303,11 @@ class HopperToolIngestionAndCleanupSafetyTests(unittest.TestCase):
             "body": {
                 "content": [
                     _heading(1, 50, items[0].title),
-                    _body(50, 90, "LangExtract body.\n"),
+                    _body(50, 90, "Extract alpha body.\n"),
                     _heading(90, 150, items[1].title),
-                    _body(150, 190, "Archify body.\n"),
+                    _body(150, 190, "Diagram gamma body.\n"),
                     _heading(190, 260, items[2].title),
-                    _body(260, 300, "Basic memory body.\n"),
+                    _body(260, 300, "Graph beta body.\n"),
                 ]
             }
         }
@@ -307,8 +321,8 @@ class HopperToolIngestionAndCleanupSafetyTests(unittest.TestCase):
         pr_body = summarize_rows(
             rows, written_by_title=attr["matched_by_title"], participants=staged["participants"]
         )
-        self.assertIn("Added: Archify Interactive Architecture Diagrams Skill", pr_body)
-        self.assertIn("Held (omitted from diff): Google LangExtract", pr_body)
+        self.assertIn("Added: Gamma Interactive Diagrams Skill", pr_body)
+        self.assertIn("Held (omitted from diff): Alpha Structured Extractor", pr_body)
         self.assertIn("## Review Panel", pr_body)
         self.assertIn("Drafter: slot_a (provider_alpha)", pr_body)
         self.assertIn("Reviewers: slot_b (provider_beta: approved)", pr_body)

@@ -338,21 +338,10 @@ class RoadmapArchiveTests(unittest.TestCase):
         self.assertEqual((quota["status"], quota["pr_ref"]), ("completed", "#116"))
         self.assertIn("e04afd7", quota["merged_commit"])
         selected = select_next_roadmap_slice(Path("."), include_in_progress=True)
-        self.assertEqual(
-            selected["selected_slice"]["slice_id"],
-            "eval-one-change-auto-revert",
-        )
-        ranked = [item["slice_id"] for item in selected["ranked_slices"]]
-        self.assertEqual(
-            ranked[:3],
-            [
-                "eval-one-change-auto-revert",
-                "eval-trace-regression-loop",
-                "eval-gate-ratchet-canaries-and-guards",
-            ],
-        )
+        self.assertIn(selected["selected_slice"]["slice_id"], forward)
+        self.assertEqual(selected["selected_slice"]["priority_tier"], "immediate")
         planned = select_next_roadmap_slice(Path("."))
         self.assertEqual(
             planned["selected_slice"]["slice_id"],
-            "eval-one-change-auto-revert",
+            selected["selected_slice"]["slice_id"],
         )

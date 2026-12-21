@@ -172,13 +172,13 @@ def _repair_when_needed(  # noqa: PLR0913, PLR0917
     target_count: int | None = None,
 ) -> tuple[dict[str, Any], dict[str, Any], dict[str, Any]]:
     """Run one repair pass when schema findings, omitted ideas, or reviewer feedback occur."""
-    findings = _combined_findings(items, batch, report, audit)
+    findings, failing_ids = _combined_findings(items, batch, report, audit)
     if not findings:
         return batch, report, audit
     repaired = _request_json(
         complete,
         drafter,
-        repair_prompt(batch, findings, schema_excerpt),
+        repair_prompt(batch, findings, schema_excerpt, failing_entry_ids=failing_ids),
         "repair",
     )
     if repaired is None:
@@ -202,13 +202,26 @@ def _combined_findings(
     batch: Mapping[str, Any],
     report: Mapping[str, Any],
     audit: Mapping[str, Any],
-) -> list[str]:
-    """Merge schema findings, omitted idea checks, and reviewer revision requests."""
+) -> tuple[list[str], list[str]]:
+    """Merge schema findings, omitted ideas, and exact failed checklist findings with entry IDs."""
     findings = schema_findings(report)
     findings.extend(_missing_idea_findings(items, batch))
-    if audit.get("verdict") == "changes_requested":
+    failing_ids: list[str] = []
+    for row in report.get("rejected_entries") or ():
+        if isinstance(row, Mapping):
+            eid = str(row.get("entry_id") or "").strip()
+            if eid and eid not in failing_ids:
+                failing_ids.append(eid)
+    checklist_findings = audit.get("checklist_findings")
+    if isinstance(checklist_findings, Sequence) and not isinstance(checklist_findings, str | bytes):
+        findings.extend(str(item) for item in checklist_findings if str(item).strip())
+    elif audit.get("verdict") == "changes_requested":
         findings.append(str(audit.get("summary") or "The checker asked for another schema pass."))
-    return findings
+    for eid in audit.get("failing_entry_ids") or ():
+        clean = str(eid).strip()
+        if clean and clean not in failing_ids:
+            failing_ids.append(clean)
+    return list(dict.fromkeys(findings)), failing_ids
 
 
 def _finish(  # noqa: PLR0913

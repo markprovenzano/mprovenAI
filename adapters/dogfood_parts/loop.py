@@ -35,7 +35,18 @@ from adapters.dogfood_parts.external_workspace import (
     prepare_dogfood_catalog_context,
     record_dogfood_trajectory,
 )
-from adapters.dogfood_parts.patcher import apply_patch_set, rollback_workspace_snapshot
+from adapters.dogfood_parts.one_change_guard import (
+    build_attempt_record as _attempt_record,
+)
+from adapters.dogfood_parts.one_change_guard import (
+    check_dogfood_single_diff,
+    record_dogfood_one_change_audit,
+)
+from adapters.dogfood_parts.patcher import (
+    PatchApplyResult,
+    apply_patch_set,
+    rollback_workspace_snapshot,
+)
 from adapters.dogfood_parts.task_paths import merge_task_target_files
 from adapters.dogfood_parts.tool_receipts import execute_declared_tools
 from adapters.dogfood_parts.verifier import (
@@ -51,31 +62,17 @@ VerificationRunner = Callable[..., Mapping[str, Any]]
 CheckerLoopRunner = Callable[..., Mapping[str, Any]]
 
 
-def _attempt_record(
-    idx: int, plan: str, status: str, draft: Mapping[str, Any], **kw: Any
-) -> dict[str, Any]:
-    """Build one redacted-ready attempt summary record including drafter provenance."""
-    raw_att = draft.get("attempted_models")
-    attempted = (
-        [str(m) for m in raw_att if str(m).strip()]
-        if isinstance(raw_att, Sequence) and not isinstance(raw_att, str | bytes)
-        else []
+def _apply_scoped_patch(root: Path, draft: Mapping[str, Any], cfg: Mapping[str, Any]) -> Any:
+    """Enforce optional single-diff scope before delegating to ``apply_patch_set``."""
+    if scope_err := check_dogfood_single_diff(
+        draft.get("patches", ()),
+        single_diff_only=bool(cfg.get("single_diff_only", False)),
+        max_changed_files=cfg.get("max_changed_files"),
+    ):
+        return PatchApplyResult(False, (), None, (scope_err,), "", retryable=True)
+    return apply_patch_set(
+        root, draft.get("patches", ()), protect_catalogs=bool(cfg["protect_catalogs"])
     )
-    slot_val = draft.get("drafter_slot_id")
-    slot = str(slot_val).strip() if isinstance(slot_val, str) and slot_val.strip() else None
-    return {
-        "attempt": idx,
-        "plan": plan,
-        "drafter_slot_id": slot,
-        "attempted_models": attempted,
-        "routing_feedback_applied": bool(draft.get("routing_feedback_applied", False)),
-        "patch_applied": bool(kw.get("applied", False)),
-        "changed_files": list(kw.get("changed", ())),
-        "policy_violations": list(kw.get("violations", ())),
-        "verification_status": status,
-        "failure_summary": str(kw.get("failure", "")),
-        "rolled_back": bool(kw.get("rolled_back", False)),
-    }
 
 
 def _run_attempt_loop(
@@ -118,9 +115,7 @@ def _run_attempt_loop(
             attempts.append(_attempt_record(idx, plan, "draft_error", draft, failure=prev_failure))
             continue
         tool_receipts = execute_declared_tools(root, draft)
-        patch = apply_patch_set(
-            root, draft.get("patches", ()), protect_catalogs=bool(cfg["protect_catalogs"])
-        )
+        patch = _apply_scoped_patch(root, draft, cfg)
         if not patch.applied:
             detail = "; ".join(patch.violations)
             attempts.append(
@@ -229,6 +224,9 @@ def run_dogfood_builder_loop(  # noqa: PLR0913
     budget_config: CycleBudgetConfig | Mapping[str, Any] | None = None,
     budget_tracker: CycleBudgetTracker | None = None,
     stakes: str | None = None,
+    single_diff_only: bool = False,
+    max_changed_files: int | None = None,
+    audit_log_path: Path | str | None = None,
     **checker_kwargs: Any,
 ) -> dict[str, Any]:
     """Run one headless, bounded, workspace-confined dogfood loop awaiting approval."""
@@ -286,6 +284,8 @@ def run_dogfood_builder_loop(  # noqa: PLR0913
             "stakes": stakes,
             "max_attempts": max_attempts,
             "protect_catalogs": protect_catalogs,
+            "single_diff_only": bool(single_diff_only),
+            "max_changed_files": max_changed_files,
             "target_files": resolved_targets,
             "target_file_context": str(ctx_report["context_text"]),
             "drafter_callback": drafter_callback,
@@ -311,11 +311,18 @@ def run_dogfood_builder_loop(  # noqa: PLR0913
             )
         else:
             result = finalize_dogfood_review(state, run_cfg)
-    return record_dogfood_trajectory(
+    finalized = record_dogfood_trajectory(
         attach_dogfood_budget(attach_claim_verification(result, claim_report), active_tracker),
         trajectory_log_path,
         harness_id=harness_id,
         catalog_root=cat_root,
+    )
+    return record_dogfood_one_change_audit(
+        finalized,
+        task_prompt=task_prompt,
+        workspace_root=root,
+        audit_log_path=audit_log_path,
+        single_diff_only=bool(single_diff_only),
     )
 
 

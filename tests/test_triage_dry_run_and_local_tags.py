@@ -59,7 +59,19 @@ def _approving_complete(_slot: str, prompt: str, stage: str) -> str:
         )
     if stage == "check":
         return json.dumps(
-            {"verdict": "approved", "plain_english_summary": "Matches planned catalog schema."}
+            {
+                "verdict": "approved",
+                "checklist_evidence": [
+                    {
+                        "check_id": "contradiction_scan",
+                        "status": "pass",
+                        "entry_id": _SKILL["skill_id"],
+                        "evidence": "Verified clean slug and schema compliance.",
+                    }
+                ],
+                "defects": [],
+                "plain_english_summary": "Matches planned catalog schema.",
+            }
         )
     return json.dumps({"skills": [_SKILL]})
 

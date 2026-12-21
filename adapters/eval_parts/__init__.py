@@ -1,5 +1,10 @@
 """Focused stdlib helpers for async multi-slot eval sweeps and routing-feedback digests."""
 
+from .canary_eval import (
+    build_reviewer_canary_cases,
+    grade_reviewer_canary_response,
+    summarize_skill_lift_telemetry,
+)
 from .cases import (
     DEFAULT_MAX_CASES,
     DEFAULT_ROLES_CATALOG_PATH,
@@ -17,6 +22,13 @@ from .digest import (
     write_routing_feedback_json,
 )
 from .exploration import parse_capacity_split, plan_exploration_rotation
+from .explore_state import (
+    DEGRADED_COOLDOWN_SECONDS,
+    active_degraded_cooldown_keys,
+    load_explore_state,
+    record_degraded_cooldown,
+    save_explore_state,
+)
 from .golden_trajectories import (
     DEFAULT_GOLDEN_TRAJECTORIES_PATH,
     DEFAULT_GOLDEN_TRAJECTORY_SCHEMA,
@@ -47,12 +59,15 @@ __all__ = [
     "DEFAULT_MAX_CONCURRENCY",
     "DEFAULT_ROLES_CATALOG_PATH",
     "DEFAULT_SKILLS_CATALOG_PATH",
+    "DEGRADED_COOLDOWN_SECONDS",
     "RATE_LIMIT_STATUS_CODE",
     "VALID_SWEEP_SCOPES",
     "DoctorRunner",
     "GateLoopRunner",
+    "active_degraded_cooldown_keys",
     "build_eval_cases",
     "build_eval_sweep_arg_parser",
+    "build_reviewer_canary_cases",
     "build_routing_feedback_snapshot",
     "derive_actionable_recommendations",
     "digest_trajectory_jsonl",
@@ -62,6 +77,8 @@ __all__ = [
     "format_actionable_scoreboard",
     "format_golden_trajectory_report",
     "format_variant_label",
+    "grade_reviewer_canary_response",
+    "load_explore_state",
     "load_golden_trajectories",
     "load_recorded_traces",
     "main",
@@ -69,8 +86,11 @@ __all__ = [
     "parse_capacity_split",
     "parse_variant_specs",
     "plan_exploration_rotation",
+    "record_degraded_cooldown",
     "run_eval_sweep",
+    "save_explore_state",
     "schedule_sweep_jobs",
+    "summarize_skill_lift_telemetry",
     "summarize_sweep_results",
     "write_routing_feedback_json",
 ]

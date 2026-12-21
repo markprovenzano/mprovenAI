@@ -8,6 +8,7 @@ from collections.abc import Mapping, Sequence
 from pathlib import Path
 from typing import Any
 
+from adapters.ingest_parts.hygiene_guards import evaluate_entry_hygiene_guards
 from adapters.ingest_parts.normalize import normalize_candidate_entry
 from adapters.ingest_parts.specs import (
     SUPPORTED_INGEST_ENTITIES,
@@ -283,6 +284,10 @@ def sanitize_candidate_entry(
     )
     reasons.extend(_apply_planned_and_scope_defaults(entity_type, sanitized_copy))
     normalize_candidate_entry(entity_type, sanitized_copy)
+    hygiene_findings = evaluate_entry_hygiene_guards(
+        entity_type, sanitized_copy, id_field=spec.id_field
+    )
+    reasons.extend(item["message"] for item in hygiene_findings)
     return {
         "index": index,
         "entity_type": entity_type,
@@ -290,6 +295,7 @@ def sanitize_candidate_entry(
         "safe": not reasons,
         "sanitized_entry": sanitized_copy if not reasons else None,
         "reasons": [redact_sensitive_text(r, redact_pii=True) for r in reasons],
+        "hygiene_findings": hygiene_findings,
         "injection_findings": injection_findings,
         "sensitive_hits": sensitive_hits,
     }
