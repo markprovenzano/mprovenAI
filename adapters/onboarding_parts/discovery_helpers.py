@@ -240,6 +240,48 @@ def paused_slot_details(
     return details
 
 
+DEFAULT_OLLAMA_RECOMMENDED_CONTEXT = 32768
+DEFAULT_OLLAMA_MIN_CONTEXT_WARNING = 16384
+
+
+def ollama_context_advisory(
+    runtimes: Sequence[Mapping[str, Any]],
+    env_getter: Any = None,
+) -> str | None:
+    """Return a concise affirmative advisory when an active Ollama runtime may cap context."""
+    has_ollama = any(
+        isinstance(rt, Mapping)
+        and bool(rt.get("reachable"))
+        and str(rt.get("adapter_type") or "").strip().lower() == "ollama"
+        for rt in runtimes
+    )
+    if not has_ollama:
+        return None
+    getter = env_getter or os.environ.get
+    raw = getter("OLLAMA_CONTEXT_LENGTH")
+    clean = str(raw).strip() if isinstance(raw, str) else ""
+    if not clean:
+        return (
+            "Ollama context advisory: set "
+            f"OLLAMA_CONTEXT_LENGTH={DEFAULT_OLLAMA_RECOMMENDED_CONTEXT} (or higher) "
+            "in the Ollama server environment so local prompts retain full cataloged context."
+        )
+    try:
+        configured = int(clean)
+    except ValueError:
+        return (
+            f"Ollama context advisory: OLLAMA_CONTEXT_LENGTH={clean!r} is non-numeric; set "
+            f"OLLAMA_CONTEXT_LENGTH={DEFAULT_OLLAMA_RECOMMENDED_CONTEXT} (or higher) "
+            "for full context."
+        )
+    if configured < DEFAULT_OLLAMA_MIN_CONTEXT_WARNING:
+        return (
+            f"Ollama context advisory: OLLAMA_CONTEXT_LENGTH is {configured}; raise it to "
+            f"{DEFAULT_OLLAMA_RECOMMENDED_CONTEXT} or higher so local prompts retain full context."
+        )
+    return None
+
+
 def doctor_status_and_action(
     rl: Sequence[str],
     rc: Sequence[str],

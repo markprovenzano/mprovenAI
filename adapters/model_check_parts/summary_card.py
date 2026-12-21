@@ -6,7 +6,7 @@ from collections.abc import Mapping
 from typing import Any
 
 
-def _collapse(text: str, limit: int = 160) -> str:
+def _collapse(text: str, limit: int = 240) -> str:
     clean = " ".join(text.split())
     if len(clean) <= limit:
         return clean
@@ -60,8 +60,10 @@ def _error_line(label: str, slot: Any) -> str | None:
     error = slot.get("error")
     payload = error if isinstance(error, Mapping) else {}
     failure_id = str(payload.get("failure_id") or "error").strip() or "error"
+    fault_class = str(payload.get("fault_class") or "").strip()
+    tag = f"{failure_id} [{fault_class}]" if fault_class else failure_id
     detail = str(payload.get("detail") or slot.get("guidance") or "slot returned an error").strip()
-    return f"{label} error: {failure_id} — {_collapse(detail)}"
+    return f"{label} error: {tag} — {_collapse(detail)}"
 
 
 def card_routing_and_errors(redacted: Mapping[str, Any]) -> list[str]:

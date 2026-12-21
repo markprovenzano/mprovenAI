@@ -94,6 +94,13 @@ def build_model_request_from_catalog(  # noqa: PLR0913
         secret_ref=secret_ref,
         temperature=float(model_entry.get("temperature", 0.0)),
         top_p=float(model_entry.get("top_p", 1.0)),
+        top_k=(
+            raw_top_k
+            if isinstance(raw_top_k := model_entry.get("top_k"), int)
+            and not isinstance(raw_top_k, bool)
+            and raw_top_k >= 1
+            else None
+        ),
         max_output_tokens=int(model_entry.get("max_output_tokens", 1024)),
         timeout_seconds=int(model_entry.get("timeout_seconds", 60)),
         stop_sequences=stops,

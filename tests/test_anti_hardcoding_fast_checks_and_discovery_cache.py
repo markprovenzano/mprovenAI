@@ -276,7 +276,10 @@ class ProviderModelsDiscoveryCacheTests(unittest.TestCase):
             )
             self.assertFalse(first["catalogs_mutated"])
             self.assertNotIn(raw_secret, cache_path.read_text(encoding="utf-8"))
-            self.assertIn("provider_alpha", load_provider_models_cache(cache_path)["providers"])
+            self.assertIn(
+                "provider_alpha|https://alpha.example.invalid/v1",
+                load_provider_models_cache(cache_path)["providers"],
+            )
 
             # 2. Within 24h TTL uses cache with zero live probes.
             now_box[0] += 3600.0
@@ -392,10 +395,11 @@ class ProviderModelsDiscoveryCacheTests(unittest.TestCase):
         completed = json.loads(Path("catalogs/roadmap_completed.json").read_text(encoding="utf-8"))
         by_done = {s["slice_id"]: s for s in completed["completed_slices"]}
         self.assertEqual(by_done["eval-promote-via-pr-boundary"]["merged_commit"], "3ae2be1")
+        self.assertIn("routing-24h-endpoint-discovery-rotation", by_done)
 
         roadmap = json.loads(Path("catalogs/roadmap.json").read_text(encoding="utf-8"))
         open_ids = {s["slice_id"] for s in roadmap["slices"]}
-        self.assertIn("routing-24h-endpoint-discovery-rotation", open_ids)
+        self.assertNotIn("routing-24h-endpoint-discovery-rotation", open_ids)
         self.assertEqual(
             select_next_roadmap_slice(Path("."))["selected_slice"]["slice_id"],
             "eval-golden-trajectories",

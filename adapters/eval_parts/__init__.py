@@ -16,6 +16,7 @@ from .digest import (
     summarize_sweep_results,
     write_routing_feedback_json,
 )
+from .exploration import parse_capacity_split, plan_exploration_rotation
 from .runner import (
     DEFAULT_EVAL_HARNESS_ID,
     DEFAULT_MAX_CONCURRENCY,
@@ -47,7 +48,9 @@ __all__ = [
     "format_actionable_scoreboard",
     "format_variant_label",
     "main",
+    "parse_capacity_split",
     "parse_variant_specs",
+    "plan_exploration_rotation",
     "run_eval_sweep",
     "schedule_sweep_jobs",
     "summarize_sweep_results",

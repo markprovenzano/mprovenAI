@@ -12,6 +12,11 @@ from adapters.onboarding_parts.slots import match_local_model_tag
 from adapters.quota import attach_quota_status, record_exchange_tokens
 from adapters.transport import HttpProbeCallable, HttpTransportCallable
 
+from .fault_attribution import (
+    ATTRIBUTION_STATUS_CODES,
+    DEFAULT_PROBE_BUDGET,
+    attribute_http_fault,
+)
 from .http_flow import (
     _decode_check_response,
     _decode_thinking_tokens,
@@ -94,6 +99,53 @@ def _apply_local_discovery(
         slot["upstream_model"] = resolved_mod
 
 
+def _finalize_http_error(  # noqa: PLR0913
+    report: dict[str, Any],
+    *,
+    err_msg: str,
+    err_guidance: str | None,
+    err_fid: str | None,
+    status_code: int | None,
+    enable_fault_attribution: bool,
+    probe_ctx: Mapping[str, Any],
+    output_path: Path | str | None,
+) -> dict[str, Any]:
+    """Attach optional 400/404/422 fault-attribution probe results and finalize error report."""
+    fault_attr: dict[str, Any] | None = None
+    eff_fid = err_fid or "model_unavailable"
+    eff_guidance = err_guidance or err_msg
+    if enable_fault_attribution and status_code in ATTRIBUTION_STATUS_CODES:
+        fault_attr = attribute_http_fault(
+            status_code=status_code,
+            raw_error_detail=err_msg,
+            slot=probe_ctx["slot"],
+            request=probe_ctx["request"],
+            adapter=probe_ctx["adapter"],
+            secret_resolver=probe_ctx["secret_resolver"],
+            http_transport=probe_ctx["http_transport"],
+            models_catalog=probe_ctx["models_catalog"],
+            usage_snapshot=probe_ctx["usage_snapshot"],
+            routing_feedback=probe_ctx["routing_feedback"],
+            quota_state=probe_ctx["quota_state"],
+            budget_tracker=probe_ctx["budget_tracker"],
+            probe_budget=probe_ctx["probe_budget"],
+        )
+        eff_fid = str(fault_attr.get("failure_id") or eff_fid)
+        eff_guidance = str(fault_attr.get("guidance") or eff_guidance)
+    return _finalize_error_report(
+        report,
+        message=err_msg,
+        guidance=eff_guidance,
+        failure_id=eff_fid,
+        status_code=status_code,
+        fault_class=(
+            str(fault_attr.get("fault_class")) if isinstance(fault_attr, Mapping) else None
+        ),
+        fault_attribution=fault_attr,
+        output_path=output_path,
+    )
+
+
 def run_model_check(  # noqa: PLR0913
     slot_id: str,
     prompt: str,
@@ -118,6 +170,12 @@ def run_model_check(  # noqa: PLR0913
     http_transport: HttpTransportCallable | None = None,
     probe_transport: HttpProbeCallable | None = None,
     environment: str = "local",
+    enable_fault_attribution: bool = True,
+    quota_state: Mapping[str, Any] | None = None,
+    usage_snapshot: Mapping[str, Any] | None = None,
+    routing_feedback: Mapping[str, Any] | None = None,
+    budget_tracker: Any = None,
+    probe_budget: int = DEFAULT_PROBE_BUDGET,
 ) -> dict[str, Any]:
     """Send a prompt + input text to one cataloged model slot and return a redacted report."""
     loaded_models, _loaded_secrets, active_resolver = _resolve_check_dependencies(
@@ -219,12 +277,26 @@ def run_model_check(  # noqa: PLR0913
     )
     report["latency_ms"] = latency_ms
     if err_msg is not None:
-        return _finalize_error_report(
+        return _finalize_http_error(
             report,
-            message=err_msg,
-            guidance=err_guidance or err_msg,
-            failure_id=err_fid or "model_unavailable",
+            err_msg=err_msg,
+            err_guidance=err_guidance,
+            err_fid=err_fid,
             status_code=status_code,
+            enable_fault_attribution=enable_fault_attribution,
+            probe_ctx={
+                "slot": slot,
+                "request": request,
+                "adapter": adapter,
+                "secret_resolver": active_resolver,
+                "http_transport": http_transport,
+                "models_catalog": loaded_models,
+                "usage_snapshot": usage_snapshot,
+                "routing_feedback": routing_feedback,
+                "quota_state": quota_state,
+                "budget_tracker": budget_tracker,
+                "probe_budget": probe_budget,
+            },
             output_path=output_path,
         )
 

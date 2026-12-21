@@ -11,6 +11,7 @@ from adapters.quota import run_governed_http
 from adapters.transport import GenericCatalogModelAdapter, HttpProbeCallable, HttpTransportCallable
 from adapters.transport_parts.constants import HTTP_PAYMENT_REQUIRED, HTTP_TOO_MANY_REQUESTS
 from adapters.transport_parts.parsing import _extract_reasoning_tokens, _strip_think_blocks
+from adapters.transport_parts.status import extract_http_error_detail
 
 from .namespace import live_model_check
 from .reports import (
@@ -121,7 +122,7 @@ def _execute_http_check(
         err = live_model_check("classify_http_status_error")(
             http_resp.status_code,
             model_id=request.model_id,
-            safe_detail=live_model_check("_redact_raw_excerpt")(http_resp.body),
+            safe_detail=extract_http_error_detail(http_resp.body),
         )
         return (
             "",

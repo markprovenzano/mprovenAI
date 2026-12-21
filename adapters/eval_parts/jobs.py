@@ -271,3 +271,59 @@ def sweep_report_status(tracker: CycleBudgetTracker, runs: Sequence[Mapping[str,
     if tracker.halted:
         return "halted"
     return "ok" if runs else "needs_setup"
+
+
+def assemble_eval_sweep_report(  # noqa: PLR0913
+    *,
+    tracker: CycleBudgetTracker,
+    discovery: Mapping[str, Any],
+    cases: Sequence[Mapping[str, Any]],
+    runs: Sequence[Mapping[str, Any]],
+    summary: Mapping[str, Any],
+    selected_labels: Sequence[str],
+    combined_variants: Sequence[tuple[str, str]],
+    routing_feedback: Mapping[str, Any],
+    all_recs: Sequence[str],
+    explore_recs: Sequence[str],
+    exploration_plan: Mapping[str, Any] | None,
+    benchmark_summary: Mapping[str, Any] | None,
+    passes: int,
+    max_concurrency: int,
+    elapsed_ms: int,
+    safe_log: str | None,
+) -> dict[str, Any]:
+    """Assemble the standard eval_sweep report dictionary."""
+    report: dict[str, Any] = {
+        "status": sweep_report_status(tracker, runs),
+        "halted": tracker.halted,
+        "halt_reason": tracker.halt_reason,
+        "budget_guardrails": tracker.snapshot(),
+        "mode": "eval_sweep",
+        "scope": discovery["scope"],
+        "passes": int(passes),
+        "max_concurrency": int(max_concurrency),
+        "elapsed_ms": max(0, int(elapsed_ms)),
+        "selected_slots": list(selected_labels),
+        "variants": [f"{s}={u}" for s, u in combined_variants],
+        "paused_slots": discovery["paused_slots"],
+        "quarantined_slots": discovery.get("quarantined_slots", []),
+        "skipped_slots": discovery["skipped_slots"],
+        "skipped_duplicate_aliases": discovery.get("skipped_duplicate_aliases", []),
+        "case_ids": [str(case["case_id"]) for case in cases],
+        "total_runs": len(runs),
+        "runs": list(runs),
+        "summary": dict(summary),
+        "routing_feedback": dict(routing_feedback),
+        "recommendations": list(all_recs),
+        "trajectory_log_path": safe_log,
+        "feedback_output_path": None,
+        "catalogs_mutated": False,
+    }
+    if exploration_plan is not None:
+        report["exploration"] = {
+            **exploration_plan,
+            "onboarding_recommendations": list(explore_recs),
+        }
+    if benchmark_summary is not None:
+        report["benchmark"] = dict(benchmark_summary)
+    return report

@@ -275,9 +275,7 @@ def extract_run_metric(job: Mapping[str, Any], report: Mapping[str, Any]) -> dic
     fault_owner = (
         "checker"
         if infra
-        else None
-        if status == "ok"
-        else _classify_fault_owner(drafter, checker, gates, agreement)
+        else (None if status == "ok" else _classify_fault_owner(drafter, checker, gates, agreement))
     )
     display_slot = str(job.get("display_slot_id") or job["slot_id"])
     lat_ms = max(0, int(drafter.get("latency_ms") or metrics.get("total_latency_ms") or 0))
@@ -296,18 +294,19 @@ def extract_run_metric(job: Mapping[str, Any], report: Mapping[str, Any]) -> dic
             billing_required=billing_required,
         )
     )
-    reward = None if infra else float(traj.get("reward_signal", -1.0))
     last_http_status, last_error_reason = extract_http_diagnostics(drafter)
-    upstream_model = (
-        str(drafter.get("upstream_model") or job.get("upstream_model_override") or "").strip()
-        or None
+    drafter_err, fault_attr = (
+        _as_map(drafter.get("error")),
+        _as_map(drafter.get("fault_attribution")),
     )
+    fc_raw = str(drafter_err.get("fault_class") or fault_attr.get("fault_class") or "").strip()
+    up_raw = str(drafter.get("upstream_model") or job.get("upstream_model_override") or "").strip()
     return {
         "pass_index": int(job["pass_index"]),
         "tested_role": str(job["tested_role"]),
         "slot_id": display_slot,
         "base_slot_id": str(job["slot_id"]),
-        "upstream_model": upstream_model,
+        "upstream_model": up_raw or None,
         "upstream_model_override": job.get("upstream_model_override"),
         "checker_slot_id": str(job["checker_slot_id"]),
         "case_id": str(case["case_id"]),
@@ -327,9 +326,11 @@ def extract_run_metric(job: Mapping[str, Any], report: Mapping[str, Any]) -> dic
         "transient_error": is_transient_error(drafter),
         "checker_infra": bool(infra),
         "failure_reason": failure_reason,
+        "fault_class": fc_raw or None,
+        "fault_attribution": dict(fault_attr) if fault_attr else None,
         "last_http_status": last_http_status,
         "last_error_reason": last_error_reason,
-        "reward_signal": reward,
+        "reward_signal": None if infra else float(traj.get("reward_signal", -1.0)),
         "estimated_cost_usd": _estimated_cost(drafter, metrics, traj),
     }
 

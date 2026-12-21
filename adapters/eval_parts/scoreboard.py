@@ -6,6 +6,7 @@ from collections.abc import Mapping, Sequence
 from typing import Any
 
 from adapters.budget import format_budget_summary_lines
+from adapters.model_check_parts.fault_attribution import INTERNAL_FAULT_CLASSES
 from adapters.quota import format_quota_governor_lines
 from mprovenAI.harness.runtime_policy import redact_payload_values
 
@@ -64,14 +65,26 @@ def _slot_findings(slot_id: str, stats: Mapping[str, Any]) -> list[str]:
     rate_hits = _num_int(stats.get("rate_limit_hits"))
     billing_hits = _num_int(stats.get("billing_required_hits"))
     reason = str(stats.get("failure_reason") or "mixed outcomes").strip()
+    fault_class = str(stats.get("fault_class") or "").strip().upper()
+    last_err = str(stats.get("last_error_reason") or "").strip()
+    is_internal = fault_class in INTERNAL_FAULT_CLASSES
     is_billing = billing_hits > 0 or reason == "billing_required"
-    is_quarantined = _num_int(stats.get("dead_model_hits")) > 0 or (
-        reason == "model_unavailable"
-        and pass_rate == 0.0
-        and rate_hits == 0
-        and _num_int(stats.get("transient_error_hits")) == 0
+    is_quarantined = not is_internal and (
+        _num_int(stats.get("dead_model_hits")) > 0
+        or (
+            reason == "model_unavailable"
+            and pass_rate == 0.0
+            and rate_hits == 0
+            and _num_int(stats.get("transient_error_hits")) == 0
+        )
     )
     evaluable = _num_int(stats.get("evaluable_runs", stats.get("runs", 1)))
+    if is_internal:
+        detail = f" ({last_err})" if last_err else ""
+        findings.append(
+            f"[{fault_class}] {slot_id}: control/sibling probes classified failure as "
+            f"{fault_class}{detail}; tune request parameters or routing instead of retiring."
+        )
     if is_quarantined:
         findings.append(
             f"[QUARANTINED] {slot_id}: recorded unavailable/missing model outcomes ({reason}); "
@@ -275,6 +288,22 @@ def _duplicate_alias_line(redacted: Mapping[str, Any]) -> str | None:
     return f"Skipped duplicate local aliases: {dup_desc}" if dup_desc else None
 
 
+def _exploration_line(redacted: Mapping[str, Any]) -> str | None:
+    exp = redacted.get("exploration")
+    if not isinstance(exp, Mapping) or not exp.get("enabled"):
+        return None
+    split = str(exp.get("split") or "80/15/5")
+    exp_n = len(exp.get("explore_variants") or ())
+    rec_n = len(exp.get("recovery_variants") or ())
+    provs = ", ".join(str(p) for p in (exp.get("providers_sampled") or ())) or "none"
+    cooling = exp.get("skipped_cooling_providers") or ()
+    cool_note = f"; skipped cooling: {', '.join(str(p) for p in cooling)}" if cooling else ""
+    return (
+        f"Exploration rotation ({split}): {exp_n} explore, {rec_n} recovery "
+        f"(providers: {provs}{cool_note})"
+    )
+
+
 def format_actionable_scoreboard(report: Mapping[str, Any]) -> str:
     """Render one compact, secret/PII-redacted plain-English terminal scoreboard card."""
     redacted = dict(redact_payload_values(report, redact_pii=True))
@@ -298,6 +327,8 @@ def format_actionable_scoreboard(report: Mapping[str, Any]) -> str:
         lines.extend(review)
     if dup_line := _duplicate_alias_line(redacted):
         lines.append(dup_line)
+    if exp_line := _exploration_line(redacted):
+        lines.append(exp_line)
     lines.extend(_format_pareto_and_taxonomy_lines(summary))
     lines.append("Actionable Findings:")
     lines.extend(f"- {item}" for item in recs[:MAX_RECOMMENDATIONS])

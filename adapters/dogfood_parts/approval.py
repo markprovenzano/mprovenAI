@@ -111,6 +111,8 @@ def _select_review_panel(
         drafter_slot_id=drafter_id,
         models_catalog=models,
         model_capabilities=caps,
+        onboarding_profiles=model_cfg.get("onboarding_profiles")
+        or anchored.get("onboarding_profiles"),
         feedback=feedback,
         quota_state=load_live_quota_state(),
         usage_snapshot=model_cfg.get("usage_snapshot"),

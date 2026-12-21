@@ -219,6 +219,11 @@
             "maximum": 1,
             "description": "Nucleus sampling probability mass threshold between 0 and 1."
           },
+          "top_k": {
+            "type": ["integer", "null"],
+            "minimum": 1,
+            "description": "Optional top-k token sampling ceiling for models recommending bounded candidate sampling, or null when omitted."
+          },
           "stop_sequences": {
             "type": "array",
             "description": "Ordered list of token sequences that cleanly terminate generation early when emitted.",

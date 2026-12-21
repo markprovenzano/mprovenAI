@@ -189,6 +189,8 @@ def format_doctor_summary(
     ]
     if disc_line := format_provider_discovery_line(redacted.get("provider_model_discovery")):
         lines.append(disc_line)
+    if ctx_advisory := str(redacted.get("ollama_context_advisory") or "").strip():
+        lines.append(ctx_advisory)
     if next_steps:
         lines.append(f"Next steps: {next_steps[0]}")
     if saved := str(redacted.get("saved_output_path") or "").strip():

@@ -149,29 +149,81 @@
       }
     },
     {
-      "slice_id": "routing-24h-endpoint-discovery-rotation",
-      "epic": "routing-and-discovery",
-      "title": "Bounded Rotating Candidate Evaluation from 24h Provider Discovery Cache",
+      "slice_id": "eval-gate-ratchet-canaries-and-guards",
+      "epic": "eval-guardrails",
+      "title": "Gate-Ratchet Canaries, Shadow-Mode Rollout, and Regression Guards",
       "status": "planned",
-      "objective": "Feed newly discovered unaccounted cloud upstream models from ledger/provider_models_cache.json into bounded rotating candidate evaluation inside adapters/eval_sweep.py within per-cycle budget guardrails and shared provider pool caps, surfacing verified strong candidates for human-approved catalog onboarding.",
+      "objective": "Validate every proposed deterministic gate ratchet against golden pass and fail canary fixtures in shadow mode before activating blocking enforcement, halting promotion whenever false-positive or false-negative rates cross declared thresholds.",
       "deliverables": [
-        "Bounded candidate selector reading fresh 24h ledger/provider_models_cache.json diffs and scheduling a capped rotating slice of unaccounted cloud upstream models in eval_sweep.",
-        "Budget and shared-pool enforcement keeping rotating exploration strictly inside eval_cycle_budget_guardrails and adapters/quota_parts/pools.py limits while skipping cooled pools.",
-        "Redacted scoreboard recommendations and unit tests surfacing verified high-performing candidates for human-approved PR onboarding while keeping catalogs unchanged."
+        "Canary pass and fail fixture contract validating candidate gate ratchets before blocking activation.",
+        "Shadow-mode gate rollout evaluator measuring false-positive and false-negative ceilings against golden trajectories.",
+        "Unit tests verifying automatic hold on canary regressions and clean promotion when thresholds pass."
       ],
-      "dependencies": ["eval-budget-retry-halt-conditions", "quota-and-pareto-aware-live-routing", "golden-eval-benchmark-suite"],
+      "dependencies": ["golden-eval-benchmark-suite", "eval-promote-via-pr-boundary"],
       "exit_criteria": [
-        "Rotating candidate evaluation benchmarks a bounded batch of newly discovered cloud models inside budget and shared-pool caps with zero automatic catalog mutation.",
-        "Local deterministic gates, unit tests under CI canary overrides, coverage threshold, and pre-commit checks pass."
+        "Candidate deterministic gates clear shadow-mode canary fixtures ahead of blocking promotion.",
+        "Local deterministic gates, unit tests, coverage threshold, and pre-commit checks pass."
       ],
-      "catalog_impacts": ["catalogs/models.json", "catalogs/resilience.json", "catalogs/roadmap.json"],
-      "adaptation_hooks": ["Tune rotating candidate batch sizes and minimum pass-rate recommendation floors declaratively from observed eval_sweep scorecards."],
-      "live_models_active": true,
-      "target_model_slots": ["cloud_nvidia_nim_default", "cloud_groq_fast", "cloud_gemini_flash_lite", "cloud_openrouter_free"],
+      "catalog_impacts": ["catalogs/gates.json", "catalogs/eval_benchmarks.json", "catalogs/roadmap.json"],
+      "adaptation_hooks": ["Expand canary fixture coverage whenever new failure patterns promote into deterministic gates."],
+      "live_models_active": false,
+      "target_model_slots": ["local_gpu_default", "cloud_groq_fast"],
       "priority_signals": {
-        "compounding_leverage": 0.82, "unblocks_count": 0.76, "risk_reduction": 0.78,
-        "readiness": 0.84, "effort_inverse": 0.8, "priority_tier": "immediate",
-        "rationale": "Builds on the 24h provider /models discovery cache to evaluate newly available cloud models automatically within budget and shared-pool guardrails."
+        "compounding_leverage": 0.84, "unblocks_count": 0.78, "risk_reduction": 0.88,
+        "readiness": 0.82, "effort_inverse": 0.78, "priority_tier": "immediate",
+        "rationale": "Delta Audit guardrail ensuring every newly ratcheted deterministic gate clears golden pass and fail canaries before blocking enforcement."
+      }
+    },
+    {
+      "slice_id": "eval-verifier-bias-and-silent-drift-guards",
+      "epic": "eval-guardrails",
+      "title": "Verifier Bias Calibration, Position-Swap Audits, and Silent-Drift Guards",
+      "status": "planned",
+      "objective": "Detect checker verbosity bias, self-preference skew, rubber-stamp approval drift, and silent capability regressions across held-out eval sweeps using position-swapped cross-provider audits and deterministic calibration thresholds.",
+      "deliverables": [
+        "Position-swap and cross-provider checker calibration checks inside adapters/eval_parts/ measuring verbosity skew and self-preference bias.",
+        "Silent-drift guard comparing rolling held-out pass rates and disagreement rates against saved baselines under ledger/eval_baselines/.",
+        "Unit tests verifying deterministic flagging of rubber-stamp checkers and silent held-out drift."
+      ],
+      "dependencies": ["golden-eval-benchmark-suite", "quota-and-pareto-aware-live-routing"],
+      "exit_criteria": [
+        "Eval sweeps surface calibrated verifier bias metrics and flag silent held-out drift deterministically.",
+        "Local deterministic gates, unit tests, coverage threshold, and pre-commit checks pass."
+      ],
+      "catalog_impacts": ["catalogs/eval_benchmarks.json", "catalogs/telemetry.json", "catalogs/roadmap.json"],
+      "adaptation_hooks": ["Calibrate verifier bias alert thresholds from multi-provider eval sweep history."],
+      "live_models_active": true,
+      "target_model_slots": ["local_gpu_default", "cloud_groq_fast", "cloud_nvidia_nim_default"],
+      "priority_signals": {
+        "compounding_leverage": 0.82, "unblocks_count": 0.76, "risk_reduction": 0.86,
+        "readiness": 0.8, "effort_inverse": 0.78, "priority_tier": "immediate",
+        "rationale": "Delta Audit guardrail protecting cross-provider checker panels against length bias, self-preference skew, and silent held-out drift."
+      }
+    },
+    {
+      "slice_id": "orch-bounded-task-graph-worktrees",
+      "epic": "harness-evolution",
+      "title": "Bounded Task-Graph Orchestration Across Isolated Git Worktrees",
+      "status": "planned",
+      "objective": "Execute independent multi-slice DAG sub-tasks concurrently inside isolated per-task Git worktrees under catalog-enforced depth, parallelism, and budget caps, promoting verified diffs cleanly through the PR-only promotion boundary.",
+      "deliverables": [
+        "Catalog-governed task-graph runner isolating each parallel worker diff inside a dedicated Git worktree with atomic cleanup.",
+        "Shared budget, concurrency, and conflict checks preventing cross-worktree file collisions before PR promotion.",
+        "Unit tests verifying isolated worktree execution, clean rollback on failure, and bounded parallelism."
+      ],
+      "dependencies": ["bounded-branching-subloops", "eval-promote-via-pr-boundary"],
+      "exit_criteria": [
+        "Parallel DAG sub-tasks run inside isolated Git worktrees within catalog depth, concurrency, and budget caps.",
+        "Local deterministic gates, unit tests, coverage threshold, and pre-commit checks pass."
+      ],
+      "catalog_impacts": ["catalogs/loop_topologies.json", "catalogs/harnesses.json", "catalogs/resilience.json", "catalogs/roadmap.json"],
+      "adaptation_hooks": ["Tune max_parallel_worktrees and task-graph merge policies from observed multi-slice dogfood runs."],
+      "live_models_active": true,
+      "target_model_slots": ["local_gpu_default", "cloud_groq_fast", "cloud_nvidia_nim_default"],
+      "priority_signals": {
+        "compounding_leverage": 0.8, "unblocks_count": 0.74, "risk_reduction": 0.72,
+        "readiness": 0.62, "effort_inverse": 0.56, "priority_tier": "near_term",
+        "rationale": "Delta Audit orchestration upgrade scaling bounded sub-loops safely across isolated Git worktrees behind the PR-only promotion boundary."
       }
     },
     {

@@ -2,12 +2,13 @@
 
 from __future__ import annotations
 
-from collections.abc import Mapping, Sequence
+from collections.abc import Collection, Mapping, Sequence
 from pathlib import Path
 from typing import Any
 
 from adapters.model_check_parts.feedback_routing import load_routing_feedback
 from adapters.model_check_parts.reviewer_routing import (
+    filter_runnable_models_catalog,
     model_provider_identity,
     resolve_reviewer_policy,
     select_cross_provider_reviewers,
@@ -17,6 +18,7 @@ from adapters.model_check_parts.slot_resolution import resolve_slots_with_option
 
 SELECTABLE_STATUSES = ("active", "planned")
 _TRIAGE_GOAL = {"complexity": "standard", "task_domain": "catalog_curation"}
+_MAX_FAILOVER_REVIEWERS = 6
 
 
 def choose_slots(  # noqa: PLR0913
@@ -27,16 +29,23 @@ def choose_slots(  # noqa: PLR0913
     quota_state: Mapping[str, Any] | None = None,
     quota_state_path: Path | None = None,
     routing_feedback_path: Path | None = None,
+    usage_snapshot: Mapping[str, Any] | None = None,
+    onboarding_profiles: Mapping[str, Any] | Sequence[Mapping[str, Any]] | None = None,
     now: float | None = None,
 ) -> tuple[str, str, tuple[str, ...]]:
-    """Return ``(drafter_id, checker_id, ranked_ids)`` for healthy selectable slots."""
+    """Return ``(drafter_id, checker_id, ranked_ids)`` for healthy runnable selectable slots."""
+    runnable_catalog = filter_runnable_models_catalog(
+        models_catalog,
+        allowed_model_statuses=SELECTABLE_STATUSES,
+        onboarding_profiles=onboarding_profiles,
+    )
     try:
         drafter, checker, meta = resolve_slots_with_optional_feedback(
             drafter_slot_id=None,
             checker_slot_id=None,
-            models_catalog=models_catalog,
+            models_catalog=runnable_catalog,
             routers_catalog=routers_catalog,
-            usage_snapshot=None,
+            usage_snapshot=usage_snapshot,
             feedback=feedback,
             prefer_distinct_checker=True,
             resolver_kwargs={
@@ -59,6 +68,7 @@ def choose_triage_panel(  # noqa: PLR0913
     routers_catalog: Mapping[str, Any] | Sequence[Mapping[str, Any]] | None = None,
     *,
     model_capabilities: Mapping[str, Any] | Sequence[Mapping[str, Any]] | None = None,
+    onboarding_profiles: Mapping[str, Any] | Sequence[Mapping[str, Any]] | None = None,
     harnesses_catalog: Mapping[str, Any] | Sequence[Mapping[str, Any]] | None = None,
     harnesses_catalog_path: Path | None = None,
     harness_id: str = "dev",
@@ -67,6 +77,8 @@ def choose_triage_panel(  # noqa: PLR0913
     quota_state: Mapping[str, Any] | None = None,
     quota_state_path: Path | None = None,
     routing_feedback_path: Path | None = None,
+    usage_snapshot: Mapping[str, Any] | None = None,
+    ready_slot_ids: Collection[str] | None = None,
     drafter_slot_id: str | None = None,
     now: float | None = None,
 ) -> dict[str, Any]:
@@ -84,19 +96,25 @@ def choose_triage_panel(  # noqa: PLR0913
         quota_state=quota_state,
         quota_state_path=quota_state_path,
         routing_feedback_path=routing_feedback_path,
+        usage_snapshot=usage_snapshot,
+        onboarding_profiles=onboarding_profiles,
         now=now,
     )
     active_drafter = (drafter_slot_id or "").strip() or drafter
     live_quota = quota_document(quota_state, quota_state_path)
     live_feedback = feedback_document(feedback, routing_feedback_path, load_routing_feedback)
-    reviewers = select_cross_provider_reviewers(
+    reviewer_count = max(1, int(policy["reviewer_count"]))
+    all_reviewers = select_cross_provider_reviewers(
         drafter_slot_id=active_drafter,
         models_catalog=models_catalog,
         model_capabilities=model_capabilities,
+        onboarding_profiles=onboarding_profiles,
         feedback=live_feedback,
         quota_state=live_quota,
+        usage_snapshot=usage_snapshot,
+        ready_slot_ids=ready_slot_ids,
         allowed_model_statuses=SELECTABLE_STATUSES,
-        count=int(policy["reviewer_count"]),
+        count=max(reviewer_count, _MAX_FAILOVER_REVIEWERS),
         require_distinct_provider=bool(policy["require_distinct_provider"]),
         require_distinct_pool=bool(policy["require_distinct_pool"]),
         task_domain="catalog_curation",
@@ -115,7 +133,8 @@ def choose_triage_panel(  # noqa: PLR0913
     return {
         "drafter_slot_id": active_drafter,
         "ranked_slots": ranked,
-        "reviewers": reviewers,
+        "reviewers": all_reviewers[:reviewer_count],
+        "fallback_reviewers": all_reviewers[reviewer_count:],
         "provider_by_slot": provider_by_slot,
         "policy": policy,
     }

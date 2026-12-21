@@ -14,6 +14,7 @@ from mprovenAI.harness.runtime_policy import redact_payload_values
 DEFAULT_PROVIDER_MODELS_CACHE_PATH = Path("ledger/provider_models_cache.json")
 PROVIDER_MODELS_CACHE_ENV = "MPROVEN_PROVIDER_MODELS_CACHE_PATH"
 DEFAULT_PROVIDER_CACHE_TTL_SECONDS = 86_400
+DEFAULT_PARTIAL_LISTING_MAX_DROP_RATIO = 0.5
 _CLOCK_SKEW_TOLERANCE_SECONDS = 60
 
 
@@ -21,6 +22,49 @@ def norm_model_key(raw: str) -> str:
     """Normalize an upstream model id for catalog and retired-model diffing."""
     cleaned = raw.strip().lower()
     return cleaned[len("models/") :] if cleaned.startswith("models/") else cleaned
+
+
+def provider_cache_key(provider: str, endpoint_url: str) -> str:
+    """Build the composite ``(provider, endpoint_url)`` cache key."""
+    return f"{provider.strip()}|{endpoint_url.strip().rstrip('/')}"
+
+
+def lookup_cached_provider_entry(
+    providers: Mapping[str, Any], provider: str, endpoint_url: str
+) -> tuple[str | None, Mapping[str, Any] | None]:
+    """Read cache entry by ``(provider, endpoint_url)`` with legacy single-key fallback."""
+    clean_ep = endpoint_url.strip().rstrip("/")
+    composite = provider_cache_key(provider, clean_ep)
+    direct = providers.get(composite)
+    if isinstance(direct, Mapping):
+        return composite, direct
+    legacy = providers.get(provider)
+    if (
+        isinstance(legacy, Mapping)
+        and str(legacy.get("endpoint_url") or "").strip().rstrip("/") == clean_ep
+    ):
+        return provider, legacy
+    return None, None
+
+
+def is_partial_listing_drop(
+    previous_entry: Any,
+    fresh_entry: Mapping[str, Any],
+    *,
+    max_drop_ratio: float = DEFAULT_PARTIAL_LISTING_MAX_DROP_RATIO,
+) -> bool:
+    """Return True when a live ``/models`` listing drops >50% below a cached reachable listing."""
+    if not isinstance(previous_entry, Mapping) or not previous_entry.get("reachable"):
+        return False
+    prev_models = previous_entry.get("discovered_models")
+    if not isinstance(prev_models, list) or not prev_models:
+        return False
+    if not fresh_entry.get("reachable"):
+        return True
+    fresh_models = fresh_entry.get("discovered_models")
+    fresh_count = len(fresh_models) if isinstance(fresh_models, list) else 0
+    drop_ratio = (len(prev_models) - fresh_count) / float(len(prev_models))
+    return drop_ratio > max_drop_ratio
 
 
 def resolve_provider_cache_path(
@@ -76,6 +120,25 @@ def save_provider_models_cache(path: Path | None, payload: Mapping[str, Any]) ->
     os.replace(tmp, path)
 
 
+def read_retired_by_provider(retired_path: Path) -> dict[str, set[str]]:
+    """Load normalized retired upstream model IDs grouped by provider."""
+    if not retired_path.is_file():
+        return {}
+    try:
+        raw = json.loads(retired_path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError):
+        return {}
+    rows = raw.get("retired_models") if isinstance(raw, Mapping) else None
+    out: dict[str, set[str]] = {}
+    for row in rows if isinstance(rows, list) else ():
+        if isinstance(row, Mapping):
+            prov = str(row.get("provider") or "").strip()
+            up = str(row.get("upstream_model") or "").strip()
+            if prov and up:
+                out.setdefault(prov, set()).add(norm_model_key(up))
+    return out
+
+
 def is_cache_entry_fresh(cached: Any, *, endpoint: str, now_epoch: float, ttl_seconds: int) -> bool:
     """Return True when ``cached`` matches ``endpoint``, succeeded, and is inside TTL."""
     if not isinstance(cached, Mapping) or not cached.get("reachable"):
@@ -99,6 +162,29 @@ def _format_provider_highlight(row: Any) -> str | None:
     return f"{prov}: {int(row['new_count'])}{suffix}"
 
 
+def _format_reappeared_clause(rows: Sequence[Any], total_reappeared: int) -> str:
+    if total_reappeared <= 0:
+        return ""
+    notes: list[str] = []
+    for row in rows:
+        if not isinstance(row, Mapping):
+            continue
+        reappeared = row.get("reappeared_retired")
+        if isinstance(reappeared, list) and reappeared:
+            prov = str(row.get("provider") or "provider")
+            sample = ", ".join(str(m) for m in reappeared[:2])
+            notes.append(f"{prov}: {sample}")
+    detail = f" ({'; '.join(notes)})" if notes else ""
+    return f"; reappeared retired: {total_reappeared}{detail}"
+
+
+def _format_partial_guard_clause(discovery: Mapping[str, Any]) -> str:
+    rejected = int(discovery.get("partial_listings_rejected") or 0)
+    if rejected <= 0:
+        return ""
+    return f"; partial-listing guard retained cache for {rejected} provider(s)"
+
+
 def format_provider_discovery_line(discovery: Mapping[str, Any] | None) -> str | None:
     """Render one compact affirmative summary line for cloud ``/models`` discovery diffs."""
     if not isinstance(discovery, Mapping):
@@ -107,31 +193,74 @@ def format_provider_discovery_line(discovery: Mapping[str, Any] | None) -> str |
     if checked <= 0:
         return None
     total_new = int(discovery.get("total_new_models") or 0)
-    if total_new <= 0:
-        return (
-            f"Cloud /models discovery (24h cache): 0 new unaccounted models "
-            f"across {checked} provider(s)"
-        )
     raw_rows = discovery.get("providers")
     rows = (
         raw_rows if isinstance(raw_rows, Sequence) and not isinstance(raw_rows, str | bytes) else ()
     )
+    extra = _format_reappeared_clause(
+        rows, int(discovery.get("total_reappeared_retired") or 0)
+    ) + _format_partial_guard_clause(discovery)
+    if total_new <= 0:
+        return (
+            f"Cloud /models discovery (24h cache): 0 new unaccounted models "
+            f"across {checked} provider(s){extra}"
+        )
     highlights = [h for row in rows if (h := _format_provider_highlight(row))]
     detail = f" -- {'; '.join(highlights)}" if highlights else ""
     return (
         f"Cloud /models discovery (24h cache): {total_new} new unaccounted model(s) "
-        f"across {checked} provider(s){detail}"
+        f"across {checked} provider(s){detail}{extra}"
     )
 
 
+def build_provider_summary(  # noqa: PLR0913
+    provider: str,
+    entry: Mapping[str, Any],
+    *,
+    source: str,
+    accounted: set[str],
+    retired: set[str],
+    sample_limit: int,
+    partial_rejected: bool = False,
+    partial_note: str | None = None,
+) -> dict[str, Any]:
+    """Summarize one provider discovery row including new and reappeared retired models."""
+    raw = entry.get("discovered_models")
+    discovered = [str(m).strip() for m in raw if str(m).strip()] if isinstance(raw, list) else []
+    new_models = [mid for mid in discovered if norm_model_key(mid) not in accounted]
+    reappeared = [mid for mid in discovered if norm_model_key(mid) in retired]
+    row: dict[str, Any] = {
+        "provider": provider,
+        "endpoint_url": entry.get("endpoint_url"),
+        "source": source,
+        "reachable": bool(entry.get("reachable")),
+        "discovered_count": len(discovered),
+        "new_count": len(new_models),
+        "sample_new_models": new_models[: max(1, int(sample_limit))],
+        "reappeared_retired": reappeared,
+        "reappeared_retired_count": len(reappeared),
+        "partial_listing_rejected": partial_rejected,
+        "fetched_at_utc": entry.get("fetched_at_utc"),
+    }
+    if partial_note:
+        row["partial_listing_note"] = partial_note
+    return row
+
+
 __all__ = [
+    "DEFAULT_PARTIAL_LISTING_MAX_DROP_RATIO",
     "DEFAULT_PROVIDER_CACHE_TTL_SECONDS",
     "DEFAULT_PROVIDER_MODELS_CACHE_PATH",
     "PROVIDER_MODELS_CACHE_ENV",
+    "build_provider_summary",
     "format_provider_discovery_line",
     "is_cache_entry_fresh",
+    "is_partial_listing_drop",
     "load_provider_models_cache",
+    "lookup_cached_provider_entry",
     "norm_model_key",
+    "provider_cache_key",
+    "read_retired_by_provider",
     "resolve_provider_cache_path",
     "save_provider_models_cache",
 ]

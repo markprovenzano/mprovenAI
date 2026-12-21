@@ -172,6 +172,7 @@ class ModelInvocationRequest:
     secret_ref: str | None = None
     temperature: float = 0.0
     top_p: float = 1.0
+    top_k: int | None = None
     max_output_tokens: int = 1024
     timeout_seconds: int = 60
     stop_sequences: tuple[str, ...] = ()

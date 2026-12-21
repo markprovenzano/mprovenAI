@@ -14,25 +14,22 @@ from .constants import DEFAULT_HARNESSES_CATALOG_PATH
 from .feedback_routing import rank_candidates_with_feedback
 from .reviewer_panel import (
     aggregate_reviewer_verdicts,
+    build_feedback_rank_context,
+    extract_catalog_entries,
+    feedback_verification_key,
+    filter_runnable_models_catalog,
     format_participants_lines,
     format_participants_markdown,
+    intersect_ready_ids,
+    live_pool_signals,
+    load_default_upstream_map,
+    resolve_eligible_reviewer_ids,
 )
 from .routing_signals import cooled_slot_ids, quarantined_slot_ids
 
 VALID_STAKES: tuple[str, ...] = ("low", "medium", "high")
 DEFAULT_STAKES_DEPTH: dict[str, int] = {"low": 1, "medium": 2, "high": 2}
 _REVIEWER_ROLES: frozenset[str] = frozenset({"mismatch_checker", "code_reviewer"})
-
-
-def _extract_entries(
-    catalog: Mapping[str, Any] | Sequence[Mapping[str, Any]] | None, key: str
-) -> list[dict[str, Any]]:
-    if catalog is None:
-        return []
-    raw = catalog.get(key, []) if isinstance(catalog, Mapping) else list(catalog)
-    if not isinstance(raw, Sequence) or isinstance(raw, str | bytes):
-        return []
-    return [dict(item) for item in raw if isinstance(item, Mapping)]
 
 
 def _capabilities_index(
@@ -46,7 +43,7 @@ def _capabilities_index(
         }
     return {
         str(entry["model_id"]).strip(): entry
-        for entry in _extract_entries(model_capabilities, "model_capabilities")
+        for entry in extract_catalog_entries(model_capabilities, "model_capabilities")
         if str(entry.get("model_id") or "").strip()
     }
 
@@ -78,7 +75,7 @@ def resolve_reviewer_policy(
     profile = next(
         (
             e
-            for e in _extract_entries(catalog, "harnesses")
+            for e in extract_catalog_entries(catalog, "harnesses")
             if str(e.get("harness_id") or "").strip() == harness_id
         ),
         {},
@@ -139,33 +136,15 @@ def _opt_int(value: Any) -> int | None:
     return value if isinstance(value, int) and not isinstance(value, bool) else None
 
 
-def _opt_float(value: Any) -> float:
-    return float(value) if isinstance(value, int | float) and not isinstance(value, bool) else 0.0
-
-
 def pool_headroom_rank(
     model: Mapping[str, Any], quota_state: Mapping[str, Any] | None, now: float
 ) -> tuple[int, int, int, int]:
     """Return a sort key preferring open pools with lower pressure and higher remaining headroom."""
     rpm = _opt_int(model.get("rpm_limit")) or 0
-    if not isinstance(quota_state, Mapping):
-        return (0, 0, 0, -rpm)
-    pools, buckets = quota_state.get("pools"), quota_state.get("buckets")
-    p_row = pools.get(model_pool_key(model)) if isinstance(pools, Mapping) else None
-    b_row = buckets.get(_model_bucket_key(model)) if isinstance(buckets, Mapping) else None
-    row = p_row if isinstance(p_row, Mapping) else b_row
-    if not isinstance(row, Mapping):
-        return (0, 0, 0, -rpm)
-    cooling = int(
-        max(_opt_float(row.get("cooldown_until")), _opt_float(row.get("header_reset_until"))) > now
+    cooling, pressure, in_flight, neg_headroom, has_live = live_pool_signals(
+        model_pool_key(model), _model_bucket_key(model), rpm, quota_state, now
     )
-    pressure = max(0, _opt_int(row.get("pressure_count")) or 0)
-    rem = _opt_int(row.get("remaining_requests"))
-    limit = _opt_int(row.get("effective_rpm_limit")) or rpm or 60
-    headroom = (
-        rem if rem is not None else max(0, limit - max(0, _opt_int(row.get("requests_used")) or 0))
-    )
-    return (cooling, pressure, max(0, _opt_int(row.get("in_flight")) or 0), -headroom)
+    return (cooling, pressure, in_flight, neg_headroom if has_live else -rpm)
 
 
 def _healthy_ids(usage_snapshot: Mapping[str, Any] | None) -> set[str] | None:
@@ -254,14 +233,50 @@ def _pick_diverse_reviewers(  # noqa: PLR0913
     return selected
 
 
+def _reviewer_sort_key(
+    slot_id: str,
+    model: Mapping[str, Any],
+    rank_ctx: Mapping[str, Any],
+) -> tuple[Any, ...]:
+    """Rank verified Pareto/feedback slots above untested slots while avoiding pool pressure."""
+    rpm = _opt_int(model.get("rpm_limit")) or 0
+    cooling, pressure, in_flight, neg_headroom, has_live = live_pool_signals(
+        model_pool_key(model),
+        _model_bucket_key(model),
+        rpm,
+        rank_ctx["quota_state"],
+        rank_ctx["moment"],
+    )
+    verify_tier, not_frontier, neg_dom, neg_pass = feedback_verification_key(
+        slot_id,
+        rank_ctx["fb_ctx"],
+        rank_ctx["feedback"],
+        rank_ctx["domain"],
+    )
+    return (
+        int(slot_id in rank_ctx["blocked"]),
+        cooling,
+        pressure,
+        verify_tier,
+        not_frontier,
+        neg_dom,
+        neg_pass,
+        in_flight,
+        neg_headroom if has_live else 0,
+        rank_ctx["rank_pos"][slot_id],
+    )
+
+
 def select_cross_provider_reviewers(  # noqa: PLR0913
     *,
     drafter_slot_id: str,
     models_catalog: Mapping[str, Any] | Sequence[Mapping[str, Any]],
     model_capabilities: Mapping[str, Any] | Sequence[Mapping[str, Any]] | None = None,
+    onboarding_profiles: Mapping[str, Any] | Sequence[Mapping[str, Any]] | None = None,
     feedback: Mapping[str, Any] | None = None,
     quota_state: Mapping[str, Any] | None = None,
     usage_snapshot: Mapping[str, Any] | None = None,
+    ready_slot_ids: Collection[str] | None = None,
     allowed_model_statuses: Collection[str] = ("active", "planned"),
     count: int = 1,
     require_distinct_provider: bool = True,
@@ -270,33 +285,34 @@ def select_cross_provider_reviewers(  # noqa: PLR0913
     explicit_checker_slot_id: str | None = None,
     now: float | None = None,
 ) -> list[dict[str, Any]]:
-    """Select ``count`` reviewers ranked by Pareto feedback and shared-pool headroom."""
+    """Select ``count`` runnable reviewers ranked by Pareto feedback and live pool headroom."""
     moment = time.time() if now is None else float(now)
-    models = _extract_entries(models_catalog, "models")
+    models = extract_catalog_entries(models_catalog, "models")
     by_id = {str(m["model_id"]).strip(): m for m in models if str(m.get("model_id") or "").strip()}
     if not by_id:
         return []
-    capabilities, healthy = _capabilities_index(model_capabilities), _healthy_ids(usage_snapshot)
-    eligible = [
-        mid
-        for mid, entry in by_id.items()
-        if str(entry.get("status", "planned")).strip() in allowed_model_statuses
-        and (healthy is None or mid in healthy)
-    ] or list(by_id)
+    capabilities = _capabilities_index(model_capabilities)
+    ready_set = intersect_ready_ids(_healthy_ids(usage_snapshot), ready_slot_ids)
+    eligible = resolve_eligible_reviewer_ids(
+        by_id,
+        allowed_model_statuses=allowed_model_statuses,
+        ready_set=ready_set,
+        default_upstreams=load_default_upstream_map(onboarding_profiles),
+    )
     pool = [mid for mid in eligible if _has_reviewer_role(mid, capabilities)] or eligible
-    blocked = cooled_slot_ids(quota_state, models, moment) | quarantined_slot_ids(feedback)
     base_ranked = rank_candidates_with_feedback(
         pool, feedback, quota_state=quota_state, models=models, task_domain=task_domain, now=moment
     )
-    rank_pos = {slot_id: idx for idx, slot_id in enumerate(base_ranked)}
-    ranked = sorted(
-        base_ranked,
-        key=lambda sid: (
-            int(sid in blocked),
-            pool_headroom_rank(by_id[sid], quota_state, moment),
-            rank_pos[sid],
-        ),
-    )
+    rank_ctx: dict[str, Any] = {
+        "blocked": cooled_slot_ids(quota_state, models, moment) | quarantined_slot_ids(feedback),
+        "quota_state": quota_state,
+        "moment": moment,
+        "fb_ctx": build_feedback_rank_context(feedback, moment),
+        "feedback": feedback,
+        "domain": task_domain,
+        "rank_pos": {slot_id: idx for idx, slot_id in enumerate(base_ranked)},
+    }
+    ranked = sorted(base_ranked, key=lambda sid: _reviewer_sort_key(sid, by_id[sid], rank_ctx))
     return _pick_diverse_reviewers(
         ranked,
         by_id,
@@ -313,6 +329,7 @@ __all__ = [
     "DEFAULT_STAKES_DEPTH",
     "VALID_STAKES",
     "aggregate_reviewer_verdicts",
+    "filter_runnable_models_catalog",
     "format_participants_lines",
     "format_participants_markdown",
     "model_pool_key",
