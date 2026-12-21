@@ -123,7 +123,7 @@ class TestLocalAndCloudOnboardingReadiness(unittest.TestCase):
             if "localhost:11434" in url:
                 return HttpTransportResponse(
                     status_code=200,
-                    body=json.dumps({"data": [{"id": "qwen2.5:7b-instruct"}]}),
+                    body=json.dumps({"data": [{"id": "synth-local:7b-instruct"}]}),
                     headers={},
                     latency_ms=8,
                 )
@@ -152,7 +152,7 @@ class TestLocalAndCloudOnboardingReadiness(unittest.TestCase):
         self.assertTrue(local_report["endpoint_probe"]["reachable"])
         self.assertEqual(
             local_report["endpoint_probe"]["discovered_models"],
-            ["qwen2.5:7b-instruct"],
+            ["synth-local:7b-instruct"],
         )
 
         # 2. Cloud reasoning slot with null catalog endpoint passes via user endpoint_url_override.
@@ -253,7 +253,7 @@ class TestLocalAndCloudOnboardingReadiness(unittest.TestCase):
             if url == "http://localhost:11434/v1/models":
                 return HttpTransportResponse(
                     status_code=200,
-                    body=json.dumps({"data": [{"id": "qwen3:32b"}]}),
+                    body=json.dumps({"data": [{"id": "synth-local:32b"}]}),
                     headers={},
                     latency_ms=6,
                 )
@@ -264,14 +264,14 @@ class TestLocalAndCloudOnboardingReadiness(unittest.TestCase):
             models_catalog=models_catalog,
             secrets_catalog=secrets_catalog,
             endpoint_url_override="http://localhost:11434",
-            upstream_model_override="qwen3:32b",
+            upstream_model_override="synth-local:32b",
             probe_endpoint=True,
             probe_transport=ollama_v1_models_probe,
         )
         self.assertTrue(bare_report["ready"], bare_report["guidance"])
         assert bare_report["endpoint_probe"] is not None
         self.assertEqual(bare_report["endpoint_probe"]["url"], "http://localhost:11434/v1/models")
-        self.assertEqual(bare_report["endpoint_probe"]["discovered_models"], ["qwen3:32b"])
+        self.assertEqual(bare_report["endpoint_probe"]["discovered_models"], ["synth-local:32b"])
         self.assertFalse(bare_report["endpoint_probe"]["fallback_used"])
         self.assertEqual(seen_urls, ["http://localhost:11434/v1/models"])
 
@@ -282,7 +282,7 @@ class TestLocalAndCloudOnboardingReadiness(unittest.TestCase):
                 ollama_slot,
                 {"phase": "INIT"},
                 endpoint_url_override=endpoint_variant,
-                upstream_model_override="qwen3:32b",
+                upstream_model_override="synth-local:32b",
             )
             self.assertEqual(
                 adapter.build_request_url(req),
@@ -299,7 +299,7 @@ class TestLocalAndCloudOnboardingReadiness(unittest.TestCase):
             if url == "http://localhost:11434/api/tags":
                 return HttpTransportResponse(
                     status_code=200,
-                    body=json.dumps({"models": [{"name": "qwen3:32b"}]}),
+                    body=json.dumps({"models": [{"name": "synth-local:32b"}]}),
                     headers={},
                     latency_ms=9,
                 )
@@ -316,7 +316,7 @@ class TestLocalAndCloudOnboardingReadiness(unittest.TestCase):
         self.assertTrue(tags_report["ready"], tags_report["guidance"])
         assert tags_report["endpoint_probe"] is not None
         self.assertEqual(tags_report["endpoint_probe"]["url"], "http://localhost:11434/api/tags")
-        self.assertEqual(tags_report["endpoint_probe"]["discovered_models"], ["qwen3:32b"])
+        self.assertEqual(tags_report["endpoint_probe"]["discovered_models"], ["synth-local:32b"])
         self.assertTrue(tags_report["endpoint_probe"]["fallback_used"])
         self.assertEqual(
             tags_calls,
@@ -621,8 +621,8 @@ class TestMultiTierDelegationRoutingAndExecution(unittest.TestCase):
                 "cloud_fast_routine_routed": "https://fast-cloud.example.internal/v1",
             },
             upstream_model_overrides={
-                "local_cpu_fast": "qwen2.5:3b-instruct",
-                "local_gpu_default": "qwen2.5:14b-instruct",
+                "local_cpu_fast": "synth-local:3b-instruct",
+                "local_gpu_default": "synth-local:14b-instruct",
                 "cloud_reasoning_high_stakes": "reasoning-tier-v1",
                 "cloud_fast_routine_routed": "fast-cloud-v1",
             },
@@ -652,7 +652,7 @@ class TestMultiTierDelegationRoutingAndExecution(unittest.TestCase):
             )
             self.assertEqual(routine_res["status"], "committed", routine_res)
             self.assertEqual(transport_log[-1]["url"], "http://localhost:11434/v1/chat/completions")
-            self.assertEqual(transport_log[-1]["model"], "qwen2.5:3b-instruct")
+            self.assertEqual(transport_log[-1]["model"], "synth-local:3b-instruct")
             self.assertNotIn("Authorization", transport_log[-1]["headers"])
             self.assertEqual(
                 routine_res["telemetry_events"][0]["selected_model_id"], "local_cpu_fast"

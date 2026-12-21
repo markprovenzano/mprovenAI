@@ -16,6 +16,8 @@ jobs:
     env:
       PYTHONUTF8: "1"
       PYTHONPATH: src
+      MPROVENAI_LOCAL_MODEL: canary-local-model
+      MPROVENAI_LOCAL_ENDPOINT: http://localhost:9999/v1
     steps:
       - uses: actions/checkout@v7
         with:

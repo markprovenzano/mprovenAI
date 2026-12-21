@@ -63,6 +63,7 @@ def _add_doctor(verbs: Any) -> None:
     parser = verbs.add_parser("doctor", help="Run a runtime health check.")
     parser.add_argument("--secret-backend", default=None, metavar="ADAPTER_ID")
     parser.add_argument("--show-paused", action="store_true")
+    parser.add_argument("--refresh-models", action="store_true")
     _add_no_prompt(parser)
     _add_json_flag(parser)
 
@@ -102,6 +103,7 @@ def _add_maintain(verbs: Any) -> None:
     """Register the ``maintain`` verb."""
     parser = verbs.add_parser("maintain", help="Propose model-health pause updates.")
     parser.add_argument("--apply", action="store_true")
+    parser.add_argument("--refresh-models", action="store_true")
     parser.add_argument("--workspace", default=".", metavar="PATH")
     _add_json_flag(parser)
 
@@ -113,6 +115,8 @@ def doctor_argv(args: argparse.Namespace) -> list[str]:
         argv.extend(["--secret-backend", str(args.secret_backend)])
     if getattr(args, "show_paused", False):
         argv.append("--show-paused")
+    if getattr(args, "refresh_models", False):
+        argv.append("--refresh-models")
     if args.json_output:
         argv.append("--json")
     return argv
@@ -216,6 +220,7 @@ def _handle_maintain(args: argparse.Namespace) -> int:
             workspace_root=Path(args.workspace),
             apply=bool(args.apply),
             probe=True,
+            refresh_models=bool(getattr(args, "refresh_models", False)),
         )
     )
     redacted = dict(redact_payload_values(report, redact_pii=True))

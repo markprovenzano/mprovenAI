@@ -128,13 +128,15 @@ class LocalModelTagMatchingTests(unittest.TestCase):
     """Graceful :latest normalization and concise single-line local action guidance."""
 
     def test_muse_glimmer_auto_matches_latest_tag_and_missing_model_action(self) -> None:
+        synth_base = "synth-local-1.5"
+        synth_latest = f"{synth_base}:latest"
         self.assertEqual(
-            match_local_model_tag("muse-glimmer-1.5", ["muse-glimmer-1.5:latest"]),
-            "muse-glimmer-1.5:latest",
+            match_local_model_tag(synth_base, [synth_latest]),
+            synth_latest,
         )
         self.assertEqual(
-            match_local_model_tag("muse-glimmer-1.5:latest", ["muse-glimmer-1.5"]),
-            "muse-glimmer-1.5",
+            match_local_model_tag(synth_latest, [synth_base]),
+            synth_base,
         )
         models_cat = {
             "models": [
@@ -153,19 +155,17 @@ class LocalModelTagMatchingTests(unittest.TestCase):
         }
 
         def probe_latest(_u: str, _h: Mapping[str, str], _t: int) -> HttpTransportResponse:
-            body = json.dumps({"data": [{"id": "muse-glimmer-1.5:latest"}]})
+            body = json.dumps({"data": [{"id": synth_latest}]})
             return HttpTransportResponse(200, body, {}, latency_ms=5)
 
-        env = {"MPROVENAI_LOCAL_MODEL": "muse-glimmer-1.5"}
+        env = {"MPROVENAI_LOCAL_MODEL": synth_base}
         disc = discover_local_runtime_models(
             models_cat,
             onboarding_profiles={"profiles": []},
             probe_transport=probe_latest,
             env_getter=env.get,
         )
-        self.assertEqual(
-            disc["resolved_local_models"]["local_gpu_default"], "muse-glimmer-1.5:latest"
-        )
+        self.assertEqual(disc["resolved_local_models"]["local_gpu_default"], synth_latest)
         self.assertIsNone(disc["local_action_message"])
 
         doc = run_runtime_doctor(
@@ -176,10 +176,8 @@ class LocalModelTagMatchingTests(unittest.TestCase):
             env_getter=env.get,
         )
         self.assertEqual(doc["ready_local_slots"], ["local_gpu_default"])
-        self.assertEqual(
-            doc["resolved_local_models"]["local_gpu_default"], "muse-glimmer-1.5:latest"
-        )
-        self.assertEqual(doc["slot_diagnostics"][0]["upstream_model"], "muse-glimmer-1.5:latest")
+        self.assertEqual(doc["resolved_local_models"]["local_gpu_default"], synth_latest)
+        self.assertEqual(doc["slot_diagnostics"][0]["upstream_model"], synth_latest)
         self.assertEqual(doc["next_steps"], [])
 
         with patch.dict(os.environ, env, clear=False):
@@ -187,9 +185,9 @@ class LocalModelTagMatchingTests(unittest.TestCase):
                 models_cat,
                 "local_gpu_default",
                 onboarding_profiles={"profiles": []},
-                discovered_models=["muse-glimmer-1.5:latest"],
+                discovered_models=[synth_latest],
             )
-        self.assertEqual(resolved["upstream_model"], "muse-glimmer-1.5:latest")
+        self.assertEqual(resolved["upstream_model"], synth_latest)
 
         missing_doc = run_runtime_doctor(
             models_cat,
@@ -200,7 +198,7 @@ class LocalModelTagMatchingTests(unittest.TestCase):
         )
         self.assertEqual(len(missing_doc["next_steps"]), 1)
         self.assertIn(
-            '$env:MPROVENAI_LOCAL_MODEL = "muse-glimmer-1.5:latest"',
+            f'$env:MPROVENAI_LOCAL_MODEL = "{synth_latest}"',
             missing_doc["next_steps"][0],
         )
         self.assertEqual(negative_framing_detector(missing_doc["next_steps"][0]), [])

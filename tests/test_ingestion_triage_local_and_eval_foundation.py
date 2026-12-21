@@ -169,14 +169,14 @@ class LocalRuntimeAndThinkingTokenTests(unittest.TestCase):
             seen.append(url)
             return HttpTransportResponse(
                 status_code=200,
-                body=json.dumps({"data": [{"id": "muse-glimmer-1.5"}]}),
+                body=json.dumps({"data": [{"id": "synth-local-1.5"}]}),
                 headers={},
                 latency_ms=4,
             )
 
         env_map = {
             "MPROVENAI_LOCAL_ENDPOINT": "http://localhost:8080/v1",
-            "MPROVENAI_LOCAL_MODEL": "muse-glimmer-1.5",
+            "MPROVENAI_LOCAL_MODEL": "synth-local-1.5",
         }
         disc = discover_local_runtime_models(
             models_cat,
@@ -186,14 +186,14 @@ class LocalRuntimeAndThinkingTokenTests(unittest.TestCase):
         )
         self.assertTrue(disc["any_reachable"])
         self.assertTrue(seen[0].startswith("http://localhost:8080/v1"))
-        self.assertEqual(disc["discovered_models"], ["muse-glimmer-1.5"])
+        self.assertEqual(disc["discovered_models"], ["synth-local-1.5"])
 
         with patch.dict(os.environ, env_map, clear=False):
             resolved = resolve_model_slot_profile(
                 models_cat, "local_gpu_default", onboarding_profiles={"profiles": []}
             )
         self.assertEqual(resolved["endpoint_url"], "http://localhost:8080/v1")
-        self.assertEqual(resolved["upstream_model"], "muse-glimmer-1.5")
+        self.assertEqual(resolved["upstream_model"], "synth-local-1.5")
 
     def test_think_tags_strip_for_json_and_report_thinking_tokens(self) -> None:
         body = json.dumps(
@@ -228,8 +228,9 @@ class EvalFoundationSplitAndTaxonomyTests(unittest.TestCase):
         catalog = load_eval_benchmarks()
         dev_cases = benchmark_sweep_cases(catalog, split="dev")
         held_out = benchmark_sweep_cases(catalog, split="held_out")
-        self.assertEqual(len(dev_cases), 7)
-        self.assertEqual(len(held_out), 3)
+        self.assertGreaterEqual(len(dev_cases), 1)
+        self.assertGreaterEqual(len(held_out), 1)
+        self.assertEqual(len(dev_cases) + len(held_out), len(catalog["cases"]))
 
         by_id = {c["case_id"]: c for c in held_out}
         self.assertTrue(

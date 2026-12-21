@@ -112,7 +112,7 @@ class TestOllamaReadinessPromptingAndWalkthrough(unittest.TestCase):
         ) -> HttpTransportResponse:
             return HttpTransportResponse(
                 status_code=200,
-                body=json.dumps({"data": [{"id": "qwen2.5:7b-instruct"}]}),
+                body=json.dumps({"data": [{"id": "synth-local:7b-instruct"}]}),
                 headers={},
                 latency_ms=11,
             )
@@ -125,7 +125,7 @@ class TestOllamaReadinessPromptingAndWalkthrough(unittest.TestCase):
         )
         self.assertEqual(probed_ok["status"], "local_ready")
         self.assertIs(probed_ok["ollama_available"], True)
-        self.assertIn("qwen2.5:7b-instruct", probed_ok["guidance"])
+        self.assertIn("synth-local:7b-instruct", probed_ok["guidance"])
         assert probed_ok["endpoint_probe"] is not None
         self.assertTrue(probed_ok["endpoint_probe"]["reachable"])
 
@@ -154,7 +154,7 @@ class TestOllamaReadinessPromptingAndWalkthrough(unittest.TestCase):
             if url == "http://localhost:11434/api/tags":
                 return HttpTransportResponse(
                     status_code=200,
-                    body=json.dumps({"models": [{"name": "qwen3:32b"}]}),
+                    body=json.dumps({"models": [{"name": "synth-local:32b"}]}),
                     headers={},
                     latency_ms=7,
                 )
@@ -169,7 +169,7 @@ class TestOllamaReadinessPromptingAndWalkthrough(unittest.TestCase):
         )
         self.assertEqual(probed_bare_ollama["status"], "local_ready")
         self.assertIs(probed_bare_ollama["ollama_available"], True)
-        self.assertIn("qwen3:32b", probed_bare_ollama["guidance"])
+        self.assertIn("synth-local:32b", probed_bare_ollama["guidance"])
         assert probed_bare_ollama["endpoint_probe"] is not None
         self.assertTrue(probed_bare_ollama["endpoint_probe"]["fallback_used"])
         self.assertEqual(

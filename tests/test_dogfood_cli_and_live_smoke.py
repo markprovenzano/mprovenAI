@@ -163,7 +163,7 @@ class DogfoodContextFailoverAndCliTests(unittest.TestCase):
             seen_urls.append(url)
             seen_headers.append(dict(headers))
             seen_bodies.append(body.decode("utf-8"))
-            if "11434" in url:
+            if "localhost" in url:
                 return HttpTransportResponse(404, '{"error":"model missing"}', {})
             patch = {"path": "app.py", "action": "write", "content": "VALUE = 7\n"}
             return _chat_response(json.dumps({"plan": "Update VALUE to 7", "patches": [patch]}))

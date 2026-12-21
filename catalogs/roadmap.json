@@ -149,6 +149,32 @@
       }
     },
     {
+      "slice_id": "routing-24h-endpoint-discovery-rotation",
+      "epic": "routing-and-discovery",
+      "title": "Bounded Rotating Candidate Evaluation from 24h Provider Discovery Cache",
+      "status": "planned",
+      "objective": "Feed newly discovered unaccounted cloud upstream models from ledger/provider_models_cache.json into bounded rotating candidate evaluation inside adapters/eval_sweep.py within per-cycle budget guardrails and shared provider pool caps, surfacing verified strong candidates for human-approved catalog onboarding.",
+      "deliverables": [
+        "Bounded candidate selector reading fresh 24h ledger/provider_models_cache.json diffs and scheduling a capped rotating slice of unaccounted cloud upstream models in eval_sweep.",
+        "Budget and shared-pool enforcement keeping rotating exploration strictly inside eval_cycle_budget_guardrails and adapters/quota_parts/pools.py limits while skipping cooled pools.",
+        "Redacted scoreboard recommendations and unit tests surfacing verified high-performing candidates for human-approved PR onboarding while keeping catalogs unchanged."
+      ],
+      "dependencies": ["eval-budget-retry-halt-conditions", "quota-and-pareto-aware-live-routing", "golden-eval-benchmark-suite"],
+      "exit_criteria": [
+        "Rotating candidate evaluation benchmarks a bounded batch of newly discovered cloud models inside budget and shared-pool caps with zero automatic catalog mutation.",
+        "Local deterministic gates, unit tests under CI canary overrides, coverage threshold, and pre-commit checks pass."
+      ],
+      "catalog_impacts": ["catalogs/models.json", "catalogs/resilience.json", "catalogs/roadmap.json"],
+      "adaptation_hooks": ["Tune rotating candidate batch sizes and minimum pass-rate recommendation floors declaratively from observed eval_sweep scorecards."],
+      "live_models_active": true,
+      "target_model_slots": ["cloud_nvidia_nim_default", "cloud_groq_fast", "cloud_gemini_flash_lite", "cloud_openrouter_free"],
+      "priority_signals": {
+        "compounding_leverage": 0.82, "unblocks_count": 0.76, "risk_reduction": 0.78,
+        "readiness": 0.84, "effort_inverse": 0.8, "priority_tier": "immediate",
+        "rationale": "Builds on the 24h provider /models discovery cache to evaluate newly available cloud models automatically within budget and shared-pool guardrails."
+      }
+    },
+    {
       "slice_id": "thin-local-ui-and-edge-bridge",
       "epic": "product-separation",
       "title": "Thin Zero-Docker Local UI and Pluggable Frontend Edge Bridge",

@@ -2,11 +2,13 @@
   "gates": [
     {
       "check_id": "anti_hardcoding_gate",
-      "gate_type": "regex_exclusion",
+      "gate_type": "python_check",
       "execution_phase": "pre_commit",
       "blocking": true,
       "target_scope": [
-        "src/mprovenAI/harness/**/*.py"
+        "src/mprovenAI/**/*.py",
+        "adapters/**/*.py",
+        "tests/**/*.py"
       ],
       "command_template": "python -m mprovenAI.harness.run_gates",
       "on_fail_action": "block_commit",
@@ -19,7 +21,7 @@
         "Milestone\\s+0\\s+in\\s+progress"
       ],
       "failure_id": "hardcoded_literal",
-      "description": "Confirms harness modules remain free of hardcoded dummy delta literals and fixed milestone labels."
+      "description": "Confirms core, adapter, and test modules remain free of hardcoded dummy literals, live model names in assertions outside synthetic fixture prefixes, and exact live-catalog count assertions."
     },
     {
       "check_id": "secret_scan",

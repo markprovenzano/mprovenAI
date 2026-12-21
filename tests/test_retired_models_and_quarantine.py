@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import unittest
 from collections.abc import Mapping
 from pathlib import Path
@@ -78,13 +79,20 @@ class RetiredCatalogQuarantineAndDoctorSummaryTests(unittest.TestCase):
         self.assertEqual(ingest_report["status"], "blocked")
 
         retired_up = _retired_upstreams_for_provider(Path("."), "nvidia_nim")
-        self.assertIn("nvidia/nemotron-3-ultra-550b-a55b", retired_up)
+        retired_doc = json.loads(Path("catalogs/models_retired.json").read_text(encoding="utf-8"))
+        expected_retired = next(
+            row["upstream_model"]
+            for row in retired_doc["retired_models"]
+            if row.get("provider") == "nvidia_nim"
+        )
+        self.assertIn(expected_retired, retired_up)
+        synth_candidate = "synth-provider/candidate-model-v1"
         repl = _replacement_ids(
             {"upstream_model": "old-id"},
-            ["nvidia/nemotron-3-ultra-550b-a55b", "nvidia/nemotron-3.5-super-vl-120b-a12b"],
+            [expected_retired, synth_candidate],
             retired_up,
         )
-        self.assertEqual(repl, ["nvidia/nemotron-3.5-super-vl-120b-a12b"])
+        self.assertEqual(repl, [synth_candidate])
 
     def test_transient_vs_dead_model_quarantine_and_sweep_skip(self) -> None:
         e404 = classify_http_status_error(404, model_id="dead_slot", safe_detail="model not found")
@@ -195,7 +203,7 @@ class RetiredCatalogQuarantineAndDoctorSummaryTests(unittest.TestCase):
             "status": "ready_local_and_cloud",
             "default_secret_backend": "bitwarden",
             "ready_local_slots": ["local_gpu_default"],
-            "discovered_local_models": ["muse-glimmer-1.5:latest"],
+            "discovered_local_models": ["synth-local:latest"],
             "ready_cloud_slots": ["cloud_groq_fast"],
             "paused_slots": ["cloud_mistral_free", "local_cpu_fast"],
             "paused_slot_details": [
@@ -206,20 +214,20 @@ class RetiredCatalogQuarantineAndDoctorSummaryTests(unittest.TestCase):
                 },
                 {
                     "model_id": "local_cpu_fast",
-                    "upstream_model": "qwen3:8b",
+                    "upstream_model": "synth-small:8b",
                     "status_reason": "cold_start_reserve",
                 },
             ],
             "slot_diagnostics": [
                 {
                     "model_id": "local_gpu_default",
-                    "upstream_model": "muse-glimmer-1.5:latest",
+                    "upstream_model": "synth-local:latest",
                     "health_status": "healthy",
                     "reason": "local reachable",
                 },
                 {
                     "model_id": "cloud_groq_fast",
-                    "upstream_model": "openai/gpt-oss-120b",
+                    "upstream_model": "synth-cloud-120b",
                     "health_status": "healthy",
                     "reason": "ready",
                 },
@@ -233,8 +241,8 @@ class RetiredCatalogQuarantineAndDoctorSummaryTests(unittest.TestCase):
             "next_steps": [],
         }
         compact = format_doctor_summary(report)
-        self.assertIn("local_gpu_default (muse-glimmer-1.5:latest)", compact)
-        self.assertIn("cloud_groq_fast (openai/gpt-oss-120b)", compact)
+        self.assertIn("local_gpu_default (synth-local:latest)", compact)
+        self.assertIn("cloud_groq_fast (synth-cloud-120b)", compact)
         self.assertIn(
             "Paused slots: 2 (billing_disabled: 1, cold_start_reserve: 1)"
             " — pass --show-paused for details",
@@ -245,7 +253,7 @@ class RetiredCatalogQuarantineAndDoctorSummaryTests(unittest.TestCase):
 
         expanded = format_doctor_summary(report, show_paused=True)
         self.assertIn("cloud_mistral_free (mistral-small-latest) [billing_disabled]", expanded)
-        self.assertIn("local_cpu_fast (qwen3:8b) [cold_start_reserve]", expanded)
+        self.assertIn("local_cpu_fast (synth-small:8b) [cold_start_reserve]", expanded)
         self.assertEqual(negative_framing_detector(compact + "\n" + expanded), [])
 
 

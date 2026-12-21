@@ -245,6 +245,7 @@ def _run_doctor_cli(
             secrets_catalog=secrets_catalog,
             onboarding_profiles=onboarding_profiles,
             preferred_secret_backend=args.secret_backend,
+            refresh_models=bool(getattr(args, "refresh_models", False)),
         )
     )
     if args.output:

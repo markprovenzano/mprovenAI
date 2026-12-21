@@ -1495,7 +1495,7 @@
       "status": "completed",
       "branch_name": "roadmap_iteration_resilience_and_routing",
       "pr_ref": "#133",
-      "merged_commit": null,
+      "merged_commit": "3ae2be1",
       "objective": "Formalize the PR-only promotion boundary with eval scorecard diffs, local pre-push main protection, stakes-based cross-provider reviewer routing, Hopper tool ingestion and cleanup safety, and offline test env scrubbing.",
       "deliverables": [
         "Deterministic scorecard diff generator and PR-only promotion boundary in adapters/promote.py and adapters/promote_parts/ plus local pre-push main guard scripts/block_direct_main_push.py in .pre-commit-config.yaml.",
@@ -1516,7 +1516,7 @@
         "readiness": 0.9, "effort_inverse": 0.86, "priority_tier": "immediate",
         "rationale": "Archived in PR #133; unlocks eval-golden-trajectories as the next immediate build slice."
       },
-      "notes": "Shipped on branch roadmap_iteration_resilience_and_routing (PR #133) from main 1248a65."
+      "notes": "Merged to main via PR #133 (commit 3ae2be1) from branch roadmap_iteration_resilience_and_routing."
     }
   ]
 }

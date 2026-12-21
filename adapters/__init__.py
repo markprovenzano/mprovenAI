@@ -138,7 +138,9 @@ if TYPE_CHECKING:
         build_live_execution_handler,
         build_live_usage_snapshot,
         build_non_technical_onboarding_guide,
+        discover_cloud_provider_models,
         discover_local_runtime_models,
+        format_provider_discovery_line,
         list_model_slots_by_capability,
         resolve_model_slot_profile,
         run_guided_setup,
@@ -282,7 +284,8 @@ _LAZY_MODULE_EXPORTS: dict[str, str] = {
     "adapters.onboarding": (
         "assess_ollama_readiness build_end_user_setup_walkthrough "
         "build_live_execution_handler build_live_usage_snapshot "
-        "build_non_technical_onboarding_guide discover_local_runtime_models "
+        "build_non_technical_onboarding_guide discover_cloud_provider_models "
+        "discover_local_runtime_models format_provider_discovery_line "
         "list_model_slots_by_capability resolve_model_slot_profile run_guided_setup "
         "run_runtime_doctor verify_guided_model_onboarding verify_guided_secret_onboarding"
     ),

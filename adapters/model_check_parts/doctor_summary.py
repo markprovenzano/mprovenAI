@@ -6,6 +6,7 @@ from collections import Counter
 from collections.abc import Mapping, Sequence
 from typing import Any
 
+from adapters.onboarding_parts.provider_discovery import format_provider_discovery_line
 from mprovenAI.harness.runtime_policy import redact_payload_values
 
 _STANDBY_REASONS = frozenset({"cold_start_reserve", "legacy_alias"})
@@ -186,6 +187,8 @@ def format_doctor_summary(
         ),
         f"Slots needing attention: {', '.join(attention) if attention else 'none'}",
     ]
+    if disc_line := format_provider_discovery_line(redacted.get("provider_model_discovery")):
+        lines.append(disc_line)
     if next_steps:
         lines.append(f"Next steps: {next_steps[0]}")
     if saved := str(redacted.get("saved_output_path") or "").strip():
