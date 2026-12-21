@@ -109,6 +109,8 @@ def _build_check_payload(
         "top_p": request.top_p,
         "max_tokens": request.max_output_tokens,
     }
+    if request.top_k is not None:
+        payload["top_k"] = request.top_k
     if request.stop_sequences:
         payload["stop"] = list(request.stop_sequences)
     if expect_json:
@@ -166,16 +168,23 @@ def _finalize_error_report(  # noqa: PLR0913
     guidance: str,
     failure_id: str = "model_unavailable",
     status_code: int | None = None,
+    fault_class: str | None = None,
+    fault_attribution: Mapping[str, Any] | None = None,
     output_path: Path | str | None = None,
 ) -> dict[str, Any]:
     """Populate redacted error details and optionally persist the report."""
     redact = live_model_check("_redact_raw_excerpt")
     report["status"] = "error"
-    report["error"] = {
+    err_obj: dict[str, Any] = {
         "failure_id": failure_id,
         "status_code": status_code,
         "detail": redact(message),
     }
+    if fault_class:
+        err_obj["fault_class"] = str(fault_class).strip()
+    report["error"] = err_obj
+    if isinstance(fault_attribution, Mapping):
+        report["fault_attribution"] = dict(fault_attribution)
     report["guidance"] = redact(guidance)
     attach_quota_status(report)
     report["saved_output_path"] = _write_json_report(report, output_path)

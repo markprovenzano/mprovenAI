@@ -1517,6 +1517,35 @@
         "rationale": "Archived in PR #133; unlocks eval-golden-trajectories as the next immediate build slice."
       },
       "notes": "Merged to main via PR #133 (commit 3ae2be1) from branch roadmap_iteration_resilience_and_routing."
+    },
+    {
+      "slice_id": "routing-24h-endpoint-discovery-rotation",
+      "epic": "routing-and-discovery",
+      "title": "Bounded Rotating Candidate Evaluation from 24h Provider Discovery Cache",
+      "status": "completed",
+      "branch_name": "cross_provider_routing_fixes",
+      "pr_ref": "#135",
+      "objective": "Close 24h provider /models discovery cache gaps (composite (provider, endpoint_url) keys, catalog health_paths, reappeared_retired detection, and >50% partial-listing guard) and feed unaccounted chat-capable cloud models into bounded 80/15/5 rotating evaluation inside adapters/eval_sweep.py within budget and shared-pool guardrails.",
+      "deliverables": [
+        "Composite (provider, endpoint_url) cache keys, catalog health_paths probing, reappeared_retired detection in doctor and maintain summaries, and >50% partial-listing guard in adapters/onboarding_parts/provider_cache.py and provider_discovery.py.",
+        "Bounded rotating candidate selector and CLI flags (--explore-discovered, --explore-split 80/15/5, --explore-max-candidates) in adapters/eval_parts/exploration.py and exploration_pools.py skipping cooling pools and emitting redacted onboarding recommendations with zero catalog mutation.",
+        "Paired with cross-provider reviewer eligibility/ranking/failover fixes, muse-glimmer-1.5 official sampling defaults + Ollama context advisory, and 400/404/422 control + sibling fault-attribution probes."
+      ],
+      "dependencies": ["eval-budget-retry-halt-conditions", "quota-and-pareto-aware-live-routing", "golden-eval-benchmark-suite"],
+      "exit_criteria": [
+        "Rotating candidate evaluation benchmarks a bounded batch of newly discovered cloud models inside budget and shared-pool caps with zero automatic catalog mutation.",
+        "Local deterministic gates, unit tests under CI canary overrides, coverage threshold, and pre-commit checks pass."
+      ],
+      "catalog_impacts": ["catalogs/models.json", "catalogs/schemas/models.json", "catalogs/onboarding_profiles.json", "catalogs/roadmap.json", "catalogs/roadmap_completed.json"],
+      "adaptation_hooks": ["Tune rotating candidate batch sizes, 80/15/5 split ratios, and pass-rate recommendation floors declaratively from observed eval_sweep scorecards."],
+      "live_models_active": true,
+      "target_model_slots": ["cloud_nvidia_nim_default", "cloud_groq_fast", "cloud_gemini_flash_lite", "cloud_openrouter_free"],
+      "priority_signals": {
+        "compounding_leverage": 0.82, "unblocks_count": 0.76, "risk_reduction": 0.78,
+        "readiness": 0.84, "effort_inverse": 0.8, "priority_tier": "immediate",
+        "rationale": "Completed across PR #134 (8e2e424) and PR #135; archived so eval-golden-trajectories remains #1 next."
+      },
+      "notes": "Part 1 landed in PR #134 (commit 8e2e424); Part 2 completed on branch cross_provider_routing_fixes (PR #135)."
     }
   ]
 }

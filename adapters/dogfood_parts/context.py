@@ -198,6 +198,7 @@ def _build_failover_context(
         "auto_probe": bool(cfg.get("auto_probe", False)),
         "allowed_model_statuses": cfg.get("allowed_model_statuses", ("active", "planned")),
         "prefer_distinct_checker": bool(cfg.get("prefer_distinct_checker", True)),
+        "enable_fault_attribution": bool(cfg.get("enable_fault_attribution", False)),
         "environment": str(cfg.get("environment", "local")),
         **{key: cfg.get(key) for key in _CFG_PASS_KEYS},
     }
@@ -235,9 +236,8 @@ def draft_with_catalog_failover(ctx: Mapping[str, Any], cfg: Mapping[str, Any]) 
             resolver_kwargs={key: exec_ctx[key] for key in _RESOLVER_CTX_KEYS},
         )
     except ValueError as exc:
-        err = str(redact_payload_values({"e": str(exc)}, redact_pii=True)["e"])
         return {
-            "error": err,
+            "error": str(redact_payload_values({"e": str(exc)}, redact_pii=True)["e"]),
             "drafter_slot_id": None,
             "attempted_models": [],
             "failover_occurred": False,
@@ -254,21 +254,19 @@ def draft_with_catalog_failover(ctx: Mapping[str, Any], cfg: Mapping[str, Any]) 
         "checker_input": "",
     }
     active_slot, report = _run_role_with_failover("drafter", initial_drafter, state, exec_ctx)
-    fb_used = bool(routing_summary.get("routing_feedback_applied", False))
     meta: dict[str, Any] = {
         "drafter_slot_id": active_slot,
         "attempted_models": list(state["attempted_models"]),
         "failover_occurred": bool(state["failover_occurred"]),
         "auto_probed": auto_probed,
-        "routing_feedback_applied": fb_used,
+        "routing_feedback_applied": bool(routing_summary.get("routing_feedback_applied", False)),
         **{k: int(report.get(k) or 0) for k in ("input_tokens", "output_tokens", "latency_ms")},
         "estimated_cost_usd": float(report.get("estimated_cost_usd") or 0.0),
     }
     if report.get("status") != "ok":
         raw_err = str(report.get("error", {}).get("message", "drafter failed"))
         return {"error": str(redact_payload_values({"e": raw_err}, redact_pii=True)["e"]), **meta}
-    parsed = report.get("parsed_json")
-    if isinstance(parsed, Mapping):
+    if isinstance(parsed := report.get("parsed_json"), Mapping):
         return {**dict(parsed), **meta}
     return {"error": "drafter emitted non-JSON output", **meta}
 

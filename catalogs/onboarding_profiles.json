@@ -15,7 +15,7 @@
         "http://localhost:8000/v1"
       ],
       "default_upstream_model": "qwen3.8:27b",
-      "local_runtime_hint": "Check whether Ollama is installed and running locally (ollama serve) and select an installed model via upstream_model override, or switch to an alternate local or cloud slot.",
+      "local_runtime_hint": "Start Ollama locally (ollama serve) with OLLAMA_CONTEXT_LENGTH=32768 (or higher) so long prompts retain full cataloged context, and select an installed model via upstream_model override or switch to an alternate local or cloud slot.",
       "schema_maturity": "provisional",
       "status": "active"
     },
@@ -393,7 +393,7 @@
         "http://localhost:8000/v1"
       ],
       "default_upstream_model": "muse-glimmer-1.5",
-      "local_runtime_hint": "Start Ollama locally (ollama serve) or configure MPROVENAI_LOCAL_ENDPOINT, and confirm the upstream_model tag is loaded.",
+      "local_runtime_hint": "Start Ollama locally (ollama serve) with OLLAMA_CONTEXT_LENGTH=32768 (or higher) or configure MPROVENAI_LOCAL_ENDPOINT, and confirm the upstream_model tag is loaded with official sampling defaults.",
       "schema_maturity": "provisional",
       "status": "active"
     }

@@ -264,14 +264,21 @@ def filter_scoped_slots(
 
 
 def _resolve_sweep_targets(
-    discovery: Mapping[str, Any], variant_specs: Sequence[tuple[str, str]]
+    discovery: Mapping[str, Any],
+    variant_specs: Sequence[tuple[str, str]],
+    *,
+    include_selected_with_variants: bool = False,
 ) -> list[tuple[str, str | None]]:
     """Resolve ordered ``(slot_id, upstream_model_override)`` targets for sweep jobs."""
     if not variant_specs:
         return [(slot_id, None) for slot_id in discovery["selected_slots"]]
     ready_set = set(discovery["all_ready_slots"])
-    base_explicit = clean_slots(discovery.get("explicit_base_slots"))
-    targets: list[tuple[str, str | None]] = [(s, None) for s in base_explicit if s in ready_set]
+    base_ids = (
+        clean_slots(discovery.get("selected_slots"))
+        if include_selected_with_variants
+        else clean_slots(discovery.get("explicit_base_slots"))
+    )
+    targets: list[tuple[str, str | None]] = [(s, None) for s in base_ids if s in ready_set]
     targets.extend((s, u) for s, u in variant_specs if s in ready_set)
     return targets
 
@@ -284,9 +291,12 @@ def schedule_sweep_jobs(  # noqa: PLR0913
     checker_slot_id: str | None,
     rotate_checker: bool,
     variant_specs: Sequence[tuple[str, str]] = (),
+    include_selected_with_variants: bool = False,
 ) -> list[dict[str, Any]]:
     """Build ordered sweep jobs across passes, cases, slots, variants, and checker rotation."""
-    targets = _resolve_sweep_targets(discovery, variant_specs)
+    targets = _resolve_sweep_targets(
+        discovery, variant_specs, include_selected_with_variants=include_selected_with_variants
+    )
     jobs: list[dict[str, Any]] = []
     for pass_idx in range(1, passes + 1):
         for case in cases:

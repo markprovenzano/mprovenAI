@@ -242,6 +242,7 @@ def _invoke_role_slot(
                 audit_system if is_drafter else ctx.get("checker_system_instruction")
             ),
             expect_json=bool(ctx.get(expect_key, False) or audit_system),
+            enable_fault_attribution=bool(ctx.get("enable_fault_attribution", True)),
             extra_headers=ovr.get("extra_headers"),
             user_agent=ovr.get("user_agent"),
             **{

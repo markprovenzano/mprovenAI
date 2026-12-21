@@ -7,14 +7,16 @@ from pathlib import Path
 from typing import Any
 
 from adapters.ingest_parts.pipeline import ingest_candidate_batch
-from adapters.model_check_parts.reviewer_routing import aggregate_reviewer_verdicts
 
 from .attribution import attribute_written_cards, extract_batch_entries
+from .audit_panel import audit_batch, resolve_reviewers_for_drafter, run_audit_panel
 from .items import IntakeItem
 from .json_text import extract_json_object
-from .prompts import audit_prompt, draft_prompt, repair_prompt
+from .prompts import draft_prompt, repair_prompt
 
 CompleteFn = Callable[[str, str, str], str]
+_audit_panel = run_audit_panel
+_resolve_reviewers_for_drafter = resolve_reviewers_for_drafter
 
 
 def schema_findings(report: Mapping[str, Any]) -> list[str]:
@@ -47,47 +49,6 @@ def _request_json(
     return extract_json_object(complete(slot_id, prompt, stage))
 
 
-def audit_batch(complete: CompleteFn, checker_id: str, batch: Mapping[str, Any]) -> tuple[str, str]:
-    """Return ``(verdict, summary)`` from an independent checker slot."""
-    parsed = _request_json(complete, checker_id, audit_prompt(batch), "check")
-    if parsed is None:
-        return "unparsed", "The checker response stayed outside verdict JSON."
-    verdict = str(parsed.get("verdict") or "").strip().lower() or "unparsed"
-    summary = str(parsed.get("plain_english_summary") or "").strip()
-    return verdict, summary or "Checker completed the review."
-
-
-def _audit_panel(
-    complete: CompleteFn,
-    reviewers: Sequence[Mapping[str, Any]],
-    batch: Mapping[str, Any],
-) -> dict[str, Any]:
-    """Run audit across all selected cross-provider reviewers and aggregate verdicts."""
-    if not reviewers:
-        return {
-            "verdict": "skipped",
-            "agreement_status": "blocked",
-            "disagreement_detected": False,
-            "summary": "",
-            "reviewers": [],
-        }
-    outcomes: list[dict[str, Any]] = []
-    for rev in reviewers:
-        slot_id = str(rev.get("slot_id") or "").strip()
-        if not slot_id:
-            continue
-        verdict, summary = audit_batch(complete, slot_id, batch)
-        outcomes.append(
-            {
-                "slot_id": slot_id,
-                "provider": str(rev.get("provider") or "unknown").strip() or "unknown",
-                "verdict": verdict,
-                "summary": summary,
-            }
-        )
-    return aggregate_reviewer_verdicts(outcomes)
-
-
 def _missing_idea_findings(items: Sequence[IntakeItem], batch: Mapping[str, Any]) -> list[str]:
     """Flag classified ideas omitted from a drafted or repaired batch."""
     if len(extract_batch_entries(batch)) >= len(items):
@@ -110,43 +71,6 @@ def _missing_idea_findings(items: Sequence[IntakeItem], batch: Mapping[str, Any]
     ]
 
 
-def _resolve_reviewers_for_drafter(
-    slots: Sequence[str],
-    drafter_index: int,
-    reviewer_slots: Sequence[Mapping[str, Any]] | None,
-    provider_by_slot: Mapping[str, str] | None,
-    reviewer_count: int,
-) -> list[dict[str, Any]]:
-    """Build ordered reviewer list distinct from the actual drafter slot and provider."""
-    drafter = slots[drafter_index]
-    prov_map = provider_by_slot or {}
-    drafter_prov = str(prov_map.get(drafter) or "").strip().lower()
-    picked: list[dict[str, Any]] = []
-    seen_slots: set[str] = {drafter}
-    seen_provs: set[str] = {drafter_prov} if drafter_prov else set()
-
-    def _try_add(slot_id: str, prov: str, *, require_new_prov: bool) -> None:
-        if not slot_id or slot_id in seen_slots or len(picked) >= reviewer_count:
-            return
-        clean_prov = prov.strip().lower() or "unknown"
-        if require_new_prov and clean_prov != "unknown" and clean_prov in seen_provs:
-            return
-        picked.append({"slot_id": slot_id, "provider": clean_prov})
-        seen_slots.add(slot_id)
-        if clean_prov != "unknown":
-            seen_provs.add(clean_prov)
-
-    for rev in reviewer_slots or ():
-        sid = str(rev.get("slot_id") or "").strip()
-        prov = str(rev.get("provider") or prov_map.get(sid) or "unknown")
-        _try_add(sid, prov, require_new_prov=True)
-    ordered_fallback = [*slots[drafter_index + 1 :], *slots[:drafter_index]]
-    for require_new_prov in (True, False):
-        for sid in ordered_fallback:
-            _try_add(sid, prov_map.get(sid, "unknown"), require_new_prov=require_new_prov)
-    return picked
-
-
 def stage_catalog_batch(  # noqa: PLR0913
     items: Sequence[IntakeItem],
     slots: Sequence[str],
@@ -155,6 +79,7 @@ def stage_catalog_batch(  # noqa: PLR0913
     excerpts: tuple[str, str],
     *,
     reviewer_slots: Sequence[Mapping[str, Any]] | None = None,
+    fallback_reviewers: Sequence[Mapping[str, Any]] | None = None,
     provider_by_slot: Mapping[str, str] | None = None,
     stakes: str = "low",
     reviewer_count: int = 1,
@@ -168,14 +93,26 @@ def stage_catalog_batch(  # noqa: PLR0913
     )
     if batch is None:
         return _held("The curator response stayed outside JSON.")
-    reviewers = _resolve_reviewers_for_drafter(
-        slots, drafter_idx, reviewer_slots, provider_by_slot, max(1, int(reviewer_count))
+    target_count = max(1, int(reviewer_count))
+    reviewers, audit_fallbacks = _resolve_reviewers_for_drafter(
+        slots,
+        drafter_idx,
+        reviewer_slots,
+        provider_by_slot,
+        target_count,
+        fallback_reviewers=fallback_reviewers,
     )
-    audit = _audit_panel(complete, reviewers, batch)
-    drafter_info = {
-        "slot_id": drafter,
-        "provider": str((provider_by_slot or {}).get(drafter) or "unknown"),
-    }
+    drafter_prov = str((provider_by_slot or {}).get(drafter) or "unknown")
+    audit = _audit_panel(
+        complete,
+        reviewers,
+        batch,
+        fallback_reviewers=audit_fallbacks,
+        drafter_slot_id=drafter,
+        drafter_provider=drafter_prov,
+        target_count=target_count,
+    )
+    drafter_info = {"slot_id": drafter, "provider": drafter_prov}
     if audit["verdict"] == "blocked":
         return _finish(
             batch,
@@ -196,6 +133,9 @@ def stage_catalog_batch(  # noqa: PLR0913
         reviewers,
         schema_excerpt,
         workspace,
+        fallback_reviewers=audit_fallbacks,
+        drafter_provider=drafter_prov,
+        target_count=target_count,
     )
     return _finish(batch, audit, report, "", drafter_info=drafter_info, stakes=stakes)
 
@@ -226,6 +166,10 @@ def _repair_when_needed(  # noqa: PLR0913, PLR0917
     reviewers: Sequence[Mapping[str, Any]],
     schema_excerpt: str,
     workspace: Path,
+    *,
+    fallback_reviewers: Sequence[Mapping[str, Any]] = (),
+    drafter_provider: str = "",
+    target_count: int | None = None,
 ) -> tuple[dict[str, Any], dict[str, Any], dict[str, Any]]:
     """Run one repair pass when schema findings, omitted ideas, or reviewer feedback occur."""
     findings = _combined_findings(items, batch, report, audit)
@@ -240,8 +184,16 @@ def _repair_when_needed(  # noqa: PLR0913, PLR0917
     if repaired is None:
         return batch, report, audit
     report = _validate(repaired, workspace)
-    if reviewers:
-        audit = _audit_panel(complete, reviewers, repaired)
+    if reviewers or fallback_reviewers:
+        audit = _audit_panel(
+            complete,
+            reviewers,
+            repaired,
+            fallback_reviewers=fallback_reviewers,
+            drafter_slot_id=drafter,
+            drafter_provider=drafter_provider,
+            target_count=target_count,
+        )
     return repaired, report, audit
 
 
@@ -312,3 +264,6 @@ def _held(summary: str) -> dict[str, Any]:
         "participants": None,
         "summary": summary,
     }
+
+
+__all__ = ["audit_batch", "schema_findings", "stage_catalog_batch"]

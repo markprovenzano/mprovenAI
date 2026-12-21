@@ -14,6 +14,7 @@ from mprovenAI.harness.runtime_policy import redact_payload_values
 from .discovery_helpers import (
     doctor_status_and_action,
     local_slot_health,
+    ollama_context_advisory,
     paused_slot_details,
     paused_slot_diag,
     probe_local_runtime_group,
@@ -321,6 +322,7 @@ def run_runtime_doctor(
         kwargs.get("routing_feedback"), kwargs.get("routing_feedback_path")
     )
     cloud_disc = maybe_discover_cloud_models(models_catalog, slot_diagnostics=diags, opts=kwargs)
+    ctx_advisory = ollama_context_advisory(disc["runtimes"], kwargs.get("env_getter"))
     report = {
         "status": status,
         "ready": bool(healthy),
@@ -333,6 +335,7 @@ def run_runtime_doctor(
         "discovered_local_models": disc["discovered_models"],
         "resolved_local_models": disc.get("resolved_local_models", {}),
         "resolved_local_endpoints": disc.get("resolved_local_endpoints", {}),
+        "ollama_context_advisory": ctx_advisory,
         "default_secret_backend": default_b,
         "secret_backends": backends,
         "slot_diagnostics": diags,

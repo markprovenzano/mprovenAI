@@ -1,10 +1,17 @@
-"""Map non-2xx HTTP statuses into structured transport errors."""
+"""Map non-2xx HTTP statuses into structured transport errors with readable JSON details."""
 
 from __future__ import annotations
 
-from adapters.contracts import AdapterTransportError
+import json
+import re
+from collections.abc import Mapping
+from typing import Any
+
+from adapters.contracts import REDACTED_SECRET_PLACEHOLDER, AdapterTransportError
+from mprovenAI.harness.runtime_policy import redact_sensitive_text
 
 from .constants import (
+    _SECRET_LIKE_RE,
     HTTP_FORBIDDEN,
     HTTP_GATEWAY_TIMEOUT,
     HTTP_GONE,
@@ -16,7 +23,73 @@ from .constants import (
     HTTP_UNAUTHORIZED,
 )
 
+DEFAULT_ERROR_DETAIL_MAX_CHARS = 240
 _WAF_BLOCK_MARKERS: tuple[str, ...] = ("1010", "cloudflare", "user-agent")
+_HTTP_PREFIX_RE = re.compile(r"^model transport returned HTTP \d{3}:\s*", re.IGNORECASE)
+
+
+def _first_str_field(obj: Mapping[str, Any], keys: tuple[str, ...]) -> str:
+    for key in keys:
+        val = obj.get(key)
+        if isinstance(val, str) and val.strip():
+            return val.strip()
+    return ""
+
+
+def _detail_field_text(detail: Any) -> str:
+    if isinstance(detail, str) and detail.strip():
+        return detail.strip()
+    if isinstance(detail, list) and detail:
+        parts = [
+            str(item.get("msg") or item.get("message") or "").strip()
+            for item in detail
+            if isinstance(item, Mapping)
+        ]
+        return "; ".join(p for p in parts if p)
+    return ""
+
+
+def _extract_from_mapping(obj: Mapping[str, Any]) -> str:
+    err = obj.get("error")
+    if isinstance(err, Mapping):
+        if found := _first_str_field(err, ("message", "detail", "title")):
+            return found
+    elif isinstance(err, str) and err.strip():
+        return err.strip()
+    if found := _detail_field_text(obj.get("detail")):
+        return found
+    return _first_str_field(obj, ("message", "title"))
+
+
+def _parse_json_error_message(raw_text: str) -> str:
+    stripped = _HTTP_PREFIX_RE.sub("", raw_text.strip()).strip()
+    if not stripped or stripped[0] not in "{[":
+        return stripped
+    try:
+        parsed = json.loads(stripped)
+    except json.JSONDecodeError:
+        return stripped
+    if isinstance(parsed, Mapping):
+        return _extract_from_mapping(parsed) or stripped
+    if isinstance(parsed, list) and parsed and isinstance(parsed[0], Mapping):
+        return _extract_from_mapping(parsed[0]) or stripped
+    return stripped
+
+
+def extract_http_error_detail(
+    raw_body: str, *, max_chars: int = DEFAULT_ERROR_DETAIL_MAX_CHARS
+) -> str:
+    """Extract a readable provider error detail before redacting and bounding length."""
+    extracted = _parse_json_error_message(str(raw_body or ""))
+    collapsed = " ".join(extracted.split())
+    if not collapsed:
+        return ""
+    redacted = _SECRET_LIKE_RE.sub(REDACTED_SECRET_PLACEHOLDER, collapsed)
+    redacted = redact_sensitive_text(redacted, redact_pii=True)
+    cap = max(32, int(max_chars))
+    if len(redacted) <= cap:
+        return redacted
+    return f"{redacted[: cap - 3].rstrip()}..."
 
 
 def _is_waf_or_user_agent_block(status_code: int, detail: str) -> bool:
@@ -37,8 +110,9 @@ def _make_status_error(  # noqa: PLR0913
     guidance: str,
     retry_after_seconds: int | None = None,
 ) -> AdapterTransportError:
+    clean_detail = extract_http_error_detail(safe_detail)
     return AdapterTransportError(
-        f"model transport returned HTTP {status_code}: {safe_detail}",
+        f"model transport returned HTTP {status_code}: {clean_detail}",
         failure_id=failure_id,
         model_id=model_id,
         retryable=retryable,

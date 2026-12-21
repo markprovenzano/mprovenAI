@@ -222,3 +222,56 @@ def resolve_selected_labels(
             if slot_id in ready_set
         ),
     ]
+
+
+def build_sweep_execution_context(  # noqa: PLR0913
+    *,
+    discovery: Mapping[str, Any],
+    loaded_models: Any,
+    loaded_secrets: Any,
+    routers_catalog: Any,
+    model_capabilities: Any,
+    onboarding_profiles: Any,
+    preferred_secret_backend: str | None,
+    gate_loop_runner: Any,
+    safe_log: str | None,
+    catalogs_dir: Any,
+    active_tracker: Any,
+    rotate_checker: bool,
+    checker_slot_id: str | None,
+    harness_id: str,
+    secret_resolver: Any,
+    env_getter: Any,
+    http_transport: Any,
+    probe_transport: Any,
+) -> dict[str, Any]:
+    """Build the shared execution context dictionary consumed by scheduled eval sweep jobs."""
+    return {
+        "local_slot_set": set(discovery["all_ready_local_slots"]),
+        "models_catalog": loaded_models,
+        "backends": discovery["resolved_secret_backends"],
+        "preferred_secret_backend": preferred_secret_backend,
+        "gate_loop_runner": gate_loop_runner,
+        "trajectory_log_path": safe_log,
+        "catalogs_dir": catalogs_dir,
+        "discovery": discovery,
+        "budget_tracker": active_tracker,
+        "resolved_local_models": dict(discovery.get("resolved_local_models") or {}),
+        "resolved_local_endpoints": dict(discovery.get("resolved_local_endpoints") or {}),
+        "slot_upstream_models": dict(discovery.get("slot_upstream_models") or {}),
+        "rotate_checker": bool(rotate_checker) and not (checker_slot_id or "").strip(),
+        "shared_loop_kwargs": {
+            "harness_id": harness_id,
+            "usage_snapshot": discovery["usage_snapshot"],
+            "models_catalog": loaded_models,
+            "routers_catalog": routers_catalog,
+            "secrets_catalog": loaded_secrets,
+            "model_capabilities": model_capabilities,
+            "onboarding_profiles": onboarding_profiles,
+            "secret_resolver": secret_resolver,
+            "preferred_secret_backend": preferred_secret_backend,
+            "env_getter": env_getter,
+            "http_transport": http_transport,
+            "probe_transport": probe_transport,
+        },
+    }

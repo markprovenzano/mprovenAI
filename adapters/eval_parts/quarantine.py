@@ -73,13 +73,41 @@ def is_transient_error(part: Any) -> bool:
     )
 
 
+_NON_DEAD_FAULT_CLASSES: frozenset[str] = frozenset(
+    {
+        "INTERNAL_PARAM",
+        "INTERNAL_ROUTING",
+        "INTERNAL_ADAPTER",
+        "SKIPPED_POOL_COOLING",
+        "SKIPPED_BUDGET_CAP",
+        "UPSTREAM_PROVIDER_FAULT",
+    }
+)
+_INTERNAL_FAILURE_IDS: frozenset[str] = frozenset(
+    {"internal_param_error", "internal_routing_error", "internal_adapter_error"}
+)
+
+
+def _fault_class_from_part(part: Any, err: Mapping[str, Any]) -> str:
+    fc = str(err.get("fault_class") or "").strip().upper()
+    if fc:
+        return fc
+    attr = part.get("fault_attribution") if isinstance(part, Mapping) else None
+    return str(attr.get("fault_class") or "").strip().upper() if isinstance(attr, Mapping) else ""
+
+
 def is_dead_model_error(part: Any) -> bool:
     """Return True for HTTP 404/410 or missing-model failures warranting quarantine."""
     err = _error_map(part)
-    if not err or is_unreachable_error(part):
+    fid = str(err.get("failure_id") or "").strip()
+    if (
+        not err
+        or is_unreachable_error(part)
+        or fid in _INTERNAL_FAILURE_IDS
+        or _fault_class_from_part(part, err) in _NON_DEAD_FAULT_CLASSES
+    ):
         return False
     code = err.get("status_code")
-    fid = str(err.get("failure_id") or "").strip()
     if isinstance(code, int) and not isinstance(code, bool):
         if code in DEAD_MODEL_STATUS_CODES:
             return True
@@ -91,8 +119,7 @@ def is_dead_model_error(part: Any) -> bool:
             return False
     if fid not in {"model_unavailable", "http_404", "http_410"}:
         return False
-    detail = _error_detail(err)
-    return any(marker in detail for marker in _MISSING_MODEL_MARKERS)
+    return any(marker in _error_detail(err) for marker in _MISSING_MODEL_MARKERS)
 
 
 def slot_quarantine_state(stats: Mapping[str, Any]) -> tuple[bool, str | None]:
@@ -201,6 +228,7 @@ def build_slot_feedback_rows(
         "routing_weight": weight,
         "health_status": health,
         "failure_reason": raw_stats.get("failure_reason"),
+        "fault_class": raw_stats.get("fault_class"),
         "last_http_status": raw_stats.get("last_http_status"),
         "last_error_reason": raw_stats.get("last_error_reason"),
         "estimated_cost_usd": _f("estimated_cost_usd"),

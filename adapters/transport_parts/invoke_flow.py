@@ -23,6 +23,7 @@ from .parsing import (
     _parse_retry_after_seconds,
     _redact_raw_excerpt,
 )
+from .status import extract_http_error_detail
 
 
 def build_request_payload(adapter: Any, request: ModelInvocationRequest) -> dict[str, Any]:
@@ -38,6 +39,8 @@ def build_request_payload(adapter: Any, request: ModelInvocationRequest) -> dict
         "top_p": request.top_p,
         "max_tokens": request.max_output_tokens,
     }
+    if request.top_k is not None:
+        payload["top_k"] = request.top_k
     if request.stop_sequences:
         payload["stop"] = list(request.stop_sequences)
     if isinstance(request.output_schema, Mapping):
@@ -170,7 +173,7 @@ def invoke(
             quota_observation=latest_quota_observation(),
         ) from exc
     if not (HTTP_OK_MIN <= http_resp.status_code <= HTTP_OK_MAX):
-        safe_detail = _redact_raw_excerpt(http_resp.body)
+        safe_detail = extract_http_error_detail(http_resp.body)
         retry_after = _parse_retry_after_seconds(http_resp.headers)
         error = live_transport("classify_http_status_error")(
             http_resp.status_code,

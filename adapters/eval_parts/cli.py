@@ -26,6 +26,8 @@ from .digest import (
     format_actionable_scoreboard,
     write_routing_feedback_json,
 )
+from .exploration import DEFAULT_EXPLORE_MAX_CANDIDATES, DEFAULT_EXPLORE_SPLIT
+from .exploration_pools import add_eval_exploration_args, extract_eval_explore_kwargs
 from .runner import DEFAULT_MAX_CONCURRENCY, VALID_SWEEP_SCOPES, run_eval_sweep
 
 DEFAULT_EVAL_TRACE_PATH = Path("ledger/eval_traces.jsonl")
@@ -136,9 +138,7 @@ def build_eval_sweep_arg_parser() -> argparse.ArgumentParser:
     parser.add_argument(
         "--include-variants",
         action="store_true",
-        help=(
-            "Include eval_variant_ trajectories in digest aggregation under distinct slot labels."
-        ),
+        help="Include eval_variant_ trajectories in digest aggregation under distinct slot labels.",
     )
     parser.add_argument(
         "--probe-quarantined",
@@ -191,6 +191,11 @@ def build_eval_sweep_arg_parser() -> argparse.ArgumentParser:
         type=int,
         default=None,
         help="Consecutive failed calls that halt the sweep cleanly.",
+    )
+    add_eval_exploration_args(
+        parser,
+        default_split=DEFAULT_EXPLORE_SPLIT,
+        default_max_candidates=DEFAULT_EXPLORE_MAX_CANDIDATES,
     )
     parser.add_argument(
         "--json",
@@ -269,16 +274,16 @@ def _emit_cli_output(report: dict[str, Any], *, json_output: bool) -> None:
 
 
 def _extract_eval_budget_overrides(args: argparse.Namespace) -> dict[str, Any]:
-    raw = {
-        "max_iterations": getattr(args, "max_iterations", None),
-        "max_retries": getattr(args, "max_retries", None),
-        "max_wall_clock_seconds": getattr(args, "max_wall_clock", None),
-        "max_latency_ms": getattr(args, "max_latency_ms", None),
-        "max_total_tokens": getattr(args, "max_tokens", None),
-        "max_cost_usd": getattr(args, "max_cost_usd", None),
-        "halt_on_consecutive_failures": getattr(args, "max_consecutive_failures", None),
-    }
-    overrides = {k: v for k, v in raw.items() if v is not None}
+    keys = (
+        ("max_iterations", "max_iterations"),
+        ("max_retries", "max_retries"),
+        ("max_wall_clock", "max_wall_clock_seconds"),
+        ("max_latency_ms", "max_latency_ms"),
+        ("max_tokens", "max_total_tokens"),
+        ("max_cost_usd", "max_cost_usd"),
+        ("max_consecutive_failures", "halt_on_consecutive_failures"),
+    )
+    overrides = {dst: val for src, dst in keys if (val := getattr(args, src, None)) is not None}
     return {"budget_config": overrides} if overrides else {}
 
 
@@ -303,7 +308,14 @@ def main(
     benchmarking = bool(args.benchmark or args.suite)
     trace_target = _benchmark_trace_target(args.trajectory_log, benchmarking=benchmarking)
     runner = sweep_runner or run_eval_sweep
-    extra_kw = _extract_eval_budget_overrides(args)
+    extra_kw = {
+        **_extract_eval_budget_overrides(args),
+        **extract_eval_explore_kwargs(
+            args,
+            default_split=DEFAULT_EXPLORE_SPLIT,
+            default_max_candidates=DEFAULT_EXPLORE_MAX_CANDIDATES,
+        ),
+    }
     report = dict(
         runner(
             scope=args.scope,
@@ -328,10 +340,8 @@ def main(
     )
     if benchmarking:
         _sync_benchmark_baseline(report, save=bool(args.save_baseline))
-    feedback_target = (
-        _benchmark_feedback_target(args.feedback_out) if benchmarking else args.feedback_out
-    )
-    _persist_feedback_if_requested(report, feedback_target, catalogs_dir=catalogs_dir)
+    fb_target = _benchmark_feedback_target(args.feedback_out) if benchmarking else args.feedback_out
+    _persist_feedback_if_requested(report, fb_target, catalogs_dir=catalogs_dir)
     _emit_cli_output(report, json_output=bool(args.json_output))
     return 0 if report.get("status") == "ok" else 1
 

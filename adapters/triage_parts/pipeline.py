@@ -163,6 +163,7 @@ def _stage_winners(  # noqa: PLR0913, PLR0917
         workspace,
         excerpts,
         reviewer_slots=panel.get("reviewers"),
+        fallback_reviewers=panel.get("fallback_reviewers"),
         provider_by_slot=panel.get("provider_by_slot"),
         stakes=str(policy.get("stakes") or "low"),
         reviewer_count=int(policy.get("reviewer_count") or 1),
@@ -216,10 +217,12 @@ def _resolve_panel(workspace: Path, request: TriageRequest) -> dict[str, Any]:
     if models is None:
         return {}
     caps, cap_err = load_catalog_payload(workspace / "catalogs" / "model_capabilities.json")
+    profiles, prof_err = load_catalog_payload(workspace / "catalogs" / "onboarding_profiles.json")
     return choose_triage_panel(
         models,
         routers,
         model_capabilities=caps if cap_err is None else None,
+        onboarding_profiles=profiles if prof_err is None else None,
         harnesses_catalog_path=workspace / "catalogs" / "harnesses.json",
         harness_id=request.harness_id,
         stakes=request.stakes,

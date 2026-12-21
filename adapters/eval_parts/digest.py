@@ -115,6 +115,7 @@ _EMPTY_BUCKET: dict[str, Any] = {
     "transient_error_hits": 0,
     "avg_reward": 0.0,
     "failure_reason": None,
+    "fault_class": None,
     "last_http_status": None,
     "last_error_reason": None,
     "upstream_model": None,
@@ -126,6 +127,16 @@ def _bucket_upstream_model(bucket_runs: Sequence[Mapping[str, Any]]) -> str | No
         raw = run.get("upstream_model") or run.get("upstream_model_override")
         if isinstance(raw, str) and raw.strip():
             return raw.strip()
+    return None
+
+
+def _top_fault_class(bucket_runs: Sequence[Mapping[str, Any]]) -> str | None:
+    for run in reversed(bucket_runs):
+        if run.get("fault_owner") == "checker":
+            continue
+        fc = str(run.get("fault_class") or "").strip()
+        if fc:
+            return fc
     return None
 
 
@@ -155,6 +166,7 @@ def _aggregate_bucket(bucket_runs: Sequence[Mapping[str, Any]]) -> dict[str, Any
         "transient_error_hits": s["transient_hits"],
         "avg_reward": round(sum(s["rewards"]) / len(s["rewards"]), 4) if s["rewards"] else 0.0,
         "failure_reason": _top_failure_reason(bucket_runs),
+        "fault_class": _top_fault_class(bucket_runs),
         "last_http_status": last_code,
         "last_error_reason": last_err,
         "upstream_model": _bucket_upstream_model(bucket_runs),

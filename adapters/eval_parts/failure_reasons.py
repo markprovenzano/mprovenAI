@@ -6,7 +6,11 @@ from collections.abc import Mapping, Sequence
 from typing import Any
 
 from adapters.budget import VALID_HALT_CONDITIONS
-from mprovenAI.harness.runtime_policy import redact_sensitive_text
+from adapters.model_check_parts.fault_attribution import INTERNAL_FAULT_CLASSES
+from adapters.transport_parts.status import (
+    DEFAULT_ERROR_DETAIL_MAX_CHARS,
+    extract_http_error_detail,
+)
 
 from .quarantine import is_unreachable_error
 
@@ -30,12 +34,12 @@ def _format_http_code_reason(code: int, fid: str, redacted_detail: str) -> str:
     if code == RATE_LIMIT_STATUS_CODE:
         return "HTTP 429 (rate_limit_exceeded)"
     if redacted_detail:
-        return f"HTTP {code}: {redacted_detail[:80]}"
+        return f"HTTP {code}: {redacted_detail}"
     return f"HTTP {code} ({fid})" if fid else f"HTTP {code}"
 
 
 def extract_http_diagnostics(part: Any) -> tuple[int | None, str | None]:
-    """Return ``(http_status, compact_error_reason)`` for one role report."""
+    """Return ``(http_status, readable_error_reason)`` for one role report."""
     err = _as_map(_as_map(part).get("error"))
     if not err:
         return None, None
@@ -44,10 +48,14 @@ def extract_http_diagnostics(part: Any) -> tuple[int | None, str | None]:
     code = _status_code(err)
     fid = str(err.get("failure_id") or "").strip()
     detail = str(err.get("detail") or err.get("message") or "").strip()
-    redacted_detail = redact_sensitive_text(detail, redact_pii=True) if detail else ""
+    redacted_detail = (
+        extract_http_error_detail(detail, max_chars=DEFAULT_ERROR_DETAIL_MAX_CHARS)
+        if detail
+        else ""
+    )
     if code is not None:
         return code, _format_http_code_reason(code, fid, redacted_detail)
-    return None, fid or (redacted_detail[:80] if redacted_detail else None)
+    return None, fid or (redacted_detail or None)
 
 
 def _status_reason(code: int) -> str:
@@ -67,10 +75,12 @@ def specific_part_reason(part: Any) -> str | None:
         return "endpoint_unreachable" if part.get("status") == "error" else None
     if is_unreachable_error(part):
         return "endpoint_unreachable"
+    raw_fid = str(err.get("failure_id") or "").strip()
+    if raw_fid in {"internal_param_error", "internal_routing_error", "internal_adapter_error"}:
+        return raw_fid
     code = _status_code(err)
     if code is not None:
         return _status_reason(code)
-    raw_fid = str(err.get("failure_id") or "").strip()
     return raw_fid or ("endpoint_unreachable" if part.get("status") == "error" else None)
 
 
@@ -145,9 +155,12 @@ def classify_specific_failure_reason(
 
 
 def format_scoreboard_issue(stats: Mapping[str, Any]) -> str:
-    """Format the scoreboard Issue column with specific root-cause labels."""
+    """Format the scoreboard Issue column with specific root-cause and fault-class labels."""
     raw = str(stats.get("failure_reason") or "").strip()
     code = stats.get("last_http_status")
+    fault_class = str(stats.get("fault_class") or "").strip().upper()
+    if fault_class in INTERNAL_FAULT_CLASSES:
+        return f"{fault_class.lower()} (http_{code})" if isinstance(code, int) else fault_class
     if raw == "billing_required" or code == BILLING_REQUIRED_STATUS_CODE:
         return "http_402"
     if raw == "blocked":
