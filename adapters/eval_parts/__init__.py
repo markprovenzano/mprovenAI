@@ -49,7 +49,26 @@ from .runner import (
     discover_sweep_slots,
     run_eval_sweep,
 )
+from .skill_lift_report import (
+    compute_panel_provider_diversity,
+    format_skill_lift_table_lines,
+    select_cross_provider_panel,
+)
+from .trace_regression import (
+    convert_failing_trace_to_regression_case,
+    extract_regression_cases_from_jsonl,
+    format_trace_regression_summary,
+    is_failing_trajectory,
+)
 from .variants import format_variant_label, parse_variant_specs
+from .version_provenance import (
+    attach_run_version_provenance,
+    build_baseline_version_fingerprint,
+    build_version_provenance,
+    compute_dataset_revision,
+    compute_prompt_template_hash,
+    detect_version_drift,
+)
 
 __all__ = [
     "DEFAULT_EVAL_HARNESS_ID",
@@ -65,19 +84,31 @@ __all__ = [
     "DoctorRunner",
     "GateLoopRunner",
     "active_degraded_cooldown_keys",
+    "attach_run_version_provenance",
+    "build_baseline_version_fingerprint",
     "build_eval_cases",
     "build_eval_sweep_arg_parser",
     "build_reviewer_canary_cases",
     "build_routing_feedback_snapshot",
+    "build_version_provenance",
+    "compute_dataset_revision",
+    "compute_panel_provider_diversity",
+    "compute_prompt_template_hash",
+    "convert_failing_trace_to_regression_case",
     "derive_actionable_recommendations",
+    "detect_version_drift",
     "digest_trajectory_jsonl",
     "discover_sweep_slots",
     "evaluate_golden_trajectory",
     "evaluate_golden_trajectory_suite",
+    "extract_regression_cases_from_jsonl",
     "format_actionable_scoreboard",
     "format_golden_trajectory_report",
+    "format_skill_lift_table_lines",
+    "format_trace_regression_summary",
     "format_variant_label",
     "grade_reviewer_canary_response",
+    "is_failing_trajectory",
     "load_explore_state",
     "load_golden_trajectories",
     "load_recorded_traces",
@@ -90,6 +121,7 @@ __all__ = [
     "run_eval_sweep",
     "save_explore_state",
     "schedule_sweep_jobs",
+    "select_cross_provider_panel",
     "summarize_skill_lift_telemetry",
     "summarize_sweep_results",
     "write_routing_feedback_json",

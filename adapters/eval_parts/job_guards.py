@@ -161,12 +161,46 @@ def _extract_case_skills(case: Mapping[str, Any], metric: Mapping[str, Any]) -> 
     return [str(single).strip()] if isinstance(single, str) and single.strip() else []
 
 
+def _build_skill_lift_payload(
+    canary: Mapping[str, Any], pair_meta: Mapping[str, Any] | None
+) -> dict[str, Any]:
+    payload: dict[str, Any] = {
+        "canary_mode": str(canary.get("canary_mode") or "baseline"),
+        "canary_label": str(canary.get("canary_label") or "clean"),
+        "expected_verdict": str(canary.get("expected_verdict") or "approved"),
+        "observed_verdict": str(canary.get("observed_verdict") or "unparsed"),
+        "defect_caught": bool(canary.get("defect_caught", False)),
+        "false_positive": bool(canary.get("false_positive", False)),
+        "rubber_stamped": bool(canary.get("rubber_stamped", False)),
+        "defect_taxonomy": [
+            str(t).strip() for t in (canary.get("defect_taxonomy") or ()) if str(t).strip()
+        ],
+    }
+    if isinstance(pair_meta, Mapping):
+        for field in (
+            "base_case_id",
+            "pair_completed",
+            "skill_lift_delta",
+            "incomplete_pair_rate",
+            "balanced_score",
+            "false_positive_rate",
+            "latency_delta_ms",
+            "token_delta",
+        ):
+            if field in pair_meta and pair_meta[field] is not None:
+                payload[field] = pair_meta[field]
+    return payload
+
+
 def enrich_trajectory_for_case(
     traj: Mapping[str, Any],
     case: Mapping[str, Any],
     metric: Mapping[str, Any],
+    *,
+    pair_meta: Mapping[str, Any] | None = None,
+    panel_provider_diversity: Mapping[str, Any] | None = None,
 ) -> dict[str, Any]:
-    """Attach optional role, skill, output-format, and canary skill-lift signals to a trace."""
+    """Attach role, skill, canary skill-lift, diversity, and version provenance onto a trace."""
     enriched = dict(traj)
     for key in ("role_id", "input_format_id", "output_format_id"):
         val = case.get(key) or metric.get(key)
@@ -174,20 +208,12 @@ def enrich_trajectory_for_case(
             enriched[key] = val.strip()
     if skills := _extract_case_skills(case, metric):
         enriched["skill_ids"] = skills
-    canary = metric.get("canary_grade")
-    if isinstance(canary, Mapping):
-        enriched["skill_lift_telemetry"] = {
-            "canary_mode": str(canary.get("canary_mode") or "baseline"),
-            "canary_label": str(canary.get("canary_label") or "clean"),
-            "expected_verdict": str(canary.get("expected_verdict") or "approved"),
-            "observed_verdict": str(canary.get("observed_verdict") or "unparsed"),
-            "defect_caught": bool(canary.get("defect_caught", False)),
-            "false_positive": bool(canary.get("false_positive", False)),
-            "rubber_stamped": bool(canary.get("rubber_stamped", False)),
-            "defect_taxonomy": [
-                str(t).strip() for t in (canary.get("defect_taxonomy") or ()) if str(t).strip()
-            ],
-        }
+    if isinstance((canary := metric.get("canary_grade")), Mapping):
+        enriched["skill_lift_telemetry"] = _build_skill_lift_payload(canary, pair_meta)
+    if isinstance(panel_provider_diversity, Mapping):
+        enriched["panel_provider_diversity"] = dict(panel_provider_diversity)
+    if isinstance((vp := metric.get("version_provenance")), Mapping):
+        enriched["version_provenance"] = dict(vp)
     return enriched
 
 

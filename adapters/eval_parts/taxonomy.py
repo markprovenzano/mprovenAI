@@ -2,11 +2,56 @@
 
 from __future__ import annotations
 
+import json
 from collections import Counter, defaultdict
 from collections.abc import Mapping, Sequence
+from pathlib import Path
 from typing import Any
 
 from mprovenAI.harness.runtime_policy import redact_sensitive_text
+
+from .metrics import VARIANT_STEP_PREFIX, trajectory_to_run_record
+
+
+def observed_usage_block(
+    ts: str, totals: list[int], models: list[dict[str, Any]]
+) -> dict[str, Any]:
+    """Assemble the normalized ``observed_usage`` block for routing-feedback snapshots."""
+    return {
+        "snapshot_at_utc": ts,
+        "scope": "workspace",
+        "total_requests": totals[0],
+        "total_input_tokens": totals[1],
+        "total_output_tokens": totals[2],
+        "models": models,
+    }
+
+
+def parse_trajectory_jsonl_runs(
+    target: Path, *, include_variants: bool = False
+) -> tuple[list[dict[str, Any]], int, int]:
+    """Read trajectory JSONL lines into normalized run records and malformed/variant counts."""
+    runs: list[dict[str, Any]] = []
+    malformed = excluded_variants = 0
+    for raw_line in target.read_text(encoding="utf-8").splitlines():
+        if not (clean := raw_line.strip()):
+            continue
+        try:
+            parsed = json.loads(clean)
+        except json.JSONDecodeError:
+            malformed += 1
+            continue
+        if not isinstance(parsed, Mapping):
+            malformed += 1
+            continue
+        if (
+            str(parsed.get("step_name") or "").startswith(VARIANT_STEP_PREFIX)
+            and not include_variants
+        ):
+            excluded_variants += 1
+            continue
+        runs.append(trajectory_to_run_record(parsed))
+    return runs, malformed, excluded_variants
 
 
 def _num_float(value: Any) -> float:
@@ -81,4 +126,9 @@ def attach_taxonomy_and_cost(
     return summary
 
 
-__all__ = ["attach_taxonomy_and_cost", "build_failure_taxonomy"]
+__all__ = [
+    "attach_taxonomy_and_cost",
+    "build_failure_taxonomy",
+    "observed_usage_block",
+    "parse_trajectory_jsonl_runs",
+]

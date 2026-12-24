@@ -14,6 +14,13 @@ from adapters.model_check_parts.loop_fallback import _apply_secret_backend_overr
 from adapters.model_check_parts.telemetry_log import append_trajectory_jsonl
 
 from . import benchmarks as _benchmarks
+from .canary_runner import (
+    PER_JOB_HALT_CONDITIONS,
+    build_job_budget_tracker,
+    flush_canary_trajectories,
+    invoke_sweep_job_call,
+    rollup_job_budget,
+)
 from .exploration import clamped_explore_max_tokens
 from .job_guards import (
     SlotFaultShortCircuit,
@@ -24,6 +31,7 @@ from .job_guards import (
     resolve_job_timeout_seconds,
 )
 from .metrics import extract_run_metric, variant_step_name
+from .version_provenance import attach_run_version_provenance
 
 CHECKER_INFRA_REPEAT_LIMIT = 2
 
@@ -127,18 +135,34 @@ def _build_role_overrides(
     )
 
 
-def _record_job_budget(
-    tracker: CycleBudgetTracker | None,
-    report: Mapping[str, Any],
-    metric: Mapping[str, Any],
-) -> None:
-    if tracker is None or isinstance(report.get("budget_guardrails"), Mapping):
-        return
-    tracker.record_call(
-        tokens=int(metric.get("input_tokens") or 0) + int(metric.get("output_tokens") or 0),
-        cost_usd=float(metric.get("estimated_cost_usd") or 0.0),
-        latency_ms=int(metric.get("latency_ms") or 0),
-        succeeded=metric.get("status") == "ok",
+def _invoke_job_report(  # noqa: PLR0913
+    active: Mapping[str, Any],
+    slot_id: str,
+    checker_id: str,
+    ctx: Mapping[str, Any],
+    *,
+    job_tracker: CycleBudgetTracker | None,
+    local_lock: threading.Lock,
+) -> tuple[dict[str, Any] | None, bool, int]:
+    d_ovr, c_ovr = _build_role_overrides(active, slot_id, checker_id, ctx)
+    step_name = str(active["case"]["step_name"])
+    eff_step = variant_step_name(step_name) if active.get("upstream_model_override") else step_name
+    accepts = _accepts_kwarg(ctx["gate_loop_runner"], "budget_tracker")
+    timeout_s = resolve_job_timeout_seconds(ctx, ctx.get("budget_tracker"))
+    return invoke_with_job_timeout(
+        lambda: invoke_sweep_job_call(
+            active,
+            slot_id=slot_id,
+            checker_id=checker_id,
+            d_ovr=d_ovr,
+            c_ovr=c_ovr,
+            eff_step=eff_step,
+            ctx=ctx,
+            job_tracker=job_tracker,
+            local_lock=local_lock,
+            accepts_tracker=accepts,
+        ),
+        timeout_seconds=timeout_s,
     )
 
 
@@ -150,6 +174,7 @@ def _execute_job(  # noqa: PLR0913
     short_circuit: SlotFaultShortCircuit,
     local_lock: threading.Lock,
     log_lock: threading.Lock,
+    pending_canaries: list[tuple[Mapping[str, Any], Mapping[str, Any], Mapping[str, Any]]],
 ) -> dict[str, Any] | None:
     tracker: CycleBudgetTracker | None = ctx.get("budget_tracker")
     if short_circuit.is_tripped(job):
@@ -164,55 +189,39 @@ def _execute_job(  # noqa: PLR0913
     raw_variant = str(active.get("upstream_model_override") or "").strip()
     is_explore = bool(raw_variant and (slot_id, raw_variant) in explore_pairs)
     active["is_exploration_variant"] = is_explore
-    case = active["case"]
-    uses_local = slot_id in ctx["local_slot_set"] or checker_id in ctx["local_slot_set"]
-    goal: dict[str, Any] = {"complexity": "standard"}
-    if case.get("delegation_tier"):
-        goal["delegation_tier"] = str(case["delegation_tier"])
-    d_ovr, c_ovr = _build_role_overrides(active, slot_id, checker_id, ctx)
-    step_name = str(case["step_name"])
-    kw: dict[str, Any] = {
-        **ctx["shared_loop_kwargs"],
-        "drafter_slot_id": slot_id,
-        "checker_slot_id": checker_id,
-        "checker_prompt": str(case["checker_prompt"]),
-        "step_name": (
-            variant_step_name(step_name) if active.get("upstream_model_override") else step_name
-        ),
-        "expect_step_decision": bool(case.get("expect_step_decision")),
-        "goal": goal,
-        "drafter_overrides": d_ovr,
-        "checker_overrides": c_ovr,
-        "expect_audit_verdict": True,
-        "auto_probe": False,
-    }
-    runner = ctx["gate_loop_runner"]
-    if tracker is not None and _accepts_kwarg(runner, "budget_tracker"):
-        kw["budget_tracker"] = tracker
-
-    def _call() -> dict[str, Any]:
-        if uses_local:
-            with local_lock:
-                return dict(runner(str(case["prompt"]), str(case["input_text"]), **kw))
-        return dict(runner(str(case["prompt"]), str(case["input_text"]), **kw))
-
-    timeout_s = resolve_job_timeout_seconds(ctx, tracker)
-    report, timed_out, elapsed_ms = invoke_with_job_timeout(_call, timeout_seconds=timeout_s)
+    job_tracker = build_job_budget_tracker(tracker)
+    report, timed_out, elapsed_ms = _invoke_job_report(
+        active, slot_id, checker_id, ctx, job_tracker=job_tracker, local_lock=local_lock
+    )
     if timed_out or report is None:
         metric = build_timeout_metric(active, elapsed_ms)
-        _record_job_budget(tracker, {}, metric)
+        rollup_job_budget(tracker, job_tracker, metric)
         return metric
     metric = extract_run_metric(active, report)
     metric["is_exploration_variant"] = is_explore
     metric = _benchmarks.attach_benchmark_grade(metric, active, report)
+    case = active["case"]
+    attach_run_version_provenance(
+        metric,
+        case,
+        dataset_revision=str(ctx.get("dataset_revision") or ""),
+        scope=str((ctx.get("discovery") or {}).get("scope") or "all"),
+        slot_upstreams=ctx.get("slot_upstream_models"),
+    )
     traj = report.get("rl_trajectory_record")
     if ctx["trajectory_log_path"] is not None and isinstance(traj, Mapping):
-        enriched_traj = enrich_trajectory_for_case(traj, case, metric)
-        with log_lock:
-            append_trajectory_jsonl(
-                ctx["trajectory_log_path"], enriched_traj, catalogs_dir=ctx.get("catalogs_dir")
+        if case.get("kind") == "reviewer_canary":
+            with log_lock:
+                pending_canaries.append((traj, case, metric))
+        else:
+            enriched_traj = enrich_trajectory_for_case(
+                traj, case, metric, panel_provider_diversity=ctx.get("panel_provider_diversity")
             )
-    _record_job_budget(tracker, report, metric)
+            with log_lock:
+                append_trajectory_jsonl(
+                    ctx["trajectory_log_path"], enriched_traj, catalogs_dir=ctx.get("catalogs_dir")
+                )
+    rollup_job_budget(tracker, job_tracker, metric)
     short_circuit.maybe_trip_from_metric(active, metric)
     if ctx.get("rotate_checker") and metric.get("checker_infra"):
         health.note_infra(checker_id)
@@ -222,12 +231,13 @@ def _execute_job(  # noqa: PLR0913
 def run_scheduled_jobs(
     jobs: Sequence[Mapping[str, Any]], *, ctx: Mapping[str, Any], max_concurrency: int
 ) -> list[dict[str, Any]]:
-    """Run each scheduled job once with per-job timeout isolation and terminal short-circuiting."""
+    """Run each scheduled job once with per-job retry/timeout isolation and short-circuiting."""
     if not jobs:
         return []
     health = CheckerHealth()
     short_circuit = SlotFaultShortCircuit()
     local_lock, log_lock = threading.Lock(), threading.Lock()
+    pending_canaries: list[tuple[Mapping[str, Any], Mapping[str, Any], Mapping[str, Any]]] = []
     tracker: CycleBudgetTracker | None = ctx.get("budget_tracker")
     with ThreadPoolExecutor(max_workers=min(max_concurrency, len(jobs))) as pool:
         futures = [
@@ -239,10 +249,12 @@ def run_scheduled_jobs(
                 short_circuit=short_circuit,
                 local_lock=local_lock,
                 log_lock=log_lock,
+                pending_canaries=pending_canaries,
             )
             for job in jobs
         ]
         results = [item for future in futures if (item := future.result()) is not None]
+    flush_canary_trajectories(pending_canaries, results, ctx=ctx, log_lock=log_lock)
     if isinstance(ctx, dict):
         ctx["short_circuited_slots"] = short_circuit.snapshot()
     if tracker is not None and tracker.halted:
@@ -255,7 +267,7 @@ def init_sweep_tracker(
     budget_tracker: CycleBudgetTracker | None,
     budget_config: CycleBudgetConfig | Mapping[str, Any] | None,
 ) -> CycleBudgetTracker:
-    """Return ``budget_tracker`` or initialize a sweep tracker with isolated per-job latency."""
+    """Return ``budget_tracker`` or initialize a sweep tracker with isolated per-job caps."""
     if budget_tracker is not None:
         return budget_tracker
     resolved = resolve_cycle_budget(
@@ -264,7 +276,7 @@ def init_sweep_tracker(
         apply_default_iteration_cap=False,
     )
     isolated_conditions = tuple(
-        cond for cond in resolved.halt_conditions if cond != "latency_cap_reached"
+        cond for cond in resolved.halt_conditions if cond not in PER_JOB_HALT_CONDITIONS
     )
     return CycleBudgetTracker(replace(resolved, halt_conditions=isolated_conditions))
 

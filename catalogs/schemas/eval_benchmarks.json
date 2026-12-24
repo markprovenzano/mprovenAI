@@ -53,11 +53,35 @@
             "enum": ["dev", "held_out"],
             "description": "Evaluation partition separating iterative dev cases from frozen held_out anti-overfitting cases."
           },
+          "status": {
+            "type": "string",
+            "enum": ["active", "planned"],
+            "description": "Lifecycle status distinguishing active golden benchmark cases from staged planned regression cases."
+          },
           "step_name": { "type": "string", "minLength": 1 },
           "prompt": { "type": "string", "minLength": 1 },
           "input_text": { "type": "string", "minLength": 1 },
           "checker_prompt": { "type": "string", "minLength": 1 },
           "delegation_tier": { "type": ["string", "null"], "minLength": 1 },
+          "provenance": {
+            "type": "object",
+            "additionalProperties": false,
+            "description": "Redacted version-linked provenance metadata recorded when a failing trajectory converts into a regression case.",
+            "properties": {
+              "source": { "type": "string", "minLength": 1 },
+              "trace_episode_id": { "type": ["string", "null"], "minLength": 1 },
+              "trace_step_name": { "type": "string", "minLength": 1 },
+              "trace_timestamp_utc": { "type": ["string", "null"], "minLength": 1 },
+              "source_model_slot": { "type": ["string", "null"], "minLength": 1 },
+              "source_upstream_model": { "type": ["string", "null"], "minLength": 1 },
+              "failure_ids": {
+                "type": "array",
+                "items": { "type": "string", "minLength": 1 }
+              },
+              "prompt_template_hash": { "type": ["string", "null"], "minLength": 1 },
+              "dataset_revision": { "type": ["string", "null"], "minLength": 1 }
+            }
+          },
           "receipt": {
             "type": "object",
             "additionalProperties": false,

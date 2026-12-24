@@ -30,6 +30,7 @@ from .exploration import DEFAULT_EXPLORE_MAX_CANDIDATES, DEFAULT_EXPLORE_SPLIT
 from .exploration_pools import add_eval_exploration_args, extract_eval_explore_kwargs
 from .golden_trajectories import add_golden_trajectory_args, handle_golden_trajectory_cli
 from .runner import DEFAULT_MAX_CONCURRENCY, VALID_SWEEP_SCOPES, run_eval_sweep
+from .trace_regression import add_trace_regression_args, handle_trace_regression_cli
 
 DEFAULT_EVAL_TRACE_PATH = Path("ledger/eval_traces.jsonl")
 EVAL_TRACE_PATH_ENV = "MPROVEN_EVAL_TRACE_PATH"
@@ -192,6 +193,7 @@ def build_eval_sweep_arg_parser() -> argparse.ArgumentParser:
         default_max_candidates=DEFAULT_EXPLORE_MAX_CANDIDATES,
     )
     add_golden_trajectory_args(parser)
+    add_trace_regression_args(parser)
     parser.add_argument(
         "--json",
         action="store_true",
@@ -230,11 +232,13 @@ def _persist_feedback_if_requested(
 
 
 def _sync_benchmark_baseline(report: dict[str, Any], *, save: bool) -> None:
-    """Compare the graded summary with a saved baseline, or record one when requested."""
+    """Compare the graded summary with a scope-isolated baseline, or record one when requested."""
     summary = report.get("benchmark")
     if not isinstance(summary, dict):
         return
-    path = baseline_file(str(summary.get("suite_id") or "all"))
+    scope = str(summary.get("scope") or report.get("scope") or "all").strip().lower() or "all"
+    summary["scope"] = scope
+    path = baseline_file(str(summary.get("suite_id") or "all"), scope=scope)
     if save:
         saved_path = str(save_eval_baseline(summary, path))
         summary.update({"baseline_status": "saved", "baseline_path": saved_path})
@@ -299,6 +303,8 @@ def main(
         _ensure_safe_output_path(args.feedback_out, catalogs_dir=catalogs_dir)
     if getattr(args, "golden_trajectories", False):
         return handle_golden_trajectory_cli(args)
+    if getattr(args, "extract_regressions", None):
+        return handle_trace_regression_cli(args, catalogs_dir=catalogs_dir)
     if args.digest_only:
         report = digest_trajectory_jsonl(
             args.digest_only, include_variants=bool(args.include_variants)

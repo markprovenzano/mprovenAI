@@ -71,32 +71,6 @@
       }
     },
     {
-      "slice_id": "eval-trace-regression-loop",
-      "epic": "eval-guardrails",
-      "title": "Version-Linked Eval Scores and Failing-Trace Regression Capture",
-      "status": "planned",
-      "objective": "Link every evaluation quality score to exact prompt, model, and dataset versions and convert verified failing live traces into permanent redacted regression cases.",
-      "deliverables": [
-        "Version-fingerprint metadata linking eval sweep records and ledger/eval_baselines/ snapshots to exact prompt template hash, model slot plus upstream_model tag, and benchmark dataset revision.",
-        "Deterministic trace-to-case converter turning redacted failing trajectories from ledger/trajectories.jsonl into schema-valid planned regression cases for catalogs/eval_benchmarks.json.",
-        "Unit tests verifying version provenance capture, strict secret and PII redaction during trace promotion, and regression case schema validity."
-      ],
-      "dependencies": ["golden-eval-benchmark-suite", "quota-and-pareto-aware-live-routing", "notebooklm-catalog-population-and-gap-discovery"],
-      "exit_criteria": [
-        "Quality scores carry exact prompt, model, and dataset version metadata, and failing traces convert cleanly into redacted schema-valid regression cases.",
-        "Local deterministic gates, unit tests, coverage threshold, and pre-commit checks pass."
-      ],
-      "catalog_impacts": ["catalogs/eval_benchmarks.json", "catalogs/schemas/eval_benchmarks.json", "catalogs/telemetry.json", "catalogs/roadmap.json"],
-      "adaptation_hooks": ["Feed recurring roadblock and checker-disagreement traces directly into the permanent regression suite."],
-      "live_models_active": true,
-      "target_model_slots": ["local_gpu_default", "cloud_groq_fast", "cloud_nvidia_nim_default"],
-      "priority_signals": {
-        "compounding_leverage": 0.86, "unblocks_count": 0.82, "risk_reduction": 0.88,
-        "readiness": 0.82, "effort_inverse": 0.78, "priority_tier": "immediate",
-        "rationale": "Closes the eval feedback loop by binding quality scores to exact versions and turning failing live traces into permanent regression cases."
-      }
-    },
-    {
       "slice_id": "eval-gate-ratchet-canaries-and-guards",
       "epic": "eval-guardrails",
       "title": "Gate-Ratchet Canaries, Shadow-Mode Rollout, and Regression Guards",
