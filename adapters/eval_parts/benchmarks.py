@@ -59,19 +59,20 @@ def _assert_suite_links(catalog: Mapping[str, Any]) -> None:
 
 
 def benchmark_sweep_cases(
-    catalog: Mapping[str, Any], suite_id: str | None = None, *, split: str = "all"
+    catalog: Mapping[str, Any],
+    suite_id: str | None = None,
+    *,
+    split: str = "all",
+    include_planned: bool = False,
 ) -> list[dict[str, Any]]:
     """Return sweep-ready golden cases for one suite and optional ``dev``/``held_out`` split."""
-    index = {
-        str(suite["suite_id"]): suite
-        for suite in catalog.get("suites", [])
-        if isinstance(suite, Mapping)
-    }
-    wanted = (suite_id or "").strip()
-    wanted_split = (split or "all").strip().lower()
+    index = {str(s["suite_id"]): s for s in catalog.get("suites", []) if isinstance(s, Mapping)}
+    wanted, wanted_split = (suite_id or "").strip(), (split or "all").strip().lower()
     selected: list[dict[str, Any]] = []
     for case in catalog.get("cases", []):
         if not isinstance(case, Mapping):
+            continue
+        if not include_planned and str(case.get("status") or "active").strip().lower() == "planned":
             continue
         current = str(case.get("suite_id") or "")
         if wanted and wanted not in {"all", current}:

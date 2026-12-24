@@ -200,6 +200,7 @@ def build_reviewer_canary_cases(
             cases.append(
                 {
                     "case_id": f"canary:{clean_mode}:{draft['canary_id']}",
+                    "canary_base_id": draft["canary_id"],
                     "kind": "reviewer_canary",
                     "canary_mode": clean_mode,
                     "canary_label": draft["canary_label"],

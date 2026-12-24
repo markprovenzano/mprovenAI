@@ -1,0 +1,107 @@
+"""Post-run eval sweep report finalization with version provenance and cooldown metadata."""
+
+from __future__ import annotations
+
+from collections.abc import Mapping, Sequence
+from pathlib import Path
+from typing import Any
+
+from adapters.quota import attach_quota_status
+from mprovenAI.harness.runtime_policy import redact_payload_values
+
+from . import exploration as _exp
+from . import jobs as _jobs
+from . import variants as _variants
+from .baseline import build_benchmark_summary
+from .digest import (
+    build_routing_feedback_snapshot,
+    derive_actionable_recommendations,
+    summarize_sweep_results,
+)
+from .job_guards import sync_degraded_cooldowns_from_runs
+from .version_provenance import build_baseline_version_fingerprint
+
+
+def attach_sweep_postrun_metadata(
+    report: dict[str, Any],
+    *,
+    ctx: Mapping[str, Any],
+    cooldowns_recorded: Sequence[Mapping[str, Any]],
+    version_provenance: Mapping[str, Any],
+) -> dict[str, Any]:
+    """Attach version provenance, short-circuit, and cooldown metadata onto ``report``."""
+    report["version_provenance"] = dict(version_provenance)
+    if short_circuited := ctx.get("short_circuited_slots"):
+        report["short_circuited_slots"] = dict(short_circuited)
+    if cooldowns_recorded:
+        report["degraded_cooldowns_recorded"] = list(cooldowns_recorded)
+    return report
+
+
+def finalize_sweep_report(  # noqa: PLR0913
+    *,
+    runs: Sequence[Mapping[str, Any]],
+    ctx: Mapping[str, Any],
+    discovery: Mapping[str, Any],
+    cases: Sequence[Mapping[str, Any]],
+    loaded_models: Any,
+    explore_state_path: Path | str | None,
+    panel_div: Mapping[str, Any],
+    exp_plan: Mapping[str, Any] | None,
+    all_variants: Sequence[tuple[str, str]],
+    benchmark: bool,
+    dataset_rev: str,
+    active_tracker: Any,
+    passes: int,
+    max_concurrency: int,
+    elapsed_ms: int,
+    safe_log: str | None,
+) -> dict[str, Any]:
+    """Summarize runs, attach version provenance, cooldowns, and quota status onto final report."""
+    cooldowns = sync_degraded_cooldowns_from_runs(
+        runs, models_catalog=loaded_models, explore_state_path=explore_state_path
+    )
+    summary = _variants.attach_slot_upstream_models(
+        summarize_sweep_results(runs, panel_provider_diversity=panel_div),
+        discovery.get("slot_upstream_models") or {},
+    )
+    explore_recs = _exp.build_exploration_recommendations(runs, exp_plan)
+    all_recs = list(dict.fromkeys([*explore_recs, *derive_actionable_recommendations(summary)]))
+    bench_sum = (
+        build_benchmark_summary(
+            runs, scope=discovery["scope"], cases=cases, dataset_revision=dataset_rev
+        )
+        if benchmark
+        else None
+    )
+    report = _jobs.assemble_eval_sweep_report(
+        tracker=active_tracker,
+        discovery=discovery,
+        cases=cases,
+        runs=runs,
+        summary=summary,
+        selected_labels=_variants.resolve_selected_labels(discovery, all_variants),
+        combined_variants=all_variants,
+        routing_feedback=build_routing_feedback_snapshot(summary),
+        all_recs=all_recs,
+        explore_recs=explore_recs,
+        exploration_plan=exp_plan,
+        benchmark_summary=bench_sum,
+        passes=passes,
+        max_concurrency=max_concurrency,
+        elapsed_ms=elapsed_ms,
+        safe_log=safe_log,
+    )
+    attach_sweep_postrun_metadata(
+        report,
+        ctx=ctx,
+        cooldowns_recorded=cooldowns,
+        version_provenance=build_baseline_version_fingerprint(
+            runs=runs, cases=cases, scope=discovery["scope"], dataset_revision=dataset_rev
+        ),
+    )
+    attach_quota_status(report)
+    return dict(redact_payload_values(report, redact_pii=True))
+
+
+__all__ = ["attach_sweep_postrun_metadata", "finalize_sweep_report"]

@@ -246,6 +246,9 @@ def build_sweep_execution_context(  # noqa: PLR0913
     probe_transport: Any,
     explore_variant_pairs: set[tuple[str, str]] | None = None,
     job_timeout_seconds: float | None = None,
+    custom_gate_loop_runner: bool = False,
+    dataset_revision: str = "",
+    panel_provider_diversity: Mapping[str, Any] | None = None,
 ) -> dict[str, Any]:
     """Build the shared execution context dictionary consumed by scheduled eval sweep jobs."""
     return {
@@ -254,6 +257,13 @@ def build_sweep_execution_context(  # noqa: PLR0913
         "backends": discovery["resolved_secret_backends"],
         "preferred_secret_backend": preferred_secret_backend,
         "gate_loop_runner": gate_loop_runner,
+        "custom_gate_loop_runner": bool(custom_gate_loop_runner),
+        "dataset_revision": str(dataset_revision or ""),
+        "panel_provider_diversity": (
+            dict(panel_provider_diversity)
+            if isinstance(panel_provider_diversity, Mapping)
+            else None
+        ),
         "trajectory_log_path": safe_log,
         "catalogs_dir": catalogs_dir,
         "discovery": discovery,
@@ -278,4 +288,49 @@ def build_sweep_execution_context(  # noqa: PLR0913
             "http_transport": http_transport,
             "probe_transport": probe_transport,
         },
+    }
+
+
+def build_discovery_result(  # noqa: PLR0913
+    *,
+    clean_scope: str,
+    scoped_local: list[str],
+    scoped_cloud: list[str],
+    selected: list[str],
+    explicit_clean: list[str],
+    skipped: list[str],
+    skipped_duplicates: list[dict[str, Any]],
+    paused_ids: set[str],
+    quarantined_ids: set[str],
+    resolved_local_models: dict[str, str],
+    resolved_local_endpoints: dict[str, str],
+    loaded_models: Any,
+    doctor: Mapping[str, Any],
+    all_local: list[str],
+    all_cloud: list[str],
+    backends: dict[str, str],
+    paused_from_doctor: Sequence[str],
+) -> dict[str, Any]:
+    """Assemble the standardized ``discover_sweep_slots`` result dictionary."""
+    usage = doctor.get("usage_snapshot")
+    return {
+        "scope": clean_scope,
+        "local_slots": scoped_local,
+        "cloud_slots": scoped_cloud,
+        "selected_slots": selected,
+        "explicit_base_slots": [s for s in explicit_clean if s in set(selected)],
+        "skipped_slots": skipped,
+        "skipped_duplicate_aliases": skipped_duplicates,
+        "paused_slots": sorted(paused_ids | set(paused_from_doctor)),
+        "quarantined_slots": sorted(quarantined_ids),
+        "resolved_local_models": resolved_local_models,
+        "resolved_local_endpoints": resolved_local_endpoints,
+        "slot_upstream_models": slot_upstream_map(doctor, loaded_models),
+        "all_ready_local_slots": all_local,
+        "all_ready_cloud_slots": all_cloud,
+        "all_ready_slots": [*all_local, *all_cloud],
+        "resolved_secret_backends": backends,
+        "usage_snapshot": dict(usage) if isinstance(usage, Mapping) else None,
+        "doctor_status": str(doctor.get("status") or "unknown"),
+        "catalogs_mutated": False,
     }

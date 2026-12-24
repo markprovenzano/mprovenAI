@@ -17,15 +17,12 @@ from adapters.model_check_parts.constants import (
 from adapters.model_check_parts.gate_loop import run_drafter_checker_gate_loop
 from adapters.model_check_parts.reports import _ensure_safe_output_path, _load_optional_json_catalog
 from adapters.onboarding_parts.discovery import run_runtime_doctor
-from adapters.quota import attach_quota_status
 from adapters.transport import HttpProbeCallable, HttpTransportCallable
-from mprovenAI.harness.runtime_policy import redact_payload_values
 
 from . import benchmarks as _benchmarks
 from . import exploration as _exp
 from . import jobs as _jobs
 from . import variants as _variants
-from .baseline import build_benchmark_summary
 from .cases import (
     DEFAULT_MAX_CASES,
     DEFAULT_ROLES_CATALOG_PATH,
@@ -37,14 +34,11 @@ from .cases import (
     resolved_backends,
     schedule_sweep_jobs,
 )
-from .digest import (
-    build_routing_feedback_snapshot,
-    derive_actionable_recommendations,
-    summarize_sweep_results,
-)
-from .job_guards import sync_degraded_cooldowns_from_runs
 from .metrics import RATE_LIMIT_STATUS_CODE
 from .quarantine import exclude_quarantined_defaults, quarantined_slot_ids_from_feedback
+from .report_finalize import finalize_sweep_report as _finalize_sweep_report
+from .skill_lift_report import compute_panel_provider_diversity
+from .version_provenance import compute_dataset_revision
 
 VALID_SWEEP_SCOPES = frozenset({"all", "cloud", "local"})
 DEFAULT_MAX_CONCURRENCY = 4
@@ -135,28 +129,25 @@ def discover_sweep_slots(  # noqa: PLR0913
     scoped_local, scoped_cloud, selected, skipped = filter_scoped_slots(
         all_local, all_cloud, clean_scope, explicit_union
     )
-    usage = doctor.get("usage_snapshot")
-    return {
-        "scope": clean_scope,
-        "local_slots": scoped_local,
-        "cloud_slots": scoped_cloud,
-        "selected_slots": selected,
-        "explicit_base_slots": [s for s in explicit_clean if s in set(selected)],
-        "skipped_slots": skipped,
-        "skipped_duplicate_aliases": skipped_duplicates,
-        "paused_slots": sorted(paused_ids | set(clean_slots(doctor.get("paused_slots")))),
-        "quarantined_slots": sorted(quarantined_ids),
-        "resolved_local_models": resolved_local_models,
-        "resolved_local_endpoints": resolved_local_endpoints,
-        "slot_upstream_models": _variants.slot_upstream_map(doctor, loaded_models),
-        "all_ready_local_slots": all_local,
-        "all_ready_cloud_slots": all_cloud,
-        "all_ready_slots": [*all_local, *all_cloud],
-        "resolved_secret_backends": resolved_backends(doctor),
-        "usage_snapshot": dict(usage) if isinstance(usage, Mapping) else None,
-        "doctor_status": str(doctor.get("status") or "unknown"),
-        "catalogs_mutated": False,
-    }
+    return _variants.build_discovery_result(
+        clean_scope=clean_scope,
+        scoped_local=scoped_local,
+        scoped_cloud=scoped_cloud,
+        selected=selected,
+        explicit_clean=explicit_clean,
+        skipped=skipped,
+        skipped_duplicates=skipped_duplicates,
+        paused_ids=paused_ids,
+        quarantined_ids=quarantined_ids,
+        resolved_local_models=resolved_local_models,
+        resolved_local_endpoints=resolved_local_endpoints,
+        loaded_models=loaded_models,
+        doctor=doctor,
+        all_local=all_local,
+        all_cloud=all_cloud,
+        backends=resolved_backends(doctor),
+        paused_from_doctor=clean_slots(doctor.get("paused_slots")),
+    )
 
 
 def run_eval_sweep(  # noqa: PLR0913
@@ -276,6 +267,10 @@ def run_eval_sweep(  # noqa: PLR0913
         variant_specs=all_variants,
         include_selected_with_variants=keep_sel,
     )
+    dataset_rev = compute_dataset_revision(cases)
+    panel_div = compute_panel_provider_diversity(
+        discovery["selected_slots"], loaded_models, harness_id=harness_id, stakes="high"
+    )
     ctx = _variants.build_sweep_execution_context(
         discovery=discovery,
         loaded_models=loaded_models,
@@ -286,6 +281,9 @@ def run_eval_sweep(  # noqa: PLR0913
         onboarding_profiles=onboarding_profiles,
         preferred_secret_backend=preferred_secret_backend,
         gate_loop_runner=gate_loop_runner or run_drafter_checker_gate_loop,
+        custom_gate_loop_runner=gate_loop_runner is not None,
+        dataset_revision=dataset_rev,
+        panel_provider_diversity=panel_div,
         safe_log=safe_log,
         catalogs_dir=catalogs_dir,
         active_tracker=active_tracker,
@@ -300,38 +298,24 @@ def run_eval_sweep(  # noqa: PLR0913
         job_timeout_seconds=job_timeout_seconds,
     )
     runs = _jobs.run_scheduled_jobs(jobs, ctx=ctx, max_concurrency=int(max_concurrency))
-    cooldowns_recorded = sync_degraded_cooldowns_from_runs(
-        runs, models_catalog=loaded_models, explore_state_path=explore_state_path
-    )
-    summary = _variants.attach_slot_upstream_models(
-        summarize_sweep_results(runs), discovery.get("slot_upstream_models") or {}
-    )
-    explore_recs = _exp.build_exploration_recommendations(runs, exp_plan)
-    all_recs = list(dict.fromkeys([*explore_recs, *derive_actionable_recommendations(summary)]))
-    report = _jobs.assemble_eval_sweep_report(
-        tracker=active_tracker,
+    return _finalize_sweep_report(
+        runs=runs,
+        ctx=ctx,
         discovery=discovery,
         cases=cases,
-        runs=runs,
-        summary=summary,
-        selected_labels=_variants.resolve_selected_labels(discovery, all_variants),
-        combined_variants=all_variants,
-        routing_feedback=build_routing_feedback_snapshot(summary),
-        all_recs=all_recs,
-        explore_recs=explore_recs,
-        exploration_plan=exp_plan,
-        benchmark_summary=build_benchmark_summary(runs) if benchmark else None,
+        loaded_models=loaded_models,
+        explore_state_path=explore_state_path,
+        panel_div=panel_div,
+        exp_plan=exp_plan,
+        all_variants=all_variants,
+        benchmark=benchmark,
+        dataset_rev=dataset_rev,
+        active_tracker=active_tracker,
         passes=int(passes),
         max_concurrency=int(max_concurrency),
         elapsed_ms=int((time.monotonic() - started) * 1000),
         safe_log=safe_log,
     )
-    if short_circuited := ctx.get("short_circuited_slots"):
-        report["short_circuited_slots"] = dict(short_circuited)
-    if cooldowns_recorded:
-        report["degraded_cooldowns_recorded"] = cooldowns_recorded
-    attach_quota_status(report)
-    return dict(redact_payload_values(report, redact_pii=True))
 
 
 __all__ = [

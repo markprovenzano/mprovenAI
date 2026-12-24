@@ -1,4 +1,4 @@
-"""Reviewer canary grading and RL/ML skill-lift telemetry aggregation."""
+"""Reviewer canary grading and matched-pair RL/ML skill-lift telemetry aggregation."""
 
 from __future__ import annotations
 
@@ -13,14 +13,29 @@ from adapters.eval_parts.canary_cases import (
     DEFAULT_CANARY_ROLE_ID,
     build_reviewer_canary_cases,
 )
+from adapters.eval_parts.skill_lift_report import (
+    MAX_ACCEPTABLE_FP_RATE,
+    RELIABLE_CATCH_FLOOR,
+    build_skill_binding_rec,
+    compute_matched_pair_deltas,
+)
 from adapters.triage_parts.json_text import extract_json_object
 from adapters.triage_parts.micro_reviewers import (
     ADVERSARIAL_DEFECT_SPECIALIST,
     parse_specialist_verdict,
 )
 
-RELIABLE_CATCH_FLOOR = 0.80
-MAX_ACCEPTABLE_FP_RATE = 0.25
+_INCOMPLETE_REASONS: frozenset[str] = frozenset(
+    {
+        "provider_timeout",
+        "model_unavailable",
+        "endpoint_unreachable",
+        "rate_limit_exceeded",
+        "billing_required",
+        "retry_cap_reached",
+        "budget_cap_reached",
+    }
+)
 
 
 def _parse_canary_verdict(mode: str, response_text: str) -> tuple[str, bool]:
@@ -80,6 +95,18 @@ def grade_reviewer_canary_response(case: Mapping[str, Any], response_text: str) 
     }
 
 
+def extract_base_case_id(run: Mapping[str, Any]) -> str | None:
+    """Return canonical canary case identifier shared across baseline and skill_assisted modes."""
+    raw_base = str(run.get("canary_base_id") or "").strip()
+    if raw_base:
+        return raw_base
+    cid = str(run.get("case_id") or "").strip()
+    for prefix in ("canary:baseline:", "canary:skill_assisted:"):
+        if cid.startswith(prefix):
+            return cid[len(prefix) :].strip() or None
+    return cid or None
+
+
 def attach_reviewer_canary_grade(
     metric: dict[str, Any], job: Mapping[str, Any], report: Mapping[str, Any]
 ) -> dict[str, Any]:
@@ -94,10 +121,15 @@ def attach_reviewer_canary_grade(
     metric["canary_grade"] = grade
     metric["canary_mode"] = grade["canary_mode"]
     metric["canary_label"] = grade["canary_label"]
+    metric["canary_base_id"] = str(case.get("canary_base_id") or extract_base_case_id(case) or "")
     metric["role_id"] = str(case.get("role_id") or DEFAULT_CANARY_ROLE_ID)
     metric["skill_ids"] = list(case.get("skill_ids") or ())
     metric["input_format_id"] = str(case.get("input_format_id") or DEFAULT_CANARY_INPUT_FORMAT)
     metric["output_format_id"] = str(case.get("output_format_id") or DEFAULT_CANARY_OUTPUT_FORMAT)
+    if report.get("deterministic_canary_graded"):
+        metric["deterministic_canary_graded"] = True
+        metric["verdict_valid"] = grade["observed_verdict"] != "unparsed"
+        metric["checker_slot_id"] = "deterministic_canary_grader"
     if not grade["passed"] and metric.get("failure_reason") in {
         None,
         "",
@@ -128,68 +160,101 @@ def _collect_canary_taxonomy(items: Sequence[Mapping[str, Any]]) -> dict[str, in
     return dict(sorted(tax.items()))
 
 
+def _balanced_score(recall: float, fp_rate: float, poisoned_n: int, clean_n: int) -> float:
+    specificity = 1.0 - fp_rate
+    if poisoned_n and clean_n:
+        return round((recall + specificity) / 2.0, 4)
+    if poisoned_n:
+        return round(recall, 4)
+    return round(specificity, 4) if clean_n else 0.0
+
+
 def _canary_rates(items: Sequence[Mapping[str, Any]]) -> dict[str, Any]:
     poisoned = [r for r in items if r.get("canary_label") == "poisoned"]
     clean = [r for r in items if r.get("canary_label") == "clean"]
     caught = _count_canary_flag(poisoned, "defect_caught")
     stamped = _count_canary_flag(poisoned, "rubber_stamped")
     fp = _count_canary_flag(clean, "false_positive")
+    recall = caught / len(poisoned) if poisoned else 0.0
+    fp_rate = fp / len(clean) if clean else 0.0
+    precision = caught / (caught + fp) if (caught + fp) > 0 else 0.0
+    f1 = (2.0 * precision * recall / (precision + recall)) if (precision + recall) > 0 else 0.0
     return {
         "sample_count": len(items),
         "poisoned_count": len(poisoned),
         "clean_count": len(clean),
-        "defect_catch_rate": round(caught / len(poisoned), 4) if poisoned else 0.0,
+        "defect_catch_rate": round(recall, 4),
+        "recall": round(recall, 4),
+        "precision": round(precision, 4),
+        "f1_score": round(f1, 4),
+        "balanced_score": _balanced_score(recall, fp_rate, len(poisoned), len(clean)),
         "rubber_stamp_rate": round(stamped / len(poisoned), 4) if poisoned else 0.0,
-        "false_positive_rate": round(fp / len(clean), 4) if clean else 0.0,
+        "false_positive_rate": round(fp_rate, 4),
         "failure_taxonomy": _collect_canary_taxonomy(items),
     }
 
 
-def _build_skill_binding_rec(
-    slot_id: str,
-    role_id: str,
-    base_metrics: Mapping[str, Any] | None,
-    assisted_metrics: Mapping[str, Any] | None,
-    assisted_skills: Sequence[str],
+def is_completed_canary_run(run: Mapping[str, Any]) -> bool:
+    """Return True when a canary run completed without transport, timeout, or halt failure."""
+    if not isinstance(run.get("canary_grade"), Mapping):
+        return False
+    flags = ("job_timed_out", "rate_limited", "billing_required", "dead_model", "transient_error")
+    if any(bool(run.get(flag)) for flag in flags):
+        return False
+    return str(run.get("failure_reason") or "").strip() not in _INCOMPLETE_REASONS
+
+
+def _index_mode_runs(items: Sequence[Mapping[str, Any]]) -> dict[str, Mapping[str, Any]]:
+    indexed: dict[str, Mapping[str, Any]] = {}
+    label_ordinals: Counter[str] = Counter()
+    for run in items:
+        key = extract_base_case_id(run)
+        if not key:
+            lbl = str(run.get("canary_label") or "clean")
+            label_ordinals[lbl] += 1
+            key = f"{lbl}#{label_ordinals[lbl]}"
+        if key not in indexed or (
+            not is_completed_canary_run(indexed[key]) and is_completed_canary_run(run)
+        ):
+            indexed[key] = run
+    return indexed
+
+
+def _compute_matched_pair_stats(
+    mode_map: Mapping[str, Sequence[Mapping[str, Any]]],
 ) -> dict[str, Any]:
-    base_catch = float((base_metrics or {}).get("defect_catch_rate") or 0.0)
-    assist_catch = float((assisted_metrics or {}).get("defect_catch_rate") or 0.0)
-    assist_fp = float((assisted_metrics or {}).get("false_positive_rate") or 0.0)
-    delta = (
-        round(assist_catch - base_catch, 4)
-        if base_metrics is not None and assisted_metrics is not None
-        else 0.0
-    )
-    if base_metrics is not None and base_catch >= RELIABLE_CATCH_FLOOR:
-        status = "reliable_baseline"
-        rationale = f"{slot_id} catches {base_catch:.0%} of poisoned defects at baseline."
-    elif (
-        assisted_metrics is not None
-        and assist_catch >= RELIABLE_CATCH_FLOOR
-        and assist_fp <= MAX_ACCEPTABLE_FP_RATE
-    ):
-        status = "recommended_with_skills"
-        rationale = (
-            f"{slot_id} improves defect catch by {delta:+.0%} to {assist_catch:.0%} when paired "
-            f"with {', '.join(assisted_skills)} (keep eligible with skill binding)."
-        )
-    else:
-        status = "needs_skill_calibration"
-        rationale = (
-            f"{slot_id} recorded {assist_catch if assisted_metrics else base_catch:.0%} defect "
-            "catch; expand checklist/skill intervention before demoting."
-        )
+    """Match completed ``(slot, case_id)`` pairs across baseline and skill_assisted modes."""
+    base_idx = _index_mode_runs(mode_map.get("baseline", ()))
+    assist_idx = _index_mode_runs(mode_map.get("skill_assisted", ()))
+    all_keys = sorted(set(base_idx) | set(assist_idx))
+    matched_keys = [
+        k
+        for k in all_keys
+        if k in base_idx
+        and k in assist_idx
+        and is_completed_canary_run(base_idx[k])
+        and is_completed_canary_run(assist_idx[k])
+    ]
+    total_pairs, matched_count = len(all_keys), len(matched_keys)
+    inc_rate = round((total_pairs - matched_count) / total_pairs, 4) if total_pairs > 0 else 0.0
+    lat_delta, tok_delta = compute_matched_pair_deltas(matched_keys, base_idx, assist_idx)
     return {
-        "slot_id": slot_id,
-        "role_id": role_id,
-        "recommended_skill_ids": list(assisted_skills)
-        if status == "recommended_with_skills"
-        else [],
-        "binding_status": status,
-        "baseline_defect_catch_rate": base_catch if base_metrics is not None else None,
-        "skill_assisted_defect_catch_rate": assist_catch if assisted_metrics is not None else None,
-        "skill_lift_delta": delta,
-        "rationale": rationale,
+        "total_pair_count": total_pairs,
+        "matched_pair_count": matched_count,
+        "matched_case_ids": matched_keys,
+        "incomplete_pair_rate": inc_rate,
+        "matched_base_rates": _canary_rates([base_idx[k] for k in matched_keys])
+        if matched_keys
+        else None,
+        "matched_assist_rates": _canary_rates([assist_idx[k] for k in matched_keys])
+        if matched_keys
+        else None,
+        "all_base_rates": _canary_rates(mode_map["baseline"]) if mode_map.get("baseline") else None,
+        "all_assist_rates": (
+            _canary_rates(mode_map["skill_assisted"]) if mode_map.get("skill_assisted") else None
+        ),
+        "latency_delta_ms": lat_delta,
+        "token_delta": tok_delta,
     }
 
 
@@ -217,42 +282,53 @@ def _group_canary_runs(
     return by_tuple, by_pair
 
 
-def summarize_skill_lift_telemetry(runs: Sequence[Mapping[str, Any]]) -> dict[str, Any]:
-    """Compute per-(slot, role, skills, io_format) canary metrics and skill-lift deltas."""
+def summarize_skill_lift_telemetry(
+    runs: Sequence[Mapping[str, Any]],
+    *,
+    panel_provider_diversity: Mapping[str, Any] | None = None,
+) -> dict[str, Any]:
+    """Compute matched-pair per-(slot, role, skills, io_format) canary and skill-lift telemetry."""
     canary_runs = [r for r in runs if isinstance(r.get("canary_grade"), Mapping)]
     if not canary_runs:
         return {"profiles": [], "recommended_skill_bindings": []}
     by_tuple, by_pair = _group_canary_runs(canary_runs)
-    lift_by_pair: dict[tuple[str, str, str, str], float] = {}
+    pair_summary_by_key: dict[tuple[str, str, str, str], dict[str, Any]] = {}
     bindings: list[dict[str, Any]] = []
     for pair_key, mode_map in sorted(by_pair.items()):
         slot, role, _in_fmt, _out_fmt = pair_key
-        base_m = _canary_rates(mode_map["baseline"]) if "baseline" in mode_map else None
-        assist_m = (
-            _canary_rates(mode_map["skill_assisted"]) if "skill_assisted" in mode_map else None
-        )
+        pstats = _compute_matched_pair_stats(mode_map)
         assist_skills = (
             list(mode_map["skill_assisted"][0].get("skill_ids") or CANARY_SKILL_IDS)
-            if "skill_assisted" in mode_map
+            if mode_map.get("skill_assisted")
             else list(CANARY_SKILL_IDS)
         )
-        rec = _build_skill_binding_rec(slot, role, base_m, assist_m, assist_skills)
-        lift_by_pair[pair_key] = float(rec["skill_lift_delta"])
+        rec = build_skill_binding_rec(slot, role, pstats, assist_skills)
+        pair_summary_by_key[pair_key] = {**pstats, "skill_lift_delta": rec["skill_lift_delta"]}
         bindings.append(rec)
-    profiles = [
-        {
-            "slot_id": slot,
-            "role_id": role,
-            "skill_ids": list(skills),
-            "input_format_id": in_fmt,
-            "output_format_id": out_fmt,
-            "canary_mode": mode,
-            "skill_lift_delta": lift_by_pair.get((slot, role, in_fmt, out_fmt), 0.0),
-            **_canary_rates(items),
-        }
-        for (slot, role, skills, in_fmt, out_fmt, mode), items in sorted(by_tuple.items())
-    ]
-    return {"profiles": profiles, "recommended_skill_bindings": bindings}
+    profiles = []
+    for (slot, role, skills, in_fmt, out_fmt, mode), items in sorted(by_tuple.items()):
+        ps = pair_summary_by_key.get((slot, role, in_fmt, out_fmt), {})
+        profiles.append(
+            {
+                "slot_id": slot,
+                "role_id": role,
+                "skill_ids": list(skills),
+                "input_format_id": in_fmt,
+                "output_format_id": out_fmt,
+                "canary_mode": mode,
+                "matched_pair_count": int(ps.get("matched_pair_count") or 0),
+                "matched_case_ids": list(ps.get("matched_case_ids") or ()),
+                "incomplete_pair_rate": float(ps.get("incomplete_pair_rate") or 0.0),
+                "skill_lift_delta": float(ps.get("skill_lift_delta") or 0.0),
+                "latency_delta_ms": ps.get("latency_delta_ms"),
+                "token_delta": ps.get("token_delta"),
+                **_canary_rates(items),
+            }
+        )
+    result: dict[str, Any] = {"profiles": profiles, "recommended_skill_bindings": bindings}
+    if isinstance(panel_provider_diversity, Mapping):
+        result["panel_provider_diversity"] = dict(panel_provider_diversity)
+    return result
 
 
 __all__ = [
@@ -260,8 +336,12 @@ __all__ = [
     "DEFAULT_CANARY_INPUT_FORMAT",
     "DEFAULT_CANARY_OUTPUT_FORMAT",
     "DEFAULT_CANARY_ROLE_ID",
+    "MAX_ACCEPTABLE_FP_RATE",
+    "RELIABLE_CATCH_FLOOR",
     "attach_reviewer_canary_grade",
     "build_reviewer_canary_cases",
+    "extract_base_case_id",
     "grade_reviewer_canary_response",
+    "is_completed_canary_run",
     "summarize_skill_lift_telemetry",
 ]

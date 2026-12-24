@@ -1,4 +1,4 @@
-"""Redacted golden-benchmark baselines and deterministic regression checks."""
+"""Scope-isolated redacted golden-benchmark baselines and deterministic regression checks."""
 
 from __future__ import annotations
 
@@ -15,6 +15,7 @@ from adapters.model_check_parts.reports import _ensure_safe_output_path
 from mprovenAI.harness.runtime_policy import redact_payload_values
 
 from .pareto import declared_viability_floor
+from .version_provenance import build_baseline_version_fingerprint, detect_version_drift
 
 DEFAULT_BASELINE_DIR = Path("ledger/eval_baselines")
 BASELINE_DIR_ENV = "MPROVEN_EVAL_BASELINE_DIR"
@@ -33,11 +34,25 @@ def resolve_baseline_dir(explicit: Path | None = None) -> Path:
     return DEFAULT_BASELINE_DIR
 
 
-def baseline_file(suite_id: str, directory: Path | None = None) -> Path:
-    """Return the redacted baseline path for ``suite_id``."""
+def _safe_token(raw: str | None, default: str) -> str:
+    return _SAFE_ID.sub("-", str(raw or "").strip().lower()).strip("-") or default
+
+
+def baseline_file(
+    suite_id: str,
+    directory: Path | None = None,
+    *,
+    scope: str | None = None,
+) -> Path:
+    """Return the scope-isolated redacted baseline path under ``ledger/eval_baselines/``."""
     root = directory or resolve_baseline_dir()
-    token = _SAFE_ID.sub("-", suite_id.strip().lower()).strip("-") or "all"
-    return root / f"{token}.json"
+    suite_tok = _safe_token(suite_id, "all")
+    scope_tok = _safe_token(scope, "all") if scope is not None else None
+    if suite_tok == "all":
+        return root / f"{scope_tok or 'all'}.json"
+    if scope_tok and scope_tok != "all":
+        return root / f"{suite_tok}_{scope_tok}.json"
+    return root / f"{suite_tok}.json"
 
 
 def _case_rows(summary: Mapping[str, Any]) -> list[dict[str, Any]]:
@@ -60,10 +75,11 @@ def _case_rows(summary: Mapping[str, Any]) -> list[dict[str, Any]]:
 
 
 def redact_baseline(summary: Mapping[str, Any]) -> dict[str, Any]:
-    """Return a secret-and-PII-redacted baseline document with rubric text removed."""
+    """Return a secret-and-PII-redacted baseline document with version provenance."""
     payload: dict[str, Any] = {
         "version": 1,
         "suite_id": str(summary.get("suite_id") or "all"),
+        "scope": _safe_token(str(summary.get("scope") or "all"), "all"),
         "pass_rate": float(summary.get("pass_rate") or 0),
         "median_latency_ms": float(summary.get("median_latency_ms") or 0),
         "latency_regression_ratio": float(summary.get("latency_regression_ratio") or 1.25),
@@ -71,6 +87,8 @@ def redact_baseline(summary: Mapping[str, Any]) -> dict[str, Any]:
     }
     if summary.get("held_out_pass_rate") is not None:
         payload["held_out_pass_rate"] = float(summary["held_out_pass_rate"])
+    if isinstance(summary.get("version_provenance"), Mapping):
+        payload["version_provenance"] = dict(summary["version_provenance"])
     notes = str(summary.get("notes") or "").strip()
     if notes:
         payload["notes"] = notes
@@ -115,10 +133,28 @@ def _case_regressions(current: Mapping[str, Any], baseline: Mapping[str, Any]) -
     return found
 
 
+def _scopes_incompatible(current: Mapping[str, Any], baseline: Mapping[str, Any]) -> str | None:
+    cur_scope = str(current.get("scope") or "").strip().lower()
+    base_scope = str(baseline.get("scope") or "").strip().lower()
+    if cur_scope and base_scope and cur_scope != base_scope:
+        return (
+            f"Baseline scope {base_scope!r} differs from current scope {cur_scope!r}; "
+            f"save a dedicated {cur_scope!r} baseline for isolated comparison."
+        )
+    return None
+
+
 def compare_eval_baseline(
     current: Mapping[str, Any], baseline: Mapping[str, Any]
 ) -> dict[str, Any]:
-    """Flag pass-rate, latency, and per-case regressions against a saved baseline."""
+    """Flag pass-rate, scope-isolated latency, and per-case regressions against a saved baseline."""
+    if scope_note := _scopes_incompatible(current, baseline):
+        return {
+            "baseline_status": "scope_mismatch",
+            "regressions": [],
+            "scope_mismatch_note": scope_note,
+            "version_drift": detect_version_drift(current, baseline),
+        }
     regressions: list[str] = []
     current_rate = float(current.get("pass_rate") or 0)
     base_rate = float(baseline.get("pass_rate") or 0)
@@ -147,6 +183,7 @@ def compare_eval_baseline(
     return {
         "baseline_status": "regressed" if regressions else "matched",
         "regressions": regressions,
+        "version_drift": detect_version_drift(current, baseline),
     }
 
 
@@ -161,10 +198,7 @@ def _median(values: Sequence[float]) -> float:
 
 
 def _column(runs: Sequence[Mapping[str, Any]], key: str, default: float) -> list[float]:
-    values: list[float] = []
-    for run in runs:
-        values.append(float(run.get(key) or default))
-    return values
+    return [float(run.get(key) or default) for run in runs]
 
 
 def _suite_label(graded: Sequence[Mapping[str, Any]]) -> str:
@@ -178,18 +212,16 @@ def _suite_label(graded: Sequence[Mapping[str, Any]]) -> str:
 
 
 def _graded_case_rows(graded: Sequence[Mapping[str, Any]]) -> list[dict[str, Any]]:
-    rows: list[dict[str, Any]] = []
-    for run in graded:
-        rows.append(
-            {
-                "case_id": str(run.get("case_id") or ""),
-                "slot_id": str(run.get("slot_id") or ""),
-                "passed": bool(run.get("benchmark_passed")),
-                "latency_ms": int(run.get("latency_ms") or 0),
-                "failed_checks": list(run.get("failed_checks") or []),
-            }
-        )
-    return rows
+    return [
+        {
+            "case_id": str(run.get("case_id") or ""),
+            "slot_id": str(run.get("slot_id") or ""),
+            "passed": bool(run.get("benchmark_passed")),
+            "latency_ms": int(run.get("latency_ms") or 0),
+            "failed_checks": list(run.get("failed_checks") or []),
+        }
+        for run in graded
+    ]
 
 
 def _split_pass_stats(
@@ -202,8 +234,14 @@ def _split_pass_stats(
     return len(subset), passed_count, round(passed_count / len(subset), 4)
 
 
-def build_benchmark_summary(runs: Sequence[Mapping[str, Any]]) -> dict[str, Any] | None:
-    """Summarize established graded benchmark runs, excluding exploration probe variants."""
+def build_benchmark_summary(
+    runs: Sequence[Mapping[str, Any]],
+    *,
+    scope: str = "all",
+    cases: Sequence[Mapping[str, Any]] = (),
+    dataset_revision: str | None = None,
+) -> dict[str, Any] | None:
+    """Summarize established graded benchmark runs with scope and version provenance."""
     graded: list[Mapping[str, Any]] = []
     excluded_exploration = 0
     passed = 0
@@ -223,8 +261,10 @@ def build_benchmark_summary(runs: Sequence[Mapping[str, Any]]) -> dict[str, Any]
     floors = _column(graded, "pass_rate_floor", 0.0)
     dev_total, dev_passed, dev_rate = _split_pass_stats(graded, "dev")
     ho_total, ho_passed, ho_rate = _split_pass_stats(graded, "held_out")
+    clean_scope = _safe_token(scope, "all")
     summary: dict[str, Any] = {
         "suite_id": _suite_label(graded),
+        "scope": clean_scope,
         "pass_rate": passed / len(graded),
         "passed_runs": passed,
         "total_runs": len(graded),
@@ -239,6 +279,12 @@ def build_benchmark_summary(runs: Sequence[Mapping[str, Any]]) -> dict[str, Any]
         "latency_regression_ratio": min(ratios) if ratios else 1.25,
         "pass_rate_floor": max(floors) if floors else 0.0,
         "case_results": _graded_case_rows(graded),
+        "version_provenance": build_baseline_version_fingerprint(
+            runs=graded,
+            cases=cases,
+            scope=clean_scope,
+            dataset_revision=dataset_revision,
+        ),
         "baseline_status": "absent",
         "regressions": [],
     }

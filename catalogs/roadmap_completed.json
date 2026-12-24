@@ -1586,6 +1586,7 @@
       "status": "completed",
       "branch_name": "eval_one_change_auto_revert",
       "pr_ref": "#138",
+      "merged_commit": "c647f56",
       "objective": "Isolate each automated improvement cycle to one scoped diff with automatic workspace revert and redacted ledger audit logging, alongside deterministic ingest hygiene guards, anti-rubber-stamp specialist micro-reviewers, paired reviewer canaries with RL/ML skill-lift telemetry, 24-hour degraded-model cooldown, cross-provider cursor rotation, and live eval sweep and test-isolation fixes.",
       "deliverables": [
         "Atomic one-change experiment runner (adapters/promote_parts/one_change.py) and dogfood single-diff guard (adapters/dogfood_parts/one_change_guard.py) wired into adapters/promote.py, adapters/dogfood.py, and adapters/eval_sweep.py with automatic rollback and redacted ledger/one_change_audit.jsonl logging.",
@@ -1605,9 +1606,39 @@
       "priority_signals": {
         "compounding_leverage": 0.88, "unblocks_count": 0.84, "risk_reduction": 0.92,
         "readiness": 0.84, "effort_inverse": 0.8, "priority_tier": "immediate",
-        "rationale": "Completed on branch eval_one_change_auto_revert (PR #138); unlocks eval-trace-regression-loop next."
+        "rationale": "Completed on branch eval_one_change_auto_revert (PR #138, c647f56); unlocks eval-trace-regression-loop next."
       },
-      "notes": "Delivered atomic one-change auto-revert, deterministic ingest hygiene guards, anti-rubber-stamp micro-reviewers, paired reviewer canaries with skill-lift telemetry, 24h degraded cooldown, and live eval/test isolation fixes on branch eval_one_change_auto_revert (PR #138)."
+      "notes": "Merged to main via PR #138 (commit c647f56)."
+    },
+    {
+      "slice_id": "eval-trace-regression-loop",
+      "epic": "eval-guardrails",
+      "title": "Version-Linked Eval Scores, Failing-Trace Regression Capture, Per-Job Retry Isolation, and Scope-Split Baselines",
+      "status": "completed",
+      "branch_name": "eval_trace_regression_loop",
+      "pr_ref": "#139",
+      "objective": "Link every evaluation quality score to exact prompt, model, and dataset versions, convert verified failing live traces into permanent redacted regression cases, isolate per-job retry budgets and deterministic canary grading, close micro-reviewer skill-lift telemetry blind spots, and isolate eval latency baselines by scope.",
+      "deliverables": [
+        "Per-job retry isolation removing the global sweep retry_cap_reached abort, single-call deterministic reviewer canary grading without secondary LLM checker calls, and compact terminal Skill-Lift scoreboard table (adapters/eval_parts/canary_runner.py, jobs.py, skill_lift_report.py, scoreboard.py).",
+        "Backwards-compatible Draft 2020-12 rl_trajectory_record.json telemetry hygiene computing skill_lift_delta, latency_delta_ms, and token_delta strictly on matched completed (slot, case_id) pairs alongside incomplete_pair_rate, balanced precision/recall penalizing clean false positives, and stakes_depth.high=3 cross-provider panel_provider_diversity.",
+        "Scope-isolated latency baselines (ledger/eval_baselines/<scope>.json) with cross-scope mismatch guards so local sweeps stay separate from cloud medians (adapters/eval_parts/baseline.py, cli.py).",
+        "Version-fingerprint provenance linking eval runs, trajectories, and saved baselines to exact prompt template hash, model slot plus upstream_model tag, and dataset revision, plus deterministic redacted trace-to-case promotion (--extract-regressions) targeting planned eval_benchmarks.json cases (adapters/eval_parts/version_provenance.py, trace_regression.py, trace_regression_cases.py, catalogs/schemas/eval_benchmarks.json)."
+      ],
+      "dependencies": ["golden-eval-benchmark-suite", "quota-and-pareto-aware-live-routing", "notebooklm-catalog-population-and-gap-discovery"],
+      "exit_criteria": [
+        "Quality scores carry exact prompt, model, and dataset version metadata, failing traces convert cleanly into redacted schema-valid planned regression cases, and per-job retry isolation plus scope-split baselines pass all checks.",
+        "Local deterministic gates, full unittest coverage >= 80%, CI canary checks, golden trajectories, and pre-commit hooks pass."
+      ],
+      "catalog_impacts": ["catalogs/schemas/rl_trajectory_record.json", "catalogs/schemas/eval_benchmarks.json", "catalogs/roadmap.json", "catalogs/roadmap_completed.json"],
+      "adaptation_hooks": ["Feed recurring roadblock, canary rubber-stamp, and checker-disagreement traces directly into staged planned regression cases for PR review."],
+      "live_models_active": true,
+      "target_model_slots": ["local_gpu_default", "cloud_groq_fast", "cloud_nvidia_nim_default"],
+      "priority_signals": {
+        "compounding_leverage": 0.86, "unblocks_count": 0.82, "risk_reduction": 0.88,
+        "readiness": 0.82, "effort_inverse": 0.78, "priority_tier": "immediate",
+        "rationale": "Completed on branch eval_trace_regression_loop (PR #139); unlocks eval-gate-ratchet-canaries-and-guards next."
+      },
+      "notes": "Delivered per-job retry isolation, direct deterministic canary grading, Skill-Lift scoreboard table, matched-pair telemetry hygiene, scope-split baselines, version provenance, and redacted trace-to-regression extraction on branch eval_trace_regression_loop (PR #139)."
     }
   ]
 }

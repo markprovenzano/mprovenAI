@@ -16,6 +16,7 @@ from .failure_reasons import (
     format_slot_with_model,
 )
 from .pareto import disagreement_lines, format_pareto_line
+from .skill_lift_report import format_skill_lift_table_lines
 
 FAST_LATENCY_MS = 2500.0
 RELIABLE_PASS_RATE = 0.85
@@ -208,6 +209,8 @@ def _format_benchmark_lines(redacted: Mapping[str, Any]) -> list[str]:
         )
     if path := str(bench.get("baseline_path") or "").strip():
         lines.append(f"Baseline file: {path}")
+    if mismatch := str(bench.get("scope_mismatch_note") or "").strip():
+        lines.append(f"Baseline scope note: {mismatch}")
     regressions = bench.get("regressions")
     if isinstance(regressions, Sequence) and not isinstance(regressions, str | bytes):
         lines.extend(f"- {item}" for item in list(regressions)[:4])
@@ -290,6 +293,7 @@ def format_actionable_scoreboard(report: Mapping[str, Any]) -> str:
         lines.extend(_render_slot_table(by_slot))
     else:
         lines.append("Evaluated slots: none (verify ready slots with --doctor).")
+    lines.extend(format_skill_lift_table_lines(summary))
     for label, key in (("Roles evaluated", "by_role"), ("Skills evaluated", "by_skill")):
         bucket = _as_map(summary.get(key))
         if bucket:

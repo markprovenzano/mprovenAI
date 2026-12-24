@@ -16,7 +16,6 @@ from mprovenAI.harness.runtime_policy import redact_payload_values
 
 from .canary_eval import summarize_skill_lift_telemetry
 from .failure_reasons import top_observed_error
-from .metrics import VARIANT_STEP_PREFIX, trajectory_to_run_record
 from .pareto import attach_finops_profile
 from .quarantine import build_slot_feedback_rows, slot_quarantine_state
 from .scoreboard import (
@@ -24,7 +23,7 @@ from .scoreboard import (
     derive_actionable_recommendations,
     format_actionable_scoreboard,
 )
-from .taxonomy import attach_taxonomy_and_cost
+from .taxonomy import attach_taxonomy_and_cost, observed_usage_block, parse_trajectory_jsonl_runs
 
 
 def _safe_float(value: Any) -> float:
@@ -120,21 +119,29 @@ _EMPTY_BUCKET: dict[str, Any] = {
 
 
 def _bucket_upstream_model(bucket_runs: Sequence[Mapping[str, Any]]) -> str | None:
-    for run in bucket_runs:
-        raw = run.get("upstream_model") or run.get("upstream_model_override")
-        if isinstance(raw, str) and raw.strip():
-            return raw.strip()
-    return None
+    return next(
+        (
+            raw.strip()
+            for run in bucket_runs
+            if isinstance(
+                (raw := run.get("upstream_model") or run.get("upstream_model_override")), str
+            )
+            and raw.strip()
+        ),
+        None,
+    )
 
 
 def _top_fault_class(bucket_runs: Sequence[Mapping[str, Any]]) -> str | None:
-    for run in reversed(bucket_runs):
-        if run.get("fault_owner") == "checker":
-            continue
-        fc = str(run.get("fault_class") or "").strip()
-        if fc:
-            return fc
-    return None
+    return next(
+        (
+            fc
+            for run in reversed(bucket_runs)
+            if run.get("fault_owner") != "checker"
+            and (fc := str(run.get("fault_class") or "").strip())
+        ),
+        None,
+    )
 
 
 def _aggregate_bucket(bucket_runs: Sequence[Mapping[str, Any]]) -> dict[str, Any]:
@@ -183,7 +190,11 @@ def _group_and_summarize(
     }
 
 
-def summarize_sweep_results(runs: Sequence[Mapping[str, Any]]) -> dict[str, Any]:
+def summarize_sweep_results(
+    runs: Sequence[Mapping[str, Any]],
+    *,
+    panel_provider_diversity: Mapping[str, Any] | None = None,
+) -> dict[str, Any]:
     """Aggregate per-run sweep records by slot, case, role, and skill."""
     clean = [run for run in runs if isinstance(run, Mapping)]
     by_slot = _group_and_summarize(clean, "slot_id")
@@ -205,9 +216,13 @@ def summarize_sweep_results(runs: Sequence[Mapping[str, Any]]) -> dict[str, Any]
         ),
         clean,
     )
-    skill_lift = summarize_skill_lift_telemetry(clean)
+    skill_lift = summarize_skill_lift_telemetry(
+        clean, panel_provider_diversity=panel_provider_diversity
+    )
     if skill_lift["profiles"]:
         summary["skill_lift_telemetry"] = skill_lift
+    if isinstance(panel_provider_diversity, Mapping):
+        summary["panel_provider_diversity"] = dict(panel_provider_diversity)
     return summary
 
 
@@ -221,8 +236,7 @@ def _slot_health(stats: Mapping[str, Any]) -> str:
         or str(stats.get("failure_reason") or "").strip() == "billing_required"
     ):
         return "billing_required"
-    quarantined, _q_reason = slot_quarantine_state(stats)
-    if quarantined:
+    if slot_quarantine_state(stats)[0]:
         return "quarantined"
     if _safe_int(stats.get("rate_limit_hits")) > 0:
         return "rate_limited"
@@ -259,25 +273,20 @@ def build_routing_feedback_snapshot(
         slot_outcomes[str(slot_id)] = outcome
         usage_models.append(usage_row)
     lift = _as_map(summary.get("skill_lift_telemetry"))
+    div = lift.get("panel_provider_diversity") or summary.get("panel_provider_diversity")
     payload: dict[str, Any] = {
         "snapshot_at_utc": ts,
         "schema_maturity": "provisional",
         "source": "eval_sweep_digest",
         "slot_outcomes": slot_outcomes,
         "quarantined_slots": sorted(set(quarantined_slots)),
-        "observed_usage": {
-            "snapshot_at_utc": ts,
-            "scope": "workspace",
-            "total_requests": totals[0],
-            "total_input_tokens": totals[1],
-            "total_output_tokens": totals[2],
-            "models": usage_models,
-        },
+        "observed_usage": observed_usage_block(ts, totals, usage_models),
         "domain_scores": summary.get("domain_scores") or {},
         "pareto_frontier": list(summary.get("pareto_frontier") or []),
         "bias_calibration": summary.get("bias_calibration") or {},
         "skill_lift_profiles": list(lift.get("profiles") or ()),
         "recommended_skill_bindings": list(lift.get("recommended_skill_bindings") or ()),
+        "panel_provider_diversity": dict(div) if isinstance(div, Mapping) else None,
         "catalogs_mutated": False,
     }
     return dict(redact_payload_values(payload, redact_pii=True))
@@ -290,25 +299,9 @@ def digest_trajectory_jsonl(
     started, target = time.monotonic(), Path(log_path)
     if not target.exists():
         raise FileNotFoundError(f"trajectory log path not found: {target}")
-    runs, malformed, excluded_variants = [], 0, 0
-    for raw_line in target.read_text(encoding="utf-8").splitlines():
-        if not (clean := raw_line.strip()):
-            continue
-        try:
-            parsed = json.loads(clean)
-        except json.JSONDecodeError:
-            malformed += 1
-            continue
-        if not isinstance(parsed, Mapping):
-            malformed += 1
-            continue
-        if (
-            str(parsed.get("step_name") or "").startswith(VARIANT_STEP_PREFIX)
-            and not include_variants
-        ):
-            excluded_variants += 1
-            continue
-        runs.append(trajectory_to_run_record(parsed))
+    runs, malformed, excluded_variants = parse_trajectory_jsonl_runs(
+        target, include_variants=include_variants
+    )
     summary = summarize_sweep_results(runs)
     report: dict[str, Any] = {
         "status": "ok" if runs else "empty",
