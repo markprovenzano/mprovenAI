@@ -385,6 +385,39 @@
         "split": { "type": ["string", "null"], "minLength": 1 },
         "scope": { "type": ["string", "null"], "minLength": 1 }
       }
+    },
+    "income_reach_reward": {
+      "type": ["object", "null"],
+      "description": "Provisional two-tier bounded income-reach reward and propensity payload linking warehouse views and delayed actual outcomes to offline bandit calibration.",
+      "additionalProperties": false,
+      "required": [
+        "potential_ev_usd",
+        "actual_outcome_usd",
+        "shaped_reward",
+        "propensity_score",
+        "bounded_clamped",
+        "policy_version"
+      ],
+      "properties": {
+        "potential_ev_usd": { "type": "number" },
+        "actual_outcome_usd": { "type": "number" },
+        "compute_cost_usd": { "type": "number", "minimum": 0 },
+        "reach_proxy": { "type": "number", "minimum": 0 },
+        "conversion_proxy": { "type": "number", "minimum": 0, "maximum": 1 },
+        "value_usd": { "type": "number", "minimum": 0 },
+        "skill_lift_delta": { "type": ["number", "null"], "minimum": -1, "maximum": 1 },
+        "shaped_reward": { "type": "number" },
+        "min_reward": { "type": "number" },
+        "max_reward": { "type": "number" },
+        "max_weight_delta": { "type": "number", "minimum": 0, "maximum": 1 },
+        "propensity_score": { "type": "number", "minimum": 0, "maximum": 1 },
+        "bounded_clamped": { "type": "boolean" },
+        "outcome_sources": {
+          "type": "array",
+          "items": { "type": "string", "minLength": 1 }
+        },
+        "policy_version": { "type": "string", "minLength": 1 }
+      }
     }
   }
 }

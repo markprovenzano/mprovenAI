@@ -11,8 +11,12 @@ from adapters.model_check_parts.reports import _ensure_safe_output_path
 
 ANALYTICS_DB_PATH_ENV = "MPROVEN_ANALYTICS_DB_PATH"
 EVAL_TRACE_PATH_ENV = "MPROVEN_EVAL_TRACE_PATH"
+REACH_OUTCOMES_PATH_ENV = "MPROVEN_REACH_OUTCOMES_PATH"
+REWARD_CALIBRATION_PATH_ENV = "MPROVEN_REWARD_CALIBRATION_PATH"
 DEFAULT_ANALYTICS_DIR = Path("ledger/analytics")
 DEFAULT_EVAL_TRACE_PATH = Path("ledger/eval_traces.jsonl")
+DEFAULT_REACH_OUTCOMES_PATH = DEFAULT_ANALYTICS_DIR / "reach_outcomes.jsonl"
+DEFAULT_REWARD_CALIBRATION_PATH = DEFAULT_ANALYTICS_DIR / "reward_calibration.json"
 SQLITE_FILENAME = "eval_warehouse.sqlite"
 DUCKDB_FILENAME = "eval_warehouse.duckdb"
 
@@ -74,3 +78,29 @@ def resolve_parquet_out_path(
     if not explicit:
         return None
     return catalogs_write_guard(explicit, catalogs_dir=catalogs_dir)
+
+
+def resolve_reach_outcomes_path(
+    explicit: Path | str | None = None, *, catalogs_dir: Path | None = None
+) -> Path:
+    """Resolve delayed actual-outcome JSON/JSONL input strictly outside ``catalogs/``."""
+    if explicit:
+        candidate = Path(explicit)
+    elif override := os.environ.get(REACH_OUTCOMES_PATH_ENV, "").strip():
+        candidate = Path(override)
+    else:
+        candidate = DEFAULT_REACH_OUTCOMES_PATH
+    return catalogs_write_guard(candidate, catalogs_dir=catalogs_dir)
+
+
+def resolve_reward_calibration_path(
+    explicit: Path | str | None = None, *, catalogs_dir: Path | None = None
+) -> Path:
+    """Resolve offline reward-calibration JSON output strictly outside ``catalogs/``."""
+    if explicit:
+        candidate = Path(explicit)
+    elif override := os.environ.get(REWARD_CALIBRATION_PATH_ENV, "").strip():
+        candidate = Path(override)
+    else:
+        candidate = DEFAULT_REWARD_CALIBRATION_PATH
+    return catalogs_write_guard(candidate, catalogs_dir=catalogs_dir)

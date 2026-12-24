@@ -176,7 +176,11 @@ def _insert_review(conn: WarehouseConnection, trial_sk: int, event: Mapping[str,
     if reviewer_slot:
         reviewer_event = dict(event)
         reviewer_event["slot_id"] = reviewer_slot
-        reviewer_event["upstream_model"] = reviewer_slot
+        reviewer_provider = str(event.get("reviewer_provider") or "").strip()
+        if reviewer_provider:
+            reviewer_event["provider"] = reviewer_provider
+        reviewer_upstream = str(event.get("reviewer_upstream_model") or "").strip()
+        reviewer_event["upstream_model"] = reviewer_upstream or reviewer_slot
         reviewer_sk = upsert_model_scd2(conn, reviewer_event)
     latency = event.get("review_latency_ms")
     conn.execute(

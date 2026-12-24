@@ -191,7 +191,10 @@
         "shadow_mode": true,
         "log_counterfactuals": true,
         "min_propensity": 0.05,
-        "policy_version": "0.1.0"
+        "policy_version": "0.1.0",
+        "min_reward": -10.0,
+        "max_reward": 100.0,
+        "max_weight_delta": 0.15
       },
       "schema_maturity": "provisional",
       "log_routing_rationale": true,
@@ -398,7 +401,25 @@
         "shadow_mode": true,
         "log_counterfactuals": true,
         "min_propensity": 0.05,
-        "policy_version": "0.1.0"
+        "policy_version": "0.1.0",
+        "min_reward": -10.0,
+        "max_reward": 100.0,
+        "max_weight_delta": 0.15
+      },
+      "income_reach_reward_policy": {
+        "policy_version": "0.1.0",
+        "min_reward": -10.0,
+        "max_reward": 100.0,
+        "max_weight_delta": 0.15,
+        "reward_weights": {
+          "potential_ev_weight": 0.35,
+          "actual_outcome_weight": 0.35,
+          "skill_lift_weight": 0.15,
+          "cost_efficiency_weight": 0.08,
+          "latency_efficiency_weight": 0.07
+        },
+        "require_redacted_propensity": true,
+        "safety_bounds_locked": true
       },
       "schema_maturity": "provisional",
       "log_routing_rationale": true,

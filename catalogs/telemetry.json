@@ -13,6 +13,32 @@
       "alert_on_silent_drift": true,
       "max_rubber_stamp_rate": 0.15,
       "max_held_out_pass_drop": 0.05,
+      "income_reach_reward_policy": {
+        "policy_version": "0.1.0",
+        "min_reward": -10.0,
+        "max_reward": 100.0,
+        "max_weight_delta": 0.15,
+        "potential_proxy_bounds": {
+          "max_reach_proxy": 100.0,
+          "max_conversion_proxy": 0.1,
+          "max_value_usd": 10.0,
+          "latency_budget_ms": 5000,
+          "skill_lift_bonus_weight": 0.25
+        },
+        "actual_outcome_weights": {
+          "github_star_usd": 1.0,
+          "github_fork_usd": 2.5,
+          "x_engagement_usd": 0.1,
+          "digital_product_sale_multiplier": 1.0,
+          "grant_contract_win_multiplier": 0.5
+        },
+        "tier_blend_weights": {
+          "potential_weight": 0.4,
+          "actual_weight": 0.6
+        },
+        "min_samples_for_calibration": 3,
+        "default_propensity_floor": 0.05
+      },
       "redact_pii": true,
       "emit_rl_trajectories": true,
       "retention_days": 7,

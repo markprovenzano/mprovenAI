@@ -14,32 +14,6 @@
   },
   "slices": [
     {
-      "slice_id": "rl-income-reach-reward-loop",
-      "epic": "eval-guardrails",
-      "title": "RL Income-Reach Reward Loop from Analytics Warehouse Signals",
-      "status": "planned",
-      "objective": "Close a catalog-bounded RL reward loop that scores income-reach outcomes from the derived eval analytics warehouse, feeding redacted propensity and reward telemetry back into offline routing calibration.",
-      "deliverables": [
-        "Reward shaping that reads pass, cost, latency, and skill-lift views from the eval analytics warehouse.",
-        "Redacted RL trajectory fields linking warehouse-derived income-reach scores to offline bandit calibration.",
-        "Unit tests verifying deterministic reward bounds, catalog safety caps, and zero catalog mutation."
-      ],
-      "dependencies": ["eval-analytics-db-projection"],
-      "exit_criteria": [
-        "Income-reach rewards stay inside catalog-declared safety bounds using warehouse views.",
-        "Local deterministic gates, unit tests, coverage threshold, and pre-commit checks pass."
-      ],
-      "catalog_impacts": ["catalogs/routers.json", "catalogs/telemetry.json", "catalogs/roadmap.json"],
-      "adaptation_hooks": ["Tune income-reach reward weights from warehouse-derived eval history."],
-      "live_models_active": true,
-      "target_model_slots": ["local_gpu_default", "cloud_groq_fast"],
-      "priority_signals": {
-        "compounding_leverage": 0.9, "unblocks_count": 0.88, "risk_reduction": 0.86,
-        "readiness": 0.84, "effort_inverse": 0.8, "priority_tier": "immediate",
-        "rationale": "Income-reach reward calibration follows the eval analytics warehouse so offline RL loops consume derived metrics."
-      }
-    },
-    {
       "slice_id": "storage-graduation-sqlite-postgres-duckdb",
       "epic": "storage-scale",
       "title": "Normalized Catalog Storage Evaluation Across SQLite, PostgreSQL, and DuckDB",

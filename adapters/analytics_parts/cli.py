@@ -8,6 +8,7 @@ from pathlib import Path
 from typing import Any
 
 from .project import project_eval_analytics
+from .reward_loop import calibrate_income_reach_rewards
 
 
 def add_analytics_projection_args(parser: Any) -> None:
@@ -29,6 +30,25 @@ def add_analytics_projection_args(parser: Any) -> None:
     )
 
 
+def add_reward_calibration_args(parser: Any) -> None:
+    """Register offline income-reach reward calibration flags on an ``eval_sweep`` parser."""
+    parser.add_argument(
+        "--calibrate-rewards",
+        action="store_true",
+        help="Calibrate bounded income-reach rewards offline from analytics warehouse views.",
+    )
+    parser.add_argument(
+        "--reach-outcomes",
+        default=None,
+        help="Optional redacted JSON/JSONL delayed actual-outcome log outside catalogs/.",
+    )
+    parser.add_argument(
+        "--calibration-out",
+        default=None,
+        help="Optional redacted reward-calibration JSON output path outside catalogs/.",
+    )
+
+
 def format_analytics_projection_summary(report: Mapping[str, Any]) -> str:
     """Render a compact redacted summary card for analytics warehouse projection."""
     tables = report.get("tables_refreshed") or ()
@@ -47,6 +67,28 @@ def format_analytics_projection_summary(report: Mapping[str, Any]) -> str:
     return "\n".join(lines)
 
 
+def format_reward_calibration_summary(report: Mapping[str, Any]) -> str:
+    """Render a compact redacted summary card for offline income-reach reward calibration."""
+    bounds = report.get("safety_bounds")
+    bounds_map = bounds if isinstance(bounds, Mapping) else {}
+    min_r = float(bounds_map.get("min_reward", -10.0))
+    max_r = float(bounds_map.get("max_reward", 100.0))
+    max_delta = float(bounds_map.get("max_weight_delta", 0.15))
+    lines = [
+        "=== mprovenAI Income-Reach Reward Calibration ===",
+        (
+            f"Slots calibrated: {int(report.get('slots_calibrated') or 0)} | "
+            f"Actual outcomes loaded: {int(report.get('outcomes_loaded') or 0)} | "
+            f"Policy: {report.get('policy_version')}"
+        ),
+        f"Safety bounds: reward [{min_r:.2f}, {max_r:.2f}] | max_weight_delta {max_delta:.3f}",
+        f"Warehouse: {report.get('analytics_db')}",
+        f"Calibration output: {report.get('calibration_output_path')}",
+        "Catalogs mutated: False",
+    ]
+    return "\n".join(lines)
+
+
 def handle_analytics_projection_cli(args: Any, *, catalogs_dir: Path | None = None) -> int:
     """Execute ``--project-analytics`` and print JSON or the compact summary card."""
     report = project_eval_analytics(
@@ -60,3 +102,18 @@ def handle_analytics_projection_cli(args: Any, *, catalogs_dir: Path | None = No
     else:
         print(format_analytics_projection_summary(report))
     return 0 if report.get("status") == "ok" else 1
+
+
+def handle_reward_calibration_cli(args: Any, *, catalogs_dir: Path | None = None) -> int:
+    """Execute ``--calibrate-rewards`` and print JSON or the compact summary card."""
+    report = calibrate_income_reach_rewards(
+        analytics_db=getattr(args, "analytics_db", None),
+        reach_outcomes=getattr(args, "reach_outcomes", None),
+        calibration_out=getattr(args, "calibration_out", None),
+        catalogs_dir=catalogs_dir,
+    )
+    if getattr(args, "json_output", False):
+        print(json.dumps(report, indent=2, sort_keys=True))
+    else:
+        print(format_reward_calibration_summary(report))
+    return 0 if report.get("status") in {"ok", "empty"} else 1
