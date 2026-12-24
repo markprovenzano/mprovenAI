@@ -6,6 +6,29 @@
   "additionalProperties": false,
   "required": ["suites", "cases"],
   "properties": {
+    "verifier_bias_policy": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "Deterministic thresholds for position-swap, verbosity, self-preference, rubber-stamp, and cross-provider checker calibration.",
+      "properties": {
+        "max_verbosity_skew": { "type": "number", "minimum": 0, "maximum": 1 },
+        "max_self_preference_gap": { "type": "number", "minimum": 0, "maximum": 1 },
+        "max_rubber_stamp_rate": { "type": "number", "minimum": 0, "maximum": 1 },
+        "max_position_swap_flip_rate": { "type": "number", "minimum": 0, "maximum": 1 },
+        "min_cross_provider_samples": { "type": "integer", "minimum": 0 }
+      }
+    },
+    "silent_drift_policy": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "Deterministic thresholds comparing rolling held-out pass and disagreement rates against saved baselines.",
+      "properties": {
+        "max_held_out_pass_drop": { "type": "number", "minimum": 0, "maximum": 1 },
+        "max_disagreement_rise": { "type": "number", "minimum": 0, "maximum": 1 },
+        "rolling_window": { "type": "integer", "minimum": 1 },
+        "silent_overall_pass_slack": { "type": "number", "minimum": 0, "maximum": 1 }
+      }
+    },
     "suites": {
       "type": "array",
       "minItems": 1,

@@ -1,4 +1,17 @@
 {
+  "verifier_bias_policy": {
+    "max_verbosity_skew": 0.25,
+    "max_self_preference_gap": 0.2,
+    "max_rubber_stamp_rate": 0.15,
+    "max_position_swap_flip_rate": 0.2,
+    "min_cross_provider_samples": 2
+  },
+  "silent_drift_policy": {
+    "max_held_out_pass_drop": 0.05,
+    "max_disagreement_rise": 0.1,
+    "rolling_window": 5,
+    "silent_overall_pass_slack": 0.02
+  },
   "suites": [
     {
       "suite_id": "schema_compliance",
