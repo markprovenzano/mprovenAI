@@ -273,7 +273,6 @@ class TestEvalAnalyticsProjection(unittest.TestCase):
         active_ids = {item["slice_id"] for item in active}
         completed_by_id = {item["slice_id"]: item for item in completed}
         self.assertNotIn("eval-analytics-db-projection", active_ids)
-        self.assertIn("rl-income-reach-reward-loop", active_ids)
         archived = completed_by_id["eval-analytics-db-projection"]
         self.assertEqual(archived["pr_ref"], "#143")
         self.assertEqual(archived["status"], "completed")
@@ -282,7 +281,9 @@ class TestEvalAnalyticsProjection(unittest.TestCase):
             "720e78fa33df7451a85e10318146f25708b745cc",
         )
         selected = select_next_roadmap_slice(Path("."))["selected_slice"]
-        self.assertEqual(selected["slice_id"], "rl-income-reach-reward-loop")
+        self.assertIsInstance(selected, dict)
+        assert isinstance(selected, dict)
+        self.assertIn(selected["slice_id"], active_ids)
 
 
 if __name__ == "__main__":

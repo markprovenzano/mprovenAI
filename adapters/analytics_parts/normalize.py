@@ -5,8 +5,10 @@ from __future__ import annotations
 import hashlib
 import json
 from collections.abc import Mapping
+from pathlib import Path
 from typing import Any
 
+from mprovenAI.harness.catalog_hygiene import load_catalog_payload
 from mprovenAI.harness.runtime_policy import redact_payload_values, verify_telemetry_redaction
 
 VALID_SPLITS = frozenset({"dev", "held_out", "canary_poisoned", "canary_clean"})
@@ -118,7 +120,57 @@ def _tool_calls(record: Mapping[str, Any]) -> list[dict[str, Any]]:
     ]
 
 
-def normalize_event(record: Mapping[str, Any]) -> dict[str, Any]:
+def load_model_slot_index(catalogs_dir: Path | None = None) -> dict[str, dict[str, str]]:
+    """Load read-only slot -> provider/upstream metadata from sharded ``catalogs/models/``."""
+    root = catalogs_dir or Path("catalogs")
+    payload, err = load_catalog_payload(root / "models.json")
+    if err is not None or not isinstance(payload, Mapping):
+        return {}
+    raw_models = payload.get("models")
+    if not isinstance(raw_models, list):
+        return {}
+    index: dict[str, dict[str, str]] = {}
+    for entry in raw_models:
+        if not isinstance(entry, Mapping):
+            continue
+        slot_id = _text(entry.get("model_id"), default="")
+        if not slot_id:
+            continue
+        provider = _text(entry.get("provider"), default="")
+        upstream = _text(entry.get("upstream_model"), default="")
+        meta: dict[str, str] = {}
+        if provider:
+            meta["provider"] = provider
+        if upstream:
+            meta["upstream_model"] = upstream
+        index[slot_id] = meta
+    return index
+
+
+def _resolve_slot_provider_and_upstream(
+    slot_id: str,
+    *,
+    raw_provider: str,
+    raw_upstream: str,
+    model_slot_index: Mapping[str, Mapping[str, str]] | None,
+) -> tuple[str, str]:
+    slot_meta = (
+        _mapping(model_slot_index.get(slot_id)) if isinstance(model_slot_index, Mapping) else {}
+    )
+    provider = raw_provider if raw_provider and raw_provider != UNSPECIFIED else ""
+    if not provider:
+        provider = _text(slot_meta.get("provider"), default="") or UNSPECIFIED
+    upstream = raw_upstream if raw_upstream and raw_upstream != UNSPECIFIED else ""
+    if not upstream:
+        upstream = _text(slot_meta.get("upstream_model"), default="") or slot_id
+    return provider, upstream
+
+
+def normalize_event(
+    record: Mapping[str, Any],
+    *,
+    model_slot_index: Mapping[str, Mapping[str, str]] | None = None,
+) -> dict[str, Any]:
     """Project one redacted trajectory mapping onto warehouse dimension and fact fields."""
     redacted = redact_event(record)
     payload_text = canonical_json(redacted)
@@ -126,8 +178,20 @@ def normalize_event(record: Mapping[str, Any]) -> dict[str, Any]:
     provenance = _mapping(redacted.get("version_provenance"))
     checker = _mapping(redacted.get("checker_evaluation"))
     slot_id = _text(redacted.get("selected_model_id") or redacted.get("slot_id"))
-    provider = _text(redacted.get("provider") or provenance.get("provider"))
-    upstream = _text(provenance.get("upstream_model") or redacted.get("upstream_model") or slot_id)
+    provider, upstream = _resolve_slot_provider_and_upstream(
+        slot_id,
+        raw_provider=_text(redacted.get("provider") or provenance.get("provider"), default=""),
+        raw_upstream=_text(
+            provenance.get("upstream_model") or redacted.get("upstream_model"), default=""
+        ),
+        model_slot_index=model_slot_index,
+    )
+    reviewer_slot = _text(checker.get("checker_model_id"), default="")
+    reviewer_meta = (
+        _mapping(model_slot_index.get(reviewer_slot))
+        if reviewer_slot and isinstance(model_slot_index, Mapping)
+        else {}
+    )
     listing_src = (
         f"{provider}|{upstream}|{_text(redacted.get('provider_listing_hash'), default='')}"
     )
@@ -170,7 +234,9 @@ def normalize_event(record: Mapping[str, Any]) -> dict[str, Any]:
         "verdict_status": _verdict_status(redacted),
         "skill_ids": _skill_ids(redacted),
         "tool_calls": _tool_calls(redacted),
-        "reviewer_slot_id": _text(checker.get("checker_model_id"), default=""),
+        "reviewer_slot_id": reviewer_slot,
+        "reviewer_provider": _text(reviewer_meta.get("provider"), default=""),
+        "reviewer_upstream_model": _text(reviewer_meta.get("upstream_model"), default=""),
         "agreement_status": _text(checker.get("agreement_status"), default=""),
         "review_latency_ms": checker.get("checker_latency_ms"),
         "artifact_type": _text(redacted.get("artifact_type"), default="trajectory"),

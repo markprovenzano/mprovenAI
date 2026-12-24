@@ -12,7 +12,7 @@ from mprovenAI.harness.runtime_policy import redact_payload_values
 from .backend import apply_schema, connect_warehouse, export_partitioned_parquet
 from .ddl import TABLE_NAMES, VIEW_NAMES
 from .ingest import ingest_normalized_event
-from .normalize import normalize_event
+from .normalize import load_model_slot_index, normalize_event
 from .paths import (
     catalogs_write_guard,
     resolve_analytics_db_path,
@@ -59,6 +59,7 @@ def project_eval_analytics(
     if not source.is_file():
         raise FileNotFoundError(f"trajectory input path not found: {source}")
     records, malformed = _read_jsonl(source)
+    slot_index = load_model_slot_index(catalogs_dir=catalogs_dir)
     conn = connect_warehouse(db_path)
     ingested = 0
     deduplicated = 0
@@ -68,7 +69,9 @@ def project_eval_analytics(
         apply_schema(conn)
         for record in records:
             try:
-                outcome = ingest_normalized_event(conn, normalize_event(record))
+                outcome = ingest_normalized_event(
+                    conn, normalize_event(record, model_slot_index=slot_index)
+                )
             except (TypeError, ValueError, KeyError):
                 rejected += 1
                 continue

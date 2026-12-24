@@ -74,6 +74,72 @@
             "maximum": 1,
             "description": "Held-out pass-rate drop ceiling that triggers a silent-drift alert."
           },
+          "income_reach_reward_policy": {
+            "type": "object",
+            "description": "Provisional bounded income-reach reward shaping policy for offline warehouse calibration.",
+            "additionalProperties": false,
+            "required": [
+              "policy_version",
+              "min_reward",
+              "max_reward",
+              "max_weight_delta",
+              "potential_proxy_bounds",
+              "actual_outcome_weights",
+              "tier_blend_weights"
+            ],
+            "properties": {
+              "policy_version": { "type": "string", "minLength": 1 },
+              "min_reward": { "type": "number" },
+              "max_reward": { "type": "number" },
+              "max_weight_delta": { "type": "number", "minimum": 0, "maximum": 1 },
+              "potential_proxy_bounds": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "max_reach_proxy",
+                  "max_conversion_proxy",
+                  "max_value_usd",
+                  "latency_budget_ms"
+                ],
+                "properties": {
+                  "max_reach_proxy": { "type": "number", "minimum": 0 },
+                  "max_conversion_proxy": { "type": "number", "minimum": 0, "maximum": 1 },
+                  "max_value_usd": { "type": "number", "minimum": 0 },
+                  "latency_budget_ms": { "type": "integer", "minimum": 1 },
+                  "skill_lift_bonus_weight": { "type": "number", "minimum": 0, "maximum": 1 }
+                }
+              },
+              "actual_outcome_weights": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "github_star_usd",
+                  "github_fork_usd",
+                  "x_engagement_usd",
+                  "digital_product_sale_multiplier",
+                  "grant_contract_win_multiplier"
+                ],
+                "properties": {
+                  "github_star_usd": { "type": "number", "minimum": 0 },
+                  "github_fork_usd": { "type": "number", "minimum": 0 },
+                  "x_engagement_usd": { "type": "number", "minimum": 0 },
+                  "digital_product_sale_multiplier": { "type": "number", "minimum": 0, "maximum": 2 },
+                  "grant_contract_win_multiplier": { "type": "number", "minimum": 0, "maximum": 2 }
+                }
+              },
+              "tier_blend_weights": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": ["potential_weight", "actual_weight"],
+                "properties": {
+                  "potential_weight": { "type": "number", "minimum": 0, "maximum": 1 },
+                  "actual_weight": { "type": "number", "minimum": 0, "maximum": 1 }
+                }
+              },
+              "min_samples_for_calibration": { "type": "integer", "minimum": 1 },
+              "default_propensity_floor": { "type": "number", "minimum": 0, "maximum": 1 }
+            }
+          },
           "redact_pii": {
             "type": "boolean",
             "description": "Indicates whether personally identifiable information is redacted ahead of trace export."

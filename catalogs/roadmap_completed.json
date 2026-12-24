@@ -1709,6 +1709,7 @@
       "status": "completed",
       "branch_name": "feat/eval-analytics-db-projection",
       "pr_ref": "#143",
+      "merged_commit": "17450ec1924ea41b2864b51c1b2f1120d7ca9dfe",
       "objective": "Project append-only eval traces into a derived Kimball star-schema analytics warehouse behind adapters/, keeping catalogs immutable and heavy payloads in a cold dimension.",
       "deliverables": [
         "Derived analytics warehouse indexing ledger/eval_traces.jsonl under ledger/analytics/ with SCD Type 2 model dimensions, narrow fact tables, and versioned SQL views.",
@@ -1729,7 +1730,36 @@
         "readiness": 0.82, "effort_inverse": 0.8, "priority_tier": "immediate",
         "rationale": "Completed on branch feat/eval-analytics-db-projection (PR #143); unlocks rl-income-reach-reward-loop next."
       },
-      "notes": "Delivered adapter-isolated eval analytics warehouse projection, idempotent JSONL ingestion, SCD Type 2 dimensions, and versioned SQL views on branch feat/eval-analytics-db-projection (PR #143)."
+      "notes": "Merged to main via PR #143 (commit 17450ec1924ea41b2864b51c1b2f1120d7ca9dfe); delivered adapter-isolated eval analytics warehouse projection, idempotent JSONL ingestion, SCD Type 2 dimensions, and versioned SQL views."
+    },
+    {
+      "slice_id": "rl-income-reach-reward-loop",
+      "epic": "eval-guardrails",
+      "title": "RL Income-Reach Reward Loop from Analytics Warehouse Signals",
+      "status": "completed",
+      "branch_name": "feat/rl-income-reach-reward-loop",
+      "pr_ref": "#144",
+      "objective": "Close a catalog-bounded RL reward loop scoring two-tier income-reach outcomes from derived eval analytics warehouse views and persisting redacted propensity and calibration snapshots strictly outside catalogs/.",
+      "deliverables": [
+        "Live warehouse hygiene fixes enriching missing provider and fallback upstream_model from read-only sharded catalogs/models/ during projection and defaulting --reviewer-canaries to append redacted traces to ledger/eval_traces.jsonl outside unit tests.",
+        "Declarative income_reach_reward_policy extensions across catalogs/telemetry.json, catalogs/routers.json, and Draft 2020-12 schemas (telemetry.json, routers.json, rl_trajectory_record.json) declaring bounded weights and hard safety ceilings.",
+        "Adapter-isolated two-tier reward shaper and offline calibration loop (adapters/analytics_parts/income_reach.py and reward_loop.py) reading warehouse views, importing redacted delayed actual outcomes, writing ledger/analytics/reward_calibration.json, and wiring offline eval_sweep --calibrate-rewards."
+      ],
+      "dependencies": ["eval-analytics-db-projection"],
+      "exit_criteria": [
+        "Income-reach rewards stay inside catalog-declared safety bounds using warehouse views with zero catalog mutation.",
+        "Local deterministic gates, unit tests, coverage threshold, and pre-commit checks pass."
+      ],
+      "catalog_impacts": ["catalogs/routers.json", "catalogs/telemetry.json", "catalogs/schemas/routers.json", "catalogs/schemas/telemetry.json", "catalogs/schemas/rl_trajectory_record.json", "catalogs/roadmap.json", "catalogs/roadmap_completed.json"],
+      "adaptation_hooks": ["Tune income-reach reward weights and delayed actual-outcome multipliers from warehouse-derived eval history."],
+      "live_models_active": true,
+      "target_model_slots": ["local_gpu_default", "cloud_groq_fast"],
+      "priority_signals": {
+        "compounding_leverage": 0.9, "unblocks_count": 0.88, "risk_reduction": 0.86,
+        "readiness": 0.84, "effort_inverse": 0.8, "priority_tier": "immediate",
+        "rationale": "Completed on branch feat/rl-income-reach-reward-loop (PR #144); unlocks thin-local-ui-and-edge-bridge and bounded-branching-subloops next."
+      },
+      "notes": "Delivered live warehouse provider enrichment, reviewer-canary default trace persistence, declarative income-reach reward policies, two-tier bounded reward calibration, and offline --calibrate-rewards on branch feat/rl-income-reach-reward-loop (PR #144)."
     }
   ]
 }

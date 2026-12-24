@@ -12,7 +12,9 @@ from typing import Any
 
 from adapters.analytics_parts.cli import (
     add_analytics_projection_args,
+    add_reward_calibration_args,
     handle_analytics_projection_cli,
+    handle_reward_calibration_cli,
 )
 from adapters.model_check_parts.feedback_routing import DEFAULT_ROUTING_FEEDBACK_PATH
 from adapters.model_check_parts.reports import _ensure_safe_output_path
@@ -185,6 +187,7 @@ def build_eval_sweep_arg_parser() -> argparse.ArgumentParser:
     add_trace_regression_args(parser)
     add_verifier_bias_args(parser)
     add_analytics_projection_args(parser)
+    add_reward_calibration_args(parser)
     parser.add_argument("--json", action="store_true", dest="json_output", help="Emit JSON report.")
     return parser
 
@@ -197,9 +200,11 @@ def _benchmark_feedback_target(explicit: str | None) -> str | None:
     return str(live) if live is not None else None
 
 
-def _benchmark_trace_target(explicit: str | None, *, benchmarking: bool) -> str | None:
-    """Default benchmark sweeps to ``ledger/eval_traces.jsonl`` outside unit tests."""
-    if explicit or not benchmarking:
+def _benchmark_trace_target(
+    explicit: str | None, *, benchmarking: bool, reviewer_canaries: bool = False
+) -> str | None:
+    """Default benchmark/canary sweeps to ``ledger/eval_traces.jsonl`` outside tests."""
+    if explicit or not (benchmarking or reviewer_canaries):
         return explicit
     if override := os.environ.get(EVAL_TRACE_PATH_ENV, "").strip():
         return override
@@ -290,12 +295,19 @@ def main(
         _ensure_safe_output_path(args.feedback_out, catalogs_dir=catalogs_dir)
     if getattr(args, "project_analytics", False):
         return handle_analytics_projection_cli(args, catalogs_dir=catalogs_dir)
+    if getattr(args, "calibrate_rewards", False):
+        return handle_reward_calibration_cli(args, catalogs_dir=catalogs_dir)
     offline_rc = _dispatch_offline_cli_modes(args, catalogs_dir=catalogs_dir)
     if offline_rc is not None:
         return offline_rc
 
     benchmarking = bool(args.benchmark or args.suite)
-    trace_target = _benchmark_trace_target(args.trajectory_log, benchmarking=benchmarking)
+    reviewer_canaries = bool(getattr(args, "reviewer_canaries", False))
+    trace_target = _benchmark_trace_target(
+        args.trajectory_log,
+        benchmarking=benchmarking,
+        reviewer_canaries=reviewer_canaries,
+    )
     runner = sweep_runner or run_eval_sweep
     extra_kw = _extract_sweep_extra_kwargs(args)
     report = dict(

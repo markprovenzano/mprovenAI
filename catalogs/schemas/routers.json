@@ -206,7 +206,48 @@
               "shadow_mode": { "type": "boolean" },
               "log_counterfactuals": { "type": "boolean" },
               "min_propensity": { "type": "number", "minimum": 0, "maximum": 1 },
-              "policy_version": { "type": "string", "minLength": 1 }
+              "policy_version": { "type": "string", "minLength": 1 },
+              "min_reward": { "type": "number" },
+              "max_reward": { "type": "number" },
+              "max_weight_delta": { "type": "number", "minimum": 0, "maximum": 1 }
+            }
+          },
+          "income_reach_reward_policy": {
+            "type": "object",
+            "description": "Provisional offline income-reach reward calibration bounds and weights governing contextual-bandit updates.",
+            "additionalProperties": false,
+            "required": [
+              "policy_version",
+              "min_reward",
+              "max_reward",
+              "max_weight_delta",
+              "reward_weights"
+            ],
+            "properties": {
+              "policy_version": { "type": "string", "minLength": 1 },
+              "min_reward": { "type": "number" },
+              "max_reward": { "type": "number" },
+              "max_weight_delta": { "type": "number", "minimum": 0, "maximum": 1 },
+              "reward_weights": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "potential_ev_weight",
+                  "actual_outcome_weight",
+                  "skill_lift_weight",
+                  "cost_efficiency_weight",
+                  "latency_efficiency_weight"
+                ],
+                "properties": {
+                  "potential_ev_weight": { "type": "number", "minimum": 0, "maximum": 1 },
+                  "actual_outcome_weight": { "type": "number", "minimum": 0, "maximum": 1 },
+                  "skill_lift_weight": { "type": "number", "minimum": 0, "maximum": 1 },
+                  "cost_efficiency_weight": { "type": "number", "minimum": 0, "maximum": 1 },
+                  "latency_efficiency_weight": { "type": "number", "minimum": 0, "maximum": 1 }
+                }
+              },
+              "require_redacted_propensity": { "type": "boolean" },
+              "safety_bounds_locked": { "type": "boolean" }
             }
           },
           "schema_maturity": {
