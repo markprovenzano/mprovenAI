@@ -1,5 +1,10 @@
 # mprovenAI
 
+> [!WARNING]
+> **Active Research / v0.x — Expect Breaking Changes**
+>
+> `mprovenAI` is an active, rapidly iterating research system. Schemas, CLI flags, and catalog contracts may change between minor commits as evaluation telemetry and deterministic gates evolve.
+
 mprovenAI is building a catalog-driven, RL-capable, stateless-leaning AI OS for autonomous, multi-model software design and self-improvement. Non-technical end users work through the Prod harness, while the Dev harness governs system development through deterministic zero-token checks. Local GPU models and cloud models draft and cross-check one another inside those checks.
 
 Every layer — deterministic checks, models, and humans — is treated as fallible. Instead of embedding hardcoded prompts, model IDs, or fragile agent memory inside Python code, mprovenAI stores selectable capabilities in strict Draft 2020-12 JSON catalogs, runs pure context projection from an atomic disk Ledger, isolates external integrations under `adapters/`, and captures schema-validated RL trajectories for constrained future optimization.
@@ -9,6 +14,8 @@ Every layer — deterministic checks, models, and humans — is treated as falli
 <!-- BEGIN_REFLECT_STATUS -->
 Derived from `catalogs/gates.json`: catalogs/gates.json (gates): 41 active, 11 planned (52 total).
 <!-- END_REFLECT_STATUS -->
+
+Verified baseline on `main` (`fe961e3`): 99 deterministic gate checks, 480 unit tests, 88% coverage, green CI.
 
 Refresh this derived status block anytime via `PYTHONPATH=src PYTHONUTF8=1 .venv/Scripts/python.exe -m mprovenAI.harness.reflect_readme` (configured by `catalogs/file_relationships.json`).
 
@@ -84,3 +91,14 @@ export PYTHONPATH=src
 - `AGENTS.md` — workspace invariants and balanced skill-scoping guidance for human and AI contributors.
 - `catalogs/roadmap.json`, `catalogs/roadmap_completed.json`, & GitHub Issues — lean forward roadmap and archived milestone history (`PLAN.md` is retired to a concise pointer).
 - `tests/` — domain-organized unit, replay, schema, routing, boundary, adapter, and redaction tests. Algorithms use synthetic fixtures; live catalogs are checked through structural invariants.
+
+## Known Issues
+
+- **Upstream cloud API instability:** Free and cloud API providers periodically return upstream HTTP 400 errors or timeouts (mitigated via 24-hour degraded-model cooldowns and cross-provider rotation, with ongoing tuning).
+- **Small and free reviewer calibration:** Smaller or free reviewer models can rubber-stamp or over-reject outputs when explicit skill checklists are absent (actively calibrated via paired poisoned/clean reviewer canaries and matched-pair skill-lift telemetry).
+- **Local vs. cloud latency profiles:** Local GPU and cloud inference latency profiles differ significantly (isolated via scope-split baselines, with cross-scope routing calibration ongoing).
+- **Manual model graduation:** Newly discovered cloud models enter production routing after manual PR graduation into `catalogs/models/`.
+
+## License
+
+Licensed under the Apache License, Version 2.0 — see [LICENSE](LICENSE) for details.
