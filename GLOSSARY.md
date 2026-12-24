@@ -414,3 +414,6 @@ The deterministic eval-sweep checks (`adapters/eval_parts/verifier_bias.py`, cat
 
 **Silent-drift guard**:
 The held-out regression guard (`adapters/eval_parts/silent_drift.py`, catalog thresholds in `catalogs/eval_benchmarks.json` `silent_drift_policy`) comparing rolling held-out pass rates and disagreement rates against saved redacted baselines under `ledger/eval_baselines/` and flagging silent capability drift when overall pass rate stays near the baseline while held-out quality drops.
+
+**Eval analytics warehouse**:
+The derived Kimball star-schema projection (`adapters/analytics_parts/`, CLI `python -m adapters.eval_sweep --project-analytics`) indexing append-only `ledger/eval_traces.jsonl` into a warehouse under `ledger/analytics/` (overridable via `MPROVEN_ANALYTICS_DB_PATH`). It keeps SCD Type 2 `dim_models`, narrow fact tables, cold `dim_payloads`, idempotent `event_hash` ingestion, secret/PII redaction ahead of writes, and versioned views `v_model_daily_drift`, `v_pass_consistency`, `v_skill_lift_pairs`, and `v_model_behavior_dossier`. DuckDB plus partitioned Parquet export activate when `duckdb` is installed; otherwise a stdlib `sqlite3` backend shares the same ANSI SQL DDL. Projection runs stay outside `catalogs/` and leave catalogs unchanged.
