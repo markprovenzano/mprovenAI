@@ -54,6 +54,26 @@
             "minimum": 0,
             "description": "Latency threshold in milliseconds that triggers an observability alert."
           },
+          "alert_on_verifier_bias": {
+            "type": "boolean",
+            "description": "Indicates whether calibrated verifier-bias findings emit an observability alert."
+          },
+          "alert_on_silent_drift": {
+            "type": "boolean",
+            "description": "Indicates whether silent held-out drift findings emit an observability alert."
+          },
+          "max_rubber_stamp_rate": {
+            "type": "number",
+            "minimum": 0,
+            "maximum": 1,
+            "description": "Rubber-stamp approval ceiling that triggers a verifier-bias alert."
+          },
+          "max_held_out_pass_drop": {
+            "type": "number",
+            "minimum": 0,
+            "maximum": 1,
+            "description": "Held-out pass-rate drop ceiling that triggers a silent-drift alert."
+          },
           "redact_pii": {
             "type": "boolean",
             "description": "Indicates whether personally identifiable information is redacted ahead of trace export."

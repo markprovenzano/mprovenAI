@@ -1648,6 +1648,7 @@
       "status": "completed",
       "branch_name": "feat/eval-gate-ratchet-canaries-and-guards",
       "pr_ref": "#141",
+      "merged_commit": "0660bdca04b81cba8d9c6111328f123c87462280",
       "objective": "Validate every proposed deterministic gate ratchet against golden pass and fail canary fixtures in shadow mode before activating blocking enforcement, halting promotion whenever false-positive or false-negative rates cross declared thresholds.",
       "deliverables": [
         "Strict Draft 2020-12 canary pass/fail fixture contract and shadow-mode rollout fields across catalogs/schemas/gate_ratchet_record.json, catalogs/schemas/gates.json, catalogs/schemas/eval_benchmarks.json, catalogs/gates/01_core_framing_and_contracts.json, and catalogs/eval_benchmarks.json.",
@@ -1670,6 +1671,35 @@
         "rationale": "Completed on branch feat/eval-gate-ratchet-canaries-and-guards (PR #141); unlocks eval-verifier-bias-and-silent-drift-guards next."
       },
       "notes": "Delivered canary pass/fail fixture contract, shadow-mode rollout evaluator against golden trajectories, runtime shadow-mode observation, and one-change/PR promotion hold guards on branch feat/eval-gate-ratchet-canaries-and-guards (PR #141)."
+    },
+    {
+      "slice_id": "eval-verifier-bias-and-silent-drift-guards",
+      "epic": "eval-guardrails",
+      "title": "Verifier Bias Calibration, Position-Swap Audits, and Silent-Drift Guards",
+      "status": "completed",
+      "branch_name": "feat/eval-verifier-bias-and-silent-drift-guards",
+      "pr_ref": "#142",
+      "objective": "Detect checker verbosity bias, self-preference skew, rubber-stamp approval drift, and silent capability regressions across held-out eval sweeps using position-swapped cross-provider audits and deterministic calibration thresholds.",
+      "deliverables": [
+        "Position-swap and cross-provider checker calibration checks inside adapters/eval_parts/ measuring verbosity skew and self-preference bias.",
+        "Silent-drift guard comparing rolling held-out pass rates and disagreement rates against saved baselines under ledger/eval_baselines/.",
+        "Unit tests verifying deterministic flagging of rubber-stamp checkers and silent held-out drift."
+      ],
+      "dependencies": ["golden-eval-benchmark-suite", "quota-and-pareto-aware-live-routing"],
+      "exit_criteria": [
+        "Eval sweeps surface calibrated verifier bias metrics and flag silent held-out drift deterministically.",
+        "Local deterministic gates, unit tests, coverage threshold, and pre-commit checks pass."
+      ],
+      "catalog_impacts": ["catalogs/eval_benchmarks.json", "catalogs/telemetry.json", "catalogs/roadmap.json", "catalogs/roadmap_completed.json"],
+      "adaptation_hooks": ["Calibrate verifier bias alert thresholds from multi-provider eval sweep history."],
+      "live_models_active": true,
+      "target_model_slots": ["local_gpu_default", "cloud_groq_fast", "cloud_nvidia_nim_default"],
+      "priority_signals": {
+        "compounding_leverage": 0.82, "unblocks_count": 0.76, "risk_reduction": 0.86,
+        "readiness": 0.8, "effort_inverse": 0.78, "priority_tier": "immediate",
+        "rationale": "Completed on branch feat/eval-verifier-bias-and-silent-drift-guards (PR #142); unlocks remaining eval-guardrail and orchestration slices."
+      },
+      "notes": "Delivered position-swap and cross-provider verifier-bias calibration, rubber-stamp flagging, and silent held-out drift guards against ledger/eval_baselines/ on branch feat/eval-verifier-bias-and-silent-drift-guards (PR #142)."
     }
   ]
 }

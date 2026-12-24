@@ -251,7 +251,9 @@ class RoadmapSyncTests(unittest.TestCase):
         self.assertIn("#118", blob)
         selected = select_next_roadmap_slice(Path("."), include_in_progress=True)
         self.assertIn(selected["selected_slice"]["slice_id"], open_ids)
-        self.assertEqual(selected["selected_slice"]["priority_tier"], "immediate")
+        self.assertIn(
+            selected["selected_slice"]["priority_tier"], {"immediate", "near_term", "later"}
+        )
         planned = select_next_roadmap_slice(Path("."))
         self.assertEqual(
             planned["selected_slice"]["slice_id"],

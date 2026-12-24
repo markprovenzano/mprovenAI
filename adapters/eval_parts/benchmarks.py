@@ -22,6 +22,7 @@ _PATH_RE = re.compile(r"(?<![\w.-])((?:[\w.-]+/)*[\w.-]+\.(?:py|json|md))(?![\w.
 _SYMBOL_RE = re.compile(r"\bsymbol\s+([A-Za-z_][A-Za-z0-9_]*)\b")
 _TEST_PASS_RE = re.compile(r"\b(?:tests|gates|unittest)\s+passed\b", re.IGNORECASE)
 _FENCE_RE = re.compile(r"```(?:python|json)?\s*([\s\S]*?)```", re.IGNORECASE)
+_RUBRIC_REWRITE_REASONS = {None, "", "blocked", "gate_rejected"}
 
 
 def load_eval_benchmarks(
@@ -40,6 +41,8 @@ def load_eval_benchmarks(
         "suites": list(loaded["suites"]),
         "cases": list(loaded["cases"]),
         "gate_ratchet_canaries": list(loaded.get("gate_ratchet_canaries") or []),
+        "verifier_bias_policy": dict(loaded.get("verifier_bias_policy") or {}),
+        "silent_drift_policy": dict(loaded.get("silent_drift_policy") or {}),
     }
     _assert_suite_links(catalog)
     return catalog
@@ -332,12 +335,7 @@ def attach_benchmark_grade(
     grade = grade_benchmark_response(case, _response_text(report))
     metric["benchmark_passed"] = grade["passed"]
     metric["failed_checks"] = grade["failed_checks"]
-    if not grade["passed"] and metric.get("failure_reason") in {
-        None,
-        "",
-        "blocked",
-        "gate_rejected",
-    }:
+    if not grade["passed"] and metric.get("failure_reason") in _RUBRIC_REWRITE_REASONS:
         metric["failure_reason"] = "rubric_failed"
     metric["split"] = str(case.get("split") or "dev")
     metric["suite_id"] = str(case.get("suite_id") or "all")

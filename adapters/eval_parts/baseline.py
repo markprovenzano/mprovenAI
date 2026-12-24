@@ -87,6 +87,18 @@ def redact_baseline(summary: Mapping[str, Any]) -> dict[str, Any]:
     }
     if summary.get("held_out_pass_rate") is not None:
         payload["held_out_pass_rate"] = float(summary["held_out_pass_rate"])
+    for key in (
+        "disagreement_rate",
+        "held_out_disagreement_rate",
+        "rolling_held_out_pass_rate",
+        "rolling_held_out_disagreement_rate",
+    ):
+        if summary.get(key) is not None:
+            payload[key] = float(summary[key])
+    for key in ("rolling_held_out_pass_rates", "rolling_held_out_disagreement_rates"):
+        raw = summary.get(key)
+        if isinstance(raw, Sequence) and not isinstance(raw, str | bytes):
+            payload[key] = [float(item) for item in raw]
     if isinstance(summary.get("version_provenance"), Mapping):
         payload["version_provenance"] = dict(summary["version_provenance"])
     notes = str(summary.get("notes") or "").strip()
@@ -185,6 +197,22 @@ def compare_eval_baseline(
         "regressions": regressions,
         "version_drift": detect_version_drift(current, baseline),
     }
+
+
+def _disagreement_rate(runs: Sequence[Mapping[str, Any]], *, split: str | None = None) -> float:
+    graded = [
+        run
+        for run in runs
+        if not run.get("checker_infra")
+        and (split is None or str(run.get("split") or "dev") == split)
+    ]
+    if not graded:
+        return 0.0
+    disagreed = sum(
+        int(str(run.get("agreement_status") or "") in {"disagreement_flagged", "blocked"})
+        for run in graded
+    )
+    return round(disagreed / len(graded), 4)
 
 
 def _median(values: Sequence[float]) -> float:
@@ -291,4 +319,14 @@ def build_benchmark_summary(
     declared = declared_viability_floor(graded)
     if declared is not None:
         summary["pareto_viability_floor"] = declared
+    _attach_disagreement_rates(summary, graded)
     return summary
+
+
+def _attach_disagreement_rates(
+    summary: dict[str, Any], graded: Sequence[Mapping[str, Any]]
+) -> None:
+    """Attach overall and held-out disagreement rates used by silent-drift checks."""
+    summary["disagreement_rate"] = _disagreement_rate(graded)
+    if any(str(run.get("split") or "") == "held_out" for run in graded):
+        summary["held_out_disagreement_rate"] = _disagreement_rate(graded, split="held_out")

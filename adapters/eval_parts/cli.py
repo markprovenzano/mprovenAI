@@ -14,12 +14,6 @@ from adapters.model_check_parts.feedback_routing import DEFAULT_ROUTING_FEEDBACK
 from adapters.model_check_parts.reports import _ensure_safe_output_path
 from adapters.model_check_parts.routing_signals import isolated_default_feedback_path
 
-from .baseline import (
-    baseline_file,
-    compare_eval_baseline,
-    load_eval_baseline,
-    save_eval_baseline,
-)
 from .cases import DEFAULT_MAX_CASES
 from .digest import (
     digest_trajectory_jsonl,
@@ -31,7 +25,9 @@ from .exploration_pools import add_eval_exploration_args, extract_eval_explore_k
 from .gate_ratchet_rollout import add_gate_ratchet_args, handle_gate_ratchet_cli
 from .golden_trajectories import add_golden_trajectory_args, handle_golden_trajectory_cli
 from .runner import DEFAULT_MAX_CONCURRENCY, VALID_SWEEP_SCOPES, run_eval_sweep
+from .silent_drift import sync_benchmark_baseline_and_silent_drift
 from .trace_regression import add_trace_regression_args, handle_trace_regression_cli
+from .verifier_bias_cli import add_verifier_bias_args, handle_verifier_bias_cli
 
 DEFAULT_EVAL_TRACE_PATH = Path("ledger/eval_traces.jsonl")
 EVAL_TRACE_PATH_ENV = "MPROVEN_EVAL_TRACE_PATH"
@@ -183,6 +179,7 @@ def build_eval_sweep_arg_parser() -> argparse.ArgumentParser:
     add_golden_trajectory_args(parser)
     add_gate_ratchet_args(parser)
     add_trace_regression_args(parser)
+    add_verifier_bias_args(parser)
     parser.add_argument("--json", action="store_true", dest="json_output", help="Emit JSON report.")
     return parser
 
@@ -213,27 +210,6 @@ def _persist_feedback_if_requested(
     report["feedback_output_path"] = write_routing_feedback_json(
         report.get("routing_feedback", {}), feedback_out, catalogs_dir=catalogs_dir
     )
-
-
-def _sync_benchmark_baseline(report: dict[str, Any], *, save: bool) -> None:
-    """Compare the graded summary with a scope-isolated baseline, or record one when requested."""
-    summary = report.get("benchmark")
-    if not isinstance(summary, dict):
-        return
-    scope = str(summary.get("scope") or report.get("scope") or "all").strip().lower() or "all"
-    summary["scope"] = scope
-    path = baseline_file(str(summary.get("suite_id") or "all"), scope=scope)
-    if save:
-        saved_path = str(save_eval_baseline(summary, path))
-        summary.update({"baseline_status": "saved", "baseline_path": saved_path})
-        report["baseline_path"] = saved_path
-        return
-    saved = load_eval_baseline(path)
-    summary["baseline_path"] = str(path)
-    if saved is None:
-        summary["baseline_status"] = "absent"
-        return
-    summary.update(compare_eval_baseline(summary, saved))
 
 
 def _emit_cli_output(report: dict[str, Any], *, json_output: bool) -> None:
@@ -283,6 +259,8 @@ def _dispatch_offline_cli_modes(
         return handle_golden_trajectory_cli(args)
     if getattr(args, "gate_ratchet_canaries", False):
         return handle_gate_ratchet_cli(args, catalogs_dir=catalogs_dir)
+    if getattr(args, "verifier_bias", False):
+        return handle_verifier_bias_cli(args)
     if getattr(args, "extract_regressions", None):
         return handle_trace_regression_cli(args, catalogs_dir=catalogs_dir)
     if args.digest_only:
@@ -336,7 +314,7 @@ def main(
         )
     )
     if benchmarking:
-        _sync_benchmark_baseline(report, save=bool(args.save_baseline))
+        sync_benchmark_baseline_and_silent_drift(report, save=bool(args.save_baseline))
     fb_target = _benchmark_feedback_target(args.feedback_out) if benchmarking else args.feedback_out
     _persist_feedback_if_requested(report, fb_target, catalogs_dir=catalogs_dir)
     _emit_cli_output(report, json_output=bool(args.json_output))

@@ -24,6 +24,7 @@ from .scoreboard import (
     format_actionable_scoreboard,
 )
 from .taxonomy import attach_taxonomy_and_cost, observed_usage_block, parse_trajectory_jsonl_runs
+from .verifier_bias import attach_verifier_bias_calibration
 
 
 def _safe_float(value: Any) -> float:
@@ -223,7 +224,7 @@ def summarize_sweep_results(
         summary["skill_lift_telemetry"] = skill_lift
     if isinstance(panel_provider_diversity, Mapping):
         summary["panel_provider_diversity"] = dict(panel_provider_diversity)
-    return summary
+    return attach_verifier_bias_calibration(summary, clean)
 
 
 def _as_map(value: Any) -> Mapping[str, Any]:

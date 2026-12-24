@@ -16,7 +16,9 @@ from .failure_reasons import (
     format_slot_with_model,
 )
 from .pareto import disagreement_lines, format_pareto_line
+from .silent_drift import format_silent_drift_lines
 from .skill_lift_report import format_skill_lift_table_lines
+from .verifier_bias import format_verifier_bias_lines
 
 FAST_LATENCY_MS = 2500.0
 RELIABLE_PASS_RATE = 0.85
@@ -299,6 +301,9 @@ def format_actionable_scoreboard(report: Mapping[str, Any]) -> str:
         if bucket:
             lines.append(f"{label}: {', '.join(sorted(map(str, bucket)))}")
     lines.extend(_format_benchmark_lines(redacted))
+    bench = _as_map(redacted.get("benchmark"))
+    lines.extend(format_silent_drift_lines(bench))
+    lines.extend(format_verifier_bias_lines(summary))
     raw_runs = redacted.get("runs")
     review = disagreement_lines(raw_runs if isinstance(raw_runs, list) else [])
     if review:
