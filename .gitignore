@@ -4,11 +4,33 @@ venv/
 __pycache__/
 *.py[cod]
 *.egg-info/
+build/
+dist/
 .pytest_cache/
 .mypy_cache/
 .ruff_cache/
+.hypothesis/
 .coverage
+.coverage.*
 coverage.xml
+htmlcov/
 
-# Runtime Ledger state, trajectories, routing feedback, and quota awareness
+# Local environment secrets and key material
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+
+# Runtime Ledger state, trajectories, routing feedback, quota awareness, and triage staging
 ledger/
+
+# Local OS and editor artifacts
+.DS_Store
+Thumbs.db
+Desktop.ini
+.vscode/
+.idea/
+*.swp
+*.swo
+*~
