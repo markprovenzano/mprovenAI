@@ -48,8 +48,21 @@ class OneChangeExperimentConfig:
     scoped_gates: bool = False
     verification_runner: VerificationCallback | None = None
     golden_trajectory_runner: EvalCallback | None = None
+    gate_ratchet_runner: EvalCallback | None = None
     benchmark_runner: EvalCallback | None = None
     claim_verifier: ClaimCallback | None = None
+
+
+def _evaluate_gate_ratchet_report(report: Mapping[str, Any]) -> list[str]:
+    """Return hold reasons when shadow-mode gate-ratchet canaries block promotion."""
+    status = str(report.get("status") or "").lower()
+    decision = str(report.get("promotion_decision") or "").lower()
+    held_ids = report.get("held_gate_ids") or ()
+    if status in {"held", "failed", "blocked", "error"} or decision == "hold" or held_ids:
+        detail = ", ".join(str(x) for x in held_ids) if isinstance(held_ids, Sequence) else ""
+        suffix = f" ({detail})" if detail else ""
+        return [f"Gate-ratchet canary regression held promotion{suffix}."]
+    return []
 
 
 def _evaluate_golden_report(report: Mapping[str, Any]) -> list[str]:
@@ -152,6 +165,10 @@ def _run_verification_checks(
         golden = dict(config.golden_trajectory_runner())
         checks["golden_trajectories"] = golden
         reasons.extend(_evaluate_golden_report(golden))
+    if config.gate_ratchet_runner is not None:
+        ratchet = dict(config.gate_ratchet_runner())
+        checks["gate_ratchet_canaries"] = ratchet
+        reasons.extend(_evaluate_gate_ratchet_report(ratchet))
     bench: dict[str, Any] | None = None
     if config.benchmark_runner is not None:
         bench = dict(config.benchmark_runner())

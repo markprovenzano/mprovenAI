@@ -4,6 +4,7 @@ from collections.abc import Mapping
 from pathlib import Path
 from typing import Any
 
+from mprovenAI.harness.gate_ratchet_canaries import evaluate_gate_ratchet_canaries
 from mprovenAI.harness.gate_runners import ROUTERS_CATALOG_PATH
 from mprovenAI.harness.gate_runners.scope_and_text import _load_json_object, _run_sample_cases
 from mprovenAI.harness.gates import (
@@ -188,9 +189,65 @@ def _run_multi_source_pipeline_gate(
     )
 
 
+def _run_ratchet_canary_catalog_checks(
+    gate: Mapping[str, Any],
+    base_dir: Path,
+) -> bool:
+    """Verify declared ``gate_ratchet_canaries`` clear shadow evaluation against golden traces."""
+    policy = gate.get("ratchet_canary_policy")
+    if not isinstance(policy, Mapping):
+        return False
+    bench_rel = str(policy.get("eval_benchmarks_catalog") or "catalogs/eval_benchmarks.json")
+    golden_rel = str(
+        policy.get("golden_trajectories_catalog") or "catalogs/golden_trajectories.json"
+    )
+    bench_data, bench_err = _load_json_object(base_dir / bench_rel)
+    if bench_err is not None or bench_data is None:
+        return False
+    canaries = bench_data.get("gate_ratchet_canaries")
+    if not isinstance(canaries, list) or not canaries:
+        return False
+    golden_data, _ = _load_json_object(base_dir / golden_rel)
+    golden_trajs = (
+        golden_data.get("trajectories", [])
+        if isinstance(golden_data, Mapping) and isinstance(golden_data.get("trajectories"), list)
+        else []
+    )
+    min_pass = int(policy.get("min_pass_fixtures", 1))
+    min_fail = int(policy.get("min_fail_fixtures", 1))
+    hits_found = False
+    for entry in canaries:
+        if not isinstance(entry, Mapping) or entry.get("status", "active") != "active":
+            continue
+        cid = str(entry.get("canary_id") or entry.get("target_gate") or "canary")
+        cand = entry.get("candidate_gate")
+        candidate_gate = (
+            dict(cand)
+            if isinstance(cand, Mapping)
+            else {
+                "check_id": entry.get("target_gate"),
+                "gate_type": entry.get("gate_type"),
+            }
+        )
+        outcome = evaluate_gate_ratchet_canaries(
+            candidate_gate,
+            entry,
+            golden_trajectories=golden_trajs,
+            base_dir=base_dir,
+            min_pass_fixtures=min_pass,
+            min_fail_fixtures=min_fail,
+        )
+        if outcome["promotion_decision"] != "promote":
+            print(f"HIT gate_ratchet_canaries ({cid}): {outcome['hold_reasons']}")
+            hits_found = True
+        else:
+            print(f"PASS gate_ratchet_canaries ({cid})")
+    return hits_found
+
+
 def _run_gate_ratchet_gate(
-    _gate: Mapping[str, Any],
-    _base_dir: Path,
+    gate: Mapping[str, Any],
+    base_dir: Path,
     _failures_path: Path,
 ) -> bool:
     """Run sample verification for gate_ratchet_check."""
@@ -268,4 +325,6 @@ def _run_gate_ratchet_gate(
             hits_found = True
         else:
             print(f"PASS gate_ratchet_review_check (rejects {label})")
+    if _run_ratchet_canary_catalog_checks(gate, base_dir):
+        hits_found = True
     return hits_found

@@ -88,6 +88,37 @@ def structural_validator(payload: dict[str, Any], required: list[str]) -> list[s
     return [field for field in required if field not in payload]
 
 
+def _check_shadow_rollout_guard(record: Mapping[str, Any]) -> list[str]:
+    """Verify shadow-mode canary contract and thresholds ahead of blocking promotion."""
+    errors: list[str] = []
+    canary_suite = record.get("canary_suite")
+    shadow_eval = record.get("shadow_evaluation")
+    rollout_mode = str(record.get("rollout_mode") or "").strip()
+
+    if canary_suite is not None:
+        from mprovenAI.harness.gate_ratchet_canaries import (  # noqa: PLC0415
+            validate_gate_ratchet_canary_contract,
+        )
+
+        errors.extend(validate_gate_ratchet_canary_contract(canary_suite))
+
+    if shadow_eval is not None:
+        if not isinstance(shadow_eval, Mapping):
+            errors.append("shadow_evaluation: expected mapping")
+        else:
+            passed = shadow_eval.get("passed") is True
+            decision = str(shadow_eval.get("promotion_decision") or "").strip()
+            if not passed or decision != "promote":
+                reasons = shadow_eval.get("hold_reasons") or []
+                detail = "; ".join(str(item) for item in reasons) if reasons else "canary hold"
+                errors.append(f"shadow_evaluation: promotion held ({detail})")
+    elif rollout_mode == "blocking" and canary_suite is not None:
+        errors.append(
+            "shadow_evaluation: passing shadow-mode canary verification required before blocking"
+        )
+    return errors
+
+
 def _check_promotion_fields(record: Mapping[str, Any]) -> list[str]:
     """Verify required rollout fields when a gate-ratchet decision promotes a new gate."""
     errors: list[str] = []
@@ -102,6 +133,7 @@ def _check_promotion_fields(record: Mapping[str, Any]) -> list[str]:
         or any(not isinstance(item, str) or not item.strip() for item in scope_files)
     ):
         errors.append("scope_files: required non-empty list of file paths when promoting to gate")
+    errors.extend(_check_shadow_rollout_guard(record))
     return errors
 
 

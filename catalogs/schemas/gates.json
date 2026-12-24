@@ -233,6 +233,37 @@
             "minimum": 1,
             "description": "Unconditional maximum source line count enforced alongside cyclomatic complexity for each scoped Python module."
           },
+          "rollout_mode": {
+            "type": "string",
+            "enum": ["shadow", "blocking"],
+            "description": "Optional rollout enforcement mode keeping newly ratcheted gates in non-blocking shadow observation until canary ceilings pass."
+          },
+          "ratchet_canary_policy": {
+            "type": "object",
+            "description": "Optional declarative shadow-mode canary rollout policy governing false-positive and false-negative ceilings ahead of blocking gate promotion.",
+            "additionalProperties": false,
+            "required": [
+              "max_false_positive_rate",
+              "max_false_negative_rate",
+              "min_pass_fixtures",
+              "min_fail_fixtures",
+              "require_shadow_verification_before_blocking"
+            ],
+            "properties": {
+              "max_false_positive_rate": { "type": "number", "minimum": 0, "maximum": 1 },
+              "max_false_negative_rate": { "type": "number", "minimum": 0, "maximum": 1 },
+              "max_golden_trajectory_false_positive_rate": {
+                "type": "number",
+                "minimum": 0,
+                "maximum": 1
+              },
+              "min_pass_fixtures": { "type": "integer", "minimum": 1 },
+              "min_fail_fixtures": { "type": "integer", "minimum": 1 },
+              "require_shadow_verification_before_blocking": { "type": "boolean" },
+              "golden_trajectories_catalog": { "type": "string", "minLength": 1 },
+              "eval_benchmarks_catalog": { "type": "string", "minLength": 1 }
+            }
+          },
           "schema_maturity": {
             "type": "string",
             "enum": ["stable", "provisional"]

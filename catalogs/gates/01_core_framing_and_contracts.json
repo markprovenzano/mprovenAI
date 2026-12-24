@@ -293,7 +293,17 @@
       "max_gate_retries": 0,
       "rl_penalty_weight": -0.5,
       "status": "active",
-      "description": "Validates gap-crossing review records deciding whether to promote a model-resolved rule into a deterministic gate."
+      "ratchet_canary_policy": {
+        "max_false_positive_rate": 0.0,
+        "max_false_negative_rate": 0.0,
+        "max_golden_trajectory_false_positive_rate": 0.0,
+        "min_pass_fixtures": 1,
+        "min_fail_fixtures": 1,
+        "require_shadow_verification_before_blocking": true,
+        "golden_trajectories_catalog": "catalogs/golden_trajectories.json",
+        "eval_benchmarks_catalog": "catalogs/eval_benchmarks.json"
+      },
+      "description": "Validates gap-crossing review records and shadow-mode pass/fail canary ceilings ahead of promoting a model-resolved rule into a blocking deterministic gate."
     }
   ]
 }

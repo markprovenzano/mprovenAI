@@ -1617,6 +1617,7 @@
       "status": "completed",
       "branch_name": "eval_trace_regression_loop",
       "pr_ref": "#139",
+      "merged_commit": "fe961e361722530c55886ecca7537ae4787a1a23",
       "objective": "Link every evaluation quality score to exact prompt, model, and dataset versions, convert verified failing live traces into permanent redacted regression cases, isolate per-job retry budgets and deterministic canary grading, close micro-reviewer skill-lift telemetry blind spots, and isolate eval latency baselines by scope.",
       "deliverables": [
         "Per-job retry isolation removing the global sweep retry_cap_reached abort, single-call deterministic reviewer canary grading without secondary LLM checker calls, and compact terminal Skill-Lift scoreboard table (adapters/eval_parts/canary_runner.py, jobs.py, skill_lift_report.py, scoreboard.py).",
@@ -1638,7 +1639,37 @@
         "readiness": 0.82, "effort_inverse": 0.78, "priority_tier": "immediate",
         "rationale": "Completed on branch eval_trace_regression_loop (PR #139); unlocks eval-gate-ratchet-canaries-and-guards next."
       },
-      "notes": "Delivered per-job retry isolation, direct deterministic canary grading, Skill-Lift scoreboard table, matched-pair telemetry hygiene, scope-split baselines, version provenance, and redacted trace-to-regression extraction on branch eval_trace_regression_loop (PR #139)."
+      "notes": "Merged to main via PR #139 (commit fe961e361722530c55886ecca7537ae4787a1a23); delivered per-job retry isolation, direct deterministic canary grading, Skill-Lift scoreboard table, matched-pair telemetry hygiene, scope-split baselines, version provenance, and redacted trace-to-regression extraction."
+    },
+    {
+      "slice_id": "eval-gate-ratchet-canaries-and-guards",
+      "epic": "eval-guardrails",
+      "title": "Gate-Ratchet Canaries, Shadow-Mode Rollout, and Regression Guards",
+      "status": "completed",
+      "branch_name": "feat/eval-gate-ratchet-canaries-and-guards",
+      "pr_ref": "#141",
+      "objective": "Validate every proposed deterministic gate ratchet against golden pass and fail canary fixtures in shadow mode before activating blocking enforcement, halting promotion whenever false-positive or false-negative rates cross declared thresholds.",
+      "deliverables": [
+        "Strict Draft 2020-12 canary pass/fail fixture contract and shadow-mode rollout fields across catalogs/schemas/gate_ratchet_record.json, catalogs/schemas/gates.json, catalogs/schemas/eval_benchmarks.json, catalogs/gates/01_core_framing_and_contracts.json, and catalogs/eval_benchmarks.json.",
+        "Core canary validator, shadow-mode rollout evaluator against golden trajectories, and runtime shadow-mode gate observation in src/mprovenAI/harness/gate_ratchet_canaries.py, gates.py, policy/pre_call.py, policy/post_call.py, and gate_runners/review_checks.py.",
+        "Offline shadow-mode rollout evaluator CLI (--gate-ratchet-canaries, --ratchet-candidate, --ratchet-log) in adapters/eval_parts/gate_ratchet_rollout.py and promotion hold guards in adapters/promote_parts/one_change.py and pr_boundary.py.",
+        "Synthetic unit tests verifying automatic hold on canary or golden-trajectory regressions and clean promotion when false-positive and false-negative ceilings pass."
+      ],
+      "dependencies": ["golden-eval-benchmark-suite", "eval-promote-via-pr-boundary"],
+      "exit_criteria": [
+        "Candidate deterministic gates clear shadow-mode canary fixtures ahead of blocking promotion.",
+        "Local deterministic gates, unit tests, coverage threshold, and pre-commit checks pass."
+      ],
+      "catalog_impacts": ["catalogs/gates.json", "catalogs/eval_benchmarks.json", "catalogs/roadmap.json", "catalogs/roadmap_completed.json"],
+      "adaptation_hooks": ["Expand canary fixture coverage whenever new failure patterns promote into deterministic gates."],
+      "live_models_active": false,
+      "target_model_slots": ["local_gpu_default", "cloud_groq_fast"],
+      "priority_signals": {
+        "compounding_leverage": 0.84, "unblocks_count": 0.78, "risk_reduction": 0.88,
+        "readiness": 0.82, "effort_inverse": 0.78, "priority_tier": "immediate",
+        "rationale": "Completed on branch feat/eval-gate-ratchet-canaries-and-guards (PR #141); unlocks eval-verifier-bias-and-silent-drift-guards next."
+      },
+      "notes": "Delivered canary pass/fail fixture contract, shadow-mode rollout evaluator against golden trajectories, runtime shadow-mode observation, and one-change/PR promotion hold guards on branch feat/eval-gate-ratchet-canaries-and-guards (PR #141)."
     }
   ]
 }

@@ -28,6 +28,7 @@ from .digest import (
 )
 from .exploration import DEFAULT_EXPLORE_MAX_CANDIDATES, DEFAULT_EXPLORE_SPLIT
 from .exploration_pools import add_eval_exploration_args, extract_eval_explore_kwargs
+from .gate_ratchet_rollout import add_gate_ratchet_args, handle_gate_ratchet_cli
 from .golden_trajectories import add_golden_trajectory_args, handle_golden_trajectory_cli
 from .runner import DEFAULT_MAX_CONCURRENCY, VALID_SWEEP_SCOPES, run_eval_sweep
 from .trace_regression import add_trace_regression_args, handle_trace_regression_cli
@@ -163,43 +164,26 @@ def build_eval_sweep_arg_parser() -> argparse.ArgumentParser:
         default=None,
         help="Preferred active secret backend adapter ID from catalogs/secrets.json.",
     )
-    parser.add_argument(
-        "--max-iterations", type=int, default=None, help="Hard cap on total eval sweep iterations."
+    budget_flags = (
+        ("--max-iterations", int, "Hard cap on total eval sweep iterations."),
+        ("--max-retries", int, "Hard cap on retry/repair calls."),
+        ("--max-wall-clock", float, "Hard wall-clock seconds ceiling."),
+        ("--max-latency-ms", int, "Hard single-call latency cap in ms."),
+        ("--max-tokens", int, "Hard cumulative input+output token budget."),
+        ("--max-cost-usd", float, "Hard cumulative USD spend budget."),
+        ("--max-consecutive-failures", int, "Consecutive failures halting the sweep."),
     )
-    parser.add_argument(
-        "--max-retries", type=int, default=None, help="Hard cap on retry/repair calls."
-    )
-    parser.add_argument(
-        "--max-wall-clock", type=float, default=None, help="Hard wall-clock seconds ceiling."
-    )
-    parser.add_argument(
-        "--max-latency-ms", type=int, default=None, help="Hard single-call latency cap in ms."
-    )
-    parser.add_argument(
-        "--max-tokens", type=int, default=None, help="Hard cumulative input+output token budget."
-    )
-    parser.add_argument(
-        "--max-cost-usd", type=float, default=None, help="Hard cumulative USD spend budget."
-    )
-    parser.add_argument(
-        "--max-consecutive-failures",
-        type=int,
-        default=None,
-        help="Consecutive failed calls that halt the sweep cleanly.",
-    )
+    for flag, arg_type, help_text in budget_flags:
+        parser.add_argument(flag, type=arg_type, default=None, help=help_text)
     add_eval_exploration_args(
         parser,
         default_split=DEFAULT_EXPLORE_SPLIT,
         default_max_candidates=DEFAULT_EXPLORE_MAX_CANDIDATES,
     )
     add_golden_trajectory_args(parser)
+    add_gate_ratchet_args(parser)
     add_trace_regression_args(parser)
-    parser.add_argument(
-        "--json",
-        action="store_true",
-        dest="json_output",
-        help="Emit full redacted JSON report on stdout instead of the compact scoreboard card.",
-    )
+    parser.add_argument("--json", action="store_true", dest="json_output", help="Emit JSON report.")
     return parser
 
 
@@ -291,6 +275,26 @@ def _extract_sweep_extra_kwargs(args: argparse.Namespace) -> dict[str, Any]:
     return extra
 
 
+def _dispatch_offline_cli_modes(
+    args: argparse.Namespace, *, catalogs_dir: Path | None
+) -> int | None:
+    """Dispatch zero-network offline eval modes ahead of live sweep execution."""
+    if getattr(args, "golden_trajectories", False):
+        return handle_golden_trajectory_cli(args)
+    if getattr(args, "gate_ratchet_canaries", False):
+        return handle_gate_ratchet_cli(args, catalogs_dir=catalogs_dir)
+    if getattr(args, "extract_regressions", None):
+        return handle_trace_regression_cli(args, catalogs_dir=catalogs_dir)
+    if args.digest_only:
+        report = digest_trajectory_jsonl(
+            args.digest_only, include_variants=bool(args.include_variants)
+        )
+        _persist_feedback_if_requested(report, args.feedback_out, catalogs_dir=catalogs_dir)
+        _emit_cli_output(report, json_output=bool(args.json_output))
+        return 0 if report.get("status") == "ok" else 1
+    return None
+
+
 def main(
     argv: Sequence[str] | None = None,
     *,
@@ -301,17 +305,9 @@ def main(
     args = build_eval_sweep_arg_parser().parse_args(list(argv) if argv is not None else None)
     if args.feedback_out:
         _ensure_safe_output_path(args.feedback_out, catalogs_dir=catalogs_dir)
-    if getattr(args, "golden_trajectories", False):
-        return handle_golden_trajectory_cli(args)
-    if getattr(args, "extract_regressions", None):
-        return handle_trace_regression_cli(args, catalogs_dir=catalogs_dir)
-    if args.digest_only:
-        report = digest_trajectory_jsonl(
-            args.digest_only, include_variants=bool(args.include_variants)
-        )
-        _persist_feedback_if_requested(report, args.feedback_out, catalogs_dir=catalogs_dir)
-        _emit_cli_output(report, json_output=bool(args.json_output))
-        return 0 if report.get("status") == "ok" else 1
+    offline_rc = _dispatch_offline_cli_modes(args, catalogs_dir=catalogs_dir)
+    if offline_rc is not None:
+        return offline_rc
 
     benchmarking = bool(args.benchmark or args.suite)
     trace_target = _benchmark_trace_target(args.trajectory_log, benchmarking=benchmarking)
