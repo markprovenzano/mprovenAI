@@ -1679,6 +1679,7 @@
       "status": "completed",
       "branch_name": "feat/eval-verifier-bias-and-silent-drift-guards",
       "pr_ref": "#142",
+      "merged_commit": "720e78fa33df7451a85e10318146f25708b745cc",
       "objective": "Detect checker verbosity bias, self-preference skew, rubber-stamp approval drift, and silent capability regressions across held-out eval sweeps using position-swapped cross-provider audits and deterministic calibration thresholds.",
       "deliverables": [
         "Position-swap and cross-provider checker calibration checks inside adapters/eval_parts/ measuring verbosity skew and self-preference bias.",
@@ -1700,6 +1701,35 @@
         "rationale": "Completed on branch feat/eval-verifier-bias-and-silent-drift-guards (PR #142); unlocks remaining eval-guardrail and orchestration slices."
       },
       "notes": "Delivered position-swap and cross-provider verifier-bias calibration, rubber-stamp flagging, and silent held-out drift guards against ledger/eval_baselines/ on branch feat/eval-verifier-bias-and-silent-drift-guards (PR #142)."
+    },
+    {
+      "slice_id": "eval-analytics-db-projection",
+      "epic": "eval-guardrails",
+      "title": "Eval Analytics Database Projection and Star-Schema Warehouse",
+      "status": "completed",
+      "branch_name": "feat/eval-analytics-db-projection",
+      "pr_ref": "#143",
+      "objective": "Project append-only eval traces into a derived Kimball star-schema analytics warehouse behind adapters/, keeping catalogs immutable and heavy payloads in a cold dimension.",
+      "deliverables": [
+        "Derived analytics warehouse indexing ledger/eval_traces.jsonl under ledger/analytics/ with SCD Type 2 model dimensions, narrow fact tables, and versioned SQL views.",
+        "Idempotent event_hash ingestion, UTC timestamps, DB-level CHECK constraints, and secret/PII redaction ahead of warehouse writes.",
+        "Offline eval_sweep --project-analytics CLI with DuckDB plus Parquet export when available and a stdlib sqlite3 fallback sharing the same ANSI SQL DDL."
+      ],
+      "dependencies": ["golden-eval-benchmark-suite", "eval-verifier-bias-and-silent-drift-guards"],
+      "exit_criteria": [
+        "Re-ingesting the same JSONL produces zero duplicate warehouse rows and catalogs stay unchanged.",
+        "Local deterministic gates, unit tests, coverage threshold, and pre-commit checks pass."
+      ],
+      "catalog_impacts": ["catalogs/roadmap.json", "catalogs/roadmap_completed.json"],
+      "adaptation_hooks": ["Feed warehouse views into income-reach reward calibration and offline routing analysis."],
+      "live_models_active": false,
+      "target_model_slots": ["local_gpu_default", "cloud_groq_fast"],
+      "priority_signals": {
+        "compounding_leverage": 0.88, "unblocks_count": 0.86, "risk_reduction": 0.84,
+        "readiness": 0.82, "effort_inverse": 0.8, "priority_tier": "immediate",
+        "rationale": "Completed on branch feat/eval-analytics-db-projection (PR #143); unlocks rl-income-reach-reward-loop next."
+      },
+      "notes": "Delivered adapter-isolated eval analytics warehouse projection, idempotent JSONL ingestion, SCD Type 2 dimensions, and versioned SQL views on branch feat/eval-analytics-db-projection (PR #143)."
     }
   ]
 }

@@ -10,6 +10,10 @@ from collections.abc import Sequence
 from pathlib import Path
 from typing import Any
 
+from adapters.analytics_parts.cli import (
+    add_analytics_projection_args,
+    handle_analytics_projection_cli,
+)
 from adapters.model_check_parts.feedback_routing import DEFAULT_ROUTING_FEEDBACK_PATH
 from adapters.model_check_parts.reports import _ensure_safe_output_path
 from adapters.model_check_parts.routing_signals import isolated_default_feedback_path
@@ -180,6 +184,7 @@ def build_eval_sweep_arg_parser() -> argparse.ArgumentParser:
     add_gate_ratchet_args(parser)
     add_trace_regression_args(parser)
     add_verifier_bias_args(parser)
+    add_analytics_projection_args(parser)
     parser.add_argument("--json", action="store_true", dest="json_output", help="Emit JSON report.")
     return parser
 
@@ -283,6 +288,8 @@ def main(
     args = build_eval_sweep_arg_parser().parse_args(list(argv) if argv is not None else None)
     if args.feedback_out:
         _ensure_safe_output_path(args.feedback_out, catalogs_dir=catalogs_dir)
+    if getattr(args, "project_analytics", False):
+        return handle_analytics_projection_cli(args, catalogs_dir=catalogs_dir)
     offline_rc = _dispatch_offline_cli_modes(args, catalogs_dir=catalogs_dir)
     if offline_rc is not None:
         return offline_rc
