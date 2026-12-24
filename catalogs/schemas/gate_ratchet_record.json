@@ -73,6 +73,88 @@
       "type": "boolean",
       "description": "Provisional confirmation that existing source-of-truth files pass the proposed gate ahead of CI enforcement."
     },
+    "rollout_mode": {
+      "type": "string",
+      "enum": ["shadow", "blocking"],
+      "description": "Rollout enforcement mode separating non-blocking shadow observation from blocking enforcement."
+    },
+    "canary_suite": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["pass_fixtures", "fail_fixtures"],
+      "description": "Golden pass and fail canary fixtures plus false-positive and false-negative ceilings validating a candidate gate ahead of blocking activation.",
+      "properties": {
+        "canary_id": { "type": "string", "minLength": 1 },
+        "max_false_positive_rate": { "type": "number", "minimum": 0, "maximum": 1 },
+        "max_false_negative_rate": { "type": "number", "minimum": 0, "maximum": 1 },
+        "max_golden_trajectory_false_positive_rate": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1
+        },
+        "pass_fixtures": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["fixture_id", "description"],
+            "properties": {
+              "fixture_id": { "type": "string", "minLength": 1 },
+              "description": { "type": "string", "minLength": 1 },
+              "text": { "type": "string" },
+              "payload": { "type": "object" }
+            }
+          }
+        },
+        "fail_fixtures": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["fixture_id", "description"],
+            "properties": {
+              "fixture_id": { "type": "string", "minLength": 1 },
+              "description": { "type": "string", "minLength": 1 },
+              "text": { "type": "string" },
+              "payload": { "type": "object" }
+            }
+          }
+        }
+      }
+    },
+    "shadow_evaluation": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "mode",
+        "passed",
+        "promotion_decision",
+        "false_positive_rate",
+        "false_negative_rate"
+      ],
+      "description": "Shadow-mode rollout verification summary confirming canary and golden-trajectory ceilings ahead of blocking activation.",
+      "properties": {
+        "mode": { "type": "string", "enum": ["shadow"] },
+        "passed": { "type": "boolean" },
+        "promotion_decision": { "type": "string", "enum": ["promote", "hold"] },
+        "pass_fixtures_total": { "type": "integer", "minimum": 0 },
+        "fail_fixtures_total": { "type": "integer", "minimum": 0 },
+        "false_positives": { "type": "integer", "minimum": 0 },
+        "false_negatives": { "type": "integer", "minimum": 0 },
+        "false_positive_rate": { "type": "number", "minimum": 0, "maximum": 1 },
+        "false_negative_rate": { "type": "number", "minimum": 0, "maximum": 1 },
+        "max_false_positive_rate": { "type": "number", "minimum": 0, "maximum": 1 },
+        "max_false_negative_rate": { "type": "number", "minimum": 0, "maximum": 1 },
+        "golden_trajectories_checked": { "type": "integer", "minimum": 0 },
+        "golden_trajectory_false_positives": { "type": "integer", "minimum": 0 },
+        "hold_reasons": {
+          "type": "array",
+          "items": { "type": "string", "minLength": 1 }
+        }
+      }
+    },
     "schema_maturity": {
       "type": "string",
       "enum": ["stable", "provisional"],

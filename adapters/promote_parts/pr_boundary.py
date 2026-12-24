@@ -35,6 +35,7 @@ class PromotionRequest:
     body: str = ""
     staged_paths: tuple[str, ...] = ()
     scorecard_diff: Mapping[str, Any] | None = None
+    gate_ratchet_report: Mapping[str, Any] | None = None
     participants: Mapping[str, Any] | None = None
     dry_run: bool = True
     run_command: CommandRunner | None = None
@@ -57,9 +58,7 @@ def validate_feature_branch_name(branch: str) -> str | None:
 
 
 def _default_run_command(argv: Sequence[str], cwd: Path) -> tuple[int, str, str]:
-    env = os.environ.copy()
-    env["GIT_TERMINAL_PROMPT"] = "0"
-    env["GH_PROMPT_DISABLED"] = "1"
+    env = {**os.environ, "GIT_TERMINAL_PROMPT": "0", "GH_PROMPT_DISABLED": "1"}
     proc = subprocess.run(
         list(argv),
         cwd=cwd,
@@ -87,8 +86,7 @@ def _default_quiet_verify(workspace: Path) -> tuple[int, str]:
         errors="replace",
         check=False,
     )
-    output = f"{proc.stdout or ''}\n{proc.stderr or ''}".strip()
-    return proc.returncode, output[-4000:]
+    return proc.returncode, f"{proc.stdout or ''}\n{proc.stderr or ''}".strip()[-4000:]
 
 
 def _resolve_feature_branch(request: PromotionRequest) -> str:
@@ -100,32 +98,48 @@ def _resolve_feature_branch(request: PromotionRequest) -> str:
 
 
 def _build_pr_body(request: PromotionRequest) -> str:
-    parts: list[str] = []
-    if request.body.strip():
-        parts.append(request.body.strip())
+    parts = [request.body.strip()] if request.body.strip() else []
     if isinstance(request.scorecard_diff, Mapping):
         parts.append(
             render_scorecard_pr_body(
-                request.scorecard_diff,
-                participants=request.participants,
+                request.scorecard_diff, participants=request.participants
             ).strip()
         )
-    elif isinstance(request.participants, Mapping):
-        panel_lines = format_participants_markdown(request.participants)
-        if panel_lines:
-            parts.append("\n".join(panel_lines).strip())
-        parts.append("Human merge approval is required ahead of merging into `main`.")
     else:
+        if isinstance(request.participants, Mapping) and (
+            panel_lines := format_participants_markdown(request.participants)
+        ):
+            parts.append("\n".join(panel_lines).strip())
         parts.append("Human merge approval is required ahead of merging into `main`.")
     return "\n\n".join(parts) + "\n"
 
 
 def _pr_url_from_output(output: str) -> str:
-    for line in output.splitlines():
-        cleaned = line.strip()
-        if cleaned.startswith("https://"):
-            return cleaned
-    return ""
+    return next((ln.strip() for ln in output.splitlines() if ln.strip().startswith("https://")), "")
+
+
+def _boundary_report(  # noqa: PLR0913
+    status: str,
+    summary: str,
+    *,
+    branch: str,
+    pr_body: str = "",
+    pr_url: str = "",
+    extra: Mapping[str, Any] | None = None,
+) -> dict[str, Any]:
+    payload: dict[str, Any] = {
+        "status": status,
+        "branch_name": branch,
+        "pr_url": pr_url,
+        "pr_body": pr_body,
+        "approval_required": True,
+        "direct_main_push_blocked": True,
+        "catalogs_mutated": False,
+        "summary": summary,
+    }
+    if extra:
+        payload.update(extra)
+    return dict(redact_payload_values(payload, redact_pii=True))
 
 
 def _held_report(
@@ -136,43 +150,22 @@ def _held_report(
     scorecard_diff: Mapping[str, Any] | None = None,
     verification_output: str = "",
 ) -> dict[str, Any]:
-    payload: dict[str, Any] = {
-        "status": "held",
-        "branch_name": branch,
-        "pr_url": "",
-        "pr_body": pr_body,
-        "approval_required": True,
-        "direct_main_push_blocked": True,
-        "catalogs_mutated": False,
-        "summary": summary,
-    }
+    extra: dict[str, Any] = {}
     if scorecard_diff is not None:
-        payload["scorecard_diff"] = dict(scorecard_diff)
+        extra["scorecard_diff"] = dict(scorecard_diff)
     if verification_output:
-        payload["verification_output"] = verification_output
-    return dict(redact_payload_values(payload, redact_pii=True))
+        extra["verification_output"] = verification_output
+    return _boundary_report("held", summary, branch=branch, pr_body=pr_body, extra=extra)
 
 
 def _preview_report(request: PromotionRequest, feature_branch: str, pr_body: str) -> dict[str, Any]:
-    return dict(
-        redact_payload_values(
-            {
-                "status": "preview_ready",
-                "branch_name": feature_branch,
-                "base_branch": request.base_branch,
-                "pr_title": request.title,
-                "pr_body": pr_body,
-                "pr_url": "",
-                "approval_required": True,
-                "direct_main_push_blocked": True,
-                "catalogs_mutated": False,
-                "summary": (
-                    f"Prepared PR-only promotion preview for branch {feature_branch}; "
-                    "main remains untouched until human merge approval."
-                ),
-            },
-            redact_pii=True,
-        )
+    return _boundary_report(
+        "preview_ready",
+        f"Prepared PR-only promotion preview for branch {feature_branch}; "
+        "main remains untouched until human merge approval.",
+        branch=feature_branch,
+        pr_body=pr_body,
+        extra={"base_branch": request.base_branch, "pr_title": request.title},
     )
 
 
@@ -199,19 +192,11 @@ def _commit_and_push_feature(
         if created_branch:
             run(("git", "checkout", original_branch), workspace)
             run(("git", "branch", "-D", feature_branch), workspace)
-        return (
-            False,
-            "Promotion held because staging or committing on the feature branch failed.",
-            False,
-        )
+        return False, "Promotion held because staging or committing failed.", False
     if run(("git", "push", "-u", "origin", feature_branch), workspace)[0] != 0:
         if created_branch:
             run(("git", "checkout", original_branch), workspace)
-        return (
-            False,
-            f"Promotion held because pushing feature branch {feature_branch} failed.",
-            False,
-        )
+        return False, f"Promotion held because pushing {feature_branch} failed.", False
     return True, "", created_branch
 
 
@@ -244,24 +229,22 @@ def _execute_branch_pr_flow(
     )
     if not ok:
         return _held_report(err_msg, branch=feature_branch, pr_body=pr_body)
-    pr_code, pr_out, _pr_err = run(
-        (
-            "gh",
-            "pr",
-            "create",
-            "--repo",
-            request.repo,
-            "--base",
-            request.base_branch,
-            "--head",
-            feature_branch,
-            "--title",
-            request.title,
-            "--body",
-            pr_body,
-        ),
-        workspace,
+    gh_argv = (
+        "gh",
+        "pr",
+        "create",
+        "--repo",
+        request.repo,
+        "--base",
+        request.base_branch,
+        "--head",
+        feature_branch,
+        "--title",
+        request.title,
+        "--body",
+        pr_body,
     )
+    pr_code, pr_out, _pr_err = run(gh_argv, workspace)
     if created_branch:
         run(("git", "checkout", original_branch), workspace)
     pr_url = _pr_url_from_output(pr_out) if pr_code == 0 else ""
@@ -271,22 +254,23 @@ def _execute_branch_pr_flow(
             branch=feature_branch,
             pr_body=pr_body,
         )
-    return dict(
-        redact_payload_values(
-            {
-                "status": "opened",
-                "branch_name": feature_branch,
-                "base_branch": request.base_branch,
-                "pr_title": request.title,
-                "pr_body": pr_body,
-                "pr_url": pr_url,
-                "approval_required": True,
-                "direct_main_push_blocked": True,
-                "catalogs_mutated": False,
-                "summary": f"Opened pull request {pr_url} from {feature_branch} for human merge.",
-            },
-            redact_pii=True,
-        )
+    return _boundary_report(
+        "opened",
+        f"Opened pull request {pr_url} from {feature_branch} for human merge.",
+        branch=feature_branch,
+        pr_body=pr_body,
+        pr_url=pr_url,
+        extra={"base_branch": request.base_branch, "pr_title": request.title},
+    )
+
+
+def _is_ratchet_held(ratchet: Mapping[str, Any] | None) -> bool:
+    if not isinstance(ratchet, Mapping):
+        return False
+    return (
+        str(ratchet.get("status") or "").lower() in {"held", "failed", "blocked"}
+        or str(ratchet.get("promotion_decision") or "").lower() == "hold"
+        or bool(ratchet.get("held_gate_ids"))
     )
 
 
@@ -302,6 +286,13 @@ def promote_via_pr_boundary(request: PromotionRequest) -> dict[str, Any]:
     ):
         return _held_report(
             "Promotion held because candidate scorecard regressed below the saved baseline.",
+            branch=feature_branch,
+            pr_body=pr_body,
+            scorecard_diff=diff,
+        )
+    if _is_ratchet_held(request.gate_ratchet_report):
+        return _held_report(
+            "Promotion held because candidate gate-ratchet canaries breached shadow ceilings.",
             branch=feature_branch,
             pr_body=pr_body,
             scorecard_diff=diff,

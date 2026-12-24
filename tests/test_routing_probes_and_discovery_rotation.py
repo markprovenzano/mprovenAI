@@ -861,16 +861,16 @@ class DiscoveryGapsAndExplorationRotationTests(unittest.TestCase):
         self.assertIn("8e2e424", handoff_text)
         roadmap = json.loads(Path("catalogs/roadmap.json").read_text(encoding="utf-8"))
         open_ids = {s["slice_id"] for s in roadmap["slices"]}
+        completed = json.loads(Path("catalogs/roadmap_completed.json").read_text(encoding="utf-8"))
+        done_by_id = {s["slice_id"]: s for s in completed["completed_slices"]}
+        all_ids = open_ids | set(done_by_id)
         for slug in (
             "eval-gate-ratchet-canaries-and-guards",
             "eval-verifier-bias-and-silent-drift-guards",
             "orch-bounded-task-graph-worktrees",
         ):
-            self.assertIn(slug, open_ids)
+            self.assertIn(slug, all_ids)
         self.assertNotIn("routing-24h-endpoint-discovery-rotation", open_ids)
-
-        completed = json.loads(Path("catalogs/roadmap_completed.json").read_text(encoding="utf-8"))
-        done_by_id = {s["slice_id"]: s for s in completed["completed_slices"]}
         self.assertIn("routing-24h-endpoint-discovery-rotation", done_by_id)
         self.assertEqual(
             done_by_id["routing-24h-endpoint-discovery-rotation"].get("merged_commit"),

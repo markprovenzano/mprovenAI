@@ -116,9 +116,10 @@ def _run_pre_call_dynamic_gates(  # noqa: PLR0913
         if not hits:
             continue
         check_id = str(gate["check_id"])
+        is_shadow = str(gate.get("rollout_mode") or "").strip() == "shadow"
         message = f"pre-call gate {check_id} blocked: {hits}"
-        if gate.get("blocking", True) is False:
-            warnings.append(message)
+        if is_shadow or gate.get("blocking", True) is False:
+            warnings.append(f"shadow {message}" if is_shadow else message)
             continue
         blocked = _build_blocked_result(
             reason=message,

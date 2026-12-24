@@ -36,7 +36,11 @@ def load_eval_benchmarks(
     errors = validate_payload(dict(loaded), schema)
     if errors:
         raise ValueError("; ".join(errors))
-    catalog = {"suites": list(loaded["suites"]), "cases": list(loaded["cases"])}
+    catalog: dict[str, Any] = {
+        "suites": list(loaded["suites"]),
+        "cases": list(loaded["cases"]),
+        "gate_ratchet_canaries": list(loaded.get("gate_ratchet_canaries") or []),
+    }
     _assert_suite_links(catalog)
     return catalog
 

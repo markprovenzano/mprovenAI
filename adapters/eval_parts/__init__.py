@@ -29,6 +29,13 @@ from .explore_state import (
     record_degraded_cooldown,
     save_explore_state,
 )
+from .gate_ratchet_rollout import (
+    DEFAULT_GATE_RATCHET_LOG_PATH,
+    GATE_RATCHET_LOG_ENV,
+    evaluate_shadow_gate_rollout,
+    format_gate_ratchet_rollout_report,
+    load_gate_ratchet_canaries,
+)
 from .golden_trajectories import (
     DEFAULT_GOLDEN_TRAJECTORIES_PATH,
     DEFAULT_GOLDEN_TRAJECTORY_SCHEMA,
@@ -72,6 +79,7 @@ from .version_provenance import (
 
 __all__ = [
     "DEFAULT_EVAL_HARNESS_ID",
+    "DEFAULT_GATE_RATCHET_LOG_PATH",
     "DEFAULT_GOLDEN_TRAJECTORIES_PATH",
     "DEFAULT_GOLDEN_TRAJECTORY_SCHEMA",
     "DEFAULT_MAX_CASES",
@@ -79,6 +87,7 @@ __all__ = [
     "DEFAULT_ROLES_CATALOG_PATH",
     "DEFAULT_SKILLS_CATALOG_PATH",
     "DEGRADED_COOLDOWN_SECONDS",
+    "GATE_RATCHET_LOG_ENV",
     "RATE_LIMIT_STATUS_CODE",
     "VALID_SWEEP_SCOPES",
     "DoctorRunner",
@@ -101,8 +110,10 @@ __all__ = [
     "discover_sweep_slots",
     "evaluate_golden_trajectory",
     "evaluate_golden_trajectory_suite",
+    "evaluate_shadow_gate_rollout",
     "extract_regression_cases_from_jsonl",
     "format_actionable_scoreboard",
+    "format_gate_ratchet_rollout_report",
     "format_golden_trajectory_report",
     "format_skill_lift_table_lines",
     "format_trace_regression_summary",
@@ -110,6 +121,7 @@ __all__ = [
     "grade_reviewer_canary_response",
     "is_failing_trajectory",
     "load_explore_state",
+    "load_gate_ratchet_canaries",
     "load_golden_trajectories",
     "load_recorded_traces",
     "main",

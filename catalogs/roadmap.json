@@ -71,32 +71,6 @@
       }
     },
     {
-      "slice_id": "eval-gate-ratchet-canaries-and-guards",
-      "epic": "eval-guardrails",
-      "title": "Gate-Ratchet Canaries, Shadow-Mode Rollout, and Regression Guards",
-      "status": "planned",
-      "objective": "Validate every proposed deterministic gate ratchet against golden pass and fail canary fixtures in shadow mode before activating blocking enforcement, halting promotion whenever false-positive or false-negative rates cross declared thresholds.",
-      "deliverables": [
-        "Canary pass and fail fixture contract validating candidate gate ratchets before blocking activation.",
-        "Shadow-mode gate rollout evaluator measuring false-positive and false-negative ceilings against golden trajectories.",
-        "Unit tests verifying automatic hold on canary regressions and clean promotion when thresholds pass."
-      ],
-      "dependencies": ["golden-eval-benchmark-suite", "eval-promote-via-pr-boundary"],
-      "exit_criteria": [
-        "Candidate deterministic gates clear shadow-mode canary fixtures ahead of blocking promotion.",
-        "Local deterministic gates, unit tests, coverage threshold, and pre-commit checks pass."
-      ],
-      "catalog_impacts": ["catalogs/gates.json", "catalogs/eval_benchmarks.json", "catalogs/roadmap.json"],
-      "adaptation_hooks": ["Expand canary fixture coverage whenever new failure patterns promote into deterministic gates."],
-      "live_models_active": false,
-      "target_model_slots": ["local_gpu_default", "cloud_groq_fast"],
-      "priority_signals": {
-        "compounding_leverage": 0.84, "unblocks_count": 0.78, "risk_reduction": 0.88,
-        "readiness": 0.82, "effort_inverse": 0.78, "priority_tier": "immediate",
-        "rationale": "Delta Audit guardrail ensuring every newly ratcheted deterministic gate clears golden pass and fail canaries before blocking enforcement."
-      }
-    },
-    {
       "slice_id": "eval-verifier-bias-and-silent-drift-guards",
       "epic": "eval-guardrails",
       "title": "Verifier Bias Calibration, Position-Swap Audits, and Silent-Drift Guards",
