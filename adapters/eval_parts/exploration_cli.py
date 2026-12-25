@@ -20,7 +20,10 @@ def add_eval_exploration_args(
     parser.add_argument(
         "--explore-split",
         default=default_split,
-        help=f"Capacity split established/explore/recovery (default: {default_split}).",
+        help=(
+            f"Dynamic coverage-gap allocation ('auto', default: {default_split}) or manual "
+            "established/explore/recovery override (for example '80/15/5')."
+        ),
     )
     parser.add_argument(
         "--explore-max-candidates",
@@ -135,26 +138,38 @@ def format_duplicate_alias_line(redacted: Mapping[str, Any]) -> str | None:
     return f"Skipped duplicate local aliases: {dup_desc}" if dup_desc else None
 
 
+def _exploration_extra_notes(exp: Mapping[str, Any]) -> list[str]:
+    extras: list[str] = []
+    if (share := exp.get("discovery_share")) is not None:
+        extras.append(f"discovery_share={float(share):.0%}")
+    if (zeros := exp.get("zero_sample_targets")) is not None:
+        extras.append(f"zero_sample_targets={int(zeros)}")
+    if (benched := exp.get("benched_proven_items")) is not None:
+        extras.append(f"benched_proven_items={int(benched)}")
+    if cooling := exp.get("skipped_cooling_providers"):
+        extras.append(f"skipped cooling: {', '.join(str(p) for p in cooling)}")
+    by_mod = exp.get("skipped_by_modality")
+    if isinstance(by_mod, Mapping) and by_mod:
+        parts = [f"{m}={len(v)}" for m, v in sorted(by_mod.items()) if isinstance(v, list) and v]
+        if parts:
+            extras.append(f"skipped non-chat: {', '.join(parts)}")
+    return extras
+
+
 def format_exploration_line(redacted: Mapping[str, Any]) -> str | None:
     """Format compact exploration rotation summary line for the scoreboard."""
     exp = redacted.get("exploration")
     if not isinstance(exp, Mapping) or not exp.get("enabled"):
         return None
-    split = str(exp.get("split") or "80/15/5")
+    split = str(exp.get("split") or "auto")
     exp_n = len(exp.get("explore_variants") or ())
     rec_n = len(exp.get("recovery_variants") or ())
     provs = ", ".join(str(p) for p in (exp.get("providers_sampled") or ())) or "none"
-    cooling = exp.get("skipped_cooling_providers") or ()
-    cool_note = f"; skipped cooling: {', '.join(str(p) for p in cooling)}" if cooling else ""
-    by_mod = exp.get("skipped_by_modality")
-    mod_note = ""
-    if isinstance(by_mod, Mapping) and by_mod:
-        parts = [f"{m}={len(v)}" for m, v in sorted(by_mod.items()) if isinstance(v, list) and v]
-        if parts:
-            mod_note = f"; skipped non-chat: {', '.join(parts)}"
+    extras = _exploration_extra_notes(exp)
+    detail = f"; {'; '.join(extras)}" if extras else ""
     return (
         f"Exploration rotation ({split}): {exp_n} explore, {rec_n} recovery "
-        f"(providers: {provs}{cool_note}{mod_note})"
+        f"(providers: {provs}{detail})"
     )
 
 

@@ -6,13 +6,16 @@ from collections.abc import Mapping, Sequence
 from pathlib import Path
 from typing import Any
 
-from adapters.model_check_parts.skill_injection import format_skill_contract_block
 from mprovenAI.harness.catalog_hygiene import load_catalog_payload
 
+from .checker_scoring import rank_checker_candidates
+from .format_cases import collect_dimension_buckets, rank_catalog_cases_by_coverage
 from .local_schedule import (
+    _catalog_index,
     clean_slots,
     discovered_local_pairs,
     group_local_jobs_by_model,
+    partition_local_wall_clock_budget,
     resolved_backends,  # noqa: F401
 )
 from .variants import format_variant_label
@@ -43,131 +46,46 @@ def _load_mapping_catalog(
     raise ValueError(f"expected JSON object catalog at {default_path}")
 
 
-def _build_role_cases(roles_catalog: Mapping[str, Any]) -> list[dict[str, Any]]:
-    """Build deterministic eval cases parameterized from ``catalogs/roles.json``."""
-    raw = roles_catalog.get("roles")
-    entries = [e for e in raw if isinstance(e, Mapping)] if isinstance(raw, list) else []
-    cases: list[dict[str, Any]] = []
-    for entry in entries:
-        if not (role_id := str(entry.get("role_id") or "").strip()):
-            continue
-        role_name = str(entry.get("role_name") or role_id).strip()
-        desc = str(entry.get("description") or "").strip()
-        protocol = str(entry.get("thinking_protocol") or "structured_handoff").strip()
-        tier = str(entry.get("delegation_tier") or "").strip() or None
-        cases.append(
-            {
-                "case_id": f"role:{role_id}",
-                "kind": "role",
-                "role_id": role_id,
-                "skill_id": None,
-                "delegation_tier": tier,
-                "step_name": f"eval_role_{role_id}",
-                "prompt": (
-                    f"Act as cataloged role {role_name} ({role_id}) using {protocol}. "
-                    "Emit one compact JSON object with keys summary, checks, and next_action "
-                    "grounded strictly in the input."
-                ),
-                "input_text": (
-                    f"Role focus: {desc} Target artifact: deterministic slice requiring concise "
-                    "affirmative output."
-                ),
-                "checker_prompt": (
-                    f"Verify the draft fulfills role {role_id} ({protocol}) with accurate, "
-                    "affirmative JSON fields grounded in the input."
-                ),
-            }
-        )
-    return cases
-
-
-def _skill_eval_prompt(skill_id: str, output_schema: str) -> tuple[str, bool]:
-    """Return a skill eval prompt aligned to the cataloged output schema."""
-    schema = output_schema.strip().replace("\\", "/")
-    if schema.endswith("step_decision.json"):
-        return (
-            f"Apply cataloged skill {skill_id}. Emit one compact JSON object with keys "
-            "phase_delta, artifacts_added, and handoff_summary matching step_decision. "
-            "artifacts_added is an array of strings. Optional disagreement_flags entries "
-            "use source, summary, severity, and requires_ratchet."
-        ), True
-    return (
-        f"Apply cataloged skill {skill_id}. Emit one compact JSON object with keys "
-        "outcome and artifacts matching the skill purpose."
-    ), False
-
-
-def _build_skill_cases(skills_catalog: Mapping[str, Any]) -> list[dict[str, Any]]:
-    """Build deterministic eval cases from non-core and planned ``catalogs/skills.json`` items."""
-    raw = skills_catalog.get("skills")
-    entries = [e for e in raw if isinstance(e, Mapping)] if isinstance(raw, list) else []
-    candidates = [
-        e
-        for e in entries
-        if not bool(e.get("is_core", False)) and str(e.get("skill_id") or "").strip()
-    ]
-    candidates.sort(
-        key=lambda item: (
-            0 if str(item.get("status", "")).strip() == "planned" else 1,
-            str(item.get("skill_id", "")).strip(),
-        )
-    )
-    cases: list[dict[str, Any]] = []
-    for entry in candidates:
-        skill_id = str(entry["skill_id"]).strip()
-        purpose = str(entry.get("purpose") or entry.get("description") or "").strip()
-        exit_cond = str(entry.get("exit_condition") or "").strip()
-        tier = str(entry.get("delegation_tier") or "").strip() or None
-        prompt, expect_decision = _skill_eval_prompt(
-            skill_id, str(entry.get("output_schema") or "")
-        )
-        contract_block = format_skill_contract_block(entry)
-        input_text = contract_block or f"Skill purpose: {purpose} Exit condition: {exit_cond}"
-        cases.append(
-            {
-                "case_id": f"skill:{skill_id}",
-                "kind": "skill",
-                "role_id": None,
-                "skill_id": skill_id,
-                "delegation_tier": tier,
-                "step_name": f"eval_skill_{skill_id.replace('-', '_')}",
-                "expect_step_decision": expect_decision,
-                "prompt": prompt,
-                "input_text": input_text,
-                "checker_prompt": (
-                    f"Verify the draft satisfies skill {skill_id} contract and exit condition "
-                    "accurately and return a strict AuditVerdict JSON object."
-                ),
-            }
-        )
-    return cases
-
-
 def build_role_and_skill_cases(  # noqa: PLR0913
     *,
     include_roles: bool = False,
     include_skills: bool = False,
+    include_formats: bool = False,
     max_cases: int = DEFAULT_MAX_CASES,
     roles_catalog: Mapping[str, Any] | None = None,
     skills_catalog: Mapping[str, Any] | None = None,
+    input_formats_catalog: Mapping[str, Any] | None = None,
+    output_formats_catalog: Mapping[str, Any] | None = None,
+    tools_catalog: Mapping[str, Any] | None = None,
     roles_catalog_path: Path = DEFAULT_ROLES_CATALOG_PATH,
     skills_catalog_path: Path = DEFAULT_SKILLS_CATALOG_PATH,
+    coverage: Any = None,
+    targeting_mode: str = "uniform",
 ) -> list[dict[str, Any]]:
-    """Build interleaved role and non-core/planned skill cases up to ``max_cases``."""
+    """Build interleaved role, skill, format, and tool cases ranked least-sampled-first."""
     cap = max(1, int(max_cases))
-    r_cat = _load_mapping_catalog(roles_catalog, roles_catalog_path) if include_roles else {}
-    s_cat = _load_mapping_catalog(skills_catalog, skills_catalog_path) if include_skills else {}
-    role_cases = _build_role_cases(r_cat) if include_roles else []
-    skill_cases = _build_skill_cases(s_cat) if include_skills else []
+    buckets = collect_dimension_buckets(
+        include_roles=include_roles,
+        include_skills=include_skills,
+        include_formats=include_formats,
+        roles_catalog=roles_catalog,
+        skills_catalog=skills_catalog,
+        input_formats_catalog=input_formats_catalog,
+        output_formats_catalog=output_formats_catalog,
+        tools_catalog=tools_catalog,
+        roles_catalog_path=roles_catalog_path,
+        skills_catalog_path=skills_catalog_path,
+        coverage=coverage,
+        targeting_mode=targeting_mode,
+        load_mapping_fn=_load_mapping_catalog,
+    )
     extra: list[dict[str, Any]] = []
-    for idx in range(max(len(role_cases), len(skill_cases))):
-        if idx < len(role_cases):
-            extra.append(role_cases[idx])
-        if idx < len(skill_cases):
-            extra.append(skill_cases[idx])
+    for idx in range(max((len(b) for b in buckets), default=0)):
+        extra.extend(b[idx] for b in buckets if idx < len(b))
         if len(extra) >= cap:
             break
-    return extra[:cap]
+    ranked = rank_catalog_cases_by_coverage(extra, coverage=coverage, targeting_mode=targeting_mode)
+    return ranked[:cap]
 
 
 def build_eval_cases(  # noqa: PLR0913
@@ -175,12 +93,18 @@ def build_eval_cases(  # noqa: PLR0913
     include_skills: bool = False,
     max_cases: int = DEFAULT_MAX_CASES,
     *,
+    include_formats: bool = False,
     roles_catalog: Mapping[str, Any] | None = None,
     skills_catalog: Mapping[str, Any] | None = None,
+    input_formats_catalog: Mapping[str, Any] | None = None,
+    output_formats_catalog: Mapping[str, Any] | None = None,
+    tools_catalog: Mapping[str, Any] | None = None,
     roles_catalog_path: Path = DEFAULT_ROLES_CATALOG_PATH,
     skills_catalog_path: Path = DEFAULT_SKILLS_CATALOG_PATH,
+    coverage: Any = None,
+    targeting_mode: str = "uniform",
 ) -> list[dict[str, Any]]:
-    """Build deterministic eval cases with optional dynamic role and skill parameterization."""
+    """Build deterministic eval cases with optional dynamic role, skill, and format cases."""
     cap = max(1, int(max_cases))
     baseline: dict[str, Any] = {
         "case_id": "baseline_structured_handoff",
@@ -203,43 +127,70 @@ def build_eval_cases(  # noqa: PLR0913
         ),
     }
     cases: list[dict[str, Any]] = [baseline]
-    if include_roles or include_skills:
+    if include_roles or include_skills or include_formats:
         cases.extend(
             build_role_and_skill_cases(
                 include_roles=include_roles,
                 include_skills=include_skills,
+                include_formats=include_formats,
                 max_cases=max(1, cap - 1),
                 roles_catalog=roles_catalog,
                 skills_catalog=skills_catalog,
+                input_formats_catalog=input_formats_catalog,
+                output_formats_catalog=output_formats_catalog,
+                tools_catalog=tools_catalog,
                 roles_catalog_path=roles_catalog_path,
                 skills_catalog_path=skills_catalog_path,
+                coverage=coverage,
+                targeting_mode=targeting_mode,
             )
         )
     return cases[:cap]
 
 
-def _checker_pool(drafter_id: str, discovery: Mapping[str, Any], *, rotate: bool) -> list[str]:
-    selected = [s for s in discovery.get("selected_slots", []) if s != drafter_id]
-    if rotate and selected:
-        return selected
-    cloud_peers = [s for s in discovery["all_ready_cloud_slots"] if s != drafter_id]
-    if drafter_id in set(discovery["all_ready_local_slots"]) or not cloud_peers:
-        return [s for s in discovery["all_ready_slots"] if s != drafter_id]
-    return cloud_peers
+def _checker_candidates(
+    drafter_id: str, discovery: Mapping[str, Any], *, rotate: bool
+) -> list[str]:
+    if rotate:
+        selected = [s for s in discovery.get("selected_slots", []) if s != drafter_id]
+        if selected:
+            return selected
+    return [s for s in discovery.get("all_ready_slots", []) if s != drafter_id]
 
 
-def _pick_checker(
+def _pick_checker(  # noqa: PLR0913
     drafter_id: str,
     *,
+    drafter_upstream: str | None = None,
     explicit: str | None,
     discovery: Mapping[str, Any],
     offset: int,
     rotate: bool,
+    models_by_id: Mapping[str, Mapping[str, Any]] | None = None,
+    feedback: Mapping[str, Any] | None = None,
+    quota_state: Mapping[str, Any] | None = None,
 ) -> str:
     if explicit and explicit.strip():
         return explicit.strip()
-    pool = _checker_pool(drafter_id, discovery, rotate=rotate)
-    return pool[offset % len(pool)] if pool else drafter_id
+    candidates = _checker_candidates(drafter_id, discovery, rotate=rotate)
+    if not candidates:
+        return drafter_id
+    if not models_by_id:
+        return candidates[offset % len(candidates)]
+    ranked = rank_checker_candidates(
+        drafter_id,
+        candidates,
+        models_by_id,
+        drafter_upstream=drafter_upstream,
+        slot_upstreams=discovery.get("slot_upstream_models"),
+        slot_endpoints=discovery.get("resolved_local_endpoints"),
+        loaded_local_models=discovery.get("loaded_local_models"),
+        local_slot_ids=discovery.get("local_slots"),
+        feedback=feedback,
+        quota_state=quota_state,
+    )
+    ordered = [str(r["slot_id"]) for r in ranked] or candidates
+    return ordered[offset % len(ordered)]
 
 
 def _intersect_ordered(items: Sequence[str], allowed: set[str]) -> list[str]:
@@ -304,11 +255,19 @@ def schedule_sweep_jobs(  # noqa: PLR0913
     variant_specs: Sequence[tuple[str, str]] = (),
     include_selected_with_variants: bool = False,
     local_sample_counts: Mapping[Any, int] | None = None,
+    explore_variant_pairs: set[tuple[str, str]] | None = None,
+    models_catalog: Any = None,
+    feedback: Mapping[str, Any] | None = None,
+    quota_state: Mapping[str, Any] | None = None,
+    remaining_wall_clock_ms: float | None = None,
+    targeting_mode: str = "uniform",
 ) -> list[dict[str, Any]]:
-    """Build sweep jobs with local-slot work grouped by ``(slot_id, upstream_model)``."""
+    """Build sweep jobs with data-driven checker selection and dynamic local budget slicing."""
     targets = _resolve_sweep_targets(
         discovery, variant_specs, include_selected_with_variants=include_selected_with_variants
     )
+    by_id = _catalog_index(models_catalog) if models_catalog is not None else {}
+    exp_pairs = explore_variant_pairs or set()
     jobs = [
         {
             "pass_index": pass_idx,
@@ -316,12 +275,17 @@ def schedule_sweep_jobs(  # noqa: PLR0913
             "slot_id": slot_id,
             "upstream_model_override": upstream_ovr,
             "display_slot_id": format_variant_label(slot_id, upstream_ovr),
+            "is_exploration_variant": bool(upstream_ovr and (slot_id, upstream_ovr) in exp_pairs),
             "checker_slot_id": _pick_checker(
                 slot_id,
+                drafter_upstream=upstream_ovr,
                 explicit=checker_slot_id,
                 discovery=discovery,
                 offset=idx + pass_idx - 1 if rotate_checker else 0,
                 rotate=rotate_checker and not checker_slot_id,
+                models_by_id=by_id,
+                feedback=feedback,
+                quota_state=quota_state,
             ),
             "tested_role": "drafter",
         }
@@ -339,4 +303,15 @@ def schedule_sweep_jobs(  # noqa: PLR0913
         preloaded_models=discovery.get("loaded_local_models"),
         sample_counts=local_sample_counts,
     )
+    if targeting_mode == "coverage" and remaining_wall_clock_ms is not None:
+        local_jobs = partition_local_wall_clock_budget(
+            local_jobs,
+            remaining_wall_clock_ms=remaining_wall_clock_ms,
+            local_slots=local_slots,
+            resolved_local=discovery.get("resolved_local_models"),
+            slot_upstreams=discovery.get("slot_upstream_models"),
+            preloaded_models=discovery.get("loaded_local_models"),
+            feedback=feedback,
+            models_catalog=models_catalog,
+        )
     return [*cloud_jobs, *local_jobs]

@@ -76,6 +76,13 @@
       "context_tags": ["harness", "rl", "adaptive_loops"],
       "status": "active",
       "enforcement_gate": "module_boundary_check"
+    },
+    {
+      "principle_id": "dynamic_data_driven_decisions",
+      "statement": "Derive routing, scheduling, quota pacing, discovery allocation, and checker selection dynamically from live runtime telemetry and empirical warehouse feedback while declaring cold-start fallback bounds strictly in catalogs or explicit safety invariants.",
+      "context_tags": ["routing", "scheduling", "quota", "evals", "gates"],
+      "status": "active",
+      "enforcement_gate": "uncataloged_policy_cap_gate"
     }
   ]
 }

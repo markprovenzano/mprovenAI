@@ -24,11 +24,17 @@ DEFAULT_EVAL_BENCHMARKS_PATH = Path("catalogs/eval_benchmarks.json")
 
 @dataclass(frozen=True)
 class EvalRuntimePolicy:
-    """Declarative slow-lane classification thresholds and local cold-load headroom."""
+    """Declarative slow-lane classification thresholds, short-circuit bounds, and VRAM headroom."""
 
     slow_lane_latency_p95_ms: int = 2500
     slow_lane_timeout_seconds: float = 90.0
     local_cold_load_timeout_seconds: float = 180.0
+    local_cold_load_swap_fallback_ms: int = 25000
+    checker_infra_repeat_limit: int = 2
+    variant_rate_limit_threshold: int = 1
+    slot_rate_limit_threshold: int = 2
+    variant_timeout_threshold: int = 1
+    slot_timeout_threshold: int = 2
 
 
 @dataclass(frozen=True)
@@ -72,6 +78,11 @@ def _load_benchmarks_doc(path: Path) -> Mapping[str, Any]:
     return parsed if isinstance(parsed, Mapping) else {}
 
 
+def _nonneg_int(raw: Mapping[str, Any], key: str, default: int) -> int:
+    val = raw.get(key)
+    return val if isinstance(val, int) and not isinstance(val, bool) and val >= 0 else default
+
+
 def eval_runtime_policy_from_catalog(catalog: Mapping[str, Any] | None) -> EvalRuntimePolicy:
     """Parse ``eval_runtime_policy`` from a loaded benchmarks catalog mapping."""
     raw = catalog.get("eval_runtime_policy") if isinstance(catalog, Mapping) else None
@@ -81,6 +92,14 @@ def eval_runtime_policy_from_catalog(catalog: Mapping[str, Any] | None) -> EvalR
         slow_lane_latency_p95_ms=_pos_int(raw, "slow_lane_latency_p95_ms", 2500),
         slow_lane_timeout_seconds=_pos_float(raw, "slow_lane_timeout_seconds", 90.0),
         local_cold_load_timeout_seconds=_pos_float(raw, "local_cold_load_timeout_seconds", 180.0),
+        local_cold_load_swap_fallback_ms=_nonneg_int(
+            raw, "local_cold_load_swap_fallback_ms", 25000
+        ),
+        checker_infra_repeat_limit=_pos_int(raw, "checker_infra_repeat_limit", 2),
+        variant_rate_limit_threshold=_pos_int(raw, "variant_rate_limit_threshold", 1),
+        slot_rate_limit_threshold=_pos_int(raw, "slot_rate_limit_threshold", 2),
+        variant_timeout_threshold=_pos_int(raw, "variant_timeout_threshold", 1),
+        slot_timeout_threshold=_pos_int(raw, "slot_timeout_threshold", 2),
     )
 
 
@@ -268,6 +287,17 @@ def write_routing_feedback_json(
     return str(target)
 
 
+def resolve_job_local_load_state(job: Mapping[str, Any]) -> tuple[str | None, bool]:
+    """Resolve ``(local_load_state, is_cold_load)`` from one scheduled sweep job."""
+    raw_state = str(job.get("local_load_state") or "").strip()
+    if raw_state in {"preloaded_warm", "cold_load"}:
+        return raw_state, raw_state == "cold_load"
+    if job.get("local_cold_load") is not None:
+        is_cold = bool(job["local_cold_load"])
+        return ("cold_load" if is_cold else "preloaded_warm"), is_cold
+    return None, False
+
+
 __all__ = [
     "CoverageTargetingPolicy",
     "EvalRuntimePolicy",
@@ -281,5 +311,6 @@ __all__ = [
     "load_eval_runtime_policy",
     "parse_json_mapping",
     "parse_step_case_fields",
+    "resolve_job_local_load_state",
     "write_routing_feedback_json",
 ]

@@ -99,6 +99,11 @@ def build_eval_sweep_arg_parser() -> argparse.ArgumentParser:
         help="Add deterministic eval cases from non-core/planned catalogs/skills.json entries.",
     )
     parser.add_argument(
+        "--include-formats",
+        action="store_true",
+        help="Add format-compliance and tool-contract eval cases from catalogs/ read-only.",
+    )
+    parser.add_argument(
         "--reviewer-canaries",
         action="store_true",
         help="Run paired poisoned/clean reviewer canaries (baseline and skill-assisted).",
@@ -249,6 +254,8 @@ def _extract_sweep_extra_kwargs(args: argparse.Namespace) -> dict[str, Any]:
     }
     if getattr(args, "reviewer_canaries", False):
         extra["include_reviewer_canaries"] = True
+    if getattr(args, "include_formats", False):
+        extra["include_formats"] = True
     if getattr(args, "job_timeout_seconds", None) is not None:
         extra["job_timeout_seconds"] = float(args.job_timeout_seconds)
     if getattr(args, "targeting", None) is not None:

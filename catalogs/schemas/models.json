@@ -207,6 +207,32 @@
             "minLength": 1,
             "description": "Optional explicit shared provider account or project pool identifier coordinating concurrency, headroom, and backoff across sibling slots sharing one credential or project."
           },
+          "quota_windows": {
+            "type": "array",
+            "description": "Optional arbitrary multi-window quota definitions (for example 60s, 18000s, or 86400s). An empty or omitted array denotes unconstrained capacity unless live provider headers signal limits.",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["window_seconds"],
+              "properties": {
+                "window_seconds": {
+                  "type": "integer",
+                  "minimum": 1,
+                  "description": "Rolling or fixed quota window duration in seconds."
+                },
+                "request_limit": {
+                  "type": ["integer", "null"],
+                  "minimum": 1,
+                  "description": "Optional maximum requests permitted within window_seconds."
+                },
+                "token_limit": {
+                  "type": ["integer", "null"],
+                  "minimum": 1,
+                  "description": "Optional maximum tokens permitted within window_seconds."
+                }
+              }
+            }
+          },
           "temperature": {
             "type": "number",
             "minimum": 0,

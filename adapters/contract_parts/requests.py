@@ -82,6 +82,12 @@ def build_model_request_from_catalog(  # noqa: PLR0913
     daily_limit = (
         _optional_limit(raw_qp.get("daily_request_limit")) if isinstance(raw_qp, Mapping) else None
     )
+    raw_qw = model_entry.get("quota_windows")
+    quota_windows = (
+        tuple(dict(w) for w in raw_qw if isinstance(w, Mapping))
+        if isinstance(raw_qw, list)
+        else None
+    )
     return ModelInvocationRequest(
         model_id=str(model_entry["model_id"]),
         adapter_type=str(model_entry.get("adapter_type", "")),
@@ -115,6 +121,7 @@ def build_model_request_from_catalog(  # noqa: PLR0913
         rpm_limit=_optional_limit(model_entry.get("rpm_limit")),
         tpm_limit=_optional_limit(model_entry.get("tpm_limit")),
         daily_request_limit=daily_limit,
+        quota_windows=quota_windows,
         quota_bucket_key=_optional_clean_str(model_entry.get("quota_bucket_key")),
         quota_pool_key=_optional_clean_str(model_entry.get("quota_pool_key")),
     )

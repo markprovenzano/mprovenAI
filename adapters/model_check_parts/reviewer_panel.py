@@ -6,6 +6,7 @@ from collections.abc import Collection, Mapping, Sequence
 from typing import Any
 
 from adapters.contracts import DEFAULT_ONBOARDING_PROFILES_CATALOG_PATH
+from adapters.quota_parts.windows import is_persisted_headroom_fresh
 from adapters.transport_parts.urls import is_valid_http_endpoint
 from mprovenAI.harness.catalog_hygiene import load_catalog_payload
 
@@ -92,7 +93,7 @@ def live_pool_signals(
     )
     pressure = max(0, _opt_int(row.get("pressure_count")) or 0)
     in_flight = max(0, _opt_int(row.get("in_flight")) or 0)
-    rem = _opt_int(row.get("remaining_requests"))
+    rem = _opt_int(row.get("remaining_requests")) if is_persisted_headroom_fresh(row, now) else None
     limit = _opt_int(row.get("effective_rpm_limit")) or rpm or 60
     headroom = (
         rem if rem is not None else max(0, limit - max(0, _opt_int(row.get("requests_used")) or 0))

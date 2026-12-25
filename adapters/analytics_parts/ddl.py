@@ -87,7 +87,9 @@ TABLE_DDL: tuple[str, ...] = (
         CHECK (excluded_from_capability IN (0, 1)),
       local_load_state TEXT,
       local_cold_load INTEGER NOT NULL DEFAULT 0 CHECK (local_cold_load IN (0, 1)),
-      cold_load_overhead_ms INTEGER
+      cold_load_overhead_ms INTEGER,
+      input_format_id TEXT,
+      output_format_id TEXT
     )
     """,
     """
@@ -135,9 +137,9 @@ ADDITIVE_FACT_TRIAL_COLUMNS: tuple[tuple[str, str], ...] = (
     ("local_load_state", "TEXT"),
     ("local_cold_load", "INTEGER NOT NULL DEFAULT 0"),
     ("cold_load_overhead_ms", "INTEGER"),
+    ("input_format_id", "TEXT"),
+    ("output_format_id", "TEXT"),
 )
-
-
 _COLD_WHERE = " AND (t2.local_load_state = 'cold_load' OR COALESCE(t2.local_cold_load, 0) = 1)"
 _WARM_WHERE = " AND t2.local_load_state = 'preloaded_warm'"
 

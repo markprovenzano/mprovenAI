@@ -296,7 +296,13 @@ def format_actionable_scoreboard(report: Mapping[str, Any]) -> str:
     else:
         lines.append("Evaluated slots: none (verify ready slots with --doctor).")
     lines.extend(format_skill_lift_table_lines(summary))
-    for label, key in (("Roles evaluated", "by_role"), ("Skills evaluated", "by_skill")):
+    for label, key in (
+        ("Roles evaluated", "by_role"),
+        ("Skills evaluated", "by_skill"),
+        ("Tools evaluated", "by_tool"),
+        ("Input formats evaluated", "by_input_format"),
+        ("Output formats evaluated", "by_output_format"),
+    ):
         bucket = _as_map(summary.get(key))
         if bucket:
             lines.append(f"{label}: {', '.join(sorted(map(str, bucket)))}")

@@ -14,6 +14,7 @@ from mprovenAI.harness.runtime_policy import redact_payload_values
 DEFAULT_PROVIDER_MODELS_CACHE_PATH = Path("ledger/provider_models_cache.json")
 PROVIDER_MODELS_CACHE_ENV = "MPROVEN_PROVIDER_MODELS_CACHE_PATH"
 DEFAULT_PROVIDER_CACHE_TTL_SECONDS = 86_400
+# safety-invariant: fail-closed partial provider listing cache retention guard
 DEFAULT_PARTIAL_LISTING_MAX_DROP_RATIO = 0.5
 _CLOCK_SKEW_TOLERANCE_SECONDS = 60
 

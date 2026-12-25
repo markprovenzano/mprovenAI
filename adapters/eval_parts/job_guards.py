@@ -17,6 +17,7 @@ from adapters.eval_parts.explore_state import (
     save_explore_state,
 )
 from adapters.eval_parts.infra_faults import append_sweep_halt_trace, build_timeout_metric
+from adapters.eval_parts.runtime_policy import load_eval_runtime_policy
 from adapters.eval_parts.slow_lane import effective_job_timeout_seconds, invoke_with_job_timeout
 from adapters.model_check_parts.fault_classification import INTERNAL_FAULT_CLASSES
 
@@ -25,10 +26,11 @@ SHORT_CIRCUIT_FAULT_CLASSES: frozenset[str] = frozenset(
 )
 RATE_LIMIT_SHORT_CIRCUIT_REASON = "rate_limit_short_circuit"
 TIMEOUT_SHORT_CIRCUIT_REASON = "timeout_short_circuit"
-DEFAULT_VARIANT_RATE_LIMIT_THRESHOLD = 1
-DEFAULT_SLOT_RATE_LIMIT_THRESHOLD = 2
-DEFAULT_VARIANT_TIMEOUT_THRESHOLD = 1
-DEFAULT_SLOT_TIMEOUT_THRESHOLD = 2
+_EVAL_RUNTIME_POLICY = load_eval_runtime_policy()
+DEFAULT_VARIANT_RATE_LIMIT_THRESHOLD = int(_EVAL_RUNTIME_POLICY.variant_rate_limit_threshold)
+DEFAULT_SLOT_RATE_LIMIT_THRESHOLD = int(_EVAL_RUNTIME_POLICY.slot_rate_limit_threshold)
+DEFAULT_VARIANT_TIMEOUT_THRESHOLD = int(_EVAL_RUNTIME_POLICY.variant_timeout_threshold)
+DEFAULT_SLOT_TIMEOUT_THRESHOLD = int(_EVAL_RUNTIME_POLICY.slot_timeout_threshold)
 _HTTP_NOT_FOUND = 404
 _HTTP_TOO_MANY_REQUESTS = 429
 
@@ -207,7 +209,7 @@ def enrich_trajectory_for_case(
 ) -> dict[str, Any]:
     """Attach role, skill, canary skill-lift, diversity, and version provenance onto a trace."""
     enriched = dict(traj)
-    for key in ("role_id", "input_format_id", "output_format_id"):
+    for key in ("role_id", "tool_id", "input_format_id", "output_format_id"):
         val = case.get(key) or metric.get(key)
         if isinstance(val, str) and val.strip():
             enriched[key] = val.strip()
@@ -324,11 +326,7 @@ def resolve_job_timeout_seconds(
 ) -> float | None:
     """Resolve per-job timeout keeping loopback local cold loads free of cloud clamping."""
     return effective_job_timeout_seconds(
-        ctx,
-        tracker,
-        slot_id=slot_id,
-        is_cold_load=is_cold_load,
-        role_overrides=role_overrides,
+        ctx, tracker, slot_id=slot_id, is_cold_load=is_cold_load, role_overrides=role_overrides
     )
 
 

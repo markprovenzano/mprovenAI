@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import math
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -13,9 +13,25 @@ from adapters.quota_parts.headers import (
     escalated_pressure_cooldown_seconds,
     header_reset_delay,
 )
+from adapters.quota_parts.headroom import (
+    active_pool_rpm_cap,
+    pool_common_snapshot_fields,
+    tighter_limit,
+)
 from adapters.quota_parts.policy import AimdPolicy
 from adapters.quota_parts.state import pool_state_from_stored
 from adapters.quota_parts.trickle import compute_trickle_interval_seconds
+from adapters.quota_parts.windows import (
+    WindowUsageState,
+    expire_stale_headroom_fields,
+    note_window_request,
+    note_window_tokens,
+    resolve_headroom_reset_at,
+    roll_window_trackers,
+    shortest_window_seconds,
+    sync_state_windows,
+    windows_budget_delay,
+)
 
 SECONDS_PER_MINUTE = 60.0
 
@@ -50,6 +66,9 @@ class PoolState:
     observed_rpm_ceiling: int | None = None
     remaining_requests: int | None = None
     remaining_tokens: int | None = None
+    headroom_observed_at: float = 0.0
+    headroom_reset_at: float = 0.0
+    windows: dict[int, WindowUsageState] = field(default_factory=dict)
     member_slots: set[str] = field(default_factory=set)
     success_count: int = 0
     pressure_count: int = 0
@@ -89,6 +108,7 @@ class PoolCoordinator:
         rpm_limit: int | None,
         tpm_limit: int | None,
         daily_request_limit: int | None = None,
+        quota_windows: Sequence[Any] | None = None,
         slot_id: str | None = None,
     ) -> PoolState:
         """Create or update a shared provider pool without losing tighter sibling ceilings."""
@@ -103,39 +123,68 @@ class PoolCoordinator:
             pool.concurrency = min(pool.concurrency, cap)
         if slot_id and slot_id.strip():
             pool.member_slots.add(safe_bucket_token(slot_id))
+        sync_state_windows(
+            pool.windows,
+            now,
+            rpm_limit=rpm_limit,
+            tpm_limit=tpm_limit,
+            daily_request_limit=daily_request_limit,
+            quota_windows=quota_windows,
+        )
         if pool.quota_source != "provider_header":
-            pool.effective_rpm_limit = _tighter_limit(pool.effective_rpm_limit, rpm_limit)
-            pool.effective_tpm_limit = _tighter_limit(pool.effective_tpm_limit, tpm_limit)
-            pool.effective_daily_limit = _tighter_limit(
+            pool.effective_rpm_limit = tighter_limit(pool.effective_rpm_limit, rpm_limit)
+            pool.effective_tpm_limit = tighter_limit(pool.effective_tpm_limit, tpm_limit)
+            pool.effective_daily_limit = tighter_limit(
                 pool.effective_daily_limit, daily_request_limit
             )
-            pool.min_interval_seconds = max(
-                pool.min_interval_seconds,
-                compute_trickle_interval_seconds(
-                    policy,
-                    rpm_limit=pool.effective_rpm_limit,
-                    daily_request_limit=pool.effective_daily_limit,
-                    now=now,
-                ),
+            pool.min_interval_seconds = compute_trickle_interval_seconds(
+                policy,
+                rpm_limit=pool.effective_rpm_limit,
+                window_trackers=pool.windows,
+                has_pressure=pool.consecutive_pressure > 0,
+                now=now,
             )
         return pool
 
     def delay(self, pool: PoolState, now: float) -> float:
-        """Return remaining cooldown, header-reset, trickle, or minute-window wait."""
-        trickle_wait = (
-            max(0.0, pool.next_permit_at - now) if pool.min_interval_seconds > 0.0 else 0.0
+        """Return remaining cooldown, header-reset, trickle, or multi-window wait."""
+        expire_stale_headroom_fields(
+            pool, now, default_window_seconds=shortest_window_seconds(pool.windows)
         )
+        trickle = max(0.0, pool.next_permit_at - now) if pool.min_interval_seconds > 0.0 else 0.0
         return max(
             0.0,
             pool.cooldown_until - now,
             pool.header_reset_until - now,
-            trickle_wait,
+            trickle,
             self._budget_delay(pool, now),
         )
 
     def can_reserve(self, pool: PoolState) -> bool:
         """Return True when ``pool`` has an open concurrency permit."""
         return pool.concurrency > 0 and pool.in_flight < pool.concurrency
+
+    def _apply_pressure(
+        self, pool: PoolState, observation: Mapping[str, Any], policy: AimdPolicy, now: float
+    ) -> None:
+        decreased = math.floor(pool.concurrency * policy.multiplicative_decrease_factor)
+        pool.concurrency = max(policy.min_concurrency, int(decreased))
+        pool.pressure_count += 1
+        pool.consecutive_pressure += 1
+        if cap_scope := _opt_str(observation.get("quota_cap_scope")):
+            pool.quota_cap_scope = cap_scope
+        delay = escalated_pressure_cooldown_seconds(
+            header_reset_delay(observation, policy, now),
+            default_cooldown_seconds=policy.default_cooldown_seconds,
+            consecutive_pressure=pool.consecutive_pressure,
+            quota_cap_scope=cap_scope,
+            policy=policy,
+        )
+        pool.cooldown_until = max(pool.cooldown_until, now + delay)
+        if pool.quota_source != "provider_header" and pool.requests_used > 0:
+            learned = max(1, pool.requests_used)
+            prior = pool.observed_rpm_ceiling
+            pool.observed_rpm_ceiling = learned if prior is None else min(prior, learned)
 
     def apply_observation(
         self,
@@ -149,44 +198,31 @@ class PoolCoordinator:
         """Update shared pool concurrency, headroom, and dynamic limits from live traffic."""
         self._roll_window(pool, now, pressure=pressure)
         pool.quota_source = str(observation.get("quota_source") or "catalog_fallback")
-        lim_req = _opt_int(observation.get("limit_requests"))
-        lim_tok = _opt_int(observation.get("limit_tokens"))
-        if lim_req is not None and lim_req > 0:
+        if (lim_req := _opt_int(observation.get("limit_requests"))) is not None and lim_req > 0:
             pool.effective_rpm_limit = lim_req
-        if lim_tok is not None and lim_tok > 0:
+        if (lim_tok := _opt_int(observation.get("limit_tokens"))) is not None and lim_tok > 0:
             pool.effective_tpm_limit = lim_tok
         rem_req = _opt_int(observation.get("remaining_requests"))
         rem_tok = _opt_int(observation.get("remaining_tokens"))
         pool.remaining_requests = rem_req
         pool.remaining_tokens = rem_tok
+        if rem_req is not None or rem_tok is not None:
+            pool.headroom_observed_at = now
+            pool.headroom_reset_at = resolve_headroom_reset_at(
+                observation, now, default_window_seconds=shortest_window_seconds(pool.windows)
+            )
+        pool.requests_used += 1
+        note_window_request(pool.windows, now)
         pool.min_interval_seconds = compute_trickle_interval_seconds(
             policy,
             rpm_limit=pool.effective_rpm_limit,
-            daily_request_limit=pool.effective_daily_limit,
             observation=observation,
+            window_trackers=pool.windows,
+            has_pressure=pressure or pool.consecutive_pressure > 0,
             now=now,
         )
-        pool.requests_used += 1
         if pressure:
-            decreased = math.floor(pool.concurrency * policy.multiplicative_decrease_factor)
-            pool.concurrency = max(policy.min_concurrency, int(decreased))
-            pool.pressure_count += 1
-            pool.consecutive_pressure += 1
-            cap_scope = _opt_str(observation.get("quota_cap_scope"))
-            if cap_scope:
-                pool.quota_cap_scope = cap_scope
-            delay = escalated_pressure_cooldown_seconds(
-                header_reset_delay(observation, policy, now),
-                default_cooldown_seconds=policy.default_cooldown_seconds,
-                consecutive_pressure=pool.consecutive_pressure,
-                quota_cap_scope=cap_scope,
-                policy=policy,
-            )
-            pool.cooldown_until = max(pool.cooldown_until, now + delay)
-            if pool.quota_source != "provider_header" and pool.requests_used > 0:
-                prior = pool.observed_rpm_ceiling
-                learned = max(1, pool.requests_used)
-                pool.observed_rpm_ceiling = learned if prior is None else min(prior, learned)
+            self._apply_pressure(pool, observation, policy, now)
             return
         pool.success_count += 1
         pool.consecutive_pressure = 0
@@ -210,56 +246,42 @@ class PoolCoordinator:
             return
         self._roll_window(pool, now, pressure=False)
         pool.tokens_used += tokens
-
-    @staticmethod
-    def _common_fields(pool: PoolState) -> dict[str, Any]:
-        return {
-            "concurrency": pool.concurrency,
-            "quota_source": pool.quota_source,
-            "effective_rpm_limit": pool.effective_rpm_limit,
-            "effective_tpm_limit": pool.effective_tpm_limit,
-            "effective_daily_limit": pool.effective_daily_limit,
-            "min_interval_seconds": pool.min_interval_seconds,
-            "observed_rpm_ceiling": pool.observed_rpm_ceiling,
-            "remaining_requests": pool.remaining_requests,
-            "remaining_tokens": pool.remaining_tokens,
-            "member_slots": sorted(pool.member_slots),
-            "success_count": pool.success_count,
-            "pressure_count": pool.pressure_count,
-            "consecutive_pressure": pool.consecutive_pressure,
-            "quota_cap_scope": pool.quota_cap_scope,
-        }
+        note_window_tokens(pool.windows, tokens, now)
 
     def public_snapshot(self, now: float) -> list[dict[str, Any]]:
-        """Return redacted pool snapshots sorted by pool key."""
-        return [
-            {
-                "pool_key": key,
-                **self._common_fields(pool),
-                "in_flight": pool.in_flight,
-                "cooldown_seconds": round(
-                    max(0.0, pool.cooldown_until - now, pool.header_reset_until - now), 3
-                ),
-                "concurrency_cap": pool.concurrency_cap,
-            }
-            for key, pool in sorted(self._pools.items())
-        ]
+        """Return redacted pool snapshots sorted by pool key, expiring stale headroom first."""
+        rows: list[dict[str, Any]] = []
+        for key, pool in sorted(self._pools.items()):
+            expire_stale_headroom_fields(
+                pool, now, default_window_seconds=shortest_window_seconds(pool.windows)
+            )
+            cool = round(max(0.0, pool.cooldown_until - now, pool.header_reset_until - now), 3)
+            rows.append(
+                {
+                    "pool_key": key,
+                    **pool_common_snapshot_fields(pool),
+                    "in_flight": pool.in_flight,
+                    "cooldown_seconds": cool,
+                    "concurrency_cap": pool.concurrency_cap,
+                }
+            )
+        return rows
 
     def export_state(self) -> dict[str, dict[str, Any]]:
         """Serialize durable shared pool fields for atomic ledger persistence."""
         return {
             key: {
-                **self._common_fields(pool),
-                "cooldown_until": pool.cooldown_until,
-                "header_reset_until": pool.header_reset_until,
-                "requests_used": pool.requests_used,
-                "tokens_used": pool.tokens_used,
-                "window_started": pool.window_started,
+                **pool_common_snapshot_fields(p),
+                "cooldown_until": p.cooldown_until,
+                "header_reset_until": p.header_reset_until,
+                "requests_used": p.requests_used,
+                "tokens_used": p.tokens_used,
+                "window_started": p.window_started,
             }
-            for key, pool in self._pools.items()
+            for key, p in self._pools.items()
         }
 
-    def load_state(self, raw: object, min_concurrency: int) -> None:
+    def load_state(self, raw: object, min_concurrency: int, *, now: float | None = None) -> None:
         """Restore shared pool state from a persisted quota-state document."""
         self._pools.clear()
         if not isinstance(raw, Mapping):
@@ -267,27 +289,35 @@ class PoolCoordinator:
         for key, value in raw.items():
             if not isinstance(value, Mapping):
                 continue
-            fields = pool_state_from_stored(
-                value, min_concurrency=min_concurrency, cap=self._caps.get(str(key))
+            pool = PoolState(
+                **pool_state_from_stored(
+                    value, min_concurrency=min_concurrency, cap=self._caps.get(str(key))
+                )
             )
-            self._pools[str(key)] = PoolState(**fields)
+            if now is not None:
+                expire_stale_headroom_fields(
+                    pool, now, default_window_seconds=shortest_window_seconds(pool.windows)
+                )
+            self._pools[str(key)] = pool
 
     def _budget_delay(self, pool: PoolState, now: float) -> float:
-        if pool.window_started > 0 and now - pool.window_started >= SECONDS_PER_MINUTE:
-            return 0.0
         delays: list[float] = []
-        rpm_cap = _active_rpm_cap(pool)
-        if pool.quota_source != "provider_header" and rpm_cap and pool.requests_used >= rpm_cap:
-            delays.append(pool.window_started + SECONDS_PER_MINUTE - now)
-        if (
-            pool.quota_source != "provider_header"
-            and pool.effective_tpm_limit
-            and pool.tokens_used >= pool.effective_tpm_limit
-        ):
-            delays.append(pool.window_started + SECONDS_PER_MINUTE - now)
+        if pool.quota_source != "provider_header":
+            if (w_delay := windows_budget_delay(pool.windows, now)) > 0.0:
+                delays.append(w_delay)
+            if not (pool.window_started > 0 and now - pool.window_started >= SECONDS_PER_MINUTE):
+                rpm_cap = active_pool_rpm_cap(pool)
+                if rpm_cap and pool.requests_used >= rpm_cap:
+                    delays.append(pool.window_started + SECONDS_PER_MINUTE - now)
+                if pool.effective_tpm_limit and pool.tokens_used >= pool.effective_tpm_limit:
+                    delays.append(pool.window_started + SECONDS_PER_MINUTE - now)
         return max(delays) if delays else 0.0
 
     def _roll_window(self, pool: PoolState, now: float, *, pressure: bool) -> None:
+        expire_stale_headroom_fields(
+            pool, now, default_window_seconds=shortest_window_seconds(pool.windows)
+        )
+        roll_window_trackers(pool.windows, now)
         if pool.window_started <= 0 or now - pool.window_started >= SECONDS_PER_MINUTE:
             if (
                 not pressure
@@ -304,22 +334,6 @@ class PoolCoordinator:
             pool.window_started = now
             pool.requests_used = 0
             pool.tokens_used = 0
-
-
-def _tighter_limit(existing: int | None, incoming: int | None) -> int | None:
-    valid_in = incoming if isinstance(incoming, int) and incoming > 0 else None
-    if valid_in is None:
-        return existing
-    if existing is None or existing <= 0:
-        return valid_in
-    return min(existing, valid_in)
-
-
-def _active_rpm_cap(pool: PoolState) -> int | None:
-    candidates = [
-        val for val in (pool.effective_rpm_limit, pool.observed_rpm_ceiling) if val and val > 0
-    ]
-    return min(candidates) if candidates else None
 
 
 __all__ = [

@@ -129,6 +129,7 @@ def run_eval_sweep(  # noqa: PLR0913
     max_concurrency: int = DEFAULT_MAX_CONCURRENCY,
     include_roles: bool = False,
     include_skills: bool = False,
+    include_formats: bool = False,
     max_cases: int = DEFAULT_MAX_CASES,
     trajectory_log_path: Path | str | None = None,
     preferred_secret_backend: str | None = None,
@@ -203,6 +204,16 @@ def run_eval_sweep(  # noqa: PLR0913
         routing_feedback=routing_feedback,
         routing_feedback_path=routing_feedback_path,
     )
+    active_tracker = _jobs.init_sweep_tracker(harness_id, budget_tracker, budget_config)
+    coverage, targeting_mode, local_counts = prepare_targeted_sweep_plan(
+        targeting=targeting,
+        coverage_snapshot=coverage_snapshot,
+        analytics_db_path=analytics_db_path,
+        routing_feedback=routing_feedback,
+        routing_feedback_path=routing_feedback_path,
+        explicit_slots=explicit_slots,
+        variant_specs=variant_specs,
+    )
     cases = _benchmarks.select_cases(
         benchmark,
         suite_id,
@@ -213,17 +224,10 @@ def run_eval_sweep(  # noqa: PLR0913
         roles_catalog,
         skills_catalog,
         split=split,
+        include_formats=include_formats,
         include_reviewer_canaries=include_reviewer_canaries,
-    )
-    active_tracker = _jobs.init_sweep_tracker(harness_id, budget_tracker, budget_config)
-    coverage, targeting_mode, local_counts = prepare_targeted_sweep_plan(
-        targeting=targeting,
-        coverage_snapshot=coverage_snapshot,
-        analytics_db_path=analytics_db_path,
-        routing_feedback=routing_feedback,
-        routing_feedback_path=routing_feedback_path,
-        explicit_slots=explicit_slots,
-        variant_specs=variant_specs,
+        coverage=coverage,
+        targeting_mode=targeting_mode,
     )
     exp_plan, all_variants, keep_sel = _exp.merge_exploration_targets(
         loaded_models,
@@ -249,6 +253,8 @@ def run_eval_sweep(  # noqa: PLR0913
         variant_specs=variant_specs,
         explicit_slots=explicit_slots,
     )
+    rem_s = active_tracker.remaining_wall_clock_seconds()
+    exp_pairs = _exp.extract_exploration_variant_pairs(exp_plan)
     raw_jobs = schedule_sweep_jobs(
         discovery,
         cases,
@@ -258,6 +264,12 @@ def run_eval_sweep(  # noqa: PLR0913
         variant_specs=all_variants,
         include_selected_with_variants=keep_sel,
         local_sample_counts=local_counts,
+        explore_variant_pairs=exp_pairs,
+        models_catalog=loaded_models,
+        feedback=routing_feedback,
+        quota_state=quota_state,
+        remaining_wall_clock_ms=rem_s * 1000.0 if rem_s is not None else None,
+        targeting_mode=targeting_mode,
     )
     jobs, targeting_meta = apply_coverage_targeting_to_jobs(
         raw_jobs, coverage=coverage, discovery=discovery, mode=targeting_mode

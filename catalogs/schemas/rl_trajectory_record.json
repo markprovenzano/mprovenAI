@@ -211,6 +211,11 @@
         "minLength": 1
       }
     },
+    "tool_id": {
+      "type": ["string", "null"],
+      "minLength": 1,
+      "description": "Provisional catalog tool_id targeted or evaluated during this step."
+    },
     "loop_topology_id": {
       "type": ["string", "null"],
       "minLength": 1,

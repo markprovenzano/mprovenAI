@@ -18,12 +18,13 @@ from adapters.onboarding_parts.provider_discovery import (
     format_provider_discovery_line,
     maybe_discover_cloud_models,
 )
+from adapters.quota_parts.trickle import active_aimd_policy_or_default
 from adapters.transport import GenericCatalogModelAdapter, HttpProbeCallable
 from mprovenAI.harness.catalog_hygiene import iter_catalog_source_files
 from mprovenAI.harness.runtime_policy import redact_payload_values
 from mprovenAI.harness.validate import load_schema, validate_payload
 
-DEFAULT_REPEAT_THRESHOLD = 2
+DEFAULT_REPEAT_THRESHOLD = int(active_aimd_policy_or_default().repeated_pressure_threshold)
 _PROBE_TIMEOUT_SECONDS = 5  # safety-invariant: bounded model-health GET probe timeout
 ProbeFn = Callable[[Mapping[str, Any]], Sequence[str]]
 

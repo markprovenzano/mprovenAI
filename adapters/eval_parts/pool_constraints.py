@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import time
 from collections.abc import Mapping, Sequence
 from typing import Any
 
@@ -12,6 +13,7 @@ from adapters.quota_parts.trickle import (
     active_aimd_policy_or_default,
     dynamic_pool_concurrency_ceiling,
 )
+from adapters.quota_parts.windows import is_persisted_headroom_fresh
 
 from .infra_faults import find_catalog_slot_entry
 
@@ -34,12 +36,30 @@ def slot_pool_key(slot_entry: Mapping[str, Any]) -> str:
     )
 
 
+def _row_headroom(row: Mapping[str, Any], moment: float) -> tuple[int | None, int | None, bool]:
+    rem = (
+        _opt_int(row.get("remaining_requests"))
+        if is_persisted_headroom_fresh(row, moment)
+        else None
+    )
+    lim = _opt_int(row.get("limit_requests") or row.get("effective_rpm_limit"))
+    pressured = (
+        int(row.get("consecutive_pressure") or 0) > 0
+        or float(row.get("cooldown_until") or 0.0) > moment
+    )
+    return rem, lim, pressured
+
+
 def _live_headroom(
-    slot_entry: Mapping[str, Any], quota_state: Mapping[str, Any] | None
+    slot_entry: Mapping[str, Any],
+    quota_state: Mapping[str, Any] | None,
+    *,
+    now: float | None = None,
 ) -> tuple[int | None, int | None, bool]:
-    """Return ``(remaining_requests, limit_requests, has_pressure)`` from live quota state."""
+    """Return ``(remaining_requests, limit_requests, has_pressure)`` ignoring expired headroom."""
     if not isinstance(quota_state, Mapping):
         return None, None, False
+    moment = time.time() if now is None else float(now)
     bkey = derive_bucket_key(
         provider=str(slot_entry.get("provider") or "").strip(),
         endpoint_url=_opt_str(slot_entry.get("endpoint_url")),
@@ -55,30 +75,13 @@ def _live_headroom(
         row = rows.get(key) if isinstance(rows, Mapping) else None
         if not isinstance(row, Mapping):
             continue
-        if (r_val := _opt_int(row.get("remaining_requests"))) is not None:
+        r_val, l_val, p_flag = _row_headroom(row, moment)
+        if r_val is not None:
             rem = r_val if rem is None else min(rem, r_val)
-        if (
-            l_val := _opt_int(row.get("limit_requests") or row.get("effective_rpm_limit"))
-        ) is not None:
+        if l_val is not None:
             lim = l_val if lim is None else min(lim, l_val)
-        if int(row.get("pressure_count") or 0) > 0 or int(row.get("consecutive_pressure") or 0) > 0:
-            pressured = True
+        pressured = pressured or p_flag
     return rem, lim, pressured
-
-
-def _has_free_or_tight_quota_policy(slot_entry: Mapping[str, Any], policy: AimdPolicy) -> bool:
-    qp = slot_entry.get("quota_policy")
-    if not isinstance(qp, Mapping):
-        return False
-    budget = qp.get("monthly_budget_usd")
-    daily = qp.get("daily_request_limit")
-    if isinstance(budget, int | float) and not isinstance(budget, bool) and float(budget) <= 0:
-        return True
-    return (
-        isinstance(daily, int)
-        and not isinstance(daily, bool)
-        and 0 < daily <= policy.tight_daily_request_threshold
-    )
 
 
 def is_quota_constrained_slot(
@@ -86,8 +89,9 @@ def is_quota_constrained_slot(
     *,
     quota_state: Mapping[str, Any] | None = None,
     policy: AimdPolicy | None = None,
+    now: float | None = None,
 ) -> bool:
-    """Return True when a cloud slot runs on a shared, free-tier, or tight-ceiling pool."""
+    """Return True when live pressure, low headroom, or tight RPM constrains a cloud slot."""
     if not isinstance(slot_entry, Mapping):
         return False
     ep = _opt_str(slot_entry.get("endpoint_url"))
@@ -96,15 +100,18 @@ def is_quota_constrained_slot(
     ):
         return False
     pol = active_aimd_policy_or_default(policy)
-    rem, lim, has_pressure = _live_headroom(slot_entry, quota_state)
+    rem, lim, has_pressure = _live_headroom(slot_entry, quota_state, now=now)
     low_headroom = (
         rem is not None and lim is not None and lim > 0 and (rem / lim) <= pol.low_headroom_ratio
     )
     rpm = _opt_int(slot_entry.get("rpm_limit"))
     tight_rpm = rpm is not None and 0 < rpm <= pol.tight_rpm_threshold
-    if _opt_str(slot_entry.get("quota_pool_key")) or has_pressure or low_headroom or tight_rpm:
-        return True
-    return _has_free_or_tight_quota_policy(slot_entry, pol)
+    shared_tight = bool(
+        _opt_str(slot_entry.get("quota_pool_key"))
+        and rpm is not None
+        and 0 < rpm <= pol.rpm_per_concurrency_unit
+    )
+    return bool(has_pressure or low_headroom or tight_rpm or shared_tight)
 
 
 def dynamic_slot_pool_concurrency(
@@ -112,10 +119,11 @@ def dynamic_slot_pool_concurrency(
     *,
     quota_state: Mapping[str, Any] | None = None,
     policy: AimdPolicy | None = None,
+    now: float | None = None,
 ) -> int:
-    """Compute dynamic concurrency ceiling from live headroom and catalog RPM/daily limits."""
+    """Compute dynamic concurrency ceiling from live headroom and explicit rate capacity."""
     rem, lim, has_pressure = (
-        _live_headroom(slot_entry, quota_state)
+        _live_headroom(slot_entry, quota_state, now=now)
         if isinstance(slot_entry, Mapping)
         else (None, None, False)
     )

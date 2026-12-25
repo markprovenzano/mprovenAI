@@ -5,7 +5,7 @@ from __future__ import annotations
 import json
 import os
 import sys
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
@@ -18,9 +18,14 @@ from adapters.model_check_parts.feedback_routing import (
     load_routing_feedback,
 )
 
+from .coverage_dimensions import (
+    ingest_analytics_rows_into_snapshot,
+    ingest_feedback_into_snapshot,
+    ingest_trace_into_snapshot,
+    record_dimension_counts,
+)
 from .runtime_policy import (
     CoverageTargetingPolicy,
-    extract_role_and_skill,
     load_coverage_targeting_policy,
     parse_json_mapping,
 )
@@ -59,12 +64,18 @@ class CellCoverage:
 
 @dataclass
 class CoverageSnapshot:
-    """Read-only snapshot of completed capability samples and calibration weaknesses."""
+    """Read-only snapshot of completed capability samples across all six catalog dimensions."""
 
     source: str = "empty"
     has_history: bool = False
     model_counts: dict[tuple[str, str], int] = field(default_factory=dict)
     tag_counts: dict[str, int] = field(default_factory=dict)
+    role_counts: dict[str, int] = field(default_factory=dict)
+    skill_counts: dict[str, int] = field(default_factory=dict)
+    tool_counts: dict[str, int] = field(default_factory=dict)
+    input_format_counts: dict[str, int] = field(default_factory=dict)
+    output_format_counts: dict[str, int] = field(default_factory=dict)
+    dimension_stats: dict[tuple[str, str], CellCoverage] = field(default_factory=dict)
     cell_stats: dict[tuple[str, str, str, str], CellCoverage] = field(default_factory=dict)
     slot_stats: dict[str, CellCoverage] = field(default_factory=dict)
     catalogs_mutated: bool = False
@@ -76,11 +87,33 @@ class CoverageSnapshot:
         if up_l:
             if (sid, up_l) in self.model_counts:
                 return self.model_counts[(sid, up_l)]
-            if up_l in self.tag_counts:
-                return self.tag_counts[up_l]
-            return 0
+            return self.tag_counts.get(up_l, 0)
         slot_cov = self.slot_stats.get(sid)
         return slot_cov.samples if slot_cov is not None else 0
+
+    def dimension_sample_count(self, dimension: str, item_id: str) -> int:
+        """Return completed sample count for one item in a catalog dimension."""
+        clean = item_id.strip()
+        if not clean:
+            return 0
+        dim_map: dict[str, Mapping[str, int]] = {
+            "roles": self.role_counts,
+            "skills": self.skill_counts,
+            "tools": self.tool_counts,
+            "input_formats": self.input_format_counts,
+            "output_formats": self.output_format_counts,
+        }
+        return int(dim_map.get(dimension, {}).get(clean, 0))
+
+    def dimension_needs_calibration(
+        self, dimension: str, item_id: str, policy: CoverageTargetingPolicy | None = None
+    ) -> bool:
+        """Return True when recorded samples for ``(dimension, item_id)`` are weak/uncalibrated."""
+        pol = policy or load_coverage_targeting_policy()
+        cell = self.dimension_stats.get((dimension, item_id.strip()))
+        if cell is None or cell.samples <= 0:
+            return False
+        return bool(cell.needs_calibration or cell.pass_rate < pol.proven_pass_rate_floor)
 
     def local_tag_sample_counts(self) -> dict[Any, int]:
         """Return combined ``(slot_id, tag)`` and ``tag`` counts for local tag ordering."""
@@ -98,6 +131,25 @@ class CoverageSnapshot:
         return self.slot_stats.get(sid) if not up_l else None
 
 
+def _bump_cell(  # noqa: PLR0913
+    cell: CellCoverage,
+    *,
+    passed: int,
+    weight: int,
+    rubber_stamped: bool,
+    false_positive: bool,
+    needs_calibration: bool,
+) -> None:
+    cell.samples += weight
+    cell.passed += passed
+    if rubber_stamped:
+        cell.rubber_stamps += weight
+    if false_positive:
+        cell.false_positives += weight
+    if needs_calibration:
+        cell.needs_calibration = True
+
+
 def _record_sample(  # noqa: PLR0913
     snap: CoverageSnapshot,
     *,
@@ -105,6 +157,10 @@ def _record_sample(  # noqa: PLR0913
     upstream: str,
     role_id: str,
     skill_id: str,
+    skill_ids: Sequence[str] = (),
+    tool_ids: Sequence[str] = (),
+    input_format_id: str = "",
+    output_format_id: str = "",
     passed: int,
     rubber_stamped: bool = False,
     false_positive: bool = False,
@@ -118,24 +174,44 @@ def _record_sample(  # noqa: PLR0913
     if up_l:
         snap.model_counts[(sid, up_l)] = snap.model_counts.get((sid, up_l), 0) + weight
         snap.tag_counts[up_l] = snap.tag_counts.get(up_l, 0) + weight
+    all_skills = list(dict.fromkeys([s.strip() for s in (skill_id, *skill_ids) if s.strip()]))
+    primary_skill = all_skills[0] if all_skills else ""
     for target_map, key in (
-        (snap.cell_stats, (sid, up_l, role_id.strip(), skill_id.strip())),
+        (snap.cell_stats, (sid, up_l, role_id.strip(), primary_skill)),
         (snap.cell_stats, (sid, up_l, "", "")),
         (snap.slot_stats, sid),
     ):
-        cell = target_map.setdefault(key, CellCoverage())  # type: ignore[arg-type]
-        cell.samples += weight
-        cell.passed += passed
-        if rubber_stamped:
-            cell.rubber_stamps += weight
-        if false_positive:
-            cell.false_positives += weight
-        if needs_calibration:
-            cell.needs_calibration = True
+        _bump_cell(
+            target_map.setdefault(key, CellCoverage()),  # type: ignore[arg-type]
+            passed=passed,
+            weight=weight,
+            rubber_stamped=rubber_stamped,
+            false_positive=false_positive,
+            needs_calibration=needs_calibration,
+        )
+    record_dimension_counts(
+        snap,
+        role_id=role_id.strip(),
+        skill_ids=all_skills,
+        tool_ids=[t.strip() for t in tool_ids if t.strip()],
+        input_format_id=input_format_id.strip(),
+        output_format_id=output_format_id.strip(),
+        passed=passed,
+        weight=weight,
+        rubber_stamped=rubber_stamped,
+        false_positive=false_positive,
+        needs_calibration=needs_calibration,
+        cell_factory=CellCoverage,
+        bump_fn=_bump_cell,
+    )
 
 
 def _finalize_calibration_flags(snap: CoverageSnapshot, policy: CoverageTargetingPolicy) -> None:
-    for cell in (*snap.cell_stats.values(), *snap.slot_stats.values()):
+    for cell in (
+        *snap.cell_stats.values(),
+        *snap.slot_stats.values(),
+        *snap.dimension_stats.values(),
+    ):
         if cell.samples <= 0:
             continue
         if (
@@ -147,11 +223,9 @@ def _finalize_calibration_flags(snap: CoverageSnapshot, policy: CoverageTargetin
 
 def _resolve_existing_db(explicit: Path | str | None) -> Path | None:
     if explicit is not None:
-        p = Path(explicit)
-        return p if p.is_file() else None
+        return Path(explicit) if Path(explicit).is_file() else None
     if env := os.environ.get(ANALYTICS_DB_PATH_ENV, "").strip():
-        p = Path(env)
-        return p if p.is_file() else None
+        return Path(env) if Path(env).is_file() else None
     if "unittest" in sys.modules:
         return None
     return next((cand for cand in _DEFAULT_DB_CANDIDATES if cand.is_file()), None)
@@ -166,33 +240,9 @@ def _load_from_analytics_db(
     except Exception:  # noqa: BLE001
         return None
     try:
-        rows = conn.fetchall(
-            "SELECT m.slot_id, m.upstream_model, COALESCE(c.case_id, ''), t.passed, "
-            "COALESCE(b.skill_id, ''), COALESCE(p.payload_text, '') FROM fact_trials t "
-            "JOIN dim_models m ON m.model_sk = t.model_sk "
-            "LEFT JOIN dim_cases c ON c.case_sk = t.case_sk "
-            "LEFT JOIN bridge_trial_skills b ON b.trial_sk = t.trial_sk "
-            "LEFT JOIN dim_payloads p ON p.payload_sha256 = t.payload_sha256 "
-            "WHERE COALESCE(t.is_capability_trial, 1) = 1 "
-            "AND COALESCE(t.excluded_from_capability, 0) = 0"
+        ingest_analytics_rows_into_snapshot(
+            snap, conn, parse_json_fn=parse_json_mapping, record_fn=_record_sample
         )
-        for sid, up, cid, passed, b_skill, raw_payload in rows:
-            payload = parse_json_mapping(raw_payload)
-            role_id, p_skill = extract_role_and_skill(str(cid or ""), payload)
-            lift = payload.get("skill_lift_telemetry")
-            lift_map = lift if isinstance(lift, Mapping) else {}
-            delta = lift_map.get("skill_lift_delta")
-            _record_sample(
-                snap,
-                slot_id=str(sid or ""),
-                upstream=str(up or ""),
-                role_id=role_id,
-                skill_id=str(b_skill or "").strip() or p_skill,
-                passed=1 if int(passed or 0) > 0 else 0,
-                rubber_stamped=bool(lift_map.get("rubber_stamped")),
-                false_positive=bool(lift_map.get("false_positive")),
-                needs_calibration=isinstance(delta, int | float) and float(delta) <= 0.0,
-            )
     except Exception:  # noqa: BLE001
         return None
     finally:
@@ -205,46 +255,12 @@ def _resolve_existing_file(
     explicit: Path | str | None, env_key: str, default_path: Path
 ) -> Path | None:
     if explicit is not None:
-        p = Path(explicit)
-        return p if p.is_file() else None
+        return Path(explicit) if Path(explicit).is_file() else None
     if env := os.environ.get(env_key, "").strip():
-        p = Path(env)
-        return p if p.is_file() else None
+        return Path(env) if Path(env).is_file() else None
     if "unittest" in sys.modules:
         return None
     return default_path if default_path.is_file() else None
-
-
-def _ingest_trace_record(snap: CoverageSnapshot, rec: Mapping[str, Any]) -> None:
-    if classify_infra_fault(rec)[0]:
-        return
-    raw_vp = rec.get("version_provenance")
-    vp: Mapping[str, Any] = raw_vp if isinstance(raw_vp, Mapping) else {}
-    sid = str(rec.get("selected_model_id") or rec.get("slot_id") or "").strip()
-    up = str(vp.get("upstream_model") or rec.get("upstream_model") or "").strip()
-    role_id, skill_id = extract_role_and_skill(
-        str(vp.get("case_id") or rec.get("case_id") or ""), rec
-    )
-    canary_ok = canary_passed_flag(rec)
-    passed = (
-        canary_ok
-        if canary_ok is not None
-        else (1 if str(rec.get("status") or "") in {"committed", "reviewed", "ok"} else 0)
-    )
-    lift = rec.get("skill_lift_telemetry")
-    lift_map = lift if isinstance(lift, Mapping) else {}
-    delta = lift_map.get("skill_lift_delta")
-    _record_sample(
-        snap,
-        slot_id=sid,
-        upstream=up,
-        role_id=role_id,
-        skill_id=skill_id,
-        passed=passed,
-        rubber_stamped=bool(lift_map.get("rubber_stamped")),
-        false_positive=bool(lift_map.get("false_positive")),
-        needs_calibration=isinstance(delta, int | float) and float(delta) <= 0.0,
-    )
 
 
 def _load_from_traces(trace_path: Path, policy: CoverageTargetingPolicy) -> CoverageSnapshot | None:
@@ -261,7 +277,13 @@ def _load_from_traces(trace_path: Path, policy: CoverageTargetingPolicy) -> Cove
         except json.JSONDecodeError:
             continue
         if isinstance(rec, Mapping):
-            _ingest_trace_record(snap, rec)
+            ingest_trace_into_snapshot(
+                snap,
+                rec,
+                classify_infra_fn=classify_infra_fault,
+                canary_passed_fn=canary_passed_flag,
+                record_fn=_record_sample,
+            )
     _finalize_calibration_flags(snap, policy)
     return snap if snap.has_history else None
 
@@ -270,40 +292,7 @@ def _load_from_feedback(
     feedback: Mapping[str, Any], policy: CoverageTargetingPolicy
 ) -> CoverageSnapshot | None:
     snap = CoverageSnapshot(source="routing_feedback")
-    outcomes = feedback.get("slot_outcomes")
-    if isinstance(outcomes, Mapping):
-        for sid, row in outcomes.items():
-            if not isinstance(row, Mapping) or (samples := int(row.get("sample_count") or 0)) <= 0:
-                continue
-            rate = float(row.get("pass_rate") or 0.0)
-            _record_sample(
-                snap,
-                slot_id=str(sid),
-                upstream=str(row.get("upstream_model") or ""),
-                role_id="",
-                skill_id="",
-                passed=round(rate * samples),
-                weight=samples,
-            )
-    for prof in feedback.get("skill_lift_profiles") or ():
-        if not isinstance(prof, Mapping):
-            continue
-        samples = max(1, int(prof.get("sample_count") or 1))
-        needs_cal = (
-            bool(prof.get("needs_skill_calibration"))
-            or float(prof.get("rubber_stamp_rate") or 0.0) >= policy.weak_rubber_stamp_floor
-            or float(prof.get("false_positive_rate") or 0.0) >= policy.weak_false_positive_floor
-        )
-        _record_sample(
-            snap,
-            slot_id=str(prof.get("slot_id") or "").strip(),
-            upstream=str(prof.get("upstream_model") or ""),
-            role_id="",
-            skill_id=str(prof.get("skill_id") or "").strip(),
-            passed=round(float(prof.get("balanced_score") or 0.0) * samples),
-            needs_calibration=needs_cal,
-            weight=samples,
-        )
+    ingest_feedback_into_snapshot(snap, feedback, policy, _record_sample)
     _finalize_calibration_flags(snap, policy)
     return snap if snap.has_history else None
 

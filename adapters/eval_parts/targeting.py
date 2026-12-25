@@ -9,6 +9,7 @@ from .coverage import CellCoverage, CoverageSnapshot
 from .runtime_policy import CoverageTargetingPolicy, load_coverage_targeting_policy
 
 VALID_TARGETING_MODES: frozenset[str] = frozenset({"coverage", "uniform"})
+_TIER_ZERO_SAMPLE_CHALLENGER = -1
 _TIER_WEAK = 0
 _TIER_UNDERSAMPLED = 1
 _TIER_MODERATE = 2
@@ -47,9 +48,26 @@ def is_proven_strong(cell: CellCoverage | None, policy: CoverageTargetingPolicy)
     )
 
 
-def _cell_priority(cell: CellCoverage | None, policy: CoverageTargetingPolicy) -> tuple[int, int]:
+def _is_challenger_or_local_tag(job: Mapping[str, Any], discovery: Mapping[str, Any]) -> bool:
+    if bool(job.get("is_exploration_variant")):
+        return True
+    if str(job.get("upstream_model_override") or "").strip():
+        return True
+    local_slots = {str(s) for s in (discovery.get("all_ready_local_slots") or ())}
+    return str(job.get("slot_id") or "").strip() in local_slots
+
+
+def _cell_priority(
+    cell: CellCoverage | None,
+    policy: CoverageTargetingPolicy,
+    *,
+    is_challenger: bool = False,
+    pass_index: int = 1,
+) -> tuple[int, int]:
     """Classify a cell into ``(tier, sample_count)`` where lower values execute first."""
     if cell is None or cell.samples == 0:
+        if is_challenger and pass_index == 1:
+            return _TIER_ZERO_SAMPLE_CHALLENGER, 0
         return _TIER_UNDERSAMPLED, 0
     if cell.needs_calibration or cell.pass_rate < policy.proven_pass_rate_floor:
         return _TIER_WEAK, cell.samples
@@ -127,12 +145,14 @@ def apply_coverage_targeting_to_jobs(
     mode: str,
     policy: CoverageTargetingPolicy | None = None,
 ) -> tuple[list[dict[str, Any]], dict[str, Any]]:
-    """Prioritize weak/under-sampled cells and throttle proven strong cells to light maintenance."""
+    """Prioritize zero-sample challengers and weak cells while benching proven strong items."""
     if mode != "coverage" or not coverage.has_history:
         return [dict(j) for j in jobs], {
             "mode": mode,
             "coverage_source": coverage.source,
             "proven_throttled_jobs": 0,
+            "benched_proven_items": 0,
+            "zero_sample_targets": 0,
             "prioritized_weak_cells": 0,
             "prioritized_undersampled_cells": 0,
             "catalogs_mutated": False,
@@ -141,16 +161,25 @@ def apply_coverage_targeting_to_jobs(
     scored: list[tuple[tuple[int, int, int, int], dict[str, Any], int]] = []
     weak_count = 0
     undersampled_count = 0
+    zero_targets: set[str] = set()
+    benched_items: set[str] = set()
     for idx, raw in enumerate(jobs):
         job = dict(raw)
         sid, up, role_id, skill_id = _job_target_identity(job, discovery)
         cell = coverage.cell(sid, up, role_id, skill_id)
-        tier, samples = _cell_priority(cell, pol)
+        pass_idx = max(1, int(job.get("pass_index") or 1))
+        tier, samples = _cell_priority(
+            cell,
+            pol,
+            is_challenger=_is_challenger_or_local_tag(job, discovery),
+            pass_index=pass_idx,
+        )
+        if samples == 0:
+            zero_targets.add(str(job.get("display_slot_id") or sid))
         if tier == _TIER_WEAK:
             weak_count += 1
-        elif tier == _TIER_UNDERSAMPLED:
+        elif tier in {_TIER_ZERO_SAMPLE_CHALLENGER, _TIER_UNDERSAMPLED}:
             undersampled_count += 1
-        pass_idx = max(1, int(job.get("pass_index") or 1))
         job["targeting_tier"] = tier
         scored.append(((pass_idx, tier, samples, idx), job, tier))
     scored.sort(key=lambda item: item[0])
@@ -159,12 +188,11 @@ def apply_coverage_targeting_to_jobs(
     throttled = 0
     for _key, job, tier in scored:
         if tier == _TIER_PROVEN:
-            pkey = (
-                max(1, int(job.get("pass_index") or 1)),
-                str(job.get("display_slot_id") or job.get("slot_id") or ""),
-            )
+            display = str(job.get("display_slot_id") or job.get("slot_id") or "")
+            pkey = (max(1, int(job.get("pass_index") or 1)), display)
             if proven_kept.get(pkey, 0) >= pol.maintenance_case_limit:
                 throttled += 1
+                benched_items.add(display)
                 continue
             proven_kept[pkey] = proven_kept.get(pkey, 0) + 1
         selected.append(job)
@@ -172,6 +200,8 @@ def apply_coverage_targeting_to_jobs(
         "mode": "coverage",
         "coverage_source": coverage.source,
         "proven_throttled_jobs": throttled,
+        "benched_proven_items": len(benched_items),
+        "zero_sample_targets": len(zero_targets),
         "prioritized_weak_cells": weak_count,
         "prioritized_undersampled_cells": undersampled_count,
         "catalogs_mutated": False,
@@ -212,8 +242,10 @@ def format_targeting_and_vram_lines(
     if isinstance(targeting, Mapping) and str(targeting.get("mode") or "") == "coverage":
         lines.append(
             f"Targeting (coverage via {targeting.get('coverage_source', 'history')}): "
+            f"zero_sample_targets={int(targeting.get('zero_sample_targets') or 0)}, "
             f"weak={int(targeting.get('prioritized_weak_cells') or 0)}, "
             f"under_sampled={int(targeting.get('prioritized_undersampled_cells') or 0)}, "
+            f"benched_proven_items={int(targeting.get('benched_proven_items') or 0)}, "
             f"proven_throttled={int(targeting.get('proven_throttled_jobs') or 0)}"
         )
     parts: list[str] = []

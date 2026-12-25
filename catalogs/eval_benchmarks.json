@@ -15,7 +15,13 @@
   "eval_runtime_policy": {
     "slow_lane_latency_p95_ms": 2500,
     "slow_lane_timeout_seconds": 90,
-    "local_cold_load_timeout_seconds": 180
+    "local_cold_load_timeout_seconds": 180,
+    "local_cold_load_swap_fallback_ms": 25000,
+    "checker_infra_repeat_limit": 2,
+    "variant_rate_limit_threshold": 1,
+    "slot_rate_limit_threshold": 2,
+    "variant_timeout_threshold": 1,
+    "slot_timeout_threshold": 2
   },
   "coverage_targeting_policy": {
     "proven_min_samples": 6,

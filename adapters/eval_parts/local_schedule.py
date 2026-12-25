@@ -19,6 +19,7 @@ from adapters.onboarding_parts.local_vram import (
 from adapters.onboarding_parts.slots import match_local_model_tag
 
 from .infra_faults import find_catalog_slot_entry
+from .local_budget_slice import partition_local_wall_clock_budget
 from .modality import is_chat_capable_model
 
 
@@ -137,9 +138,6 @@ def discover_local_tag_variants(
         seen_tags.append(tag)
         variants.append((slot_id, tag))
     return variants
-
-
-LOCAL_ROUND_ROBIN_BATCH_SIZE = 4
 
 
 def append_discovered_local_variants(
@@ -329,7 +327,6 @@ def resolved_backends(doctor: Mapping[str, Any]) -> dict[str, str]:
 
 
 __all__ = [
-    "LOCAL_ROUND_ROBIN_BATCH_SIZE",
     "append_discovered_local_variants",
     "clean_slots",
     "deduplicate_local_slots",
@@ -338,6 +335,7 @@ __all__ = [
     "group_local_jobs_by_model",
     "is_model_loaded_in_vram",
     "mark_local_cold_load_jobs",
+    "partition_local_wall_clock_budget",
     "probe_loaded_local_models",
     "resolve_live_local_load_state",
     "resolved_backends",

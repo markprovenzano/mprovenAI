@@ -28,8 +28,8 @@ def build_ollama_ps_url(endpoint_url: str | None) -> str | None:
     return urllib_parse.urlunsplit((parsed.scheme.lower(), parsed.netloc, "/api/ps", "", ""))
 
 
-def parse_ollama_ps_models(raw_body: str) -> list[str] | None:
-    """Parse Ollama ``/api/ps`` JSON into loaded model tags, or None when unparseable."""
+def parse_ollama_ps_entries(raw_body: str) -> list[dict[str, Any]] | None:
+    """Parse Ollama ``/api/ps`` JSON into loaded model entries with optional VRAM sizes."""
     if not isinstance(raw_body, str) or not raw_body.strip():
         return None
     try:
@@ -41,24 +41,52 @@ def parse_ollama_ps_models(raw_body: str) -> list[str] | None:
     models = parsed.get("models")
     if not isinstance(models, list):
         return None
-    tags: list[str] = []
+    entries: list[dict[str, Any]] = []
+    seen: set[str] = set()
     for item in models:
         if not isinstance(item, Mapping):
             continue
-        for key in ("name", "model"):
-            val = item.get(key)
-            if isinstance(val, str) and val.strip() and val.strip() not in tags:
-                tags.append(val.strip())
-    return tags
+        name = str(item.get("name") or item.get("model") or "").strip()
+        if not name or name in seen:
+            continue
+        seen.add(name)
+        size_vram = item.get("size_vram")
+        size_total = item.get("size")
+        entries.append(
+            {
+                "name": name,
+                "size_vram": (
+                    int(size_vram)
+                    if isinstance(size_vram, int)
+                    and not isinstance(size_vram, bool)
+                    and size_vram >= 0
+                    else None
+                ),
+                "size": (
+                    int(size_total)
+                    if isinstance(size_total, int)
+                    and not isinstance(size_total, bool)
+                    and size_total >= 0
+                    else None
+                ),
+            }
+        )
+    return entries
 
 
-def probe_loaded_local_models(
+def parse_ollama_ps_models(raw_body: str) -> list[str] | None:
+    """Parse Ollama ``/api/ps`` JSON into loaded model tags, or None when unparseable."""
+    entries = parse_ollama_ps_entries(raw_body)
+    return [str(entry["name"]) for entry in entries] if entries is not None else None
+
+
+def probe_loaded_local_vram_info(
     endpoint_url: str | None,
     *,
     probe_transport: HttpProbeCallable | None = None,
     timeout_seconds: int = DEFAULT_VRAM_PROBE_TIMEOUT_SECONDS,
-) -> set[str] | None:
-    """Query Ollama ``/api/ps`` read-only (zero tokens), returning None when unavailable."""
+) -> list[dict[str, Any]] | None:
+    """Query Ollama ``/api/ps`` read-only returning loaded model tags and VRAM sizes."""
     ps_url = build_ollama_ps_url(endpoint_url)
     if not ps_url:
         return None
@@ -74,8 +102,67 @@ def probe_loaded_local_models(
     body = getattr(resp, "body", None)
     if not isinstance(status, int) or not (_HTTP_OK_MIN <= status <= _HTTP_OK_MAX):
         return None
-    parsed = parse_ollama_ps_models(str(body or ""))
-    return set(parsed) if parsed is not None else None
+    return parse_ollama_ps_entries(str(body or ""))
+
+
+def probe_loaded_local_models(
+    endpoint_url: str | None,
+    *,
+    probe_transport: HttpProbeCallable | None = None,
+    timeout_seconds: int = DEFAULT_VRAM_PROBE_TIMEOUT_SECONDS,
+) -> set[str] | None:
+    """Query Ollama ``/api/ps`` read-only (zero tokens), returning None when unavailable."""
+    entries = probe_loaded_local_vram_info(
+        endpoint_url, probe_transport=probe_transport, timeout_seconds=timeout_seconds
+    )
+    return {str(entry["name"]) for entry in entries} if entries is not None else None
+
+
+def shares_local_loopback_host(endpoint_a: str | None, endpoint_b: str | None) -> bool:
+    """Return True when both endpoints target the same local loopback host and port."""
+    if not endpoint_a or not endpoint_b:
+        return False
+    if not (is_loopback_endpoint(endpoint_a) and is_loopback_endpoint(endpoint_b)):
+        return False
+    pa = urllib_parse.urlsplit(_canonical_local_endpoint(endpoint_a))
+    pb = urllib_parse.urlsplit(_canonical_local_endpoint(endpoint_b))
+    return bool(pa.netloc and pa.netloc == pb.netloc)
+
+
+def is_co_resident_in_vram(
+    drafter_tag: str | None,
+    checker_tag: str | None,
+    loaded_models: Collection[str] | None,
+    *,
+    vram_entries: Any = None,
+    vram_capacity_bytes: int | None = None,
+) -> bool:
+    """Return True when drafter and checker are both resident in VRAM without eviction."""
+    if not loaded_models or not drafter_tag or not checker_tag:
+        return False
+    if not (
+        is_model_loaded_in_vram(drafter_tag, loaded_models)
+        and is_model_loaded_in_vram(checker_tag, loaded_models)
+    ):
+        return False
+    if (
+        vram_capacity_bytes is not None
+        and vram_capacity_bytes > 0
+        and isinstance(vram_entries, list | tuple)
+    ):
+        total = sum(
+            int(e["size_vram"])
+            for e in vram_entries
+            if isinstance(e, Mapping)
+            and isinstance(e.get("size_vram"), int)
+            and (
+                is_model_loaded_in_vram(drafter_tag, [str(e.get("name") or "")])
+                or is_model_loaded_in_vram(checker_tag, [str(e.get("name") or "")])
+            )
+        )
+        if total > vram_capacity_bytes:
+            return False
+    return True
 
 
 def is_model_loaded_in_vram(
@@ -223,9 +310,13 @@ __all__ = [
     "DEFAULT_VRAM_PROBE_TIMEOUT_SECONDS",
     "build_ollama_ps_url",
     "deduplicate_local_slots",
+    "is_co_resident_in_vram",
     "is_model_loaded_in_vram",
     "loaded_models_from_runtimes",
+    "parse_ollama_ps_entries",
     "parse_ollama_ps_models",
     "probe_loaded_local_models",
+    "probe_loaded_local_vram_info",
     "resolve_live_local_load_state",
+    "shares_local_loopback_host",
 ]

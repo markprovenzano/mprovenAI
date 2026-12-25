@@ -17,7 +17,11 @@ from .failure_reasons import (
 )
 from .infra_faults import extract_rate_limit_metadata, is_infra_fault_metric
 from .quarantine import is_dead_model_error, is_transient_error
-from .runtime_policy import attach_cold_load_overhead, parse_step_case_fields
+from .runtime_policy import (
+    attach_cold_load_overhead,
+    parse_step_case_fields,
+    resolve_job_local_load_state,
+)
 
 VARIANT_STEP_PREFIX = "eval_variant_"
 _TRANSPORT_FAILURE_IDS = frozenset(
@@ -30,7 +34,12 @@ _TRANSPORT_FAILURE_IDS = frozenset(
     }
 )
 _CHECKER_INFRA_IDS = frozenset(
-    {"model_unavailable", "endpoint_unreachable", "provider_timeout", "rate_limit_exceeded"}
+    {
+        "model_unavailable",
+        "endpoint_unreachable",
+        "provider_timeout",
+        "rate_limit_exceeded",
+    }
 )
 
 
@@ -111,6 +120,9 @@ def trajectory_to_run_record(record: Mapping[str, Any]) -> dict[str, Any]:
         "case_id": case_id,
         "role_id": role_id,
         "skill_id": skill_id,
+        "tool_id": str(record.get("tool_id") or "").strip() or None,
+        "input_format_id": str(record.get("input_format_id") or "").strip() or None,
+        "output_format_id": str(record.get("output_format_id") or "").strip() or None,
         "status": status,
         "agreement_status": agreement,
         "verdict_valid": verdict_valid,
@@ -146,17 +158,13 @@ def _verdict_is_valid(report: Mapping[str, Any], checker: Mapping[str, Any]) -> 
     return checker.get("status") == "ok" and not validate_audit_verdict(checker.get("parsed_json"))
 
 
-def _checker_infra_id(checker: Mapping[str, Any]) -> str | None:
-    fid = part_failure_id(checker)
-    return fid if fid in _CHECKER_INFRA_IDS else None
-
-
 def _checker_infra_active(
     drafter: Mapping[str, Any], checker: Mapping[str, Any], gates: Mapping[str, Any]
 ) -> str | None:
     if drafter.get("status") != "ok" or (gates and not bool(gates.get("passed", True))):
         return None
-    return _checker_infra_id(checker)
+    fid = part_failure_id(checker)
+    return fid if fid in _CHECKER_INFRA_IDS else None
 
 
 def _is_transport_fault(part: Mapping[str, Any]) -> bool:
@@ -229,21 +237,11 @@ def extract_failure_reason(
 def _estimated_cost(
     drafter: Mapping[str, Any], metrics: Mapping[str, Any], traj: Mapping[str, Any]
 ) -> float:
-    for source in (drafter, metrics, traj):
-        value = source.get("estimated_cost_usd")
-        if isinstance(value, int | float) and not isinstance(value, bool):
-            return max(0.0, float(value))
+    for src in (drafter, metrics, traj):
+        v = src.get("estimated_cost_usd")
+        if isinstance(v, int | float) and not isinstance(v, bool):
+            return max(0.0, float(v))
     return 0.0
-
-
-def _resolve_local_load_state(job: Mapping[str, Any]) -> tuple[str | None, bool]:
-    raw_state = str(job.get("local_load_state") or "").strip()
-    if raw_state in {"preloaded_warm", "cold_load"}:
-        return raw_state, raw_state == "cold_load"
-    if "local_cold_load" in job and job.get("local_cold_load") is not None:
-        is_cold = bool(job.get("local_cold_load"))
-        return ("cold_load" if is_cold else "preloaded_warm"), is_cold
-    return None, False
 
 
 def extract_run_metric(job: Mapping[str, Any], report: Mapping[str, Any]) -> dict[str, Any]:
@@ -267,7 +265,7 @@ def extract_run_metric(job: Mapping[str, Any], report: Mapping[str, Any]) -> dic
     )
     display_slot = str(job.get("display_slot_id") or job["slot_id"])
     lat_ms = max(0, int(drafter.get("latency_ms") or metrics.get("total_latency_ms") or 0))
-    local_load_state, is_cold = _resolve_local_load_state(job)
+    local_load_state, is_cold = resolve_job_local_load_state(job)
     in_tok = max(0, int(drafter.get("input_tokens") or metrics.get("input_tokens") or 0))
     out_tok = max(0, int(drafter.get("output_tokens") or metrics.get("output_tokens") or 0))
     think_tok = _num_int(drafter.get("thinking_tokens"))
@@ -302,6 +300,9 @@ def extract_run_metric(job: Mapping[str, Any], report: Mapping[str, Any]) -> dic
         "case_id": str(case["case_id"]),
         "role_id": case.get("role_id"),
         "skill_id": case.get("skill_id"),
+        "tool_id": case.get("tool_id"),
+        "input_format_id": case.get("input_format_id"),
+        "output_format_id": case.get("output_format_id"),
         "status": status,
         "agreement_status": agreement,
         "verdict_valid": verdict_ok,
