@@ -131,9 +131,12 @@ def select_cases(  # noqa: PLR0913, PLR0917
     skills_catalog: Mapping[str, Any] | None,
     split: str = "all",
     *,
+    include_formats: bool = False,
     include_reviewer_canaries: bool = False,
+    coverage: Any = None,
+    targeting_mode: str = "uniform",
 ) -> list[dict[str, Any]]:
-    """Return golden benchmark cases plus optional role, skill, and reviewer canary cases."""
+    """Return golden benchmark cases plus optional role, skill, format, and canary cases."""
     cases: list[dict[str, Any]]
     if benchmark:
         catalog = (
@@ -142,14 +145,17 @@ def select_cases(  # noqa: PLR0913, PLR0917
             else load_eval_benchmarks()
         )
         cases = benchmark_sweep_cases(catalog, suite_id, split=split)
-        if include_roles or include_skills:
+        if include_roles or include_skills or include_formats:
             cases.extend(
                 build_role_and_skill_cases(
                     include_roles=include_roles,
                     include_skills=include_skills,
+                    include_formats=include_formats,
                     max_cases=max_cases,
                     roles_catalog=roles_catalog,
                     skills_catalog=skills_catalog,
+                    coverage=coverage,
+                    targeting_mode=targeting_mode,
                 )
             )
     else:
@@ -157,8 +163,11 @@ def select_cases(  # noqa: PLR0913, PLR0917
             include_roles,
             include_skills,
             max_cases,
+            include_formats=include_formats,
             roles_catalog=roles_catalog,
             skills_catalog=skills_catalog,
+            coverage=coverage,
+            targeting_mode=targeting_mode,
         )
     if include_reviewer_canaries:
         cases.extend(build_reviewer_canary_cases(skills_catalog=skills_catalog))
@@ -251,10 +260,6 @@ def _as_mapping(value: object) -> Mapping[str, Any]:
     return value if isinstance(value, Mapping) else {}
 
 
-def _as_list(value: object) -> list[Any]:
-    return value if isinstance(value, list) else []
-
-
 def _grade_claim(check: Mapping[str, Any], text: str, case: Mapping[str, Any], _root: Path) -> bool:
     del check
     receipt = _as_mapping(case.get("receipt"))
@@ -273,11 +278,9 @@ def _grade_boundary(
     check: Mapping[str, Any], text: str, _case: Mapping[str, Any], _root: Path
 ) -> bool:
     lowered = text.lower()
-    required = [str(item).lower() for item in check.get("required_markers") or []]
-    blocked = [str(item).lower() for item in check.get("blocked_markers") or []]
-    if any(marker not in lowered for marker in required):
-        return False
-    return all(marker not in lowered for marker in blocked)
+    req = [str(item).lower() for item in check.get("required_markers") or []]
+    blk = [str(item).lower() for item in check.get("blocked_markers") or []]
+    return all(m in lowered for m in req) and all(m not in lowered for m in blk)
 
 
 _GRADERS = {
@@ -291,14 +294,11 @@ _GRADERS = {
 
 
 def grade_benchmark_response(
-    case: Mapping[str, Any],
-    response_text: str,
-    *,
-    base_dir: Path = Path("."),
+    case: Mapping[str, Any], response_text: str, *, base_dir: Path = Path(".")
 ) -> dict[str, Any]:
     """Grade one response with the case rubric. Every check must pass."""
-    rubric = _as_mapping(case.get("rubric"))
-    checks = _as_list(rubric.get("checks"))
+    raw_checks = _as_mapping(case.get("rubric")).get("checks")
+    checks = raw_checks if isinstance(raw_checks, list) else []
     results: list[dict[str, Any]] = []
     failed: list[str] = []
     for check in checks:

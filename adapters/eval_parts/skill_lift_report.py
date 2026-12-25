@@ -286,10 +286,36 @@ def compute_matched_pair_deltas(
     return int(round(sum(lat_diffs) / len(lat_diffs))), int(round(sum(tok_diffs) / len(tok_diffs)))
 
 
+def canary_taxonomy(
+    *, rubber_stamped: bool, false_positive: bool, observed: str, bare_rejected: bool
+) -> list[str]:
+    """Return normalized canary defect taxonomy tags for one graded response."""
+    tags = (
+        ["rubber_stamp_approval"]
+        if rubber_stamped
+        else (
+            ["false_positive_rejection"]
+            if false_positive
+            else (["verdict_unparsed"] if observed == "unparsed" else [])
+        )
+    )
+    return [*tags, "bare_approval_rejected"] if bare_rejected else tags
+
+
+def balanced_canary_score(recall: float, fp_rate: float, poisoned_n: int, clean_n: int) -> float:
+    """Compute balanced precision/specificity canary score."""
+    spec = 1.0 - fp_rate
+    if poisoned_n and clean_n:
+        return round((recall + spec) / 2.0, 4)
+    return round(recall if poisoned_n else (spec if clean_n else 0.0), 4)
+
+
 __all__ = [
     "MAX_ACCEPTABLE_FP_RATE",
     "RELIABLE_CATCH_FLOOR",
+    "balanced_canary_score",
     "build_skill_binding_rec",
+    "canary_taxonomy",
     "compute_matched_pair_deltas",
     "compute_panel_provider_diversity",
     "format_skill_lift_table_lines",

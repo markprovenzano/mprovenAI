@@ -11,6 +11,12 @@ from pathlib import Path
 from typing import Any
 
 from adapters.quota_parts.buckets import BucketState, derive_bucket_key, safe_bucket_token
+from adapters.quota_parts.windows import (
+    deserialize_window_trackers,
+    expire_stale_headroom_fields,
+    serialize_window_trackers,
+    shortest_window_seconds,
+)
 from mprovenAI.harness.catalog_hygiene import load_catalog_payload
 from mprovenAI.harness.runtime_policy import redact_payload_values
 
@@ -83,6 +89,9 @@ def persisted_bucket(bucket: BucketState) -> dict[str, Any]:
         "limit_tokens": bucket.limit_tokens,
         "remaining_requests": bucket.remaining_requests,
         "remaining_tokens": bucket.remaining_tokens,
+        "headroom_observed_at": bucket.headroom_observed_at,
+        "headroom_reset_at": bucket.headroom_reset_at,
+        "windows": serialize_window_trackers(bucket.windows),
         "success_count": bucket.success_count,
         "pressure_count": bucket.pressure_count,
         "consecutive_pressure": bucket.consecutive_pressure,
@@ -111,6 +120,9 @@ def bucket_from_stored(raw: Mapping[str, Any], minimum: int) -> BucketState:
         limit_tokens=_optional_int(raw.get("limit_tokens")),
         remaining_requests=_optional_int(raw.get("remaining_requests")),
         remaining_tokens=_optional_int(raw.get("remaining_tokens")),
+        headroom_observed_at=max(0.0, _stored_float(raw, "headroom_observed_at")),
+        headroom_reset_at=max(0.0, _stored_float(raw, "headroom_reset_at")),
+        windows=deserialize_window_trackers(raw.get("windows")),
         success_count=max(0, _stored_int(raw, "success_count", 0)),
         pressure_count=max(0, _stored_int(raw, "pressure_count", 0)),
         consecutive_pressure=max(0, _stored_int(raw, "consecutive_pressure", 0)),
@@ -176,7 +188,10 @@ def bucket_matches_summary(item: Mapping[str, Any], catalog_keys: set[str]) -> b
 
 
 def public_bucket_snapshot(key: str, bucket: BucketState, now: float) -> dict[str, Any]:
-    """Build one redacted public bucket status row."""
+    """Build one redacted public bucket status row after expiring stale headroom."""
+    expire_stale_headroom_fields(
+        bucket, now, default_window_seconds=shortest_window_seconds(bucket.windows)
+    )
     cool = max(0.0, bucket.cooldown_until - now, bucket.header_reset_until - now)
     return {
         "bucket_key": key,
@@ -188,6 +203,11 @@ def public_bucket_snapshot(key: str, bucket: BucketState, now: float) -> dict[st
         "tpm_limit": bucket.tpm_limit,
         "daily_request_limit": bucket.daily_request_limit,
         "min_interval_seconds": bucket.min_interval_seconds,
+        "remaining_requests": bucket.remaining_requests,
+        "remaining_tokens": bucket.remaining_tokens,
+        "headroom_observed_at": bucket.headroom_observed_at,
+        "headroom_reset_at": bucket.headroom_reset_at,
+        "windows": serialize_window_trackers(bucket.windows),
         "success_count": bucket.success_count,
         "pressure_count": bucket.pressure_count,
         "consecutive_pressure": bucket.consecutive_pressure,
@@ -218,20 +238,24 @@ def restore_governor_state(
     pools: Any,
     slots: Any,
     min_concurrency: int,
+    *,
+    now: float | None = None,
 ) -> dict[str, BucketState]:
-    """Restore persisted buckets, shared pools, and slot cooldowns."""
+    """Restore persisted buckets, shared pools, and slot cooldowns, expiring stale headroom."""
     stored = load_quota_state(state_path)
     raw_buckets = stored.get("buckets")
-    buckets = (
-        {
-            str(k): bucket_from_stored(raw, min_concurrency)
-            for k, raw in raw_buckets.items()
-            if isinstance(raw, Mapping)
-        }
-        if isinstance(raw_buckets, Mapping)
-        else {}
-    )
-    pools.load_state(stored.get("pools"), min_concurrency)
+    buckets: dict[str, BucketState] = {}
+    if isinstance(raw_buckets, Mapping):
+        for k, raw in raw_buckets.items():
+            if not isinstance(raw, Mapping):
+                continue
+            bucket = bucket_from_stored(raw, min_concurrency)
+            if now is not None:
+                expire_stale_headroom_fields(
+                    bucket, now, default_window_seconds=shortest_window_seconds(bucket.windows)
+                )
+            buckets[str(k)] = bucket
+    pools.load_state(stored.get("pools"), min_concurrency, now=now)
     slots.load_state(stored.get("slot_cooldowns"))
     return buckets
 
@@ -264,6 +288,9 @@ def pool_state_from_stored(
         "observed_rpm_ceiling": _optional_int(value.get("observed_rpm_ceiling")),
         "remaining_requests": _optional_int(value.get("remaining_requests")),
         "remaining_tokens": _optional_int(value.get("remaining_tokens")),
+        "headroom_observed_at": max(0.0, _stored_float(value, "headroom_observed_at")),
+        "headroom_reset_at": max(0.0, _stored_float(value, "headroom_reset_at")),
+        "windows": deserialize_window_trackers(value.get("windows")),
         "member_slots": slots,
         "success_count": max(0, _stored_int(value, "success_count", 0)),
         "pressure_count": max(0, _stored_int(value, "pressure_count", 0)),

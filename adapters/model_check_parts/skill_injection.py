@@ -9,7 +9,7 @@ from typing import Any
 from mprovenAI.harness.catalog_hygiene import load_catalog_payload
 
 DEFAULT_SKILLS_CATALOG_PATH = Path("catalogs/skills.json")
-_DEFAULT_FIELD_LIMIT = 180
+_DEFAULT_FIELD_LIMIT = 180  # safety-invariant: compact skill contract field truncation bound
 _DEFAULT_MAX_SKILLS = 4
 
 

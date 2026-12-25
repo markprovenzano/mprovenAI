@@ -19,7 +19,7 @@ _TEMPLATES_PATH = Path("catalogs/templates.json")
 _ROLES_PATH = Path("catalogs/roles.json")
 _SKILLS_PATH = Path("catalogs/skills.json")
 _AUDIT_SCHEMA = Path("catalogs/schemas/audit_verdict.json")
-_FIELD_LIMIT = 180
+_FIELD_LIMIT = 180  # safety-invariant: compact prompt envelope field truncation bound
 _MAX_SKILLS = 2
 
 

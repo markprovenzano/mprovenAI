@@ -13,7 +13,9 @@ from adapters.ingest_parts.specs import (
     EntityCatalogSpec,
 )
 
+# safety-invariant: deterministic near-duplicate catalog ingestion guard
 DEFAULT_NEAR_DUPLICATE_THRESHOLD: float = 0.82
+# safety-invariant: deterministic similarity warning guard
 DEFAULT_SIMILARITY_WARNING_THRESHOLD: float = 0.65
 
 _MIN_TOKEN_LEN = 2

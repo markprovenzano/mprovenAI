@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import math
 import time
 from collections.abc import Mapping, Sequence
 from pathlib import Path
@@ -14,6 +13,7 @@ from adapters.onboarding_parts.provider_cache import (
     resolve_provider_cache_path,
 )
 
+from .discovery_allocation import AUTO_EXPLORE_SPLIT, resolve_exploration_allocation
 from .exploration_cli import ONBOARD_PASS_RATE_FLOOR, build_exploration_recommendations
 from .exploration_pools import (
     DEFAULT_EXPLORE_ROTATION_STATE_PATH,
@@ -43,33 +43,9 @@ from .pool_constraints import (
     constrained_pool_keys_from_catalog,
     is_quota_constrained_slot,
 )
-from .targeting import apply_coverage_to_exploration
 
-DEFAULT_EXPLORE_SPLIT = "80/15/5"
+DEFAULT_EXPLORE_SPLIT = AUTO_EXPLORE_SPLIT
 DEFAULT_EXPLORE_MAX_CANDIDATES = 4
-_SPLIT_PERCENT_TOTAL = 100
-
-
-def _compute_capacity_caps(
-    *,
-    established_count: int,
-    split: tuple[int, int, int],
-    max_candidates: int,
-    max_iterations: int | None,
-) -> tuple[int, int, int]:
-    est_pct, exp_pct, rec_pct = split
-    cap = max(1, int(max_candidates))
-    if max_iterations is not None and max_iterations > 0:
-        est_cap = max(1, math.floor(max_iterations * est_pct / _SPLIT_PERCENT_TOTAL))
-        exp_raw = math.floor(max_iterations * exp_pct / _SPLIT_PERCENT_TOTAL)
-        rec_raw = math.floor(max_iterations * rec_pct / _SPLIT_PERCENT_TOTAL)
-        exp_cap = min(cap, max(1 if exp_pct > 0 else 0, exp_raw))
-        rec_cap = min(cap, max(1 if rec_pct > 0 else 0, rec_raw))
-        return min(established_count, est_cap), exp_cap, rec_cap
-    base_total = max(established_count, 1)
-    exp_cap = min(cap, max(1 if exp_pct > 0 else 0, round(base_total * exp_pct / max(1, est_pct))))
-    rec_cap = min(cap, max(1 if rec_pct > 0 else 0, round(base_total * rec_pct / max(1, est_pct))))
-    return established_count, exp_cap, rec_cap
 
 
 def _partition_open_providers(
@@ -130,7 +106,7 @@ def plan_exploration_rotation(  # noqa: PLR0913
     slot_upstreams: Mapping[str, str] | None = None,
 ) -> dict[str, Any]:
     """Select bounded rotating exploration and cleared-only recovery candidates."""
-    root, split = workspace_root or Path("."), parse_capacity_split(split_spec)
+    root = workspace_root or Path(".")
     entries = catalog_entries(models_catalog)
     by_id = {str(e["model_id"]).strip(): e for e in entries if str(e.get("model_id") or "").strip()}
     accounted_by_prov, retired_by_prov = accounted_and_retired_maps(entries, root)
@@ -162,21 +138,20 @@ def plan_exploration_rotation(  # noqa: PLR0913
         skipped_by_modality=skipped_by_modality,
         skipped_retired=skipped_retired,
     )
-    est_cap, exp_cap, rec_cap = _compute_capacity_caps(
-        established_count=established_count,
-        split=split,
-        max_candidates=max_candidates,
-        max_iterations=max_iterations,
-    )
-    explore_pools, exp_cap = apply_coverage_to_exploration(
-        explore_pools,
-        base_slot_by_prov,
-        coverage=coverage,
-        targeting_mode=targeting_mode,
-        established_slots=established_slots or list(ready_cloud_slots),
-        slot_upstreams=slot_upstreams or {},
-        base_explore_cap=exp_cap,
-        max_candidates=max_candidates,
+    explore_pools, est_cap, exp_cap, rec_cap, split_label, alloc_meta = (
+        resolve_exploration_allocation(
+            split_spec=split_spec,
+            explore_pools=explore_pools,
+            recovery_pools=recovery_pools,
+            base_slot_by_prov=base_slot_by_prov,
+            established_slots=established_slots or list(ready_cloud_slots),
+            slot_upstreams=slot_upstreams or {},
+            coverage=coverage,
+            targeting_mode=targeting_mode,
+            established_count=established_count,
+            max_candidates=max_candidates,
+            max_iterations=max_iterations,
+        )
     )
     cursors = dict(explore_state.get("cursors") or {})
     provider_cursor_box = {"provider_cursor": int(explore_state.get("provider_cursor") or 0)}
@@ -207,7 +182,12 @@ def plan_exploration_rotation(  # noqa: PLR0913
     )
     return {
         "enabled": True,
-        "split": f"{split[0]}/{split[1]}/{split[2]}",
+        "split": split_label,
+        "allocation_mode": alloc_meta["allocation_mode"],
+        "discovery_share": alloc_meta["discovery_share"],
+        "untested_discovered_ratio": alloc_meta["untested_discovered_ratio"],
+        "zero_sample_targets": alloc_meta["zero_sample_targets"],
+        "benched_proven_items": alloc_meta["benched_proven_items"],
         "budget_allocation": {"established": est_cap, "explore": exp_cap, "recovery": rec_cap},
         "explore_variants": explore_picks,
         "recovery_variants": recovery_picks,

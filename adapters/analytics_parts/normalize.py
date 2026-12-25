@@ -101,8 +101,8 @@ def _skill_ids(record: Mapping[str, Any]) -> list[str]:
 
 def _tool_calls(record: Mapping[str, Any]) -> list[dict[str, Any]]:
     raw = record.get("tool_calls")
+    rows: list[dict[str, Any]] = []
     if isinstance(raw, list) and raw:
-        rows: list[dict[str, Any]] = []
         for index, item in enumerate(raw, start=1):
             if isinstance(item, Mapping):
                 rows.append(
@@ -114,15 +114,16 @@ def _tool_calls(record: Mapping[str, Any]) -> list[dict[str, Any]]:
                 )
             elif str(item).strip():
                 rows.append({"tool_id": str(item).strip(), "call_index": index, "latency_ms": None})
-        return rows
-    stages = record.get("stages_executed")
-    if not isinstance(stages, list):
-        return []
-    return [
-        {"tool_id": str(stage).strip(), "call_index": index, "latency_ms": None}
-        for index, stage in enumerate(stages, start=1)
-        if str(stage).strip()
-    ]
+    elif isinstance(stages := record.get("stages_executed"), list):
+        rows = [
+            {"tool_id": str(stage).strip(), "call_index": index, "latency_ms": None}
+            for index, stage in enumerate(stages, start=1)
+            if str(stage).strip()
+        ]
+    explicit_tool = _text(record.get("tool_id"), default="")
+    if explicit_tool and not any(r["tool_id"] == explicit_tool for r in rows):
+        rows.append({"tool_id": explicit_tool, "call_index": len(rows) + 1, "latency_ms": None})
+    return rows
 
 
 def _add_slot_meta(
@@ -323,6 +324,8 @@ def normalize_event(
         "local_load_state": load_state,
         "local_cold_load": cold_flag,
         "cold_load_overhead_ms": cold_overhead,
+        "input_format_id": _text(redacted.get("input_format_id"), default="") or None,
+        "output_format_id": _text(redacted.get("output_format_id"), default="") or None,
         "verdict_status": _verdict_status(redacted),
         "skill_ids": _skill_ids(redacted),
         "tool_calls": _tool_calls(redacted),

@@ -95,6 +95,7 @@ class _ExchangeScope:
         rpm_limit = self._request.rpm_limit
         tpm_limit = self._request.tpm_limit
         daily_limit = self._request.daily_request_limit
+        q_windows = self._request.quota_windows
         if scope == "slot":
             return governor.record_slot_fault(
                 self._bucket_key,
@@ -110,6 +111,7 @@ class _ExchangeScope:
                 rpm_limit=rpm_limit,
                 tpm_limit=tpm_limit,
                 daily_request_limit=daily_limit,
+                quota_windows=q_windows,
                 slot_id=self._slot_id,
                 pool_key=self._pool_key,
             )
@@ -119,6 +121,7 @@ class _ExchangeScope:
             rpm_limit=rpm_limit,
             tpm_limit=tpm_limit,
             daily_request_limit=daily_limit,
+            quota_windows=q_windows,
             slot_id=self._slot_id,
             pool_key=self._pool_key,
         )
@@ -150,6 +153,7 @@ def open_cloud_scope(
         rpm_limit=request.rpm_limit,
         tpm_limit=request.tpm_limit,
         daily_request_limit=request.daily_request_limit,
+        quota_windows=request.quota_windows,
         slot_id=request.model_id,
         pool_key=pool_key,
     )

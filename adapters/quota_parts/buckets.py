@@ -4,14 +4,25 @@ from __future__ import annotations
 
 import hashlib
 import math
-from collections.abc import Mapping
-from dataclasses import dataclass
+from collections.abc import Mapping, Sequence
+from dataclasses import dataclass, field
 from typing import Any
 from urllib.parse import urlparse
 
 from adapters.quota_parts.headers import escalated_pressure_cooldown_seconds
 from adapters.quota_parts.policy import AimdPolicy
 from adapters.quota_parts.trickle import compute_trickle_interval_seconds
+from adapters.quota_parts.windows import (
+    WindowUsageState,
+    expire_stale_headroom_fields,
+    merge_window_trackers,
+    normalize_quota_windows,
+    note_window_request,
+    resolve_headroom_reset_at,
+    roll_window_trackers,
+    shortest_window_seconds,
+    windows_budget_delay,
+)
 from mprovenAI.harness.runtime_policy import redact_sensitive_text
 
 _LOOPBACK_HOSTS = frozenset({"localhost", "127.0.0.1", "::1"})
@@ -39,6 +50,9 @@ class BucketState:
     limit_tokens: int | None = None
     remaining_requests: int | None = None
     remaining_tokens: int | None = None
+    headroom_observed_at: float = 0.0
+    headroom_reset_at: float = 0.0
+    windows: dict[int, WindowUsageState] = field(default_factory=dict)
     success_count: int = 0
     pressure_count: int = 0
     consecutive_pressure: int = 0
@@ -113,8 +127,75 @@ def _opt_int(value: Any) -> int | None:
     return value
 
 
+def ensure_bucket_state(  # noqa: PLR0913
+    buckets: dict[str, BucketState],
+    bucket_key: str,
+    *,
+    policy: AimdPolicy,
+    now: float,
+    rpm_limit: int | None,
+    tpm_limit: int | None,
+    daily_request_limit: int | None = None,
+    quota_windows: Sequence[Any] | None = None,
+) -> BucketState:
+    """Create or refresh a ``BucketState`` with normalized multi-window trackers."""
+    bucket = buckets.get(bucket_key)
+    if bucket is None:
+        bucket = BucketState(concurrency=policy.min_concurrency, window_started=now)
+        buckets[bucket_key] = bucket
+    if rpm_limit is not None:
+        bucket.rpm_limit = rpm_limit
+    if tpm_limit is not None:
+        bucket.tpm_limit = tpm_limit
+    if daily_request_limit is not None:
+        bucket.daily_request_limit = daily_request_limit
+    sync_bucket_windows(
+        bucket,
+        now,
+        rpm_limit=bucket.rpm_limit,
+        tpm_limit=bucket.tpm_limit,
+        daily_request_limit=bucket.daily_request_limit,
+        quota_windows=quota_windows,
+    )
+    if bucket.quota_source != "provider_header":
+        bucket.min_interval_seconds = compute_trickle_interval_seconds(
+            policy,
+            rpm_limit=bucket.rpm_limit,
+            window_trackers=bucket.windows,
+            has_pressure=bucket.consecutive_pressure > 0,
+            now=now,
+        )
+    return bucket
+
+
+def sync_bucket_windows(  # noqa: PLR0913
+    bucket: BucketState,
+    now: float,
+    *,
+    rpm_limit: int | None = None,
+    tpm_limit: int | None = None,
+    daily_request_limit: int | None = None,
+    quota_windows: Sequence[Any] | None = None,
+) -> None:
+    """Attach normalized multi-window specs onto ``bucket``."""
+    specs = normalize_quota_windows(
+        quota_windows,
+        rpm_limit=rpm_limit if quota_windows is None else None,
+        tpm_limit=tpm_limit if quota_windows is None else None,
+        daily_request_limit=daily_request_limit if quota_windows is None else None,
+    )
+    if quota_windows is not None and not specs:
+        bucket.windows.clear()
+        return
+    merge_window_trackers(bucket.windows, specs, now)
+
+
 def roll_bucket_window(bucket: BucketState, now: float) -> None:
-    """Reset per-minute counters on ``bucket`` once 60 seconds have elapsed."""
+    """Reset per-minute and multi-window counters once elapsed, expiring stale headroom."""
+    expire_stale_headroom_fields(
+        bucket, now, default_window_seconds=shortest_window_seconds(bucket.windows)
+    )
+    roll_window_trackers(bucket.windows, now)
     if bucket.window_started <= 0 or now - bucket.window_started >= _SECONDS_PER_MINUTE:
         bucket.window_started = now
         bucket.requests_used = 0
@@ -122,17 +203,21 @@ def roll_bucket_window(bucket: BucketState, now: float) -> None:
 
 
 def bucket_budget_delay(bucket: BucketState, now: float) -> float:
-    """Return catalog-fallback minute-window or trickle spacing wait seconds for ``bucket``."""
+    """Return multi-window budget or headroom-triggered trickle wait seconds for ``bucket``."""
+    expire_stale_headroom_fields(
+        bucket, now, default_window_seconds=shortest_window_seconds(bucket.windows)
+    )
     delays: list[float] = []
     if bucket.min_interval_seconds > 0.0 and bucket.next_permit_at > now:
         delays.append(bucket.next_permit_at - now)
-    if bucket.quota_source != "provider_header" and not (
-        bucket.window_started > 0 and now - bucket.window_started >= _SECONDS_PER_MINUTE
-    ):
-        if bucket.rpm_limit and bucket.requests_used >= bucket.rpm_limit:
-            delays.append(bucket.window_started + _SECONDS_PER_MINUTE - now)
-        if bucket.tpm_limit and bucket.tokens_used >= bucket.tpm_limit:
-            delays.append(bucket.window_started + _SECONDS_PER_MINUTE - now)
+    if bucket.quota_source != "provider_header":
+        if (w_delay := windows_budget_delay(bucket.windows, now)) > 0.0:
+            delays.append(w_delay)
+        if not (bucket.window_started > 0 and now - bucket.window_started >= _SECONDS_PER_MINUTE):
+            if bucket.rpm_limit and bucket.requests_used >= bucket.rpm_limit:
+                delays.append(bucket.window_started + _SECONDS_PER_MINUTE - now)
+            if bucket.tpm_limit and bucket.tokens_used >= bucket.tpm_limit:
+                delays.append(bucket.window_started + _SECONDS_PER_MINUTE - now)
     return max(delays) if delays else 0.0
 
 
@@ -153,17 +238,27 @@ def apply_bucket_observation(  # noqa: PLR0913
         bucket.limit_requests = lim_req
     if (lim_tok := _opt_int(observation.get("limit_tokens"))) is not None and lim_tok > 0:
         bucket.limit_tokens = lim_tok
-    bucket.remaining_requests = _opt_int(observation.get("remaining_requests"))
-    bucket.remaining_tokens = _opt_int(observation.get("remaining_tokens"))
+    rem_req = _opt_int(observation.get("remaining_requests"))
+    rem_tok = _opt_int(observation.get("remaining_tokens"))
+    bucket.remaining_requests = rem_req
+    bucket.remaining_tokens = rem_tok
+    if rem_req is not None or rem_tok is not None:
+        bucket.headroom_observed_at = now
+        bucket.headroom_reset_at = resolve_headroom_reset_at(
+            observation, now, default_window_seconds=shortest_window_seconds(bucket.windows)
+        )
+    if bucket.quota_source != "provider_header":
+        bucket.requests_used += 1
+        note_window_request(bucket.windows, now)
     bucket.min_interval_seconds = compute_trickle_interval_seconds(
         policy,
         rpm_limit=bucket.rpm_limit,
         daily_request_limit=bucket.daily_request_limit,
         observation=observation,
+        window_trackers=bucket.windows,
+        has_pressure=pressure or bucket.consecutive_pressure > 0,
         now=now,
     )
-    if bucket.quota_source != "provider_header":
-        bucket.requests_used += 1
     if pressure:
         decreased = math.floor(bucket.concurrency * policy.multiplicative_decrease_factor)
         bucket.concurrency = max(policy.min_concurrency, int(decreased))

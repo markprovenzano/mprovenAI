@@ -1,4 +1,4 @@
-"""AST deterministic gate flagging uncataloged numeric policy caps in ``adapters/``."""
+"""AST deterministic gate flagging uncataloged static policy caps and splits in ``adapters/``."""
 
 from __future__ import annotations
 
@@ -8,8 +8,13 @@ from collections.abc import Sequence
 from pathlib import Path
 
 POLICY_CAP_NAME_RE = re.compile(
-    r"(?:_CAP|_CEILING|_CONCURRENCY|_COOLDOWN_SECONDS|_TIMEOUT_SECONDS|_RPM|_RPD)$"
+    r"(?:_CAP|_CEILING|_CONCURRENCY|_COOLDOWN_SECONDS|_TIMEOUT_SECONDS|_RPM|_RPD"
+    r"|_SPLIT|_RATIO|_SHARE|_THRESHOLD|_LIMIT|_BUDGET_SECONDS|_PRIORITY)$"
     r"|(?:_RPM_|_RPD_)"
+)
+_STATIC_RATIO_SPLIT_RE = re.compile(r"^\d+/\d+(?:/\d+)*$")
+_STATIC_PREFERENCE_LITERALS: frozenset[str] = frozenset(
+    {"cloud_first", "local_first", "prefer_cloud", "prefer_local"}
 )
 SAFETY_INVARIANT_MARKER = "safety-invariant:"
 
@@ -27,6 +32,17 @@ def _is_numeric_literal(node: ast.AST | None) -> bool:
     if isinstance(node, ast.UnaryOp) and isinstance(node.op, ast.UAdd | ast.USub):
         return _is_numeric_literal(node.operand)
     return False
+
+
+def _is_static_policy_string(node: ast.AST | None) -> bool:
+    if not isinstance(node, ast.Constant) or not isinstance(node.value, str):
+        return False
+    text = node.value.strip().lower()
+    return bool(_STATIC_RATIO_SPLIT_RE.fullmatch(text) or text in _STATIC_PREFERENCE_LITERALS)
+
+
+def _is_policy_literal(node: ast.AST | None) -> bool:
+    return _is_numeric_literal(node) or _is_static_policy_string(node)
 
 
 def _assignment_names(stmt: ast.stmt) -> tuple[list[str], ast.AST | None]:
@@ -50,15 +66,15 @@ def _scan_module_policy_caps(rel: str, text: str, tree: ast.Module) -> list[str]
     findings: list[str] = []
     for stmt in tree.body:
         names, val = _assignment_names(stmt)
-        if not names or not _is_numeric_literal(val):
+        if not names or not _is_policy_literal(val):
             continue
         if _has_safety_invariant_marker(lines, stmt.lineno):
             continue
         for name in names:
             if name.isupper() and POLICY_CAP_NAME_RE.search(name):
                 findings.append(
-                    f"{rel}:{stmt.lineno} uncataloged numeric policy cap {name!r}; "
-                    "load from catalogs/ or annotate with '# safety-invariant: <reason>'"
+                    f"{rel}:{stmt.lineno} uncataloged static policy literal {name!r}; "
+                    "derive from catalogs/telemetry or annotate with '# safety-invariant: <reason>'"
                 )
     return findings
 
@@ -68,7 +84,7 @@ def uncataloged_policy_cap_check(
     *,
     base_dir: Path | None = None,
 ) -> list[str]:
-    """Flag module-level numeric policy caps in ``adapters/`` outside catalog policies."""
+    """Flag uncataloged static policy caps, splits, ratios, and limits in ``adapters/``."""
     root = (base_dir or Path(".")).resolve()
     findings: list[str] = []
     for py_file in paths:

@@ -222,7 +222,9 @@ class TestDynamicTrickleCatalogPoliciesAndAstGate(unittest.TestCase):
         assert pol is not None
         self.assertGreater(pol.sweep_cooldown_skip_seconds, 0)
         self.assertGreater(pol.tight_rpm_threshold, 0)
-        self.assertEqual(compute_trickle_interval_seconds(pol, rpm_limit=20, now=clock.now), 3.0)
+        # Open headroom with zero pressure incurs zero preemptive trickle delay.
+        self.assertEqual(compute_trickle_interval_seconds(pol, rpm_limit=20, now=clock.now), 0.0)
+        # Low header headroom triggers smooth trickle spacing dynamically.
         header_gap = compute_trickle_interval_seconds(
             pol,
             observation={"remaining_requests": 2, "limit_requests": 20, "reset_value": 10},
@@ -235,12 +237,26 @@ class TestDynamicTrickleCatalogPoliciesAndAstGate(unittest.TestCase):
                 pol, state_path=Path(tmp) / "quota.json", clock=clock, sleeper=clock.sleep
             )
             gov.acquire("synth-b", rpm_limit=20, tpm_limit=10000, daily_request_limit=500)
+            gov.record_success(
+                "synth-b",
+                {
+                    "quota_source": "provider_header",
+                    "remaining_requests": 2,
+                    "limit_requests": 20,
+                    "reset_value": 10,
+                },
+                rpm_limit=20,
+                tpm_limit=10000,
+                daily_request_limit=500,
+            )
             gov.release("synth-b")
             self.assertEqual(clock.slept, [])
             gov.acquire("synth-b", rpm_limit=20, tpm_limit=10000, daily_request_limit=500)
             gov.release("synth-b")
+            gov.acquire("synth-b", rpm_limit=20, tpm_limit=10000, daily_request_limit=500)
+            gov.release("synth-b")
             self.assertEqual(len(clock.slept), 1)
-            self.assertGreaterEqual(clock.slept[0], 3.0)
+            self.assertGreaterEqual(clock.slept[0], 5.0)
 
     def test_declarative_catalog_policies_and_ast_policy_cap_gate(self) -> None:
         rt_pol = load_eval_runtime_policy()

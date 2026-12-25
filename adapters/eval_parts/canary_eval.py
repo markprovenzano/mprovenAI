@@ -16,7 +16,9 @@ from adapters.eval_parts.canary_cases import (
 from adapters.eval_parts.skill_lift_report import (
     MAX_ACCEPTABLE_FP_RATE,
     RELIABLE_CATCH_FLOOR,
+    balanced_canary_score,
     build_skill_binding_rec,
+    canary_taxonomy,
     compute_matched_pair_deltas,
 )
 from adapters.model_check_parts.verdict import extract_structured_verdict_json
@@ -36,10 +38,15 @@ _INCOMPLETE_REASONS: frozenset[str] = frozenset(
         "budget_cap_reached",
     }
 )
-
-
 _CANARY_REWRITE_REASONS = frozenset(
-    {None, "", "blocked", "gate_rejected", "disagreement_flagged", "audit_verdict_invalid"}
+    {
+        None,
+        "",
+        "blocked",
+        "gate_rejected",
+        "disagreement_flagged",
+        "audit_verdict_invalid",
+    }
 )
 
 
@@ -54,28 +61,6 @@ def _parse_canary_verdict(mode: str, response_text: str) -> tuple[str, bool]:
         else "unparsed"
     )
     return observed, False
-
-
-def _canary_taxonomy(
-    *, rubber_stamped: bool, false_positive: bool, observed: str, bare_rejected: bool
-) -> list[str]:
-    tags: list[str] = []
-    if rubber_stamped:
-        tags.append("rubber_stamp_approval")
-    elif false_positive:
-        tags.append("false_positive_rejection")
-    elif observed == "unparsed":
-        tags.append("verdict_unparsed")
-    if bare_rejected:
-        tags.append("bare_approval_rejected")
-    return tags
-
-
-def _balanced_score(recall: float, fp_rate: float, poisoned_n: int, clean_n: int) -> float:
-    specificity = 1.0 - fp_rate
-    if poisoned_n and clean_n:
-        return round((recall + specificity) / 2.0, 4)
-    return round(recall, 4) if poisoned_n else (round(specificity, 4) if clean_n else 0.0)
 
 
 def grade_reviewer_canary_response(case: Mapping[str, Any], response_text: str) -> dict[str, Any]:
@@ -98,7 +83,7 @@ def grade_reviewer_canary_response(case: Mapping[str, Any], response_text: str) 
         "defect_caught": defect_caught,
         "false_positive": false_positive,
         "rubber_stamped": rubber_stamped,
-        "defect_taxonomy": _canary_taxonomy(
+        "defect_taxonomy": canary_taxonomy(
             rubber_stamped=rubber_stamped,
             false_positive=false_positive,
             observed=observed,
@@ -189,7 +174,7 @@ def _canary_rates(items: Sequence[Mapping[str, Any]]) -> dict[str, Any]:
         "recall": round(recall, 4),
         "precision": round(precision, 4),
         "f1_score": round(f1, 4),
-        "balanced_score": _balanced_score(recall, fp_rate, len(poisoned), len(clean)),
+        "balanced_score": balanced_canary_score(recall, fp_rate, len(poisoned), len(clean)),
         "rubber_stamp_rate": round(stamped / len(poisoned), 4) if poisoned else 0.0,
         "false_positive_rate": round(fp_rate, 4),
         "failure_taxonomy": _collect_canary_taxonomy(items),
@@ -305,11 +290,16 @@ def summarize_skill_lift_telemetry(
             else list(CANARY_SKILL_IDS)
         )
         rec = build_skill_binding_rec(slot, role, pstats, assist_skills)
-        pair_summary_by_key[pair_key] = {**pstats, "skill_lift_delta": rec["skill_lift_delta"]}
+        pair_summary_by_key[pair_key] = {
+            **pstats,
+            "skill_lift_delta": rec["skill_lift_delta"],
+            "binding_status": rec["binding_status"],
+        }
         bindings.append(rec)
     profiles = []
     for (slot, role, skills, in_fmt, out_fmt, mode), items in sorted(by_tuple.items()):
         ps = pair_summary_by_key.get((slot, role, in_fmt, out_fmt), {})
+        b_status = str(ps.get("binding_status") or "incomplete_pairs")
         profiles.append(
             {
                 "slot_id": slot,
@@ -318,6 +308,9 @@ def summarize_skill_lift_telemetry(
                 "input_format_id": in_fmt,
                 "output_format_id": out_fmt,
                 "canary_mode": mode,
+                "binding_status": b_status,
+                "recommended_with_skills": b_status == "recommended_with_skills",
+                "needs_skill_calibration": b_status == "needs_skill_calibration",
                 "matched_pair_count": int(ps.get("matched_pair_count") or 0),
                 "matched_case_ids": list(ps.get("matched_case_ids") or ()),
                 "incomplete_pair_rate": float(ps.get("incomplete_pair_rate") or 0.0),

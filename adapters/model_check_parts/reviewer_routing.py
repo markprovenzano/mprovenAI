@@ -26,6 +26,7 @@ from .reviewer_panel import (
     resolve_eligible_reviewer_ids,
 )
 from .routing_signals import cooled_slot_ids, quarantined_slot_ids
+from .vram_routing import vram_penalties_for_reviewers
 
 VALID_STAKES: tuple[str, ...] = ("low", "medium", "high")
 DEFAULT_STAKES_DEPTH: dict[str, int] = {"low": 1, "medium": 2, "high": 2}
@@ -50,14 +51,14 @@ def _capabilities_index(
 
 def _depth_from_policy(policy: Mapping[str, Any]) -> dict[str, int]:
     raw_depth = policy.get("stakes_depth")
-    depth_map = dict(DEFAULT_STAKES_DEPTH)
     if not isinstance(raw_depth, Mapping):
-        return depth_map
-    for level in VALID_STAKES:
-        val = raw_depth.get(level)
-        if isinstance(val, int) and not isinstance(val, bool) and val >= 1:
-            depth_map[level] = val
-    return depth_map
+        return dict(DEFAULT_STAKES_DEPTH)
+    return {
+        level: val
+        if isinstance((val := raw_depth.get(level)), int) and not isinstance(val, bool) and val >= 1
+        else DEFAULT_STAKES_DEPTH[level]
+        for level in VALID_STAKES
+    }
 
 
 def resolve_reviewer_policy(
@@ -173,8 +174,7 @@ def _diversity_passes(distinct_provider: bool, distinct_pool: bool) -> list[tupl
         passes.append((True, False, "distinct_provider"))
     if distinct_pool:
         passes.append((False, True, "distinct_pool"))
-    passes.append((False, False, "distinct_slot"))
-    return passes
+    return [*passes, (False, False, "distinct_slot")]
 
 
 def _pick_diverse_reviewers(  # noqa: PLR0913
@@ -200,12 +200,13 @@ def _pick_diverse_reviewers(  # noqa: PLR0913
     def _add(slot_id: str, reason: str) -> None:
         model = by_id.get(slot_id, {"model_id": slot_id})
         prov, pool = model_provider_identity(model, capabilities), model_pool_key(model)
+        up = str(model.get("upstream_model") or "").strip()
         selected.append(
             {
                 "slot_id": slot_id,
                 "provider": prov,
                 "pool_key": pool,
-                "upstream_model": str(model.get("upstream_model") or "").strip(),
+                "upstream_model": up,
                 "selection_reason": reason,
             }
         )
@@ -234,11 +235,9 @@ def _pick_diverse_reviewers(  # noqa: PLR0913
 
 
 def _reviewer_sort_key(
-    slot_id: str,
-    model: Mapping[str, Any],
-    rank_ctx: Mapping[str, Any],
+    slot_id: str, model: Mapping[str, Any], rank_ctx: Mapping[str, Any]
 ) -> tuple[Any, ...]:
-    """Rank verified Pareto/feedback slots above untested slots while avoiding pool pressure."""
+    """Rank verified Pareto/feedback slots above untested slots while avoiding pool/VRAM cost."""
     rpm = _opt_int(model.get("rpm_limit")) or 0
     cooling, pressure, in_flight, neg_headroom, has_live = live_pool_signals(
         model_pool_key(model),
@@ -248,19 +247,19 @@ def _reviewer_sort_key(
         rank_ctx["moment"],
     )
     verify_tier, not_frontier, neg_dom, neg_pass = feedback_verification_key(
-        slot_id,
-        rank_ctx["fb_ctx"],
-        rank_ctx["feedback"],
-        rank_ctx["domain"],
+        slot_id, rank_ctx["fb_ctx"], rank_ctx["feedback"], rank_ctx["domain"]
     )
+    vram_pen = float((rank_ctx.get("vram_penalties") or {}).get(slot_id, 0.0))
     return (
         int(slot_id in rank_ctx["blocked"]),
         cooling,
         pressure,
+        int(vram_pen > 0.0),
         verify_tier,
         not_frontier,
         neg_dom,
         neg_pass,
+        vram_pen,
         in_flight,
         neg_headroom if has_live else 0,
         rank_ctx["rank_pos"][slot_id],
@@ -283,9 +282,10 @@ def select_cross_provider_reviewers(  # noqa: PLR0913
     require_distinct_pool: bool = True,
     task_domain: str | None = None,
     explicit_checker_slot_id: str | None = None,
+    loaded_local_models: Collection[str] | None = None,
     now: float | None = None,
 ) -> list[dict[str, Any]]:
-    """Select ``count`` runnable reviewers ranked by Pareto feedback and live pool headroom."""
+    """Select ``count`` runnable reviewers ranked by Pareto feedback, VRAM cost, and headroom."""
     moment = time.time() if now is None else float(now)
     models = extract_catalog_entries(models_catalog, "models")
     by_id = {str(m["model_id"]).strip(): m for m in models if str(m.get("model_id") or "").strip()}
@@ -301,8 +301,14 @@ def select_cross_provider_reviewers(  # noqa: PLR0913
     )
     pool = [mid for mid in eligible if _has_reviewer_role(mid, capabilities)] or eligible
     base_ranked = rank_candidates_with_feedback(
-        pool, feedback, quota_state=quota_state, models=models, task_domain=task_domain, now=moment
+        pool,
+        feedback,
+        quota_state=quota_state,
+        models=models,
+        task_domain=task_domain,
+        now=moment,
     )
+    d_id = (drafter_slot_id or "").strip()
     rank_ctx: dict[str, Any] = {
         "blocked": cooled_slot_ids(quota_state, models, moment) | quarantined_slot_ids(feedback),
         "quota_state": quota_state,
@@ -310,14 +316,17 @@ def select_cross_provider_reviewers(  # noqa: PLR0913
         "fb_ctx": build_feedback_rank_context(feedback, moment),
         "feedback": feedback,
         "domain": task_domain,
-        "rank_pos": {slot_id: idx for idx, slot_id in enumerate(base_ranked)},
+        "vram_penalties": vram_penalties_for_reviewers(
+            d_id, base_ranked, by_id, loaded_local_models=loaded_local_models, feedback=feedback
+        ),
+        "rank_pos": {sid: idx for idx, sid in enumerate(base_ranked)},
     }
     ranked = sorted(base_ranked, key=lambda sid: _reviewer_sort_key(sid, by_id[sid], rank_ctx))
     return _pick_diverse_reviewers(
         ranked,
         by_id,
         capabilities,
-        drafter_slot_id=(drafter_slot_id or "").strip(),
+        drafter_slot_id=d_id,
         count=max(1, int(count)),
         require_distinct_provider=require_distinct_provider,
         require_distinct_pool=require_distinct_pool,

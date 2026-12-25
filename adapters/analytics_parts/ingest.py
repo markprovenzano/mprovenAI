@@ -243,8 +243,9 @@ def ingest_normalized_event(conn: WarehouseConnection, event: Mapping[str, Any])
           total_latency_ms, output_tokens, cost_usd, verbosity_ratio, passed,
           verdict_status, observed_at_utc, payload_sha256, is_capability_trial,
           is_infra_fault, infra_fault_class, excluded_from_capability,
-          local_load_state, local_cold_load, cold_load_overhead_ms
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+          local_load_state, local_cold_load, cold_load_overhead_ms,
+          input_format_id, output_format_id
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
         """,
         (
             trial_sk,
@@ -269,6 +270,8 @@ def ingest_normalized_event(conn: WarehouseConnection, event: Mapping[str, Any])
             event.get("local_load_state"),
             int(event.get("local_cold_load", 0)),
             event.get("cold_load_overhead_ms"),
+            event.get("input_format_id"),
+            event.get("output_format_id"),
         ),
     )
     _insert_skills(conn, trial_sk, list(event.get("skill_ids") or []))

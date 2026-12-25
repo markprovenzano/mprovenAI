@@ -10,8 +10,9 @@ from adapters.budget import CycleBudgetConfig, CycleBudgetTracker
 
 from .canary_eval import is_completed_canary_run
 from .infra_faults import is_budget_exempt_infra_fault
+from .runtime_policy import load_eval_runtime_policy
 
-CHECKER_INFRA_REPEAT_LIMIT = 2
+CHECKER_INFRA_REPEAT_LIMIT = int(load_eval_runtime_policy().checker_infra_repeat_limit)
 PER_JOB_HALT_CONDITIONS: frozenset[str] = frozenset({"latency_cap_reached", "retry_cap_reached"})
 
 

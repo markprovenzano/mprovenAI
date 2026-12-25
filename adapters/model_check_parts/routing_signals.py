@@ -5,7 +5,7 @@ from __future__ import annotations
 import json
 import os
 import sys
-from collections.abc import Mapping, Sequence
+from collections.abc import Collection, Mapping, Sequence
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
@@ -15,6 +15,8 @@ from adapters.quota_parts.buckets import derive_bucket_key, derive_pool_key
 from adapters.quota_parts.policy import DEFAULT_RESILIENCE_CATALOG_PATH
 from adapters.quota_parts.slot_faults import slot_fault_key
 from adapters.quota_parts.state import load_quota_state
+
+from .vram_routing import effective_expected_latency_ms, order_candidates_with_vram  # noqa: F401
 
 RELIABLE_PASS_RATE_FLOOR = 0.85
 ROUTING_FEEDBACK_ENV = "MPROVEN_ROUTING_FEEDBACK_PATH"
@@ -312,24 +314,35 @@ def _rank_key(
     )
 
 
-def order_candidates(
+def order_candidates(  # noqa: PLR0913
     candidate_ids: Sequence[str],
     feedback: Mapping[str, Any] | None,
     cooled: set[str],
     task_domain: str | None,
+    *,
+    models: Sequence[Mapping[str, Any]] | None = None,
+    loaded_local_models: Collection[str] | None = None,
+    expected_batch_size: int = 1,
 ) -> list[str]:
-    """Rank candidates, dropping cooled and quarantined slots while any open slot remains."""
+    """Rank candidates, dropping cooled/quarantined slots and factoring live VRAM latency."""
     slot_map = index_feedback_slots(feedback)
     quarantined = quarantined_slot_ids(feedback)
     frontier = _frontier(feedback)
     blocked = cooled | quarantined
-    ctx = (slot_map, frontier, blocked, feedback, task_domain)
-    ordered = [
-        slot_id
-        for _, slot_id in sorted(
-            enumerate(candidate_ids),
-            key=lambda pair: _rank_key(pair, ctx),
+    if loaded_local_models is not None:
+        return order_candidates_with_vram(
+            candidate_ids,
+            slot_map=slot_map,
+            blocked=blocked,
+            feedback=feedback,
+            task_domain=task_domain,
+            models=models,
+            loaded_local_models=loaded_local_models,
+            expected_batch_size=expected_batch_size,
+            health_tier_fn=_health_tier,
+            domain_rate_fn=_domain_rate,
         )
-    ]
+    ctx = (slot_map, frontier, blocked, feedback, task_domain)
+    ordered = [sid for _, sid in sorted(enumerate(candidate_ids), key=lambda p: _rank_key(p, ctx))]
     opened = [slot_id for slot_id in ordered if slot_id not in blocked]
     return opened or ordered

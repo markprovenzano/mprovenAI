@@ -44,7 +44,7 @@
       },
       "schema_maturity": "stable",
       "status": "active",
-      "description": "Verifies adapter modules load numeric policy caps, ceilings, concurrencies, cooldowns, timeouts, and RPM/RPD bounds from declarative catalogs or document explicit safety invariants."
+      "description": "Verifies adapter modules derive policy caps, ceilings, concurrencies, cooldowns, timeouts, splits, ratios, shares, thresholds, limits, budgets, priorities, and RPM/RPD bounds dynamically from catalogs or telemetry, or document explicit safety invariants."
     },
     {
       "check_id": "secret_scan",

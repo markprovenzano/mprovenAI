@@ -15,6 +15,12 @@ from .routing_signals import (
     isolated_default_feedback_path,
     order_candidates,
 )
+from .vram_routing import (
+    effective_expected_latency_ms,
+    eligible_feedback_slot_ids,
+    feedback_role_meta,
+    recommended_skills_for_slot,
+)
 
 DEFAULT_ROUTING_FEEDBACK_PATH = Path("ledger/routing_feedback.json")
 
@@ -50,9 +56,11 @@ def rank_candidates_with_feedback(  # noqa: PLR0913
     quota_state: Mapping[str, Any] | None = None,
     models: Sequence[Mapping[str, Any]] | None = None,
     task_domain: str | None = None,
+    loaded_local_models: Collection[str] | None = None,
+    expected_batch_size: int = 1,
     now: float | None = None,
 ) -> list[str]:
-    """Rank candidates by health, Pareto, domain pass rate, and open quota cooldowns."""
+    """Rank candidates by health, Pareto, domain pass rate, VRAM latency, and cooldowns."""
     clean = list(dict.fromkeys(str(cid).strip() for cid in candidate_ids if str(cid).strip()))
     if not clean:
         return clean
@@ -61,9 +69,17 @@ def rank_candidates_with_feedback(  # noqa: PLR0913
     cooled = (
         cooled_slot_ids(quota_state, models, moment) if isinstance(quota_state, Mapping) else set()
     )
-    if active is None and not cooled:
+    if active is None and not cooled and loaded_local_models is None:
         return clean
-    return order_candidates(clean, active, cooled, task_domain)
+    return order_candidates(
+        clean,
+        active,
+        cooled,
+        task_domain,
+        models=models,
+        loaded_local_models=loaded_local_models,
+        expected_batch_size=expected_batch_size,
+    )
 
 
 def resolve_feedback_for_run(  # noqa: PLR0913
@@ -84,60 +100,19 @@ def resolve_feedback_for_run(  # noqa: PLR0913
         return _fresh_feedback(
             load_routing_feedback(routing_feedback_path, default_path=default_path), None
         )
-    if auto_probe and drafter_slot_id is None and checker_slot_id is None:
-        loaded = load_routing_feedback(None, default_path=default_path)
-        if loaded is not None:
-            return _fresh_feedback(loaded, None)
+    if (
+        auto_probe
+        and drafter_slot_id is None
+        and checker_slot_id is None
+        and (loaded := load_routing_feedback(None, default_path=default_path)) is not None
+    ):
+        return _fresh_feedback(loaded, None)
     live_path = isolated_default_feedback_path(default_path)
-    if live_path is None:
-        return None
-    return _fresh_feedback(load_routing_feedback(live_path, default_path=default_path), None)
-
-
-def _healthy_set(usage: Mapping[str, Any] | None) -> set[str] | None:
-    raw = usage.get("models") if isinstance(usage, Mapping) else None
-    if not isinstance(raw, Sequence) or isinstance(raw, str | bytes):
-        return None
-    return {
-        str(u["model_id"]).strip()
-        for u in raw
-        if isinstance(u, Mapping) and str(u.get("health_status") or "") == "healthy"
-    }
-
-
-def _eligible_ids(
-    catalog: Mapping[str, Any] | Sequence[Mapping[str, Any]],
-    usage: Mapping[str, Any] | None,
-    allowed: Collection[str],
-) -> tuple[list[str], dict[str, Mapping[str, Any]]]:
-    raw = catalog.get("models", []) if isinstance(catalog, Mapping) else catalog
-    seq = raw if isinstance(raw, Sequence) and not isinstance(raw, str | bytes) else ()
-    by_id = {
-        str(e["model_id"]).strip(): e
-        for e in seq
-        if isinstance(e, Mapping) and str(e.get("model_id") or "").strip()
-    }
-    healthy = _healthy_set(usage)
-    eligible = [
-        mid
-        for mid, entry in by_id.items()
-        if str(entry.get("status", "planned")).strip() in allowed
-        and (healthy is None or mid in healthy)
-    ]
-    return eligible, by_id
-
-
-def _role_meta(
-    sid: str, pinned: bool, entry: Mapping[str, Any], ranked: list[str]
-) -> dict[str, Any]:
-    return {
-        "model_id": sid,
-        "selection_mode": "explicit" if pinned else "feedback_routed",
-        "router_id": "empirical_feedback_router",
-        "matched_rule_id": "routing_feedback_rank",
-        "delegation_tier": entry.get("delegation_tier"),
-        "fallback_chain_candidates": ranked,
-    }
+    return (
+        None
+        if live_path is None
+        else _fresh_feedback(load_routing_feedback(live_path, default_path=default_path), None)
+    )
 
 
 def select_slots_with_feedback(  # noqa: PLR0913
@@ -159,7 +134,9 @@ def select_slots_with_feedback(  # noqa: PLR0913
     active = _fresh_feedback(feedback, now)
     if active is None:
         return None
-    eligible, by_id = _eligible_ids(models_catalog, usage_snapshot, allowed_model_statuses)
+    eligible, by_id = eligible_feedback_slot_ids(
+        models_catalog, usage_snapshot, allowed_model_statuses
+    )
     ranked = rank_candidates_with_feedback(
         eligible,
         active,
@@ -170,11 +147,10 @@ def select_slots_with_feedback(  # noqa: PLR0913
     )
     if not ranked:
         return None
-    d_pin = (drafter_slot_id or "").strip()
-    c_pin = (checker_slot_id or "").strip()
+    d_pin, c_pin = (drafter_slot_id or "").strip(), (checker_slot_id or "").strip()
     drafter = d_pin or ranked[0]
     d_prov = str(by_id.get(drafter, {}).get("provider") or "").strip().lower()
-    cross = next(
+    other = next(
         (
             c
             for c in ranked
@@ -183,14 +159,24 @@ def select_slots_with_feedback(  # noqa: PLR0913
             and str(by_id.get(c, {}).get("provider") or "").strip().lower() != d_prov
         ),
         "",
-    )
-    other = cross or next((c for c in ranked if c != drafter), drafter)
+    ) or next((c for c in ranked if c != drafter), drafter)
     checker = c_pin or (other if prefer_distinct_checker else ranked[0])
     meta = {
         "router_id": "empirical_feedback_router",
         "routing_feedback_applied": True,
         "feedback_ranked_candidates": ranked,
-        "drafter": _role_meta(drafter, bool(d_pin), by_id.get(drafter, {}), ranked),
-        "checker": _role_meta(checker, bool(c_pin), by_id.get(checker, {}), ranked),
+        "drafter": feedback_role_meta(drafter, bool(d_pin), by_id.get(drafter, {}), ranked),
+        "checker": feedback_role_meta(checker, bool(c_pin), by_id.get(checker, {}), ranked),
     }
     return drafter, checker, meta
+
+
+__all__ = [
+    "DEFAULT_ROUTING_FEEDBACK_PATH",
+    "effective_expected_latency_ms",
+    "load_routing_feedback",
+    "rank_candidates_with_feedback",
+    "recommended_skills_for_slot",
+    "resolve_feedback_for_run",
+    "select_slots_with_feedback",
+]

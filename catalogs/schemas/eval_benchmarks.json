@@ -32,11 +32,17 @@
     "eval_runtime_policy": {
       "type": "object",
       "additionalProperties": false,
-      "description": "Declarative slow-lane classification thresholds and local cold-load timeout headroom.",
+      "description": "Declarative slow-lane classification thresholds, short-circuit bounds, and local cold-load headroom.",
       "properties": {
         "slow_lane_latency_p95_ms": { "type": "integer", "minimum": 1 },
         "slow_lane_timeout_seconds": { "type": "number", "minimum": 1 },
-        "local_cold_load_timeout_seconds": { "type": "number", "minimum": 1 }
+        "local_cold_load_timeout_seconds": { "type": "number", "minimum": 1 },
+        "local_cold_load_swap_fallback_ms": { "type": "integer", "minimum": 0 },
+        "checker_infra_repeat_limit": { "type": "integer", "minimum": 1 },
+        "variant_rate_limit_threshold": { "type": "integer", "minimum": 1 },
+        "slot_rate_limit_threshold": { "type": "integer", "minimum": 1 },
+        "variant_timeout_threshold": { "type": "integer", "minimum": 1 },
+        "slot_timeout_threshold": { "type": "integer", "minimum": 1 }
       }
     },
     "coverage_targeting_policy": {
