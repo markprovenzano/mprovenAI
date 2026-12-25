@@ -81,10 +81,11 @@ _NON_DEAD_FAULT_CLASSES: frozenset[str] = frozenset(
         "SKIPPED_POOL_COOLING",
         "SKIPPED_BUDGET_CAP",
         "UPSTREAM_PROVIDER_FAULT",
+        "UPSTREAM_ACCESS_GATE",
     }
 )
 _INTERNAL_FAILURE_IDS: frozenset[str] = frozenset(
-    {"internal_param_error", "internal_routing_error", "internal_adapter_error"}
+    {"internal_param_error", "internal_routing_error", "internal_adapter_error", "access_gated"}
 )
 
 

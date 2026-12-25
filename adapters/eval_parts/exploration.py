@@ -21,6 +21,7 @@ from .exploration_pools import (
     build_provider_pools,
     catalog_entries,
     is_chat_capable_model,
+    load_non_chat_model_patterns,
     provider_models_from_cache,
     resolve_rotation_state_path,
     sample_round_robin,
@@ -136,12 +137,14 @@ def plan_exploration_rotation(  # noqa: PLR0913
     state_path = resolve_rotation_state_path(explore_state_path, workspace_root=root)
     explore_state = load_explore_state(state_path)
     degraded_keys = active_degraded_cooldown_keys(explore_state, now=moment)
+    non_chat_patterns = load_non_chat_model_patterns(root / "catalogs")
     explore_pools, recovery_pools = build_provider_pools(
         base_slot_by_prov,
         cached_by_prov,
         accounted_by_prov,
         retired_by_prov,
         degraded_keys=degraded_keys,
+        non_chat_patterns=non_chat_patterns,
     )
     est_cap, exp_cap, rec_cap = _compute_capacity_caps(
         established_count=established_count,
@@ -335,6 +338,7 @@ __all__ = [
     "clamped_explore_max_tokens",
     "extract_exploration_variant_pairs",
     "is_chat_capable_model",
+    "load_non_chat_model_patterns",
     "merge_exploration_targets",
     "parse_capacity_split",
     "plan_exploration_rotation",

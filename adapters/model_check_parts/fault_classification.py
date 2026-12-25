@@ -2,16 +2,19 @@
 
 from __future__ import annotations
 
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
+from pathlib import Path
 from typing import Any
 
 from adapters.transport_parts.constants import HTTP_NOT_FOUND, HTTP_TOO_MANY_REQUESTS
+from mprovenAI.harness.catalog_hygiene import load_catalog_payload
 
 FAULT_INTERNAL_PARAM = "INTERNAL_PARAM"
 FAULT_INTERNAL_ROUTING = "INTERNAL_ROUTING"
 FAULT_INTERNAL_ADAPTER = "INTERNAL_ADAPTER"
 FAULT_UPSTREAM_DEPRECATED = "UPSTREAM_MODEL_DEPRECATED"
 FAULT_UPSTREAM_PROVIDER = "UPSTREAM_PROVIDER_FAULT"
+FAULT_UPSTREAM_ACCESS_GATE = "UPSTREAM_ACCESS_GATE"
 FAULT_SKIPPED_COOLING = "SKIPPED_POOL_COOLING"
 FAULT_SKIPPED_BUDGET = "SKIPPED_BUDGET_CAP"
 
@@ -22,6 +25,7 @@ FAULT_FAILURE_IDS: dict[str, str] = {
     FAULT_INTERNAL_PARAM: "internal_param_error",
     FAULT_INTERNAL_ROUTING: "internal_routing_error",
     FAULT_INTERNAL_ADAPTER: "internal_adapter_error",
+    FAULT_UPSTREAM_ACCESS_GATE: "access_gated",
 }
 _MISSING_MARKERS: tuple[str, ...] = (
     "not found",
@@ -42,6 +46,55 @@ _DEGRADED_PROVIDER_MARKERS: tuple[str, ...] = (
     "upstream error",
     "provider error",
 )
+_FALLBACK_ACCESS_GATE_PATTERNS: tuple[str, ...] = (
+    "requires terms acceptance",
+    "accept the terms",
+    "terms of service",
+    "terms of use",
+    "organization admin",
+    "org admin",
+    "access denied for model",
+    "not authorized to access this model",
+    "model access required",
+    "request access",
+    "accept terms",
+    "license agreement",
+)
+
+
+def load_access_gate_error_patterns(catalogs_dir: Path | None = None) -> tuple[str, ...]:
+    """Load declarative ``access_gate_error_patterns`` from ``onboarding_profiles.json``."""
+    candidates: list[Path] = []
+    if catalogs_dir is not None:
+        candidates.append(catalogs_dir / "onboarding_profiles.json")
+    candidates.append(Path("catalogs/onboarding_profiles.json"))
+    for path in candidates:
+        if not path.is_file():
+            continue
+        payload, err = load_catalog_payload(path)
+        if err is None and isinstance(payload, Mapping):
+            raw = payload.get("access_gate_error_patterns")
+            if isinstance(raw, list) and raw:
+                cleaned = tuple(str(item).strip().lower() for item in raw if str(item).strip())
+                if cleaned:
+                    return cleaned
+    return _FALLBACK_ACCESS_GATE_PATTERNS
+
+
+def is_access_gate_error(
+    text: str,
+    *,
+    patterns: Sequence[str] | None = None,
+    catalogs_dir: Path | None = None,
+) -> bool:
+    """Return True when ``text`` matches provider terms-acceptance or org-access-gate patterns."""
+    lowered = text.lower()
+    active = (
+        tuple(str(p).strip().lower() for p in patterns if str(p).strip())
+        if patterns is not None
+        else load_access_gate_error_patterns(catalogs_dir)
+    )
+    return any(marker in lowered for marker in active)
 
 
 def is_provider_degraded(text: str) -> bool:
@@ -110,6 +163,15 @@ def classify_from_probes(
         )
     ctrl_code = control.get("status_code")
     ctrl_detail = str(control.get("detail") or safe_detail).lower()
+    if (orig_code in {400, 403} or ctrl_code in {400, 403}) and (
+        is_access_gate_error(safe_detail) or is_access_gate_error(ctrl_detail)
+    ):
+        code = ctrl_code or orig_code
+        msg = (
+            f"Provider requires terms acceptance or org access for this model (HTTP {code}); "
+            f"accept provider terms before retrying. Detail: {safe_detail}"
+        )
+        return (FAULT_UPSTREAM_ACCESS_GATE, "access_gated", msg)
     if is_provider_degraded(ctrl_detail) or is_provider_degraded(safe_detail):
         code = ctrl_code or orig_code
         msg = (

@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import json
 from collections.abc import Mapping, Sequence
 from pathlib import Path
 from typing import Any
@@ -10,6 +9,12 @@ from typing import Any
 from mprovenAI.harness.catalog_hygiene import load_catalog_payload
 
 from .normalize import redact_event
+from .outcome_profiles import (
+    DEFAULT_OUTCOME_PROFILES,
+    normalize_metric_weights,
+    parse_outcome_text,
+    score_outcome_row,
+)
 from .paths import catalogs_write_guard
 
 DEFAULT_INCOME_REACH_POLICY: dict[str, Any] = {
@@ -107,6 +112,19 @@ def load_income_reach_policy(catalogs_dir: Path | None = None) -> dict[str, Any]
     min_reward, max_reward = max(min_vals), min(max_vals)
     if min_reward > max_reward:
         raise ValueError(f"invalid income-reach reward bounds: {min_reward} > {max_reward}")
+    has_tel_weights = "outcome_metric_weights" in tel or "actual_outcome_weights" in tel
+    raw_weights = (
+        tel.get("outcome_metric_weights")
+        if "outcome_metric_weights" in tel
+        else tel.get("actual_outcome_weights")
+    )
+    metric_weights = (
+        normalize_metric_weights(raw_weights)
+        if has_tel_weights
+        else dict(defaults["actual_outcome_weights"])
+    )
+    raw_profiles = tel.get("outcome_profiles")
+    profiles = dict(raw_profiles) if isinstance(raw_profiles, Mapping) else {}
     return {
         "policy_version": str(
             tel.get("policy_version") or router.get("policy_version") or defaults["policy_version"]
@@ -117,9 +135,10 @@ def load_income_reach_policy(catalogs_dir: Path | None = None) -> dict[str, Any]
         "potential_proxy_bounds": _merge_subdict(
             defaults["potential_proxy_bounds"], _map(tel.get("potential_proxy_bounds"))
         ),
-        "actual_outcome_weights": _merge_subdict(
-            defaults["actual_outcome_weights"], _map(tel.get("actual_outcome_weights"))
-        ),
+        "actual_outcome_weights": dict(metric_weights),
+        "outcome_metric_weights": dict(metric_weights),
+        "default_outcome_profile": str(tel.get("default_outcome_profile") or "off").strip(),
+        "outcome_profiles": profiles,
         "tier_blend_weights": _merge_subdict(
             defaults["tier_blend_weights"], _map(tel.get("tier_blend_weights"))
         ),
@@ -134,45 +153,6 @@ def load_income_reach_policy(catalogs_dir: Path | None = None) -> dict[str, Any]
     }
 
 
-def _filter_mapping_items(items: Sequence[Any]) -> tuple[list[Mapping[str, Any]], int]:
-    valid = [item for item in items if isinstance(item, Mapping)]
-    return valid, len(items) - len(valid)
-
-
-def _parse_json_outcomes(raw_text: str) -> tuple[list[Mapping[str, Any]], int]:
-    try:
-        parsed = json.loads(raw_text)
-    except json.JSONDecodeError:
-        return [], 1
-    if isinstance(parsed, list):
-        return _filter_mapping_items(parsed)
-    if isinstance(parsed, Mapping) and isinstance(parsed.get("outcomes"), list):
-        return _filter_mapping_items(parsed["outcomes"])
-    return ([parsed], 0) if isinstance(parsed, Mapping) else ([], 1)
-
-
-def _parse_jsonl_outcomes(raw_text: str) -> tuple[list[Mapping[str, Any]], int]:
-    records: list[Mapping[str, Any]] = []
-    malformed = 0
-    for raw_line in raw_text.splitlines():
-        if not (line := raw_line.strip()):
-            continue
-        try:
-            parsed = json.loads(line)
-        except json.JSONDecodeError:
-            malformed += 1
-            continue
-        if isinstance(parsed, Mapping):
-            records.append(parsed)
-        else:
-            malformed += 1
-    return records, malformed
-
-
-def _parse_outcome_text(raw_text: str, *, suffix: str) -> tuple[list[Mapping[str, Any]], int]:
-    return _parse_json_outcomes(raw_text) if suffix == ".json" else _parse_jsonl_outcomes(raw_text)
-
-
 def load_reach_outcomes(
     path: Path | str,
     *,
@@ -185,7 +165,7 @@ def load_reach_outcomes(
         if require_exists:
             raise FileNotFoundError(f"reach outcomes path not found: {safe_path}")
         return [], 0
-    raw_records, malformed = _parse_outcome_text(
+    raw_records, malformed = parse_outcome_text(
         safe_path.read_text(encoding="utf-8"), suffix=safe_path.suffix.lower()
     )
     redacted_rows: list[dict[str, Any]] = []
@@ -257,28 +237,17 @@ def compute_actual_outcome_value(
     outcomes: Sequence[Mapping[str, Any]], policy: Mapping[str, Any]
 ) -> dict[str, Any]:
     """Compute Tier-2 bounded delayed actual-outcome value from redacted records."""
-    weights = _map(policy.get("actual_outcome_weights"))
+    weights = normalize_metric_weights(
+        policy.get("outcome_metric_weights") or policy.get("actual_outcome_weights")
+    )
     min_r = _num(policy.get("min_reward"), -10.0)
     max_r = _num(policy.get("max_reward"), 100.0)
-    field_specs = (
-        ("github_stars", "github_star_usd", "github_stars"),
-        ("github_forks", "github_fork_usd", "github_forks"),
-        ("x_engagements", "x_engagement_usd", "x_engagement"),
-        ("x_engagement", "x_engagement_usd", "x_engagement"),
-        ("digital_product_sales_usd", "digital_product_sale_multiplier", "digital_product_sales"),
-        ("grant_contract_wins_usd", "grant_contract_win_multiplier", "grant_contract_wins"),
-    )
     raw_total = 0.0
     sources: set[str] = set()
     for row in outcomes:
-        explicit_src = str(row.get("outcome_type") or row.get("source") or "").strip()
-        if explicit_src:
-            sources.add(explicit_src)
-        for field_key, weight_key, source_tag in field_specs:
-            qty = max(0.0, _num(row.get(field_key), 0.0))
-            if qty > 0.0:
-                raw_total += qty * max(0.0, _num(weights.get(weight_key), 0.0))
-                sources.add(source_tag)
+        row_total, row_sources = score_outcome_row(row, weights)
+        raw_total += row_total
+        sources.update(row_sources)
     clamped = _clamp(raw_total, min_r, max_r)
     return {
         "outcome_count": len(outcomes),
@@ -302,6 +271,7 @@ def shape_income_reach_reward(
     max_r = _num(policy.get("max_reward"), 100.0)
     max_delta = _clamp(_num(policy.get("max_weight_delta"), 0.15), 0.0, 1.0)
     prop_floor = _clamp(_num(policy.get("default_propensity_floor"), 0.05), 0.0, 1.0)
+    min_samples = max(1, int(policy.get("min_samples_for_calibration", 3)))
     blend = _map(policy.get("tier_blend_weights"))
     w_pot = max(0.0, _num(blend.get("potential_weight"), 0.4))
     w_act = max(0.0, _num(blend.get("actual_weight"), 0.6))
@@ -319,8 +289,18 @@ def shape_income_reach_reward(
     span = max(1e-9, max_r - min_r)
     target_weight = _clamp((shaped - min_r) / span, 0.0, 1.0)
     clean_prior = _clamp(_num(prior_weight, 0.5), 0.0, 1.0)
-    weight_delta = _clamp(target_weight - clean_prior, -max_delta, max_delta)
-    calibrated_weight = _clamp(clean_prior + weight_delta, 0.0, 1.0)
+    raw_trials = slot_metrics.get("trial_count")
+    below_min_samples = (
+        isinstance(raw_trials, int | float)
+        and not isinstance(raw_trials, bool)
+        and int(raw_trials) < min_samples
+    )
+    if below_min_samples:
+        weight_delta = 0.0
+        calibrated_weight = clean_prior
+    else:
+        weight_delta = _clamp(target_weight - clean_prior, -max_delta, max_delta)
+        calibrated_weight = _clamp(clean_prior + weight_delta, 0.0, 1.0)
     propensity = _clamp(_num(propensity_score, 1.0), prop_floor, 1.0)
 
     return {
@@ -328,6 +308,7 @@ def shape_income_reach_reward(
         "target_weight": round(target_weight, 6),
         "weight_delta": round(weight_delta, 6),
         "calibrated_weight": round(calibrated_weight, 6),
+        "below_min_samples": below_min_samples,
         "outcome_count": tier2["outcome_count"],
         "income_reach_reward": {
             "potential_ev_usd": tier1["potential_ev_usd"],
@@ -347,3 +328,14 @@ def shape_income_reach_reward(
             "policy_version": str(policy.get("policy_version") or "0.1.0"),
         },
     }
+
+
+__all__ = [
+    "DEFAULT_INCOME_REACH_POLICY",
+    "DEFAULT_OUTCOME_PROFILES",
+    "compute_actual_outcome_value",
+    "compute_potential_income_ev",
+    "load_income_reach_policy",
+    "load_reach_outcomes",
+    "shape_income_reach_reward",
+]

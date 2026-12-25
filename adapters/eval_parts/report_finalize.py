@@ -6,11 +6,11 @@ from collections.abc import Mapping, Sequence
 from pathlib import Path
 from typing import Any
 
+from adapters.budget import CycleBudgetTracker
 from adapters.quota import attach_quota_status
 from mprovenAI.harness.runtime_policy import redact_payload_values
 
 from . import exploration as _exp
-from . import jobs as _jobs
 from . import variants as _variants
 from .baseline import build_benchmark_summary
 from .digest import (
@@ -20,6 +20,69 @@ from .digest import (
 )
 from .job_guards import sync_degraded_cooldowns_from_runs
 from .version_provenance import build_baseline_version_fingerprint
+
+
+def sweep_report_status(tracker: CycleBudgetTracker, runs: Sequence[Mapping[str, Any]]) -> str:
+    """Resolve top-level eval sweep report status accounting for budget halts."""
+    if tracker.halted:
+        return "halted"
+    return "ok" if runs else "needs_setup"
+
+
+def assemble_eval_sweep_report(  # noqa: PLR0913
+    *,
+    tracker: CycleBudgetTracker,
+    discovery: Mapping[str, Any],
+    cases: Sequence[Mapping[str, Any]],
+    runs: Sequence[Mapping[str, Any]],
+    summary: Mapping[str, Any],
+    selected_labels: Sequence[str],
+    combined_variants: Sequence[tuple[str, str]],
+    routing_feedback: Mapping[str, Any],
+    all_recs: Sequence[str],
+    explore_recs: Sequence[str],
+    exploration_plan: Mapping[str, Any] | None,
+    benchmark_summary: Mapping[str, Any] | None,
+    passes: int,
+    max_concurrency: int,
+    elapsed_ms: int,
+    safe_log: str | None,
+) -> dict[str, Any]:
+    """Assemble the standard eval_sweep report dictionary."""
+    report: dict[str, Any] = {
+        "status": sweep_report_status(tracker, runs),
+        "halted": tracker.halted,
+        "halt_reason": tracker.halt_reason,
+        "budget_guardrails": tracker.snapshot(),
+        "mode": "eval_sweep",
+        "scope": discovery["scope"],
+        "passes": int(passes),
+        "max_concurrency": int(max_concurrency),
+        "elapsed_ms": max(0, int(elapsed_ms)),
+        "selected_slots": list(selected_labels),
+        "variants": [f"{s}={u}" for s, u in combined_variants],
+        "paused_slots": discovery["paused_slots"],
+        "quarantined_slots": discovery.get("quarantined_slots", []),
+        "skipped_slots": discovery["skipped_slots"],
+        "skipped_duplicate_aliases": discovery.get("skipped_duplicate_aliases", []),
+        "case_ids": [str(case["case_id"]) for case in cases],
+        "total_runs": len(runs),
+        "runs": list(runs),
+        "summary": dict(summary),
+        "routing_feedback": dict(routing_feedback),
+        "recommendations": list(all_recs),
+        "trajectory_log_path": safe_log,
+        "feedback_output_path": None,
+        "catalogs_mutated": False,
+    }
+    if exploration_plan is not None:
+        report["exploration"] = {
+            **exploration_plan,
+            "onboarding_recommendations": list(explore_recs),
+        }
+    if benchmark_summary is not None:
+        report["benchmark"] = dict(benchmark_summary)
+    return report
 
 
 def attach_sweep_postrun_metadata(
@@ -74,7 +137,7 @@ def finalize_sweep_report(  # noqa: PLR0913
         if benchmark
         else None
     )
-    report = _jobs.assemble_eval_sweep_report(
+    report = assemble_eval_sweep_report(
         tracker=active_tracker,
         discovery=discovery,
         cases=cases,
@@ -104,4 +167,9 @@ def finalize_sweep_report(  # noqa: PLR0913
     return dict(redact_payload_values(report, redact_pii=True))
 
 
-__all__ = ["attach_sweep_postrun_metadata", "finalize_sweep_report"]
+__all__ = [
+    "assemble_eval_sweep_report",
+    "attach_sweep_postrun_metadata",
+    "finalize_sweep_report",
+    "sweep_report_status",
+]

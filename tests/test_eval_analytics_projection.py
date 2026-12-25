@@ -93,9 +93,9 @@ class TestEvalAnalyticsProjection(unittest.TestCase):
             _write_jsonl(
                 source,
                 [
-                    _trace(),
+                    _trace(quantization="synth-q4"),
                     _trace(
-                        upstream_model="synth-upstream-b",
+                        quantization="synth-q8",
                         timestamp_utc="2026-12-24T14:00:00Z",
                         trial_index=2,
                     ),
@@ -104,14 +104,14 @@ class TestEvalAnalyticsProjection(unittest.TestCase):
             project_eval_analytics(trajectory_input=source, analytics_db=db_path)
             conn = sqlite3.connect(str(db_path))
             rows = conn.execute(
-                "SELECT upstream_model, is_current FROM dim_models "
-                "WHERE slot_id = ? ORDER BY model_sk",
-                ("synth-slot-a",),
+                "SELECT quantization, is_current FROM dim_models "
+                "WHERE slot_id = ? AND upstream_model = ? ORDER BY model_sk",
+                ("synth-slot-a", "synth-upstream-a"),
             ).fetchall()
             conn.close()
             self.assertEqual(len(rows), 2)
-            self.assertEqual(rows[0], ("synth-upstream-a", 0))
-            self.assertEqual(rows[1], ("synth-upstream-b", 1))
+            self.assertEqual(rows[0], ("synth-q4", 0))
+            self.assertEqual(rows[1], ("synth-q8", 1))
 
     def test_check_constraints_reject_invalid_metrics(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
@@ -173,7 +173,7 @@ class TestEvalAnalyticsProjection(unittest.TestCase):
                         status="blocked",
                         trial_index=2,
                         timestamp_utc="2026-12-24T12:30:00Z",
-                        case_id="synth-case-2",
+                        case_id="synth-case-1",
                     ),
                 ],
             )

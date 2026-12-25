@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 from collections.abc import Mapping, Sequence
 from pathlib import Path
 from typing import Any
@@ -10,6 +11,7 @@ from adapters.eval_parts.explore_state import (
     DEFAULT_EXPLORE_STATE_PATH,
     EXPLORE_STATE_ENV,
     load_explore_state,
+    load_non_chat_model_patterns,
     resolve_explore_state_path,
     save_explore_state,
 )
@@ -17,44 +19,34 @@ from adapters.onboarding_parts.provider_cache import norm_model_key, read_retire
 
 DEFAULT_EXPLORE_ROTATION_STATE_PATH = DEFAULT_EXPLORE_STATE_PATH
 EXPLORE_ROTATION_STATE_ENV = EXPLORE_STATE_ENV
-
-_NON_CHAT_TOKENS: tuple[str, ...] = (
-    "embed",
-    "rerank",
-    "whisper",
-    "tts",
-    "transcribe",
-    "speech",
-    "audio",
-    "dall-e",
-    "imagen",
-    "flux",
-    "sdxl",
-    "stable-diffusion",
-    "diffusion",
-    "veo",
-    "sora",
-    "video",
-    "moderation",
-    "guard",
-    "shield",
-    "parse",
-    "ocr",
-    "retriever",
-    "clip",
-    "siglip",
-    "bge-",
-    "e5-",
-)
+_SHORT_TOKEN_MAX_LEN = 3
 
 
-def is_chat_capable_model(model_id: str, provider: str = "") -> bool:
-    """Filter out non-chat media, embedding, OCR, and moderation upstream IDs."""
+def _matches_non_chat_pattern(lowered: str, token: str) -> bool:
+    if len(token) <= _SHORT_TOKEN_MAX_LEN:
+        return re.search(rf"(?<![a-z0-9]){re.escape(token)}(?![a-z0-9])", lowered) is not None
+    return token in lowered
+
+
+def is_chat_capable_model(
+    model_id: str,
+    provider: str = "",
+    *,
+    patterns: Sequence[str] | None = None,
+    catalogs_dir: Path | None = None,
+) -> bool:
+    """Filter out non-chat media, audio, embedding, OCR, and moderation upstream IDs."""
     clean = model_id.strip()
     if not clean:
         return False
     _ = provider
-    return not any(token in clean.lower() for token in _NON_CHAT_TOKENS)
+    active = (
+        tuple(str(p).strip().lower() for p in patterns if str(p).strip())
+        if patterns is not None
+        else load_non_chat_model_patterns(catalogs_dir)
+    )
+    lowered = clean.lower()
+    return not any(_matches_non_chat_pattern(lowered, token) for token in active)
 
 
 def resolve_rotation_state_path(
@@ -126,43 +118,57 @@ def provider_models_from_cache(cache_doc: Mapping[str, Any]) -> dict[str, list[s
     return grouped
 
 
-def build_provider_pools(
+def _filter_provider_candidates(  # noqa: PLR0913
+    discovered: Sequence[str],
+    *,
+    prov: str,
+    acct: set[str],
+    ret_set: set[str],
+    blocked: set[tuple[str, str]],
+    active_patterns: tuple[str, ...],
+) -> tuple[list[str], list[str]]:
+    prov_l = prov.strip().lower()
+    eligible = [
+        mid
+        for mid in discovered
+        if is_chat_capable_model(mid, prov, patterns=active_patterns)
+        and (prov_l, mid.strip().lower()) not in blocked
+    ]
+    unaccounted = [mid for mid in eligible if norm_model_key(mid) not in acct]
+    if prov_l == "openrouter":
+        unaccounted = [mid for mid in unaccounted if ":free" in mid.lower()] or unaccounted
+    return unaccounted, [mid for mid in eligible if norm_model_key(mid) in ret_set]
+
+
+def build_provider_pools(  # noqa: PLR0913
     base_slot_by_prov: Mapping[str, str],
     cached_by_prov: Mapping[str, list[str]],
     accounted_by_prov: Mapping[str, set[str]],
     retired_by_prov: Mapping[str, set[str]],
     *,
     degraded_keys: set[tuple[str, str]] | None = None,
+    non_chat_patterns: Sequence[str] | None = None,
 ) -> tuple[dict[str, list[str]], dict[str, list[str]]]:
     """Build per-provider chat-capable explore and recovery pools skipping 24h degraded models."""
     explore_pools: dict[str, list[str]] = {}
     recovery_pools: dict[str, list[str]] = {}
     blocked = degraded_keys or set()
+    active_patterns = (
+        tuple(non_chat_patterns)
+        if non_chat_patterns is not None
+        else load_non_chat_model_patterns()
+    )
     for prov in sorted(base_slot_by_prov):
-        discovered = cached_by_prov.get(prov, [])
-        if not discovered:
+        if not (discovered := cached_by_prov.get(prov, [])):
             continue
-        prov_l = prov.strip().lower()
-        acct = accounted_by_prov.get(prov, set())
-        unaccounted = [
-            mid
-            for mid in discovered
-            if norm_model_key(mid) not in acct
-            and is_chat_capable_model(mid, prov)
-            and (prov_l, mid.strip().lower()) not in blocked
-        ]
-        if prov_l == "openrouter":
-            free_only = [mid for mid in unaccounted if ":free" in mid.lower()]
-            unaccounted = free_only or unaccounted
-        explore_pools[prov] = unaccounted
-        ret_set = retired_by_prov.get(prov, set())
-        recovery_pools[prov] = [
-            mid
-            for mid in discovered
-            if norm_model_key(mid) in ret_set
-            and is_chat_capable_model(mid, prov)
-            and (prov_l, mid.strip().lower()) not in blocked
-        ]
+        explore_pools[prov], recovery_pools[prov] = _filter_provider_candidates(
+            discovered,
+            prov=prov,
+            acct=accounted_by_prov.get(prov, set()),
+            ret_set=retired_by_prov.get(prov, set()),
+            blocked=blocked,
+            active_patterns=active_patterns,
+        )
     return explore_pools, recovery_pools
 
 

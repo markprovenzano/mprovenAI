@@ -151,23 +151,56 @@ VIEW_DDL: tuple[str, ...] = (
     SELECT
       assisted.slot_id AS slot_id,
       assisted.skill_id AS skill_id,
-      assisted.pass_rate AS skill_pass_rate,
-      baseline.pass_rate AS baseline_pass_rate,
-      assisted.pass_rate - COALESCE(baseline.pass_rate, 0) AS skill_lift_delta
+      AVG(assisted.pass_rate) AS skill_pass_rate,
+      AVG(baseline.pass_rate) AS baseline_pass_rate,
+      AVG(assisted.pass_rate - baseline.pass_rate) AS skill_lift_delta
     FROM (
-      SELECT m.slot_id AS slot_id, b.skill_id AS skill_id, AVG(t.passed) AS pass_rate
-      FROM bridge_trial_skills b
-      JOIN fact_trials t ON t.trial_sk = b.trial_sk
-      JOIN dim_models m ON m.model_sk = t.model_sk
-      GROUP BY m.slot_id, b.skill_id
+      SELECT
+        slot_id,
+        skill_id,
+        base_case_id,
+        AVG(passed) AS pass_rate
+      FROM (
+        SELECT
+          m.slot_id AS slot_id,
+          b.skill_id AS skill_id,
+          CASE
+            WHEN c.case_id LIKE 'canary:skill_assisted:%' THEN substr(c.case_id, 23)
+            WHEN c.case_id LIKE 'canary:baseline:%' THEN substr(c.case_id, 17)
+            ELSE c.case_id
+          END AS base_case_id,
+          t.passed AS passed
+        FROM bridge_trial_skills b
+        JOIN fact_trials t ON t.trial_sk = b.trial_sk
+        JOIN dim_models m ON m.model_sk = t.model_sk
+        JOIN dim_cases c ON c.case_sk = t.case_sk
+      ) assisted_rows
+      GROUP BY slot_id, skill_id, base_case_id
     ) assisted
-    LEFT JOIN (
-      SELECT m.slot_id AS slot_id, AVG(t.passed) AS pass_rate
-      FROM fact_trials t
-      JOIN dim_models m ON m.model_sk = t.model_sk
-      WHERE t.trial_sk NOT IN (SELECT trial_sk FROM bridge_trial_skills)
-      GROUP BY m.slot_id
-    ) baseline ON baseline.slot_id = assisted.slot_id
+    JOIN (
+      SELECT
+        slot_id,
+        base_case_id,
+        AVG(passed) AS pass_rate
+      FROM (
+        SELECT
+          m.slot_id AS slot_id,
+          CASE
+            WHEN c.case_id LIKE 'canary:baseline:%' THEN substr(c.case_id, 17)
+            WHEN c.case_id LIKE 'canary:skill_assisted:%' THEN substr(c.case_id, 23)
+            ELSE c.case_id
+          END AS base_case_id,
+          t.passed AS passed
+        FROM fact_trials t
+        JOIN dim_models m ON m.model_sk = t.model_sk
+        JOIN dim_cases c ON c.case_sk = t.case_sk
+        WHERE t.trial_sk NOT IN (SELECT trial_sk FROM bridge_trial_skills)
+      ) baseline_rows
+      GROUP BY slot_id, base_case_id
+    ) baseline
+      ON baseline.slot_id = assisted.slot_id
+     AND baseline.base_case_id = assisted.base_case_id
+    GROUP BY assisted.slot_id, assisted.skill_id
     """,
     """
     CREATE VIEW v_model_behavior_dossier AS

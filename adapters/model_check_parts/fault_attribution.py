@@ -26,10 +26,12 @@ from .fault_classification import (
     FAULT_INTERNAL_ROUTING,
     FAULT_SKIPPED_BUDGET,
     FAULT_SKIPPED_COOLING,
+    FAULT_UPSTREAM_ACCESS_GATE,
     FAULT_UPSTREAM_DEPRECATED,
     FAULT_UPSTREAM_PROVIDER,
     INTERNAL_FAULT_CLASSES,
     classify_from_probes,
+    is_access_gate_error,
 )
 from .namespace import live_model_check
 from .routing_signals import cooled_slot_ids
@@ -221,6 +223,20 @@ def attribute_http_fault(  # noqa: PLR0913
 ) -> dict[str, Any]:
     """Run bounded control and sibling probes on 400/404/422 to classify root fault cause."""
     safe_detail = extract_http_error_detail(raw_error_detail)
+    if status_code in {400, 403} and is_access_gate_error(safe_detail):
+        msg = (
+            f"Provider requires terms acceptance or org access for this model (HTTP {status_code});"
+            f" accept provider terms before retrying. Detail: {safe_detail}"
+        )
+        return {
+            "fault_class": FAULT_UPSTREAM_ACCESS_GATE,
+            "failure_id": "access_gated",
+            "safe_detail": safe_detail,
+            "probes_run": 0,
+            "control_probe": None,
+            "sibling_probe": None,
+            "guidance": msg,
+        }
     models = _catalog_models_list(models_catalog)
     moment = time.time() if now is None else float(now)
     slot_id = str(slot.get("model_id") or request.model_id).strip()
@@ -277,6 +293,7 @@ __all__ = [
     "FAULT_INTERNAL_ROUTING",
     "FAULT_SKIPPED_BUDGET",
     "FAULT_SKIPPED_COOLING",
+    "FAULT_UPSTREAM_ACCESS_GATE",
     "FAULT_UPSTREAM_DEPRECATED",
     "FAULT_UPSTREAM_PROVIDER",
     "INTERNAL_FAULT_CLASSES",

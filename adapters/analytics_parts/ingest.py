@@ -6,6 +6,7 @@ from collections.abc import Mapping
 from typing import Any
 
 from .backend import WarehouseConnection
+from .normalize import UNSPECIFIED, sha256_text
 
 MODEL_ATTRS = (
     "provider",
@@ -41,20 +42,20 @@ def event_already_ingested(conn: WarehouseConnection, event_hash: str) -> bool:
     return row is not None
 
 
-def _current_model_row(conn: WarehouseConnection, slot_id: str) -> Any:
+def _current_model_row(conn: WarehouseConnection, slot_id: str, upstream_model: str) -> Any:
     return conn.fetchone(
         """
         SELECT model_sk, provider, upstream_model, provider_listing_hash,
                quantization, context_window
-        FROM dim_models WHERE slot_id = ? AND is_current = 1
+        FROM dim_models WHERE slot_id = ? AND upstream_model = ? AND is_current = 1
         """,
-        (slot_id,),
+        (slot_id, upstream_model),
     )
 
 
 def upsert_model_scd2(conn: WarehouseConnection, event: Mapping[str, Any]) -> int:
-    """Insert or version a ``dim_models`` row using SCD Type 2 semantics."""
-    current = _current_model_row(conn, str(event["slot_id"]))
+    """Insert or version a ``dim_models`` row keyed on ``(slot_id, upstream_model)``."""
+    current = _current_model_row(conn, str(event["slot_id"]), str(event["upstream_model"]))
     incoming = tuple(event[name] for name in MODEL_ATTRS)
     if current is not None:
         existing = tuple(current[1:])
@@ -174,13 +175,20 @@ def _insert_review(conn: WarehouseConnection, trial_sk: int, event: Mapping[str,
     reviewer_sk = None
     reviewer_slot = str(event.get("reviewer_slot_id") or "").strip()
     if reviewer_slot:
-        reviewer_event = dict(event)
-        reviewer_event["slot_id"] = reviewer_slot
-        reviewer_provider = str(event.get("reviewer_provider") or "").strip()
-        if reviewer_provider:
-            reviewer_event["provider"] = reviewer_provider
-        reviewer_upstream = str(event.get("reviewer_upstream_model") or "").strip()
-        reviewer_event["upstream_model"] = reviewer_upstream or reviewer_slot
+        reviewer_provider = str(event.get("reviewer_provider") or "").strip() or UNSPECIFIED
+        reviewer_upstream = str(event.get("reviewer_upstream_model") or "").strip() or reviewer_slot
+        reviewer_listing_hash = str(
+            event.get("reviewer_provider_listing_hash") or ""
+        ).strip() or sha256_text(f"{reviewer_provider}|{reviewer_upstream}|")
+        reviewer_event = {
+            "slot_id": reviewer_slot,
+            "provider": reviewer_provider,
+            "upstream_model": reviewer_upstream,
+            "provider_listing_hash": reviewer_listing_hash,
+            "quantization": UNSPECIFIED,
+            "context_window": 0,
+            "timestamp_utc": event["timestamp_utc"],
+        }
         reviewer_sk = upsert_model_scd2(conn, reviewer_event)
     latency = event.get("review_latency_ms")
     conn.execute(

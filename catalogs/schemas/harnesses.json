@@ -149,6 +149,33 @@
             "minLength": 1,
             "description": "Optional policy_id in catalogs/resilience.json supplying per-cycle budget_guardrails defaults."
           },
+          "outcome_calibration_policy": {
+            "type": "object",
+            "description": "Declarative outcome-calibration mode separating Eval Lab pure technical evaluation from optional Work Mode plug-in outcome profiles.",
+            "additionalProperties": false,
+            "required": ["mode_label", "default_outcome_profile", "allow_outcome_profiles"],
+            "properties": {
+              "mode_label": {
+                "type": "string",
+                "minLength": 1,
+                "description": "Plain-English harness mode label surfaced in CLI and UI (such as Eval Lab or Work Mode)."
+              },
+              "default_outcome_profile": {
+                "type": "string",
+                "minLength": 1,
+                "description": "Default outcome profile identifier from catalogs/telemetry.json (use off for Tier-1 technical-only mode)."
+              },
+              "allow_outcome_profiles": {
+                "type": "boolean",
+                "description": "Indicates whether optional Tier-2 plug-in outcome profiles can be toggled on in this harness."
+              },
+              "available_profiles": {
+                "type": "array",
+                "description": "Optional list of named outcome profiles exposed for selection in this harness.",
+                "items": { "type": "string", "minLength": 1 }
+              }
+            }
+          },
           "reviewer_policy": {
             "type": "object",
             "description": "Declarative stakes-based cross-provider reviewer depth and disagreement surfacing policy.",

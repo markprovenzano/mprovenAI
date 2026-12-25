@@ -18,7 +18,9 @@ from .canary_runner import (
     PER_JOB_HALT_CONDITIONS,
     build_job_budget_tracker,
     flush_canary_trajectories,
+    group_local_jobs_by_model,
     invoke_sweep_job_call,
+    job_uses_local_slot,
     rollup_job_budget,
 )
 from .exploration import clamped_explore_max_tokens
@@ -149,21 +151,22 @@ def _invoke_job_report(  # noqa: PLR0913
     eff_step = variant_step_name(step_name) if active.get("upstream_model_override") else step_name
     accepts = _accepts_kwarg(ctx["gate_loop_runner"], "budget_tracker")
     timeout_s = resolve_job_timeout_seconds(ctx, ctx.get("budget_tracker"))
-    return invoke_with_job_timeout(
-        lambda: invoke_sweep_job_call(
-            active,
-            slot_id=slot_id,
-            checker_id=checker_id,
-            d_ovr=d_ovr,
-            c_ovr=c_ovr,
-            eff_step=eff_step,
-            ctx=ctx,
-            job_tracker=job_tracker,
-            local_lock=local_lock,
-            accepts_tracker=accepts,
-        ),
-        timeout_seconds=timeout_s,
+    call = lambda: invoke_sweep_job_call(  # noqa: E731
+        active,
+        slot_id=slot_id,
+        checker_id=checker_id,
+        d_ovr=d_ovr,
+        c_ovr=c_ovr,
+        eff_step=eff_step,
+        ctx=ctx,
+        job_tracker=job_tracker,
+        local_lock=None,
+        accepts_tracker=accepts,
     )
+    if job_uses_local_slot(active, slot_id, checker_id, ctx):
+        with local_lock:
+            return invoke_with_job_timeout(call, timeout_seconds=timeout_s)
+    return invoke_with_job_timeout(call, timeout_seconds=timeout_s)
 
 
 def _execute_job(  # noqa: PLR0913
@@ -228,32 +231,54 @@ def _execute_job(  # noqa: PLR0913
     return metric
 
 
+def _dispatch_partitioned_jobs(
+    cloud_jobs: Sequence[Mapping[str, Any]],
+    local_jobs: Sequence[Mapping[str, Any]],
+    *,
+    exec_kw: Mapping[str, Any],
+    max_concurrency: int,
+) -> list[dict[str, Any]]:
+    def _run_local_batch() -> list[dict[str, Any]]:
+        return [res for j in local_jobs if (res := _execute_job(j, **exec_kw)) is not None]
+
+    workers = max(1, min(max_concurrency, len(cloud_jobs) + (1 if local_jobs else 0)))
+    results: list[dict[str, Any]] = []
+    with ThreadPoolExecutor(max_workers=workers) as pool:
+        cloud_futs = [pool.submit(_execute_job, j, **exec_kw) for j in cloud_jobs]
+        local_fut = pool.submit(_run_local_batch) if local_jobs else None
+        results.extend(item for f in cloud_futs if (item := f.result()) is not None)
+        if local_fut is not None:
+            results.extend(local_fut.result())
+    return results
+
+
 def run_scheduled_jobs(
     jobs: Sequence[Mapping[str, Any]], *, ctx: Mapping[str, Any], max_concurrency: int
 ) -> list[dict[str, Any]]:
-    """Run each scheduled job once with per-job retry/timeout isolation and short-circuiting."""
+    """Run cloud jobs concurrently and local jobs sequentially grouped by model."""
     if not jobs:
         return []
-    health = CheckerHealth()
-    short_circuit = SlotFaultShortCircuit()
+    health, short_circuit = CheckerHealth(), SlotFaultShortCircuit()
     local_lock, log_lock = threading.Lock(), threading.Lock()
     pending_canaries: list[tuple[Mapping[str, Any], Mapping[str, Any], Mapping[str, Any]]] = []
     tracker: CycleBudgetTracker | None = ctx.get("budget_tracker")
-    with ThreadPoolExecutor(max_workers=min(max_concurrency, len(jobs))) as pool:
-        futures = [
-            pool.submit(
-                _execute_job,
-                job,
-                ctx=ctx,
-                health=health,
-                short_circuit=short_circuit,
-                local_lock=local_lock,
-                log_lock=log_lock,
-                pending_canaries=pending_canaries,
-            )
-            for job in jobs
-        ]
-        results = [item for future in futures if (item := future.result()) is not None]
+    cloud_jobs, local_jobs = group_local_jobs_by_model(
+        jobs,
+        local_slots=set(ctx.get("local_slot_set") or ()),
+        resolved_local=ctx.get("resolved_local_models"),
+        slot_upstreams=ctx.get("slot_upstream_models"),
+    )
+    exec_kw: dict[str, Any] = {
+        "ctx": ctx,
+        "health": health,
+        "short_circuit": short_circuit,
+        "local_lock": local_lock,
+        "log_lock": log_lock,
+        "pending_canaries": pending_canaries,
+    }
+    results = _dispatch_partitioned_jobs(
+        cloud_jobs, local_jobs, exec_kw=exec_kw, max_concurrency=max_concurrency
+    )
     flush_canary_trajectories(pending_canaries, results, ctx=ctx, log_lock=log_lock)
     if isinstance(ctx, dict):
         ctx["short_circuited_slots"] = short_circuit.snapshot()
@@ -279,66 +304,3 @@ def init_sweep_tracker(
         cond for cond in resolved.halt_conditions if cond not in PER_JOB_HALT_CONDITIONS
     )
     return CycleBudgetTracker(replace(resolved, halt_conditions=isolated_conditions))
-
-
-def sweep_report_status(tracker: CycleBudgetTracker, runs: Sequence[Mapping[str, Any]]) -> str:
-    """Resolve top-level eval sweep report status accounting for budget halts."""
-    if tracker.halted:
-        return "halted"
-    return "ok" if runs else "needs_setup"
-
-
-def assemble_eval_sweep_report(  # noqa: PLR0913
-    *,
-    tracker: CycleBudgetTracker,
-    discovery: Mapping[str, Any],
-    cases: Sequence[Mapping[str, Any]],
-    runs: Sequence[Mapping[str, Any]],
-    summary: Mapping[str, Any],
-    selected_labels: Sequence[str],
-    combined_variants: Sequence[tuple[str, str]],
-    routing_feedback: Mapping[str, Any],
-    all_recs: Sequence[str],
-    explore_recs: Sequence[str],
-    exploration_plan: Mapping[str, Any] | None,
-    benchmark_summary: Mapping[str, Any] | None,
-    passes: int,
-    max_concurrency: int,
-    elapsed_ms: int,
-    safe_log: str | None,
-) -> dict[str, Any]:
-    """Assemble the standard eval_sweep report dictionary."""
-    report: dict[str, Any] = {
-        "status": sweep_report_status(tracker, runs),
-        "halted": tracker.halted,
-        "halt_reason": tracker.halt_reason,
-        "budget_guardrails": tracker.snapshot(),
-        "mode": "eval_sweep",
-        "scope": discovery["scope"],
-        "passes": int(passes),
-        "max_concurrency": int(max_concurrency),
-        "elapsed_ms": max(0, int(elapsed_ms)),
-        "selected_slots": list(selected_labels),
-        "variants": [f"{s}={u}" for s, u in combined_variants],
-        "paused_slots": discovery["paused_slots"],
-        "quarantined_slots": discovery.get("quarantined_slots", []),
-        "skipped_slots": discovery["skipped_slots"],
-        "skipped_duplicate_aliases": discovery.get("skipped_duplicate_aliases", []),
-        "case_ids": [str(case["case_id"]) for case in cases],
-        "total_runs": len(runs),
-        "runs": list(runs),
-        "summary": dict(summary),
-        "routing_feedback": dict(routing_feedback),
-        "recommendations": list(all_recs),
-        "trajectory_log_path": safe_log,
-        "feedback_output_path": None,
-        "catalogs_mutated": False,
-    }
-    if exploration_plan is not None:
-        report["exploration"] = {
-            **exploration_plan,
-            "onboarding_recommendations": list(explore_recs),
-        }
-    if benchmark_summary is not None:
-        report["benchmark"] = dict(benchmark_summary)
-    return report
