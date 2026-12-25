@@ -8,6 +8,11 @@ from typing import Any
 
 from mprovenAI.harness.catalog_hygiene import load_catalog_payload
 
+from .calibration_targets import (
+    capability_latency_ms,
+    resolve_latency_budget_ms,
+    technical_target_weight,
+)
 from .normalize import redact_event
 from .outcome_profiles import (
     DEFAULT_OUTCOME_PROFILES,
@@ -27,6 +32,7 @@ DEFAULT_INCOME_REACH_POLICY: dict[str, Any] = {
         "max_conversion_proxy": 0.1,
         "max_value_usd": 10.0,
         "latency_budget_ms": 5000,
+        "local_latency_budget_ms": 30000,
         "skill_lift_bonus_weight": 0.25,
     },
     "actual_outcome_weights": {
@@ -187,11 +193,11 @@ def compute_potential_income_ev(
     max_reach = max(0.0, _num(bounds.get("max_reach_proxy"), 100.0))
     max_conv = _clamp(_num(bounds.get("max_conversion_proxy"), 0.1), 0.0, 1.0)
     max_val = max(0.0, _num(bounds.get("max_value_usd"), 10.0))
-    lat_budget = max(1.0, _num(bounds.get("latency_budget_ms"), 5000.0))
+    lat_budget = resolve_latency_budget_ms(slot_metrics, bounds)
     lift_weight = _clamp(_num(bounds.get("skill_lift_bonus_weight"), 0.25), 0.0, 1.0)
 
     pass_rate = _clamp(_num(slot_metrics.get("pass_rate"), 0.0), 0.0, 1.0)
-    avg_latency = max(0.0, _num(slot_metrics.get("avg_latency_ms"), 0.0))
+    avg_latency = capability_latency_ms(slot_metrics)
     trials = max(1, int(slot_metrics.get("trial_count") or 1))
     total_cost = max(0.0, _num(slot_metrics.get("total_cost_usd"), 0.0))
     compute_cost = (
@@ -287,7 +293,10 @@ def shape_income_reach_reward(
     bounded_clamped = (shaped != raw_shaped) or bool(tier1["clamped"]) or bool(tier2["clamped"])
 
     span = max(1e-9, max_r - min_r)
-    target_weight = _clamp((shaped - min_r) / span, 0.0, 1.0)
+    if not outcomes or bool(policy.get("technical_only")):
+        target_weight = technical_target_weight(slot_metrics, policy)
+    else:
+        target_weight = _clamp((shaped - min_r) / span, 0.0, 1.0)
     clean_prior = _clamp(_num(prior_weight, 0.5), 0.0, 1.0)
     raw_trials = slot_metrics.get("trial_count")
     below_min_samples = (

@@ -43,6 +43,7 @@ from adapters.triage_parts.micro_reviewers import (
 from adapters.triage_parts.prompts import draft_prompt
 from adapters.triage_parts.publish_git import _prepend_venv_scripts_path
 
+from mprovenAI.harness.catalog_hygiene import load_catalog_payload
 from mprovenAI.harness.runtime_policy import select_next_roadmap_slice
 
 
@@ -732,7 +733,9 @@ class CanarySkillLiftAndEvalSweepFixesTests(unittest.TestCase):
         )
 
         roadmap = json.loads(Path("catalogs/roadmap.json").read_text(encoding="utf-8"))
-        completed = json.loads(Path("catalogs/roadmap_completed.json").read_text(encoding="utf-8"))
+        completed, completed_err = load_catalog_payload(Path("catalogs/roadmap_completed.json"))
+        self.assertIsNone(completed_err)
+        assert completed is not None
         open_ids = {s["slice_id"] for s in roadmap["slices"]}
         done_by_id = {s["slice_id"]: s for s in completed["completed_slices"]}
         self.assertEqual(done_by_id["eval-golden-trajectories"]["merged_commit"], "00f5a0f")

@@ -495,7 +495,9 @@ class TestSkillsRemovalAndDocumentationAlignment(unittest.TestCase):
         schema = load_schema(Path("catalogs/schemas/roadmap.json"))
         self.assertEqual(validate_payload(roadmap, schema), [])
 
-        completed = json.loads(Path("catalogs/roadmap_completed.json").read_text(encoding="utf-8"))
+        completed, completed_err = load_catalog_payload(Path("catalogs/roadmap_completed.json"))
+        self.assertIsNone(completed_err)
+        assert completed is not None
         completed_schema = load_schema(Path("catalogs/schemas/roadmap_completed.json"))
         self.assertEqual(validate_payload(completed, completed_schema), [])
 

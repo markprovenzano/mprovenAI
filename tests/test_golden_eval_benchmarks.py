@@ -28,6 +28,7 @@ from adapters.quota_parts.headers import parse_quota_headers
 from adapters.quota_parts.policy import AimdPolicy
 from adapters.quota_parts.state import atomic_write_quota_state, resolve_quota_state_path
 
+from mprovenAI.harness.catalog_hygiene import load_catalog_payload
 from mprovenAI.harness.gate_runners.dispatch import _build_cli_parser
 from mprovenAI.harness.gate_runners.scope_and_text import (
     _run_regex_exclusion_gate,
@@ -269,7 +270,9 @@ class GateOutputAndRoadmapTests(unittest.TestCase):
                 _run_regex_exclusion_gate(gate, root)
             self.assertIn("clean.py", verbose.getvalue())
         forward = json.loads(Path("catalogs/roadmap.json").read_text(encoding="utf-8"))
-        completed = json.loads(Path("catalogs/roadmap_completed.json").read_text(encoding="utf-8"))
+        completed, completed_err = load_catalog_payload(Path("catalogs/roadmap_completed.json"))
+        self.assertIsNone(completed_err)
+        assert completed is not None
         open_ids = {item["slice_id"] for item in forward["slices"]}
         done = {item["slice_id"]: item for item in completed["completed_slices"]}
         self.assertNotIn("adaptive-quota-and-concurrency-governor", open_ids)

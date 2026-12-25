@@ -168,7 +168,8 @@ def resolve_active_outcome_profile(
             "weights": top_weights,
         }
     selected = explicit_prof or str(harness_pol["default_outcome_profile"] or "off").strip()
-    if selected.lower() == "off":
+    allow_profiles = bool(harness_pol.get("allow_outcome_profiles", True))
+    if selected.lower() == "off" or not allow_profiles:
         return {
             "harness_id": eff_harness,
             "mode_label": mode_label,

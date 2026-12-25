@@ -1,0 +1,510 @@
+{
+  "completed_slices": [
+    {
+      "slice_id": "split-adapter-transport",
+      "epic": "adapter-modularization",
+      "milestone": 5,
+      "title": "Split Adapter Transport Into Focused Modules",
+      "status": "completed",
+      "branch_name": "refactor/split-adapter-transport-and-secrets",
+      "pr_ref": "#87",
+      "merged_commit": "562a8f2804e6779a6c41f416d8b96febed78a476",
+      "objective": "Decompose adapters/transport.py (1,273 lines) into adapters/transport_parts/ plus a thin facade and remove it from grandfathered_line_caps.",
+      "deliverables": [
+        "Focused modules under adapters/transport_parts/ with a thin adapters/transport.py facade preserving every public symbol.",
+        "adapters/transport.py removed from complexity_cap.grandfathered_line_caps."
+      ],
+      "dependencies": [
+        "5.8.10"
+      ],
+      "exit_criteria": [
+        "adapters/transport.py sits within max_file_lines and is absent from grandfathered_line_caps.",
+        "Local deterministic gates, unit tests, coverage threshold, and pre-commit checks pass."
+      ],
+      "catalog_impacts": [
+        "catalogs/gates.json",
+        "catalogs/roadmap.json"
+      ],
+      "adaptation_hooks": [
+        "Land the transport split as one small reviewable change sized for local_cpu_fast."
+      ],
+      "live_models_active": false,
+      "target_model_slots": [
+        "local_cpu_fast"
+      ],
+      "priority_signals": {
+        "compounding_leverage": 0.98,
+        "unblocks_count": 0.99,
+        "risk_reduction": 0.96,
+        "readiness": 0.97,
+        "effort_inverse": 0.94,
+        "priority_tier": "immediate",
+        "rationale": "Splitting the largest remaining adapter unblocks catalog sharding and live multi-model verification for a local CPU slot."
+      },
+      "notes": "Merged to main via PR #87 (commit 562a8f2804e6779a6c41f416d8b96febed78a476); delivered focused transport modules under adapters/transport_parts/ with a thin adapters/transport.py facade."
+    },
+    {
+      "slice_id": "split-adapter-secrets",
+      "epic": "adapter-modularization",
+      "milestone": 5,
+      "title": "Split Adapter Secrets Into Focused Modules",
+      "status": "completed",
+      "branch_name": "refactor/split-adapter-transport-and-secrets",
+      "pr_ref": "#87",
+      "merged_commit": "562a8f2804e6779a6c41f416d8b96febed78a476",
+      "objective": "Decompose adapters/secrets.py (485 lines) into focused submodules plus a thin facade and remove it from grandfathered_line_caps.",
+      "deliverables": [
+        "Focused secret-store submodules with a thin adapters/secrets.py facade preserving every public symbol.",
+        "adapters/secrets.py removed from complexity_cap.grandfathered_line_caps."
+      ],
+      "dependencies": [
+        "5.8.10"
+      ],
+      "exit_criteria": [
+        "adapters/secrets.py sits within max_file_lines and is absent from grandfathered_line_caps.",
+        "Local deterministic gates, unit tests, coverage threshold, and pre-commit checks pass."
+      ],
+      "catalog_impacts": [
+        "catalogs/gates.json",
+        "catalogs/roadmap.json"
+      ],
+      "adaptation_hooks": [
+        "Land the secrets split as one small reviewable change sized for local_cpu_fast."
+      ],
+      "live_models_active": false,
+      "target_model_slots": [
+        "local_cpu_fast"
+      ],
+      "priority_signals": {
+        "compounding_leverage": 0.86,
+        "unblocks_count": 0.82,
+        "risk_reduction": 0.8,
+        "readiness": 0.84,
+        "effort_inverse": 0.9,
+        "priority_tier": "near_term",
+        "rationale": "The secrets split keeps SecretValue resolution inside the line ratchet for a local CPU slot."
+      },
+      "notes": "Merged to main via PR #87 (commit 562a8f2804e6779a6c41f416d8b96febed78a476); delivered focused secret-store modules under adapters/secret_parts/ with a thin adapters/secrets.py facade."
+    },
+    {
+      "slice_id": "split-adapter-onboarding",
+      "epic": "adapter-modularization",
+      "title": "Split Adapter Onboarding Into Focused Modules",
+      "status": "completed",
+      "pr_ref": "#88",
+      "merged_commit": "0c67978d13dd6301cdea8a22798326d3e7e40f1b",
+      "objective": "Decompose adapters/onboarding.py (782 lines) into focused submodules plus a thin facade and remove it from grandfathered_line_caps.",
+      "deliverables": [
+        "Focused onboarding submodules with a thin adapters/onboarding.py facade preserving every public symbol.",
+        "adapters/onboarding.py removed from complexity_cap.grandfathered_line_caps."
+      ],
+      "dependencies": [
+        "5.8.10"
+      ],
+      "exit_criteria": [
+        "adapters/onboarding.py sits within max_file_lines and is absent from grandfathered_line_caps.",
+        "Local deterministic gates, unit tests, coverage threshold, and pre-commit checks pass."
+      ],
+      "catalog_impacts": [
+        "catalogs/gates.json",
+        "catalogs/roadmap.json"
+      ],
+      "adaptation_hooks": [
+        "Land the onboarding split as one small reviewable change sized for local_cpu_fast."
+      ],
+      "live_models_active": false,
+      "target_model_slots": [
+        "local_cpu_fast"
+      ],
+      "priority_signals": {
+        "compounding_leverage": 0.9,
+        "unblocks_count": 0.86,
+        "risk_reduction": 0.84,
+        "readiness": 0.88,
+        "effort_inverse": 0.86,
+        "priority_tier": "immediate",
+        "rationale": "The onboarding split follows the transport and secrets splits so guided setup stays inside the line ratchet for a local CPU slot."
+      },
+      "notes": "Merged to main via PR #88 (commit 0c67978d13dd6301cdea8a22798326d3e7e40f1b); delivered focused onboarding modules under adapters/onboarding_parts/ with a thin adapters/onboarding.py facade. Slug provenance lives in pr_ref and merged_commit."
+    },
+    {
+      "slice_id": "split-adapter-model-check",
+      "epic": "adapter-modularization",
+      "title": "Split Adapter Model Check Into Focused Modules",
+      "status": "completed",
+      "pr_ref": "#88",
+      "merged_commit": "0c67978d13dd6301cdea8a22798326d3e7e40f1b",
+      "objective": "Decompose adapters/model_check.py (720 lines) into focused submodules plus a thin facade and remove it from grandfathered_line_caps.",
+      "deliverables": [
+        "Focused model-check submodules with a thin adapters/model_check.py facade preserving every public symbol.",
+        "adapters/model_check.py removed from complexity_cap.grandfathered_line_caps."
+      ],
+      "dependencies": [
+        "5.8.10"
+      ],
+      "exit_criteria": [
+        "adapters/model_check.py sits within max_file_lines and is absent from grandfathered_line_caps.",
+        "Local deterministic gates, unit tests, coverage threshold, and pre-commit checks pass."
+      ],
+      "catalog_impacts": [
+        "catalogs/gates.json",
+        "catalogs/roadmap.json"
+      ],
+      "adaptation_hooks": [
+        "Land the model-check split as one small reviewable change sized for local_cpu_fast."
+      ],
+      "live_models_active": false,
+      "target_model_slots": [
+        "local_cpu_fast"
+      ],
+      "priority_signals": {
+        "compounding_leverage": 0.88,
+        "unblocks_count": 0.84,
+        "risk_reduction": 0.82,
+        "readiness": 0.86,
+        "effort_inverse": 0.84,
+        "priority_tier": "immediate",
+        "rationale": "The model-check split follows the transport and secrets splits so drafter and mismatch-checker helpers stay inside the line ratchet for a local CPU slot."
+      },
+      "notes": "Merged to main via PR #88 (commit 0c67978d13dd6301cdea8a22798326d3e7e40f1b); delivered focused model-check modules under adapters/model_check_parts/ with a thin adapters/model_check.py facade. Slug provenance lives in pr_ref and merged_commit."
+    },
+    {
+      "slice_id": "shard-oversized-catalogs",
+      "epic": "catalog-modularization",
+      "title": "Shard Oversized JSON Catalogs Into Domain Folders",
+      "status": "completed",
+      "branch_name": "feat/shard-gates-and-tools-catalogs",
+      "pr_ref": "#95",
+      "merged_commit": "ab57d5c88f907e377fe799cd94ba39832960c3f1",
+      "objective": "Shard gates.json and tools.json into domain folders behind a generic folder-capable catalog loader so grandfathered_catalog_line_caps reaches zero catalogs and models.json and skills.json are ready for future domain sharding.",
+      "deliverables": [
+        "Generic folder-capable catalog loader and domain-folder shards for catalogs/gates.json and catalogs/tools.json preserving current reads and preparing models.json (668/700 lines) and skills.json (565/600 lines) for future sharding.",
+        "grandfathered_catalog_line_caps lists zero catalogs once both shards sit within max_recommended_lines."
+      ],
+      "dependencies": [
+        "split-adapter-transport",
+        "split-adapter-onboarding",
+        "split-adapter-model-check",
+        "split-adapter-secrets"
+      ],
+      "exit_criteria": [
+        "gates.json and tools.json shards load through the generic folder-capable loader and grandfathered_catalog_line_caps is empty.",
+        "Local deterministic gates, unit tests, coverage threshold, and pre-commit checks pass."
+      ],
+      "catalog_impacts": [
+        "catalogs/gates.json",
+        "catalogs/tools.json",
+        "catalogs/meta.json",
+        "catalogs/roadmap.json",
+        "catalogs/roadmap_completed.json"
+      ],
+      "adaptation_hooks": [
+        "Shard models.json and skills.json through the same generic folder-capable loader as additional entries approach max_recommended_lines."
+      ],
+      "live_models_active": false,
+      "target_model_slots": [
+        "local_cpu_fast"
+      ],
+      "priority_signals": {
+        "compounding_leverage": 0.82,
+        "unblocks_count": 0.7,
+        "risk_reduction": 0.74,
+        "readiness": 0.7,
+        "effort_inverse": 0.72,
+        "priority_tier": "near_term",
+        "rationale": "A generic folder-capable loader clears grandfathered caps on gates.json and tools.json while preparing tight headroom on models.json (668/700 lines) and skills.json (565/600 lines) for future domain sharding."
+      },
+      "notes": "Merged to main via PR #94 (generic folder-capable catalog loader) and PR #95 (commit ab57d5c88f907e377fe799cd94ba39832960c3f1); sharded catalogs/gates/ (4 files) and catalogs/tools/ (5 files) and cleared grandfathered_catalog_line_caps to {}."
+    },
+    {
+      "slice_id": "zero-prereq-onboarding-and-runtime-discovery",
+      "epic": "product-separation",
+      "title": "Zero-Prerequisite Onboarding and Runtime Discovery",
+      "status": "completed",
+      "branch_name": "feat/guided-setup-wizard-and-auto-fallback",
+      "pr_ref": "#97",
+      "merged_commit": "ff6e9d2e4e00e733c3fdeaa5fdefd565c725560b",
+      "objective": "Deliver a zero-prerequisite end-user --setup wizard and --doctor workflow under adapters/ that derives secret-backend defaults strictly from catalogs/secrets.json preference_rank (with user --secret-backend overrides across bitwarden, os_keyring, local_env, and future backends), auto-discovers local runtimes and installed model tags when present, and feeds live reachability probes into usage_snapshot and --gate-loop for seamless cloud-first fallback when local runtimes are absent.",
+      "deliverables": [
+        "Catalog-ranked --doctor and interactive --setup guided wizard under adapters/onboarding_parts/ (discovery.py, setup_wizard.py) and adapters/model_check_parts/cli.py supporting bitwarden, os_keyring, local_env, and future cataloged backends via preference_rank and --secret-backend.",
+        "Live runtime probe-to-usage_snapshot bridge wired into --gate-loop (--auto-probe or unpinned --probe-first) so offline local runtimes mark unavailable and route cleanly to ready cloud slots."
+      ],
+      "dependencies": [
+        "split-adapter-onboarding",
+        "split-adapter-model-check"
+      ],
+      "exit_criteria": [
+        "Guided --setup and --doctor workflows verify bitwarden, os_keyring, local_env, and future cataloged backends with redacted diagnostics and feed live runtime reachability and installed tags into usage_snapshot and --gate-loop for seamless local or cloud-first execution.",
+        "Local deterministic gates, unit tests, coverage threshold, and pre-commit checks pass."
+      ],
+      "catalog_impacts": [
+        "catalogs/secrets.json",
+        "catalogs/onboarding_profiles.json",
+        "catalogs/onboarding_presets.json",
+        "catalogs/models.json",
+        "catalogs/roadmap.json",
+        "catalogs/roadmap_completed.json"
+      ],
+      "adaptation_hooks": [
+        "Feed live --doctor reachability probes, --setup selections, and installed-tag discoveries into usage_snapshot routing updates and downstream thin local UI or pluggable frontend onboarding flows."
+      ],
+      "live_models_active": true,
+      "target_model_slots": [
+        "local_gpu_default",
+        "cloud_nvidia_nim_default",
+        "cloud_groq_fast"
+      ],
+      "priority_signals": {
+        "compounding_leverage": 0.92,
+        "unblocks_count": 0.86,
+        "risk_reduction": 0.82,
+        "readiness": 0.88,
+        "effort_inverse": 0.8,
+        "priority_tier": "immediate",
+        "rationale": "Zero-prerequisite onboarding with catalog-ranked secret backends, interactive --setup, --doctor diagnostics, and live probe-to-usage_snapshot --gate-loop cloud fallback unlocks smooth first-run setup."
+      },
+      "notes": "Merged to main via PR #96 (commit c26bf31c94e919a584319dd7b25f66874513e6af; runtime discovery, live usage_snapshot, --doctor) and PR #97 (commit ff6e9d2e4e00e733c3fdeaa5fdefd565c725560b; catalog-ranked secret backends, interactive --setup wizard, and --gate-loop auto-probe cloud-first fallback)."
+    },
+    {
+      "slice_id": "live-multimodel-drafter-checker-loop",
+      "epic": "live-multi-model",
+      "title": "Live Multi-Model Drafter Checker Loop",
+      "status": "completed",
+      "branch_name": "feat/auto-probe-secret-handoff-and-failover",
+      "pr_ref": "#98",
+      "merged_commit": "c5ef7150576ad640f54e3f53294c5405595a1cc6",
+      "objective": "Verify live runs across Ollama, NVIDIA NIM, and Groq, wire cloud slots into catalog routing and fallback chains, add CLI checker overrides, and expose one Drafter-Checker-Gate entrypoint emitting redacted agreement, cost, latency, and trajectory metrics.",
+      "deliverables": [
+        "Live verification across Ollama, NVIDIA NIM, and Groq wired into catalogs/routers.json, active fallback chains, and CLI checker override flags.",
+        "One unified Drafter-Checker-Gate entrypoint emitting redacted drafter-versus-checker agreement, token-cost, latency, and trajectory metrics."
+      ],
+      "dependencies": [
+        "split-adapter-transport",
+        "split-adapter-onboarding",
+        "split-adapter-model-check",
+        "split-adapter-secrets"
+      ],
+      "exit_criteria": [
+        "Live and mocked Ollama, NVIDIA NIM, and Groq runs execute through the unified entrypoint with redacted secret handling and emit agreement, cost, latency, and trajectory records.",
+        "Local deterministic gates, unit tests, coverage threshold, and pre-commit checks pass."
+      ],
+      "catalog_impacts": [
+        "catalogs/models.json",
+        "catalogs/routers.json",
+        "catalogs/loop_topologies.json",
+        "catalogs/schemas/rl_trajectory_record.json",
+        "catalogs/roadmap.json",
+        "catalogs/roadmap_completed.json"
+      ],
+      "adaptation_hooks": [
+        "Feed verified live drafter and checker outcomes into later claim-verification and golden-eval rules."
+      ],
+      "live_models_active": true,
+      "target_model_slots": [
+        "local_gpu_default",
+        "cloud_nvidia_nim_default",
+        "cloud_groq_fast"
+      ],
+      "priority_signals": {
+        "compounding_leverage": 0.94,
+        "unblocks_count": 0.92,
+        "risk_reduction": 0.88,
+        "readiness": 0.84,
+        "effort_inverse": 0.66,
+        "priority_tier": "immediate",
+        "rationale": "One live Drafter-Checker-Gate entrypoint with router wiring, checker overrides, and agreement, cost, and latency telemetry turns the finished adapter boundary into verified multi-model evidence."
+      },
+      "notes": "Merged to main via PR #92 (core Drafter-Checker-Gate loop, router wiring, and telemetry) and PR #98 (commit c5ef7150576ad640f54e3f53294c5405595a1cc6; auto-probe secret-backend handoff, reactive runtime failover, and ready-endpoint setup defaults). Verified live end-to-end on a zero-Docker, zero-Ollama workstation with --gate-loop --auto-probe auto-handing off Bitwarden, failing over from cloud_groq_fast HTTP 404 to cloud_nvidia_nim_default, returning status ok, agreement_status agreed, gates.passed true, and zero raw secret leakage."
+    },
+    {
+      "slice_id": "sandboxed-tool-execution-boundary",
+      "epic": "enterprise-hardening",
+      "title": "Sandboxed Tool Execution Boundary",
+      "status": "completed",
+      "branch_name": "feat/sandbox-prompt-injection-fuzzing-and-gate",
+      "pr_ref": "#100",
+      "merged_commit": "783c693aec9ee4d043393e7220df25677a51f729",
+      "objective": "Provide an isolated execution boundary for tool and shell runs with workspace-root confinement, timeouts, env and host-proxy secret isolation, and adversarial prompt-injection fuzzing on mock tool and HTTP outputs.",
+      "deliverables": [
+        "Isolated runner confining tool and shell execution to the workspace root with timeouts, env and host-proxy secret isolation, and catalog declaration.",
+        "Adversarial prompt-injection fuzz suite covering untrusted mock tool and HTTP outputs to verify boundary sanitization and deterministic blocking."
+      ],
+      "dependencies": [
+        "split-adapter-model-check"
+      ],
+      "exit_criteria": [
+        "Tool and shell runs stay workspace-confined with timeouts and secret isolation, and adversarial mock tool and HTTP prompt-injection fuzz cases block deterministically.",
+        "Local deterministic gates, unit tests, coverage threshold, and pre-commit checks pass."
+      ],
+      "catalog_impacts": [
+        "catalogs/tools.json",
+        "catalogs/gates.json",
+        "catalogs/roadmap.json",
+        "catalogs/roadmap_completed.json"
+      ],
+      "adaptation_hooks": [
+        "Swap the ephemeral container and the allowlisted subprocess runner through the same boundary contract."
+      ],
+      "live_models_active": false,
+      "target_model_slots": [
+        "local_cpu_fast"
+      ],
+      "priority_signals": {
+        "compounding_leverage": 0.72,
+        "unblocks_count": 0.68,
+        "risk_reduction": 0.84,
+        "readiness": 0.64,
+        "effort_inverse": 0.58,
+        "priority_tier": "near_term",
+        "rationale": "Isolated tool execution with env/host-proxy secret isolation and adversarial prompt-injection fuzzing hardens autonomous shell and tool runs."
+      },
+      "notes": "Merged to main via PR #99 (commit 84e705c2d41c4eb21f83027b023123c36d73e833; workspace-confined subprocess execution boundary under adapters/sandbox.py and adapters/sandbox_parts/ backed by active sandboxed_command_runner in catalogs/tools/02_security_and_boundaries.json) and PR #100 (commit 783c693aec9ee4d043393e7220df25677a51f729; Unicode-normalizing prompt-injection scanner and inert output wrapper in adapters/sandbox_parts/injection.py, active pure-AST sandbox_boundary_check gate, and deterministic seeded adversarial fuzzing suite)."
+    },
+    {
+      "slice_id": "autonomous-dogfood-builder-loop",
+      "epic": "live-multi-model",
+      "title": "Autonomous Dogfood Builder Loop",
+      "status": "completed",
+      "branch_name": "feat/autonomous-dogfood-builder-cli-and-live-smoke",
+      "pr_ref": "#102",
+      "merged_commit": "4eb561c41b0e1a596b85faeffc6b74327f962e92",
+      "objective": "Run an end-to-end plan, edit, run_gates, unittest, and diff-checker loop on mprovenAI itself, with local Ollama, NVIDIA NIM, and Groq executing atomic slices.",
+      "deliverables": [
+        "One dogfood loop that plans, edits, runs gates and unit tests, and checks the diff for one atomic slice.",
+        "Live execution across the local Ollama, NVIDIA NIM, and Groq slots inside the sandboxed boundary."
+      ],
+      "dependencies": [
+        "live-multimodel-drafter-checker-loop",
+        "sandboxed-tool-execution-boundary"
+      ],
+      "exit_criteria": [
+        "One atomic slice on this repository completes through plan, edit, run_gates, unittest, and diff check inside the sandboxed boundary.",
+        "Local deterministic gates, unit tests, coverage threshold, and pre-commit checks pass."
+      ],
+      "catalog_impacts": [
+        "catalogs/loop_topologies.json",
+        "catalogs/harnesses.json",
+        "catalogs/roadmap.json",
+        "catalogs/roadmap_completed.json"
+      ],
+      "adaptation_hooks": [
+        "Feed dogfood pass rate and diff-check outcomes into the golden benchmark suite."
+      ],
+      "live_models_active": true,
+      "target_model_slots": [
+        "local_gpu_default",
+        "cloud_nvidia_nim_default",
+        "cloud_groq_fast"
+      ],
+      "priority_signals": {
+        "compounding_leverage": 0.78,
+        "unblocks_count": 0.7,
+        "risk_reduction": 0.66,
+        "readiness": 0.5,
+        "effort_inverse": 0.42,
+        "priority_tier": "near_term",
+        "rationale": "The dogfood loop turns the live drafter-checker entrypoint and the sandboxed boundary into atomic self-edits on this repository."
+      },
+      "notes": "Merged to main via PR #101 (commit 3f824c12d8e62865c2bdee3fa6f39dd85a09eeb0; headless workspace-confined dogfood builder engine under adapters/dogfood.py and adapters/dogfood_parts/patcher.py, verifier.py, loop.py) and PR #102 (commit 4eb561c41b0e1a596b85faeffc6b74327f962e92; bounded target-file context, catalog-driven drafter failover, python -m adapters.dogfood CLI, and opt-in live dry-run smoke test). Verified live end-to-end with MPROVENAI_RUN_LIVE_DOGFOOD_SMOKE=1 passing cleanly on cloud_nvidia_nim_default with Bitwarden auto-probe."
+    },
+    {
+      "slice_id": "modular-catalog-ingestion-pipeline",
+      "epic": "catalog-ingestion",
+      "title": "Modular Catalog Ingestion Pipeline",
+      "status": "completed",
+      "branch_name": "feat/modular-catalog-ingestion-pipeline",
+      "pr_ref": "#106",
+      "merged_commit": "1d75a888515b6362f24ac32283a10dd75e86e28e",
+      "objective": "Harden strict Draft 2020-12 schema-validated candidate onboarding across all catalog entity types through validate_catalog_entry_onboarding_batch with adversarial malformed-batch and prompt-injection fuzzing and NotebookLM as one pluggable source.",
+      "deliverables": [
+        "Modular catalog ingestion pipeline submitting candidate batches for any catalog entity type (with NotebookLM as one pluggable input source) to validate_catalog_entry_onboarding_batch.",
+        "Adversarial fuzz test suite covering malformed JSON schemas, secret leaks, negative framing, and prompt-injected candidate batches ahead of activation."
+      ],
+      "dependencies": [
+        "shard-oversized-catalogs"
+      ],
+      "exit_criteria": [
+        "Valid candidate batches from pluggable sources (including NotebookLM) pass strict Draft 2020-12 validation while malformed or prompt-injected fuzz batches fail closed deterministically.",
+        "Local deterministic gates, unit tests, coverage threshold, and pre-commit checks pass."
+      ],
+      "catalog_impacts": [
+        "catalogs/skills.json",
+        "catalogs/meta.json",
+        "catalogs/roadmap.json",
+        "catalogs/roadmap_completed.json"
+      ],
+      "adaptation_hooks": [
+        "Add further pluggable input sources through the same schema-validated onboarding batch path."
+      ],
+      "live_models_active": false,
+      "target_model_slots": [
+        "local_cpu_fast"
+      ],
+      "priority_signals": {
+        "compounding_leverage": 0.96,
+        "unblocks_count": 0.94,
+        "risk_reduction": 0.9,
+        "readiness": 0.94,
+        "effort_inverse": 0.86,
+        "priority_tier": "immediate",
+        "rationale": "Candidate ingestion follows catalog sharding so batches for every catalog entity type validate safely against the folder-capable layout, unblocking OSS pattern scouting and pluggable source ingestion."
+      },
+      "notes": "Merged to main via PR #106 (commit 1d75a888515b6362f24ac32283a10dd75e86e28e); sharded catalogs/skills/ (01_core_skills.json and 02_scoped_skills.json) and delivered adapters/ingest.py + adapters/ingest_parts/ with deterministic exact/near-duplicate checking, adversarial batch sanitization, atomic planned staging, and a 24-case seeded fuzz suite."
+    },
+    {
+      "slice_id": "role-contracts-and-handoff-schemas",
+      "epic": "role-orchestration",
+      "title": "Typed Inter-Role Handoff Schemas, Diff Projection, Prompt Templates, and Local Memory Scopes",
+      "status": "completed",
+      "branch_name": "feat/role-contracts-and-handoff-schemas",
+      "pr_ref": "#108",
+      "merged_commit": "6f68b7ed140e7e8531928495da11c4962f649f58",
+      "objective": "Define strict Draft 2020-12 inter-role handoff schemas, wire structured AuditVerdict evaluation ahead of free-text regex parsing, add diff-focused context projection and modular prompt-assembly templates, and stage lightweight zero-Docker local memory scopes.",
+      "deliverables": [
+        "Typed Draft 2020-12 inter-role handoff schemas (audit_verdict.json, execution_plan.json, session_kickoff_card.json) registered in catalogs/output_formats.json and wired into adapters/model_check_parts/evaluation.py so structured AuditVerdict payloads supersede free-text regex parsing when present.",
+        "Diff-focused artifact_diff_slice projection profile in catalogs/input_formats.json and modular prompt-assembly templates in catalogs/templates.json.",
+        "Lightweight zero-Docker local memory scopes in catalogs/memory.json (ephemeral_run_scratchpad, artifact_pointer_store, local_markdown_knowledge staged as planned)."
+      ],
+      "dependencies": [
+        "live-multimodel-drafter-checker-loop",
+        "modular-catalog-ingestion-pipeline"
+      ],
+      "exit_criteria": [
+        "Structured AuditVerdict, execution_plan, and session_kickoff_card schemas validate strictly under catalog_integrity_check and supersede free-text regex evaluation when present.",
+        "artifact_diff_slice, prompt-assembly templates, and planned local memory scopes pass all catalog hygiene, normalization, and framing gates.",
+        "All local .venv pre-commit hooks, deterministic gates, module_boundary_check, pure projection isolation, and >= 80% coverage checks pass."
+      ],
+      "catalog_impacts": [
+        "catalogs/schemas/audit_verdict.json",
+        "catalogs/schemas/execution_plan.json",
+        "catalogs/schemas/session_kickoff_card.json",
+        "catalogs/output_formats.json",
+        "catalogs/input_formats.json",
+        "catalogs/templates.json",
+        "catalogs/memory.json",
+        "catalogs/roadmap.json",
+        "catalogs/roadmap_completed.json"
+      ],
+      "adaptation_hooks": [
+        "Refine structured inter-role handoff schemas and prompt-assembly templates from observed local and cloud drafter-checker pass rates."
+      ],
+      "live_models_active": true,
+      "target_model_slots": [
+        "local_gpu_default",
+        "local_gpu_reasoning",
+        "cloud_nvidia_nim_default",
+        "cloud_groq_fast"
+      ],
+      "priority_signals": {
+        "compounding_leverage": 0.9,
+        "unblocks_count": 0.86,
+        "risk_reduction": 0.84,
+        "readiness": 0.86,
+        "effort_inverse": 0.76,
+        "priority_tier": "immediate",
+        "rationale": "Typed inter-role handoff schemas, structured AuditVerdict parsing, diff projection, prompt templates, and zero-Docker local memory scopes turn starter roles and skills into deterministic multi-role workflows."
+      },
+      "notes": "Merged to main via PR #108 (commit 6f68b7ed140e7e8531928495da11c4962f649f58); delivered strict Draft 2020-12 inter-role handoff schemas (audit_verdict.json, execution_plan.json, session_kickoff_card.json), minItems support in validate.py, fail-closed AuditVerdict evaluation in adapters/model_check_parts/verdict.py, artifact_diff_slice, modular prompt-assembly templates, and zero-Docker planned local memory scopes."
+    }
+  ]
+}

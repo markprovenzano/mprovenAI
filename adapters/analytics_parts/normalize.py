@@ -4,12 +4,14 @@ from __future__ import annotations
 
 import hashlib
 import json
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from pathlib import Path
 from typing import Any
 
 from mprovenAI.harness.catalog_hygiene import load_catalog_payload
 from mprovenAI.harness.runtime_policy import redact_payload_values, verify_telemetry_redaction
+
+from .trial_class import canary_passed_flag, classify_infra_fault, timestamp_in_windows
 
 VALID_SPLITS = frozenset({"dev", "held_out", "canary_poisoned", "canary_clean"})
 UNSPECIFIED = "unspecified"
@@ -71,6 +73,9 @@ def resolve_split(record: Mapping[str, Any]) -> str:
 
 
 def _passed_flag(record: Mapping[str, Any]) -> int:
+    canary_score = canary_passed_flag(record)
+    if canary_score is not None:
+        return canary_score
     if "passed" in record:
         return 1 if bool(record.get("passed")) else 0
     if "benchmark_passed" in record:
@@ -235,6 +240,7 @@ def normalize_event(
     record: Mapping[str, Any],
     *,
     model_slot_index: Mapping[str, Mapping[str, str]] | None = None,
+    excluded_trace_windows: Sequence[Mapping[str, Any]] | None = None,
 ) -> dict[str, Any]:
     """Project one redacted trajectory mapping onto warehouse dimension and fact fields."""
     redacted = redact_event(record)
@@ -264,6 +270,9 @@ def normalize_event(
     trial_index = max(1, _int(redacted.get("trial_index") or redacted.get("step_index"), default=1))
     timestamp = _text(redacted.get("timestamp_utc"), default="1970-01-01T00:00:00Z")
     verbosity = (output_tokens / input_tokens) if input_tokens else float(output_tokens)
+    infra_flag, infra_class = classify_infra_fault(redacted)
+    excluded = timestamp_in_windows(timestamp, excluded_trace_windows or ())
+    capability = 0 if infra_flag or excluded else 1
     return {
         "event_hash": event_hash,
         "payload_sha256": event_hash,
@@ -291,6 +300,10 @@ def normalize_event(
         ),
         "verbosity_ratio": verbosity,
         "passed": _passed_flag(redacted),
+        "is_infra_fault": infra_flag,
+        "infra_fault_class": infra_class,
+        "excluded_from_capability": 1 if excluded else 0,
+        "is_capability_trial": capability,
         "verdict_status": _verdict_status(redacted),
         "skill_ids": _skill_ids(redacted),
         "tool_calls": _tool_calls(redacted),

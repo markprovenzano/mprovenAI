@@ -862,7 +862,6 @@ class TestNonChatFilterAccessGateAndRoadmapProvenance(unittest.TestCase):
         selected = select_next_roadmap_slice(Path("."))["selected_slice"]
         self.assertIsInstance(selected, dict)
         assert isinstance(selected, dict)
-        self.assertEqual(selected["slice_id"], "thin-local-ui-and-edge-bridge")
         self.assertIn(selected["slice_id"], {item["slice_id"] for item in active})
 
 

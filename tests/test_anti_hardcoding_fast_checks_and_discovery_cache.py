@@ -29,6 +29,7 @@ from adapters.onboarding_parts.provider_discovery import discover_cloud_provider
 from adapters.transport import HttpTransportResponse
 from scripts import quiet_checks
 
+from mprovenAI.harness.catalog_hygiene import load_catalog_payload
 from mprovenAI.harness.code_checks import anti_hardcoding_check
 from mprovenAI.harness.gates import negative_framing_detector
 from mprovenAI.harness.runtime_policy import select_next_roadmap_slice
@@ -392,7 +393,9 @@ class ProviderModelsDiscoveryCacheTests(unittest.TestCase):
             self.assertIn("Cloud /models discovery (24h cache):", maint_card)
             self.assertEqual(negative_framing_detector(maint_card), [])
 
-        completed = json.loads(Path("catalogs/roadmap_completed.json").read_text(encoding="utf-8"))
+        completed, completed_err = load_catalog_payload(Path("catalogs/roadmap_completed.json"))
+        self.assertIsNone(completed_err)
+        assert completed is not None
         by_done = {s["slice_id"]: s for s in completed["completed_slices"]}
         self.assertEqual(by_done["eval-promote-via-pr-boundary"]["merged_commit"], "3ae2be1")
         self.assertIn("routing-24h-endpoint-discovery-rotation", by_done)
