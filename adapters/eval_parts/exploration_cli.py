@@ -2,7 +2,10 @@
 
 from __future__ import annotations
 
+from collections.abc import Mapping, Sequence
 from typing import Any
+
+ONBOARD_PASS_RATE_FLOOR = 0.85
 
 
 def add_eval_exploration_args(
@@ -65,4 +68,101 @@ def extract_eval_explore_kwargs(
     }
 
 
-__all__ = ["add_eval_exploration_args", "extract_eval_explore_kwargs"]
+def _index_exploration_tiers(
+    exploration_plan: Mapping[str, Any],
+) -> dict[tuple[str, str], tuple[str, str]]:
+    return {
+        (str(item.get("slot_id") or ""), str(item.get("upstream_model") or "")): (
+            str(item.get("tier") or "explore"),
+            str(item.get("provider") or ""),
+        )
+        for key in ("explore_variants", "recovery_variants")
+        for item in exploration_plan.get(key) or ()
+        if isinstance(item, Mapping)
+    }
+
+
+def _format_candidate_rec(pair: tuple[str, str], tier: str, prov: str, rate: float) -> str:
+    label = f"{pair[0]}[{pair[1]}]"
+    if tier == "recovery":
+        return (
+            f"[RECOVERY_READY] {label} ({prov}): {rate:.0%} pass — candidate for "
+            "human-approved PR reactivation (catalogs unchanged)."
+        )
+    return (
+        f"[ONBOARD_CANDIDATE] {label} ({prov}): {rate:.0%} pass — candidate for "
+        "human-approved PR onboarding into catalogs/models/."
+    )
+
+
+def _run_passed(run: Mapping[str, Any]) -> bool:
+    if "benchmark_passed" in run:
+        return bool(run.get("benchmark_passed"))
+    return run.get("status") == "ok" and run.get("agreement_status") == "agreed"
+
+
+def build_exploration_recommendations(
+    runs: Sequence[Mapping[str, Any]], exploration_plan: Mapping[str, Any] | None
+) -> list[str]:
+    """Emit redacted scoreboard onboarding/recovery recommendations with zero catalog mutation."""
+    if not isinstance(exploration_plan, Mapping) or not exploration_plan.get("enabled"):
+        return []
+    tier_by_pair = _index_exploration_tiers(exploration_plan)
+    grouped: dict[tuple[str, str], list[Mapping[str, Any]]] = {}
+    for run in runs:
+        pair = (str(run.get("base_slot_id") or ""), str(run.get("upstream_model_override") or ""))
+        if pair in tier_by_pair:
+            grouped.setdefault(pair, []).append(run)
+    recs: list[str] = []
+    for pair, items in sorted(grouped.items()):
+        rate = sum(int(_run_passed(r)) for r in items) / len(items) if items else 0.0
+        if rate >= ONBOARD_PASS_RATE_FLOOR:
+            tier, prov = tier_by_pair[pair]
+            recs.append(_format_candidate_rec(pair, tier, prov, rate))
+    return recs
+
+
+def format_duplicate_alias_line(redacted: Mapping[str, Any]) -> str | None:
+    """Format compact skipped duplicate local alias line when aliases were deduplicated."""
+    dups = redacted.get("skipped_duplicate_aliases")
+    if not isinstance(dups, Sequence) or isinstance(dups, str | bytes) or not dups:
+        return None
+    dup_desc = ", ".join(
+        f"{d.get('slot_id')}->{d.get('kept_slot_id')}"
+        for d in dups
+        if isinstance(d, Mapping) and d.get("slot_id")
+    )
+    return f"Skipped duplicate local aliases: {dup_desc}" if dup_desc else None
+
+
+def format_exploration_line(redacted: Mapping[str, Any]) -> str | None:
+    """Format compact exploration rotation summary line for the scoreboard."""
+    exp = redacted.get("exploration")
+    if not isinstance(exp, Mapping) or not exp.get("enabled"):
+        return None
+    split = str(exp.get("split") or "80/15/5")
+    exp_n = len(exp.get("explore_variants") or ())
+    rec_n = len(exp.get("recovery_variants") or ())
+    provs = ", ".join(str(p) for p in (exp.get("providers_sampled") or ())) or "none"
+    cooling = exp.get("skipped_cooling_providers") or ()
+    cool_note = f"; skipped cooling: {', '.join(str(p) for p in cooling)}" if cooling else ""
+    by_mod = exp.get("skipped_by_modality")
+    mod_note = ""
+    if isinstance(by_mod, Mapping) and by_mod:
+        parts = [f"{m}={len(v)}" for m, v in sorted(by_mod.items()) if isinstance(v, list) and v]
+        if parts:
+            mod_note = f"; skipped non-chat: {', '.join(parts)}"
+    return (
+        f"Exploration rotation ({split}): {exp_n} explore, {rec_n} recovery "
+        f"(providers: {provs}{cool_note}{mod_note})"
+    )
+
+
+__all__ = [
+    "ONBOARD_PASS_RATE_FLOOR",
+    "add_eval_exploration_args",
+    "build_exploration_recommendations",
+    "extract_eval_explore_kwargs",
+    "format_duplicate_alias_line",
+    "format_exploration_line",
+]

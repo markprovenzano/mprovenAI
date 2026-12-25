@@ -183,7 +183,7 @@ def _build_skill_lift_payload(
         ],
     }
     if isinstance(pair_meta, Mapping):
-        for field in (
+        fields = (
             "base_case_id",
             "pair_completed",
             "skill_lift_delta",
@@ -192,9 +192,8 @@ def _build_skill_lift_payload(
             "false_positive_rate",
             "latency_delta_ms",
             "token_delta",
-        ):
-            if field in pair_meta and pair_meta[field] is not None:
-                payload[field] = pair_meta[field]
+        )
+        payload.update({f: pair_meta[f] for f in fields if pair_meta.get(f) is not None})
     return payload
 
 
@@ -220,6 +219,13 @@ def enrich_trajectory_for_case(
         enriched["panel_provider_diversity"] = dict(panel_provider_diversity)
     if isinstance((vp := metric.get("version_provenance")), Mapping):
         enriched["version_provenance"] = dict(vp)
+    load_state = metric.get("local_load_state")
+    if isinstance(load_state, str) and load_state in {"preloaded_warm", "cold_load"}:
+        enriched["local_load_state"] = load_state
+        enriched["local_cold_load"] = load_state == "cold_load"
+        overhead = metric.get("cold_load_overhead_ms")
+        if isinstance(overhead, int) and not isinstance(overhead, bool) and overhead >= 0:
+            enriched["cold_load_overhead_ms"] = overhead
     return enriched
 
 

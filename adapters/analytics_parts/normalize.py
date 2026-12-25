@@ -236,6 +236,21 @@ def _resolve_reviewer_identity(
     return reviewer_slot, reviewer_provider, reviewer_upstream, listing_hash
 
 
+def _local_load_fields(record: Mapping[str, Any]) -> tuple[str | None, int, int | None]:
+    raw_state = _text(record.get("local_load_state"), default="")
+    if raw_state in {"preloaded_warm", "cold_load"}:
+        state: str | None = raw_state
+        cold_flag = 1 if raw_state == "cold_load" else 0
+    elif isinstance(record.get("local_cold_load"), bool):
+        cold_flag = 1 if record["local_cold_load"] else 0
+        state = "cold_load" if cold_flag else "preloaded_warm"
+    else:
+        state, cold_flag = None, 0
+    raw_oh = record.get("cold_load_overhead_ms")
+    oh = max(0, int(raw_oh)) if isinstance(raw_oh, int) and not isinstance(raw_oh, bool) else None
+    return state, cold_flag, oh
+
+
 def normalize_event(
     record: Mapping[str, Any],
     *,
@@ -273,6 +288,7 @@ def normalize_event(
     infra_flag, infra_class = classify_infra_fault(redacted)
     excluded = timestamp_in_windows(timestamp, excluded_trace_windows or ())
     capability = 0 if infra_flag or excluded else 1
+    load_state, cold_flag, cold_overhead = _local_load_fields(redacted)
     return {
         "event_hash": event_hash,
         "payload_sha256": event_hash,
@@ -304,6 +320,9 @@ def normalize_event(
         "infra_fault_class": infra_class,
         "excluded_from_capability": 1 if excluded else 0,
         "is_capability_trial": capability,
+        "local_load_state": load_state,
+        "local_cold_load": cold_flag,
+        "cold_load_overhead_ms": cold_overhead,
         "verdict_status": _verdict_status(redacted),
         "skill_ids": _skill_ids(redacted),
         "tool_calls": _tool_calls(redacted),

@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import math
-from collections.abc import Mapping, Sequence
+from collections.abc import Mapping
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -14,6 +14,8 @@ from adapters.quota_parts.headers import (
     header_reset_delay,
 )
 from adapters.quota_parts.policy import AimdPolicy
+from adapters.quota_parts.state import pool_state_from_stored
+from adapters.quota_parts.trickle import compute_trickle_interval_seconds
 
 SECONDS_PER_MINUTE = 60.0
 
@@ -25,20 +27,6 @@ def _opt_str(value: Any) -> str | None:
 def _opt_int(value: Any) -> int | None:
     if isinstance(value, bool) or not isinstance(value, int):
         return None
-    return value
-
-
-def _stored_float(raw: Mapping[str, Any], key: str) -> float:
-    value = raw.get(key, 0)
-    if isinstance(value, bool) or not isinstance(value, int | float):
-        return 0.0
-    return float(value)
-
-
-def _stored_int(raw: Mapping[str, Any], key: str, default: int) -> int:
-    value = raw.get(key, default)
-    if isinstance(value, bool) or not isinstance(value, int):
-        return default
     return value
 
 
@@ -56,6 +44,9 @@ class PoolState:
     quota_source: str = "catalog_fallback"
     effective_rpm_limit: int | None = None
     effective_tpm_limit: int | None = None
+    effective_daily_limit: int | None = None
+    min_interval_seconds: float = 0.0
+    next_permit_at: float = 0.0
     observed_rpm_ceiling: int | None = None
     remaining_requests: int | None = None
     remaining_tokens: int | None = None
@@ -93,17 +84,18 @@ class PoolCoordinator:
         self,
         pool_key: str,
         *,
-        min_concurrency: int,
+        policy: AimdPolicy,
         now: float,
         rpm_limit: int | None,
         tpm_limit: int | None,
-        slot_id: str | None,
+        daily_request_limit: int | None = None,
+        slot_id: str | None = None,
     ) -> PoolState:
         """Create or update a shared provider pool without losing tighter sibling ceilings."""
         pool = self._pools.get(pool_key)
         cap = self._caps.get(pool_key)
         if pool is None:
-            init_c = min(min_concurrency, cap) if cap is not None else min_concurrency
+            init_c = min(policy.min_concurrency, cap) if cap is not None else policy.min_concurrency
             pool = PoolState(concurrency=max(1, init_c), window_started=now, concurrency_cap=cap)
             self._pools[pool_key] = pool
         elif cap is not None:
@@ -114,14 +106,30 @@ class PoolCoordinator:
         if pool.quota_source != "provider_header":
             pool.effective_rpm_limit = _tighter_limit(pool.effective_rpm_limit, rpm_limit)
             pool.effective_tpm_limit = _tighter_limit(pool.effective_tpm_limit, tpm_limit)
+            pool.effective_daily_limit = _tighter_limit(
+                pool.effective_daily_limit, daily_request_limit
+            )
+            pool.min_interval_seconds = max(
+                pool.min_interval_seconds,
+                compute_trickle_interval_seconds(
+                    policy,
+                    rpm_limit=pool.effective_rpm_limit,
+                    daily_request_limit=pool.effective_daily_limit,
+                    now=now,
+                ),
+            )
         return pool
 
     def delay(self, pool: PoolState, now: float) -> float:
-        """Return remaining cooldown, header-reset, or minute-window wait for ``pool``."""
+        """Return remaining cooldown, header-reset, trickle, or minute-window wait."""
+        trickle_wait = (
+            max(0.0, pool.next_permit_at - now) if pool.min_interval_seconds > 0.0 else 0.0
+        )
         return max(
             0.0,
             pool.cooldown_until - now,
             pool.header_reset_until - now,
+            trickle_wait,
             self._budget_delay(pool, now),
         )
 
@@ -151,6 +159,13 @@ class PoolCoordinator:
         rem_tok = _opt_int(observation.get("remaining_tokens"))
         pool.remaining_requests = rem_req
         pool.remaining_tokens = rem_tok
+        pool.min_interval_seconds = compute_trickle_interval_seconds(
+            policy,
+            rpm_limit=pool.effective_rpm_limit,
+            daily_request_limit=pool.effective_daily_limit,
+            observation=observation,
+            now=now,
+        )
         pool.requests_used += 1
         if pressure:
             decreased = math.floor(pool.concurrency * policy.multiplicative_decrease_factor)
@@ -165,6 +180,7 @@ class PoolCoordinator:
                 default_cooldown_seconds=policy.default_cooldown_seconds,
                 consecutive_pressure=pool.consecutive_pressure,
                 quota_cap_scope=cap_scope,
+                policy=policy,
             )
             pool.cooldown_until = max(pool.cooldown_until, now + delay)
             if pool.quota_source != "provider_header" and pool.requests_used > 0:
@@ -202,6 +218,8 @@ class PoolCoordinator:
             "quota_source": pool.quota_source,
             "effective_rpm_limit": pool.effective_rpm_limit,
             "effective_tpm_limit": pool.effective_tpm_limit,
+            "effective_daily_limit": pool.effective_daily_limit,
+            "min_interval_seconds": pool.min_interval_seconds,
             "observed_rpm_ceiling": pool.observed_rpm_ceiling,
             "remaining_requests": pool.remaining_requests,
             "remaining_tokens": pool.remaining_tokens,
@@ -249,37 +267,10 @@ class PoolCoordinator:
         for key, value in raw.items():
             if not isinstance(value, Mapping):
                 continue
-            source = str(value.get("quota_source") or "catalog_fallback")
-            if source not in {"provider_header", "catalog_fallback"}:
-                source = "catalog_fallback"
-            raw_slots = value.get("member_slots")
-            slots = (
-                {safe_bucket_token(str(s)) for s in raw_slots if str(s).strip()}
-                if isinstance(raw_slots, Sequence) and not isinstance(raw_slots, str | bytes)
-                else set()
+            fields = pool_state_from_stored(
+                value, min_concurrency=min_concurrency, cap=self._caps.get(str(key))
             )
-            cap = self._caps.get(str(key))
-            stored_c = max(min_concurrency, _stored_int(value, "concurrency", min_concurrency))
-            self._pools[str(key)] = PoolState(
-                concurrency=min(stored_c, cap) if cap is not None else stored_c,
-                cooldown_until=_stored_float(value, "cooldown_until"),
-                header_reset_until=_stored_float(value, "header_reset_until"),
-                requests_used=max(0, _stored_int(value, "requests_used", 0)),
-                tokens_used=max(0, _stored_int(value, "tokens_used", 0)),
-                window_started=_stored_float(value, "window_started"),
-                quota_source=source,
-                effective_rpm_limit=_opt_int(value.get("effective_rpm_limit")),
-                effective_tpm_limit=_opt_int(value.get("effective_tpm_limit")),
-                observed_rpm_ceiling=_opt_int(value.get("observed_rpm_ceiling")),
-                remaining_requests=_opt_int(value.get("remaining_requests")),
-                remaining_tokens=_opt_int(value.get("remaining_tokens")),
-                member_slots=slots,
-                success_count=max(0, _stored_int(value, "success_count", 0)),
-                pressure_count=max(0, _stored_int(value, "pressure_count", 0)),
-                consecutive_pressure=max(0, _stored_int(value, "consecutive_pressure", 0)),
-                quota_cap_scope=_opt_str(value.get("quota_cap_scope")),
-                concurrency_cap=cap,
-            )
+            self._pools[str(key)] = PoolState(**fields)
 
     def _budget_delay(self, pool: PoolState, now: float) -> float:
         if pool.window_started > 0 and now - pool.window_started >= SECONDS_PER_MINUTE:

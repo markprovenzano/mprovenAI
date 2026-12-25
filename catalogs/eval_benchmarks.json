@@ -12,6 +12,19 @@
     "rolling_window": 5,
     "silent_overall_pass_slack": 0.02
   },
+  "eval_runtime_policy": {
+    "slow_lane_latency_p95_ms": 2500,
+    "slow_lane_timeout_seconds": 90,
+    "local_cold_load_timeout_seconds": 180
+  },
+  "coverage_targeting_policy": {
+    "proven_min_samples": 6,
+    "proven_pass_rate_floor": 0.9,
+    "maintenance_case_limit": 1,
+    "under_sampled_threshold": 3,
+    "weak_rubber_stamp_floor": 0.15,
+    "weak_false_positive_floor": 0.15
+  },
   "suites": [
     {
       "suite_id": "schema_compliance",

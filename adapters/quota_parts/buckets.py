@@ -11,6 +11,7 @@ from urllib.parse import urlparse
 
 from adapters.quota_parts.headers import escalated_pressure_cooldown_seconds
 from adapters.quota_parts.policy import AimdPolicy
+from adapters.quota_parts.trickle import compute_trickle_interval_seconds
 from mprovenAI.harness.runtime_policy import redact_sensitive_text
 
 _LOOPBACK_HOSTS = frozenset({"localhost", "127.0.0.1", "::1"})
@@ -31,6 +32,9 @@ class BucketState:
     quota_source: str = "catalog_fallback"
     rpm_limit: int | None = None
     tpm_limit: int | None = None
+    daily_request_limit: int | None = None
+    min_interval_seconds: float = 0.0
+    next_permit_at: float = 0.0
     limit_requests: int | None = None
     limit_tokens: int | None = None
     remaining_requests: int | None = None
@@ -118,16 +122,17 @@ def roll_bucket_window(bucket: BucketState, now: float) -> None:
 
 
 def bucket_budget_delay(bucket: BucketState, now: float) -> float:
-    """Return catalog-fallback minute-window wait seconds for ``bucket``."""
-    if bucket.quota_source == "provider_header":
-        return 0.0
-    if bucket.window_started > 0 and now - bucket.window_started >= _SECONDS_PER_MINUTE:
-        return 0.0
+    """Return catalog-fallback minute-window or trickle spacing wait seconds for ``bucket``."""
     delays: list[float] = []
-    if bucket.rpm_limit and bucket.requests_used >= bucket.rpm_limit:
-        delays.append(bucket.window_started + _SECONDS_PER_MINUTE - now)
-    if bucket.tpm_limit and bucket.tokens_used >= bucket.tpm_limit:
-        delays.append(bucket.window_started + _SECONDS_PER_MINUTE - now)
+    if bucket.min_interval_seconds > 0.0 and bucket.next_permit_at > now:
+        delays.append(bucket.next_permit_at - now)
+    if bucket.quota_source != "provider_header" and not (
+        bucket.window_started > 0 and now - bucket.window_started >= _SECONDS_PER_MINUTE
+    ):
+        if bucket.rpm_limit and bucket.requests_used >= bucket.rpm_limit:
+            delays.append(bucket.window_started + _SECONDS_PER_MINUTE - now)
+        if bucket.tpm_limit and bucket.tokens_used >= bucket.tpm_limit:
+            delays.append(bucket.window_started + _SECONDS_PER_MINUTE - now)
     return max(delays) if delays else 0.0
 
 
@@ -150,6 +155,13 @@ def apply_bucket_observation(  # noqa: PLR0913
         bucket.limit_tokens = lim_tok
     bucket.remaining_requests = _opt_int(observation.get("remaining_requests"))
     bucket.remaining_tokens = _opt_int(observation.get("remaining_tokens"))
+    bucket.min_interval_seconds = compute_trickle_interval_seconds(
+        policy,
+        rpm_limit=bucket.rpm_limit,
+        daily_request_limit=bucket.daily_request_limit,
+        observation=observation,
+        now=now,
+    )
     if bucket.quota_source != "provider_header":
         bucket.requests_used += 1
     if pressure:
@@ -166,6 +178,7 @@ def apply_bucket_observation(  # noqa: PLR0913
             default_cooldown_seconds=policy.default_cooldown_seconds,
             consecutive_pressure=bucket.consecutive_pressure,
             quota_cap_scope=cap_scope,
+            policy=policy,
         )
         bucket.cooldown_until = max(bucket.cooldown_until, now + delay)
         return

@@ -107,24 +107,17 @@ def build_eval_sweep_arg_parser() -> argparse.ArgumentParser:
         "--job-timeout-seconds",
         type=float,
         default=None,
-        help="Optional per-job timeout in seconds isolating slow cloud calls from sibling slots.",
+        help="Optional per-job timeout in seconds isolating slow cloud calls.",
     )
     parser.add_argument(
-        "--max-cases",
-        type=int,
-        default=DEFAULT_MAX_CASES,
-        help=f"Maximum number of eval cases per pass (default: {DEFAULT_MAX_CASES}).",
-    )
-    parser.add_argument(
-        "--benchmark",
-        action="store_true",
-        help="Run cataloged golden benchmark cases from catalogs/eval_benchmarks.json.",
-    )
-    parser.add_argument(
-        "--suite",
+        "--targeting",
+        choices=["coverage", "uniform"],
         default=None,
-        help="Golden benchmark suite_id to run. Selecting a suite enables benchmark mode.",
+        help="Eval mode: coverage (default with history) or uniform (otherwise/pinned).",
     )
+    parser.add_argument("--max-cases", type=int, default=DEFAULT_MAX_CASES, help="Max cases/pass.")
+    parser.add_argument("--benchmark", action="store_true", help="Run golden benchmark cases.")
+    parser.add_argument("--suite", default=None, help="Golden benchmark suite_id.")
     parser.add_argument(
         "--split",
         choices=["all", "dev", "held_out"],
@@ -258,6 +251,8 @@ def _extract_sweep_extra_kwargs(args: argparse.Namespace) -> dict[str, Any]:
         extra["include_reviewer_canaries"] = True
     if getattr(args, "job_timeout_seconds", None) is not None:
         extra["job_timeout_seconds"] = float(args.job_timeout_seconds)
+    if getattr(args, "targeting", None) is not None:
+        extra["targeting"] = str(args.targeting)
     return extra
 
 

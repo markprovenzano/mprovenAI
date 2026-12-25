@@ -33,7 +33,7 @@ from .slots import (
     resolve_local_env_overrides,
 )
 
-DEFAULT_LOCAL_PROBE_TIMEOUT_SECONDS = 3
+DEFAULT_LOCAL_PROBE_TIMEOUT_SECONDS = 3  # safety-invariant: bounded loopback health probe timeout
 DEFAULT_PERIOD_BUDGET_USD = 25.0
 VALID_SNAPSHOT_SCOPES = frozenset({"user", "workspace", "organization"})
 EnvGetter = Callable[[str], str | None]

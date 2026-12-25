@@ -39,7 +39,7 @@ from .routing_signals import cooled_slot_ids
 ATTRIBUTION_STATUS_CODES: frozenset[int] = frozenset({400, 404, 422})
 DEFAULT_PROBE_BUDGET = 2
 CONTROL_PROBE_MAX_TOKENS = 8
-CONTROL_PROBE_TIMEOUT_CAP = 15
+CONTROL_PROBE_TIMEOUT_CAP = 15  # safety-invariant: bounded 8-token control probe timeout
 
 _PROBE_ERRORS = (
     AdapterTransportError,

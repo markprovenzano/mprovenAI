@@ -184,8 +184,14 @@ def format_scoreboard_issue(stats: Mapping[str, Any]) -> str:
     raw = str(stats.get("failure_reason") or "").strip()
     code = stats.get("last_http_status")
     fault_class = str(stats.get("fault_class") or "").strip().upper()
-    if fault_class == "SKIPPED_POOL_COOLING" or raw == "skipped_pool_cooling":
-        return "skipped_pool_cooling"
+    cool_map = {
+        "SKIPPED_SLOT_TIMEOUT_COOLING": "skipped_slot_timeout_cooling",
+        "SKIPPED_POOL_COOLING": "skipped_pool_cooling",
+    }
+    if (mapped := cool_map.get(fault_class)) or (
+        mapped := raw if raw in cool_map.values() else None
+    ):
+        return mapped
     if fault_class == FAULT_UPSTREAM_ACCESS_GATE or raw == "access_gated":
         return f"access_gated (http_{code})" if isinstance(code, int) else "access_gated"
     if fault_class in INTERNAL_FAULT_CLASSES or fault_class == FAULT_UPSTREAM_PROVIDER:

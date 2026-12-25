@@ -9,6 +9,7 @@ from collections.abc import Mapping, Sequence
 from pathlib import Path
 from typing import Any
 
+from .local_vram import probe_loaded_local_models
 from .slots import (
     _slot_default_upstream_model,
     candidate_local_endpoints,
@@ -93,6 +94,13 @@ def probe_local_runtime_group(
         if probe.get("reachable"):
             ok, tags = True, list(dict.fromkeys(map(str, probe.get("discovered_models", []))))
             break
+    loaded_tags: list[str] | None = None
+    if ok and atype == "ollama" and chosen:
+        probed_loaded = probe_loaded_local_models(
+            chosen, probe_transport=opts[2], timeout_seconds=max(1, int(opts[1]))
+        )
+        if probed_loaded is not None:
+            loaded_tags = sorted(probed_loaded)
     return {
         "adapter_type": atype,
         "slot_ids": [str(s["model_id"]) for s in slots],
@@ -100,6 +108,7 @@ def probe_local_runtime_group(
         "candidate_endpoints": cands,
         "reachable": ok,
         "installed_models": tags,
+        "loaded_models": loaded_tags,
         "error": None if ok else (probe.get("error") or "local endpoint_url absent"),
         "next_steps": [f"Local {atype} ready." if ok else f"Start {atype} or use cloud."],
     }

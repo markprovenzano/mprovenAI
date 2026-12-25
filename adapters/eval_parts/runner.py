@@ -17,6 +17,7 @@ from adapters.model_check_parts.constants import (
 from adapters.model_check_parts.gate_loop import run_drafter_checker_gate_loop
 from adapters.model_check_parts.reports import _ensure_safe_output_path, _load_optional_json_catalog
 from adapters.onboarding_parts.discovery import run_runtime_doctor
+from adapters.quota_parts.trickle import resolve_default_max_concurrency
 from adapters.transport import HttpProbeCallable, HttpTransportCallable
 
 from . import benchmarks as _benchmarks
@@ -29,20 +30,20 @@ from .cases import (
     DEFAULT_SKILLS_CATALOG_PATH,
     build_eval_cases,
     clean_slots,
-    filter_scoped_slots,
     load_required_catalog,
-    resolved_backends,
     schedule_sweep_jobs,
 )
+from .coverage import CoverageSnapshot
 from .local_schedule import append_discovered_local_variants
 from .metrics import RATE_LIMIT_STATUS_CODE
-from .quarantine import exclude_quarantined_defaults, quarantined_slot_ids_from_feedback
+from .report_finalize import assemble_discovery_from_doctor as _assemble_discovery_from_doctor
 from .report_finalize import finalize_sweep_report as _finalize_sweep_report
 from .skill_lift_report import compute_panel_provider_diversity
+from .targeting import apply_coverage_targeting_to_jobs, prepare_targeted_sweep_plan
 from .version_provenance import compute_dataset_revision
 
 VALID_SWEEP_SCOPES = frozenset({"all", "cloud", "local"})
-DEFAULT_MAX_CONCURRENCY = 4
+DEFAULT_MAX_CONCURRENCY = resolve_default_max_concurrency()
 DEFAULT_EVAL_HARNESS_ID = "dev"
 
 DoctorRunner = Callable[..., Mapping[str, Any]]
@@ -103,51 +104,17 @@ def discover_sweep_slots(  # noqa: PLR0913
             probe_transport=probe_transport,
         )
     )
-    live_fb = _variants.resolve_sweep_feedback(routing_feedback, routing_feedback_path)
-    quarantined_ids = quarantined_slot_ids_from_feedback(live_fb)
-    ready_local = _variants.exclude_paused_defaults(
-        clean_slots(doctor.get("ready_local_slots")), paused_ids, explicit_union
-    )
-    all_local = exclude_quarantined_defaults(
-        ready_local, quarantined_ids, explicit_union, probe_quarantined=probe_quarantined
-    )
-    resolved_local_models = dict(doctor.get("resolved_local_models") or {})
-    resolved_local_endpoints = dict(doctor.get("resolved_local_endpoints") or {})
-    skipped_duplicates: list[dict[str, Any]] = []
-    if not variant_slots:
-        all_local, skipped_duplicates = _variants.deduplicate_local_slots(
-            all_local,
-            resolved_endpoints=resolved_local_endpoints,
-            resolved_models=resolved_local_models,
-            models_catalog=loaded_models,
-        )
-    ready_cloud = _variants.exclude_paused_defaults(
-        clean_slots(doctor.get("ready_cloud_slots")), paused_ids, explicit_union
-    )
-    all_cloud = exclude_quarantined_defaults(
-        ready_cloud, quarantined_ids, explicit_union, probe_quarantined=probe_quarantined
-    )
-    scoped_local, scoped_cloud, selected, skipped = filter_scoped_slots(
-        all_local, all_cloud, clean_scope, explicit_union
-    )
-    return _variants.build_discovery_result(
+    return _assemble_discovery_from_doctor(
         clean_scope=clean_scope,
-        scoped_local=scoped_local,
-        scoped_cloud=scoped_cloud,
-        selected=selected,
-        explicit_clean=explicit_clean,
-        skipped=skipped,
-        skipped_duplicates=skipped_duplicates,
-        paused_ids=paused_ids,
-        quarantined_ids=quarantined_ids,
-        resolved_local_models=resolved_local_models,
-        resolved_local_endpoints=resolved_local_endpoints,
-        loaded_models=loaded_models,
         doctor=doctor,
-        all_local=all_local,
-        all_cloud=all_cloud,
-        backends=resolved_backends(doctor),
-        paused_from_doctor=clean_slots(doctor.get("paused_slots")),
+        loaded_models=loaded_models,
+        explicit_clean=explicit_clean,
+        explicit_union=explicit_union,
+        variant_slots=variant_slots,
+        paused_ids=paused_ids,
+        probe_quarantined=probe_quarantined,
+        routing_feedback=routing_feedback,
+        routing_feedback_path=routing_feedback_path,
     )
 
 
@@ -200,6 +167,9 @@ def run_eval_sweep(  # noqa: PLR0913
     quota_state_path: Path | None = None,
     include_reviewer_canaries: bool = False,
     job_timeout_seconds: float | None = None,
+    targeting: str | None = None,
+    analytics_db_path: Path | str | None = None,
+    coverage_snapshot: CoverageSnapshot | None = None,
 ) -> dict[str, Any]:
     """Run an async multi-slot eval sweep with VRAM-safe local serialization and digest."""
     if int(passes) < 1 or int(max_concurrency) < 1:
@@ -246,6 +216,15 @@ def run_eval_sweep(  # noqa: PLR0913
         include_reviewer_canaries=include_reviewer_canaries,
     )
     active_tracker = _jobs.init_sweep_tracker(harness_id, budget_tracker, budget_config)
+    coverage, targeting_mode, local_counts = prepare_targeted_sweep_plan(
+        targeting=targeting,
+        coverage_snapshot=coverage_snapshot,
+        analytics_db_path=analytics_db_path,
+        routing_feedback=routing_feedback,
+        routing_feedback_path=routing_feedback_path,
+        explicit_slots=explicit_slots,
+        variant_specs=variant_specs,
+    )
     exp_plan, all_variants, keep_sel = _exp.merge_exploration_targets(
         loaded_models,
         discovery,
@@ -260,16 +239,17 @@ def run_eval_sweep(  # noqa: PLR0913
         cleared_retired_models=cleared_retired_models,
         quota_state=quota_state,
         quota_state_path=quota_state_path,
+        coverage=coverage,
+        targeting_mode=targeting_mode,
     )
-    if append_discovered_local_variants(
+    keep_sel = keep_sel or append_discovered_local_variants(
         all_variants,
         discovery,
         scope=scope,
         variant_specs=variant_specs,
         explicit_slots=explicit_slots,
-    ):
-        keep_sel = True
-    jobs = schedule_sweep_jobs(
+    )
+    raw_jobs = schedule_sweep_jobs(
         discovery,
         cases,
         passes=int(passes),
@@ -277,6 +257,10 @@ def run_eval_sweep(  # noqa: PLR0913
         rotate_checker=rotate_checker,
         variant_specs=all_variants,
         include_selected_with_variants=keep_sel,
+        local_sample_counts=local_counts,
+    )
+    jobs, targeting_meta = apply_coverage_targeting_to_jobs(
+        raw_jobs, coverage=coverage, discovery=discovery, mode=targeting_mode
     )
     dataset_rev = compute_dataset_revision(cases)
     panel_div = compute_panel_provider_diversity(
@@ -312,6 +296,9 @@ def run_eval_sweep(  # noqa: PLR0913
         ctx["quota_state"] = quota_state
     if exp_plan and exp_plan.get("constrained_pool_keys"):
         ctx["constrained_pool_keys"] = exp_plan["constrained_pool_keys"]
+    if local_counts is not None:
+        ctx["local_tag_sample_counts"] = local_counts
+    ctx["targeting_summary"] = targeting_meta
     runs = _jobs.run_scheduled_jobs(jobs, ctx=ctx, max_concurrency=int(max_concurrency))
     return _finalize_sweep_report(
         runs=runs,

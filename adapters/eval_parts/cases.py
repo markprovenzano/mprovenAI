@@ -303,6 +303,7 @@ def schedule_sweep_jobs(  # noqa: PLR0913
     rotate_checker: bool,
     variant_specs: Sequence[tuple[str, str]] = (),
     include_selected_with_variants: bool = False,
+    local_sample_counts: Mapping[Any, int] | None = None,
 ) -> list[dict[str, Any]]:
     """Build sweep jobs with local-slot work grouped by ``(slot_id, upstream_model)``."""
     targets = _resolve_sweep_targets(
@@ -335,5 +336,7 @@ def schedule_sweep_jobs(  # noqa: PLR0913
         local_slots=local_slots,
         resolved_local=discovery.get("resolved_local_models"),
         slot_upstreams=discovery.get("slot_upstream_models"),
+        preloaded_models=discovery.get("loaded_local_models"),
+        sample_counts=local_sample_counts,
     )
     return [*cloud_jobs, *local_jobs]

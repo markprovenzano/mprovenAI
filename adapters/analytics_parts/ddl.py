@@ -84,7 +84,10 @@ TABLE_DDL: tuple[str, ...] = (
       is_infra_fault INTEGER NOT NULL DEFAULT 0 CHECK (is_infra_fault IN (0, 1)),
       infra_fault_class TEXT NOT NULL DEFAULT '',
       excluded_from_capability INTEGER NOT NULL DEFAULT 0
-        CHECK (excluded_from_capability IN (0, 1))
+        CHECK (excluded_from_capability IN (0, 1)),
+      local_load_state TEXT,
+      local_cold_load INTEGER NOT NULL DEFAULT 0 CHECK (local_cold_load IN (0, 1)),
+      cold_load_overhead_ms INTEGER
     )
     """,
     """
@@ -129,7 +132,37 @@ ADDITIVE_FACT_TRIAL_COLUMNS: tuple[tuple[str, str], ...] = (
     ("is_infra_fault", "INTEGER NOT NULL DEFAULT 0"),
     ("infra_fault_class", "TEXT NOT NULL DEFAULT ''"),
     ("excluded_from_capability", "INTEGER NOT NULL DEFAULT 0"),
+    ("local_load_state", "TEXT"),
+    ("local_cold_load", "INTEGER NOT NULL DEFAULT 0"),
+    ("cold_load_overhead_ms", "INTEGER"),
 )
+
+
+_COLD_WHERE = " AND (t2.local_load_state = 'cold_load' OR COALESCE(t2.local_cold_load, 0) = 1)"
+_WARM_WHERE = " AND t2.local_load_state = 'preloaded_warm'"
+
+
+def _p50_subquery(extra_where: str, alias: str) -> str:
+    return (
+        "(\n"
+        "          SELECT AVG(ranked.total_latency_ms)\n"
+        "          FROM (\n"
+        "            SELECT\n"
+        "              t2.total_latency_ms AS total_latency_ms,\n"
+        "              ROW_NUMBER() OVER (ORDER BY t2.total_latency_ms) AS rn,\n"
+        "              COUNT(*) OVER () AS cnt\n"
+        "            FROM fact_trials t2\n"
+        "            JOIN dim_models m2 ON m2.model_sk = t2.model_sk AND m2.is_current = 1\n"
+        "            WHERE m2.slot_id = m.slot_id\n"
+        "              AND m2.upstream_model = m.upstream_model\n"
+        "              AND COALESCE(t2.is_capability_trial, 1) = 1\n"
+        "              AND COALESCE(t2.excluded_from_capability, 0) = 0\n"
+        f"              AND t2.passed = 1{extra_where}\n"
+        "          ) ranked\n"
+        "          WHERE ranked.rn * 2 >= ranked.cnt AND ranked.rn * 2 <= ranked.cnt + 2\n"
+        f"        ) AS {alias}"
+    )
+
 
 VIEW_DDL: tuple[str, ...] = (
     """
@@ -229,7 +262,7 @@ VIEW_DDL: tuple[str, ...] = (
      AND baseline.base_case_id = assisted.base_case_id
     GROUP BY assisted.slot_id, assisted.upstream_model, assisted.skill_id
     """,
-    """
+    f"""
     CREATE VIEW v_model_behavior_dossier AS
     SELECT
       cap.slot_id AS slot_id,
@@ -240,6 +273,10 @@ VIEW_DDL: tuple[str, ...] = (
       cap.avg_verbosity_ratio AS avg_verbosity_ratio,
       cap.avg_latency_ms AS avg_latency_ms,
       cap.p50_latency_ms AS p50_latency_ms,
+      cap.warm_runs AS warm_runs,
+      cap.cold_load_runs AS cold_load_runs,
+      cap.warm_p50_ms AS warm_p50_ms,
+      cap.cold_load_p50_ms AS cold_load_p50_ms,
       cap.total_cost_usd AS total_cost_usd,
       COALESCE(infra.infra_fault_count, 0) AS infra_fault_count
     FROM (
@@ -251,23 +288,16 @@ VIEW_DDL: tuple[str, ...] = (
         AVG(t.passed) AS pass_rate,
         AVG(t.verbosity_ratio) AS avg_verbosity_ratio,
         AVG(t.total_latency_ms) AS avg_latency_ms,
-        (
-          SELECT AVG(ranked.total_latency_ms)
-          FROM (
-            SELECT
-              t2.total_latency_ms AS total_latency_ms,
-              ROW_NUMBER() OVER (ORDER BY t2.total_latency_ms) AS rn,
-              COUNT(*) OVER () AS cnt
-            FROM fact_trials t2
-            JOIN dim_models m2 ON m2.model_sk = t2.model_sk AND m2.is_current = 1
-            WHERE m2.slot_id = m.slot_id
-              AND m2.upstream_model = m.upstream_model
-              AND COALESCE(t2.is_capability_trial, 1) = 1
-              AND COALESCE(t2.excluded_from_capability, 0) = 0
-              AND t2.passed = 1
-          ) ranked
-          WHERE ranked.rn * 2 >= ranked.cnt AND ranked.rn * 2 <= ranked.cnt + 2
-        ) AS p50_latency_ms,
+        {_p50_subquery("", "p50_latency_ms")},
+        SUM(CASE WHEN t.local_load_state = 'preloaded_warm' THEN 1 ELSE 0 END) AS warm_runs,
+        SUM(
+          CASE
+            WHEN t.local_load_state = 'cold_load' OR COALESCE(t.local_cold_load, 0) = 1
+            THEN 1 ELSE 0
+          END
+        ) AS cold_load_runs,
+        {_p50_subquery(_WARM_WHERE, "warm_p50_ms")},
+        {_p50_subquery(_COLD_WHERE, "cold_load_p50_ms")},
         SUM(t.cost_usd) AS total_cost_usd
       FROM fact_trials t
       JOIN dim_models m ON m.model_sk = t.model_sk AND m.is_current = 1

@@ -11,6 +11,7 @@ from adapters.model_check_parts.feedback_routing import (
     load_routing_feedback,
 )
 from adapters.model_check_parts.routing_signals import isolated_default_feedback_path
+from adapters.onboarding_parts.local_vram import loaded_models_from_runtimes
 
 from .local_schedule import (
     _catalog_index,
@@ -217,6 +218,11 @@ def build_sweep_execution_context(  # noqa: PLR0913
         "job_timeout_seconds": job_timeout_seconds,
         "resolved_local_models": dict(discovery.get("resolved_local_models") or {}),
         "resolved_local_endpoints": dict(discovery.get("resolved_local_endpoints") or {}),
+        "loaded_local_models": (
+            set(discovery["loaded_local_models"])
+            if isinstance(discovery.get("loaded_local_models"), list | set | tuple)
+            else None
+        ),
         "slot_upstream_models": dict(discovery.get("slot_upstream_models") or {}),
         "explore_variant_pairs": set(explore_variant_pairs or ()),
         "rotate_checker": bool(rotate_checker) and not (checker_slot_id or "").strip(),
@@ -282,6 +288,12 @@ def build_discovery_result(  # noqa: PLR0913
         "quarantined_slots": sorted(quarantined_ids),
         "resolved_local_models": resolved_local_models,
         "resolved_local_endpoints": resolved_local_endpoints,
+        "loaded_local_models": (
+            sorted(loaded_vram)
+            if (loaded_vram := loaded_models_from_runtimes(doctor.get("local_runtimes")))
+            is not None
+            else None
+        ),
         "discovered_local_variants": [
             {"slot_id": sid, "upstream_model": tag} for sid, tag in local_variants
         ],

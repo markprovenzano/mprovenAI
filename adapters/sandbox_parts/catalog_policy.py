@@ -12,8 +12,8 @@ from mprovenAI.harness.catalog_hygiene import load_catalog_payload
 
 DEFAULT_TOOLS_CATALOG_PATH = Path("catalogs/tools.json")
 DEFAULT_SANDBOX_TOOL_ID = "sandboxed_command_runner"
-DEFAULT_TIMEOUT_SECONDS = 30.0
-DEFAULT_MAX_TIMEOUT_SECONDS = 120.0
+DEFAULT_TIMEOUT_SECONDS = 30.0  # safety-invariant: fail-closed sandbox command timeout fallback
+DEFAULT_MAX_TIMEOUT_SECONDS = 120.0  # safety-invariant: fail-closed sandbox max timeout bound
 DEFAULT_MAX_OUTPUT_BYTES = 16384
 DEFAULT_ALLOWED_ENV_KEYS: tuple[str, ...] = (
     "PATH",

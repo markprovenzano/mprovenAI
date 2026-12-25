@@ -24,7 +24,7 @@ from mprovenAI.harness.runtime_policy import redact_payload_values
 from mprovenAI.harness.validate import load_schema, validate_payload
 
 DEFAULT_REPEAT_THRESHOLD = 2
-_PROBE_TIMEOUT_SECONDS = 5
+_PROBE_TIMEOUT_SECONDS = 5  # safety-invariant: bounded model-health GET probe timeout
 ProbeFn = Callable[[Mapping[str, Any]], Sequence[str]]
 
 

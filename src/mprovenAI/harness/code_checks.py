@@ -35,6 +35,11 @@ from mprovenAI.harness.code_check_rules.model_readiness import (
     find_fallback_chain_issues,
     model_activation_check,
 )
+from mprovenAI.harness.code_check_rules.policy_cap_gate import (
+    POLICY_CAP_NAME_RE,
+    SAFETY_INVARIANT_MARKER,
+    uncataloged_policy_cap_check,
+)
 from mprovenAI.harness.code_check_rules.preflight import dev_preflight_check
 from mprovenAI.harness.code_check_rules.sandbox_boundary import sandbox_boundary_check
 from mprovenAI.harness.code_check_rules.secrets_and_pii import (
@@ -56,7 +61,9 @@ __all__ = [
     "LIVE_MODEL_NAME_PATTERNS",
     "LOCAL_ENDPOINT_REQUIRED_ADAPTERS",
     "PII_PATTERNS",
+    "POLICY_CAP_NAME_RE",
     "PROJECTION_RESTRICTED_STDLIB",
+    "SAFETY_INVARIANT_MARKER",
     "SECRET_PATTERNS",
     "SECRET_REF_PATTERN",
     "SKIP_SCAN_DIRS",
@@ -79,6 +86,7 @@ __all__ = [
     "scan_text_for_secrets",
     "secret_scan_repository",
     "static_security_scan",
+    "uncataloged_policy_cap_check",
     "validate_secret_ref",
 ]
 

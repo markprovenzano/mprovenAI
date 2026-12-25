@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import json
 import statistics
 import time
 from collections import Counter
@@ -11,14 +10,15 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
-from adapters.model_check_parts.reports import _ensure_safe_output_path
 from mprovenAI.harness.runtime_policy import redact_payload_values
 
 from .canary_eval import summarize_skill_lift_telemetry
 from .failure_reasons import top_observed_error
 from .infra_faults import is_infra_fault_metric
+from .metrics import attach_cold_load_overhead
 from .pareto import attach_finops_profile
 from .quarantine import EMPTY_SUMMARY_BUCKET, build_slot_feedback_rows, slot_quarantine_state
+from .runtime_policy import cold_warm_latency_summary, write_routing_feedback_json
 from .scoreboard import (
     UNRELIABLE_PASS_FLOOR,
     derive_actionable_recommendations,
@@ -64,9 +64,10 @@ def _is_flagged_reason(run: Mapping[str, Any], flag: str, reason: str) -> bool:
 
 def _collect_bucket_series(bucket_runs: Sequence[Mapping[str, Any]]) -> dict[str, Any]:
     passed = verdict_ok = rate_hits = billing_hits = dead_hits = transient_hits = 0
-    checker_faults = infra_faults = cooling_skips = cap_runs = 0
+    checker_faults = infra_faults = cooling_skips = slot_timeout_skips = cap_runs = 0
     latencies: list[int] = []
     steady_latencies: list[int] = []
+    warm_latencies: list[int] = []
     cold_latencies: list[int] = []
     in_tok: list[int] = []
     out_tok: list[int] = []
@@ -84,13 +85,22 @@ def _collect_bucket_series(bucket_runs: Sequence[Mapping[str, Any]]) -> dict[str
             cooling_skips += int(
                 _is_flagged_reason(run, "skipped_pool_cooling", "skipped_pool_cooling")
             )
+            slot_timeout_skips += int(
+                _is_flagged_reason(
+                    run, "skipped_slot_timeout_cooling", "skipped_slot_timeout_cooling"
+                )
+            )
             if not is_infra:
                 cap_runs += 1
                 passed += int(_is_passed_run(run))
                 verdict_ok += int(bool(run.get("verdict_valid", False)))
         lat_val = _safe_int(run.get("latency_ms"))
         latencies.append(lat_val)
-        (cold_latencies if bool(run.get("local_cold_load")) else steady_latencies).append(lat_val)
+        load_state = str(run.get("local_load_state") or "").strip()
+        is_cold = load_state == "cold_load" or bool(run.get("local_cold_load"))
+        (cold_latencies if is_cold else steady_latencies).append(lat_val)
+        if load_state == "preloaded_warm":
+            warm_latencies.append(lat_val)
         in_tok.append(_safe_int(run.get("input_tokens")))
         out_tok.append(_safe_int(run.get("output_tokens")))
         if not run.get("checker_infra") and run.get("reward_signal") is not None:
@@ -105,9 +115,11 @@ def _collect_bucket_series(bucket_runs: Sequence[Mapping[str, Any]]) -> dict[str
         "checker_faults": checker_faults,
         "infra_faults": infra_faults,
         "cooling_skips": cooling_skips,
+        "slot_timeout_skips": slot_timeout_skips,
         "capability_runs": cap_runs,
         "latencies": latencies,
         "steady_latencies": steady_latencies,
+        "warm_latencies": warm_latencies,
         "cold_latencies": cold_latencies,
         "in_tok": in_tok,
         "out_tok": out_tok,
@@ -143,23 +155,21 @@ def _aggregate_bucket(bucket_runs: Sequence[Mapping[str, Any]]) -> dict[str, Any
     cap_pass = round(s["passed"] / cap_runs, 4) if cap_runs > 0 else None
     last_code, last_err = top_observed_error(bucket_runs)
     latency_series = s["steady_latencies"] or s["latencies"]
-    cold_series = s["cold_latencies"]
+    cw = cold_warm_latency_summary(s["warm_latencies"], s["cold_latencies"])
     return {
         "runs": count,
         "evaluable_runs": evaluable,
         "capability_runs": cap_runs,
         "infra_fault_runs": s["infra_faults"],
         "skipped_cooling_runs": s["cooling_skips"],
+        "skipped_slot_timeout_runs": s["slot_timeout_skips"],
         "checker_fault_runs": s["checker_faults"],
         "passed_runs": s["passed"],
         "pass_rate": cap_pass if cap_pass is not None else 0.0,
         "capability_pass_rate": cap_pass,
         "verdict_compliance_rate": round(s["verdict_ok"] / cap_runs, 4) if cap_runs > 0 else 0.0,
         "median_latency_ms": round(float(statistics.median(latency_series)), 1),
-        "cold_load_runs": len(cold_series),
-        "cold_load_latency_ms": round(float(statistics.median(cold_series)), 1)
-        if cold_series
-        else None,
+        **cw,
         "avg_input_tokens": round(sum(s["in_tok"]) / count, 1),
         "avg_output_tokens": round(sum(s["out_tok"]) / count, 1),
         "total_input_tokens": sum(s["in_tok"]),
@@ -197,6 +207,7 @@ def summarize_sweep_results(
 ) -> dict[str, Any]:
     """Aggregate per-run sweep records by slot, case, role, and skill."""
     clean = [run for run in runs if isinstance(run, Mapping)]
+    attach_cold_load_overhead(clean)
     by_slot = _group_and_summarize(clean, "slot_id")
     overall = _aggregate_bucket(clean)
     summary = attach_taxonomy_and_cost(
@@ -324,17 +335,6 @@ def digest_trajectory_jsonl(
         "catalogs_mutated": False,
     }
     return dict(redact_payload_values(report, redact_pii=True))
-
-
-def write_routing_feedback_json(
-    feedback: Mapping[str, Any], output_path: Path | str, *, catalogs_dir: Path | None = None
-) -> str:
-    """Persist a redacted routing-feedback snapshot strictly outside ``catalogs/``."""
-    target = _ensure_safe_output_path(output_path, catalogs_dir=catalogs_dir)
-    target.parent.mkdir(parents=True, exist_ok=True)
-    redacted = dict(redact_payload_values(feedback, redact_pii=True))
-    target.write_text(json.dumps(redacted, indent=2, sort_keys=True) + "\n", encoding="utf-8")
-    return str(target)
 
 
 __all__ = [

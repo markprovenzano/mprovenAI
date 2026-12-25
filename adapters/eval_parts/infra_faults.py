@@ -2,23 +2,21 @@
 
 from __future__ import annotations
 
-import threading
 from collections.abc import Mapping, Sequence
 from typing import Any
 
-from adapters.budget import CycleBudgetTracker
-from adapters.model_check_parts.gate_loop import _resolve_loop_harness_profile
-from adapters.model_check_parts.telemetry_log import (
-    append_trajectory_jsonl,
-    validate_and_redact_trajectory,
+from adapters.quota import (
+    DEFAULT_SWEEP_COOLDOWN_SKIP_SECONDS,
+    peek_slot_cooldown_detail,
 )
-from adapters.quota import DEFAULT_SWEEP_COOLDOWN_SKIP_SECONDS, peek_slot_cooldown
-from mprovenAI.harness.runtime_policy import build_trajectory_record
+
+from .runtime_policy import append_sweep_halt_trace
 
 INFRA_FAILURE_REASONS: frozenset[str] = frozenset(
     {
         "rate_limit_exceeded",
         "skipped_pool_cooling",
+        "skipped_slot_timeout_cooling",
         "billing_required",
         "access_gated",
         "provider_timeout",
@@ -35,6 +33,7 @@ INFRA_FAULT_CLASSES: frozenset[str] = frozenset(
         "UPSTREAM_PROVIDER_FAULT",
         "UPSTREAM_MODEL_DEPRECATED",
         "SKIPPED_POOL_COOLING",
+        "SKIPPED_SLOT_TIMEOUT_COOLING",
         "SKIPPED_BUDGET_CAP",
         "INTERNAL_PARAM",
         "INTERNAL_ROUTING",
@@ -49,11 +48,13 @@ _INFRA_BOOL_FLAGS: tuple[str, ...] = (
     "transient_error",
     "job_timed_out",
     "skipped_pool_cooling",
+    "skipped_slot_timeout_cooling",
 )
 BUDGET_EXEMPT_FAILURE_REASONS: frozenset[str] = frozenset(
     {
         "rate_limit_exceeded",
         "skipped_pool_cooling",
+        "skipped_slot_timeout_cooling",
         "access_gated",
         "provider_timeout",
         "endpoint_unreachable",
@@ -61,7 +62,12 @@ BUDGET_EXEMPT_FAILURE_REASONS: frozenset[str] = frozenset(
     }
 )
 BUDGET_EXEMPT_FAULT_CLASSES: frozenset[str] = frozenset(
-    {"UPSTREAM_ACCESS_GATE", "UPSTREAM_PROVIDER_FAULT", "SKIPPED_POOL_COOLING"}
+    {
+        "UPSTREAM_ACCESS_GATE",
+        "UPSTREAM_PROVIDER_FAULT",
+        "SKIPPED_POOL_COOLING",
+        "SKIPPED_SLOT_TIMEOUT_COOLING",
+    }
 )
 _HTTP_CLIENT_ERROR_MIN = 400
 
@@ -198,20 +204,32 @@ def build_timeout_metric(job: Mapping[str, Any], elapsed_ms: int) -> dict[str, A
 
 
 def build_skipped_cooling_metric(
-    job: Mapping[str, Any], remaining_seconds: float, cooling_key: str
+    job: Mapping[str, Any],
+    remaining_seconds: float,
+    cooling_key: str,
+    *,
+    cooldown_scope: str = "pool",
 ) -> dict[str, Any]:
-    """Build a clean ``skipped_pool_cooling`` metric without sleeping or issuing an HTTP call."""
+    """Build a pool or slot-timeout cooldown skip metric without issuing an HTTP call."""
     rounded = round(max(0.0, float(remaining_seconds)), 3)
+    is_slot = cooldown_scope == "slot_timeout"
+    key_field = "cooling_slot_key" if is_slot else "cooling_pool_key"
+    reason = "skipped_slot_timeout_cooling" if is_slot else "skipped_pool_cooling"
+    fault_cls = "SKIPPED_SLOT_TIMEOUT_COOLING" if is_slot else "SKIPPED_POOL_COOLING"
+    msg = (
+        f"Skipped outbound call while slot timeout cooldown clears ({rounded:.1f}s remaining)."
+        if is_slot
+        else f"Skipped outbound call while pool/bucket cools ({rounded:.1f}s remaining)."
+    )
     return {
         **_base_infra_metric(job),
-        "skipped_pool_cooling": True,
+        "skipped_pool_cooling": not is_slot,
+        "skipped_slot_timeout_cooling": is_slot,
         "cooldown_remaining_seconds": rounded,
-        "cooling_pool_key": cooling_key,
-        "failure_reason": "skipped_pool_cooling",
-        "fault_class": "SKIPPED_POOL_COOLING",
-        "last_error_reason": (
-            f"Skipped outbound call while pool/bucket cools ({rounded:.1f}s remaining)."
-        ),
+        key_field: cooling_key,
+        "failure_reason": reason,
+        "fault_class": fault_cls,
+        "last_error_reason": msg,
         "reward_signal": None,
     }
 
@@ -222,7 +240,7 @@ def check_job_pool_cooldown(
     d_ovr: Mapping[str, Any] | None,
     ctx: Mapping[str, Any],
 ) -> dict[str, Any] | None:
-    """Return a ``skipped_pool_cooling`` metric when open cooldown exceeds the sweep threshold."""
+    """Return a pool or slot-timeout cooldown skip metric when open cooldown exceeds threshold."""
     raw_threshold = ctx.get("cooldown_skip_threshold_seconds", DEFAULT_SWEEP_COOLDOWN_SKIP_SECONDS)
     if (
         raw_threshold is None
@@ -242,14 +260,16 @@ def check_job_pool_cooldown(
     endpoint_override = (
         str(d_ovr.get("endpoint_url") or "").strip() or None if isinstance(d_ovr, Mapping) else None
     )
-    remaining_s, cooling_key = peek_slot_cooldown(
+    remaining_s, cooling_key, scope = peek_slot_cooldown_detail(
         slot_entry,
         governor=ctx.get("quota_governor"),
         secret_ref_override=secret_override,
         endpoint_url_override=endpoint_override,
     )
     if remaining_s > float(raw_threshold):
-        return build_skipped_cooling_metric(active, remaining_s, cooling_key)
+        return build_skipped_cooling_metric(
+            active, remaining_s, cooling_key, cooldown_scope=scope or "pool"
+        )
     return None
 
 
@@ -281,39 +301,6 @@ def format_rate_limit_reason(
     if meta:
         return f"HTTP 429 (rate_limit_exceeded; {', '.join(meta)})"
     return "HTTP 429 (rate_limit_exceeded)"
-
-
-def append_sweep_halt_trace(
-    tracker: CycleBudgetTracker, ctx: Mapping[str, Any], log_lock: threading.Lock
-) -> None:
-    """Emit a redacted budget-halt trajectory trace when a sweep cycle halts cleanly."""
-    log_path = ctx.get("trajectory_log_path")
-    if log_path is None or not tracker.halted:
-        return
-    shared_kw = ctx.get("shared_loop_kwargs") or {}
-    profile = _resolve_loop_harness_profile(str(shared_kw.get("harness_id") or "dev"))
-    halt = tracker.to_trajectory_budget_halt()
-    reason = str(tracker.halt_reason or "budget_cap_reached")
-    record = build_trajectory_record(
-        profile=profile,
-        step_name="eval_sweep_budget_halt",
-        phase_before="EVAL_SWEEP",
-        phase_after=None,
-        status="blocked",
-        reward_signal=-0.5,
-        stages_executed=["budget_guardrail_halt", "emit_telemetry"],
-        failure_ids=list(dict.fromkeys(["budget_cap_reached", reason])),
-        latency_ms=int(halt.get("elapsed_ms") or 0),
-        estimated_cost_usd=float(halt.get("estimated_cost_usd") or 0.0),
-        input_tokens=int(halt.get("total_tokens_used") or 0),
-        output_tokens=0,
-        attempt_count=max(1, int(halt.get("iterations_used") or 1)),
-        redact_pii=True,
-    )
-    record["budget_halt"] = halt
-    validated = validate_and_redact_trajectory(record)
-    with log_lock:
-        append_trajectory_jsonl(log_path, validated, catalogs_dir=ctx.get("catalogs_dir"))
 
 
 __all__ = [

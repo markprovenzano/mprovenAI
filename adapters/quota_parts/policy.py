@@ -13,7 +13,7 @@ DEFAULT_RESILIENCE_CATALOG_PATH = Path("catalogs/resilience.json")
 
 @dataclass(frozen=True)
 class AimdPolicy:
-    """Catalog bounds for additive-increase, multiplicative-decrease concurrency."""
+    """Catalog bounds for additive-increase, multiplicative-decrease concurrency and trickle."""
 
     additive_increase_step: int
     multiplicative_decrease_factor: float
@@ -22,6 +22,18 @@ class AimdPolicy:
     default_cooldown_seconds: int
     header_name_patterns: tuple[str, ...]
     pacing_mode: str = "aimd_adaptive"
+    sweep_cooldown_skip_seconds: float = 5.0
+    daily_quota_cooldown_seconds: float = 3600.0
+    daily_quota_max_cooldown_seconds: float = 21600.0
+    repeated_429_max_cooldown_seconds: float = 1800.0
+    repeated_429_min_step_seconds: float = 30.0
+    repeated_pressure_threshold: int = 2
+    degraded_model_cooldown_seconds: float = 86400.0
+    tight_rpm_threshold: int = 30
+    tight_daily_request_threshold: int = 1000
+    rpm_per_concurrency_unit: int = 30
+    low_headroom_ratio: float = 0.25
+    max_trickle_interval_seconds: float = 15.0
 
 
 class _PolicyCache:
@@ -59,6 +71,26 @@ def _header_patterns(value: Any) -> tuple[str, ...] | None:
     return patterns or None
 
 
+def _nonneg_float(raw: Mapping[str, Any], key: str, default: float) -> float:
+    value = raw.get(key)
+    if isinstance(value, bool) or not isinstance(value, int | float) or float(value) < 0:
+        return default
+    return float(value)
+
+
+def _pos_int_default(raw: Mapping[str, Any], key: str, default: int) -> int:
+    parsed = _positive_int(raw.get(key))
+    return parsed if parsed is not None else default
+
+
+def _unit_ratio(raw: Mapping[str, Any], key: str, default: float) -> float:
+    value = raw.get(key)
+    if isinstance(value, bool) or not isinstance(value, int | float):
+        return default
+    ratio = float(value)
+    return ratio if 0.0 <= ratio <= 1.0 else default
+
+
 def policy_from_mapping(raw: Mapping[str, Any]) -> AimdPolicy | None:
     """Build an ``AimdPolicy`` from one resilience ``aimd_governor`` object."""
     step = _positive_int(raw.get("additive_increase_step"))
@@ -84,6 +116,24 @@ def policy_from_mapping(raw: Mapping[str, Any]) -> AimdPolicy | None:
         max_concurrency=maximum,
         default_cooldown_seconds=cooldown,
         header_name_patterns=patterns,
+        sweep_cooldown_skip_seconds=_nonneg_float(raw, "sweep_cooldown_skip_seconds", 5.0),
+        daily_quota_cooldown_seconds=_nonneg_float(raw, "daily_quota_cooldown_seconds", 3600.0),
+        daily_quota_max_cooldown_seconds=_nonneg_float(
+            raw, "daily_quota_max_cooldown_seconds", 21600.0
+        ),
+        repeated_429_max_cooldown_seconds=_nonneg_float(
+            raw, "repeated_429_max_cooldown_seconds", 1800.0
+        ),
+        repeated_429_min_step_seconds=_nonneg_float(raw, "repeated_429_min_step_seconds", 30.0),
+        repeated_pressure_threshold=_pos_int_default(raw, "repeated_pressure_threshold", 2),
+        degraded_model_cooldown_seconds=_nonneg_float(
+            raw, "degraded_model_cooldown_seconds", 86400.0
+        ),
+        tight_rpm_threshold=_pos_int_default(raw, "tight_rpm_threshold", 30),
+        tight_daily_request_threshold=_pos_int_default(raw, "tight_daily_request_threshold", 1000),
+        rpm_per_concurrency_unit=_pos_int_default(raw, "rpm_per_concurrency_unit", 30),
+        low_headroom_ratio=_unit_ratio(raw, "low_headroom_ratio", 0.25),
+        max_trickle_interval_seconds=_nonneg_float(raw, "max_trickle_interval_seconds", 15.0),
     )
 
 

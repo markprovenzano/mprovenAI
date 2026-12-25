@@ -17,6 +17,7 @@ from .failure_reasons import (
 )
 from .infra_faults import extract_rate_limit_metadata, is_infra_fault_metric
 from .quarantine import is_dead_model_error, is_transient_error
+from .runtime_policy import attach_cold_load_overhead, parse_step_case_fields
 
 VARIANT_STEP_PREFIX = "eval_variant_"
 _TRANSPORT_FAILURE_IDS = frozenset(
@@ -77,16 +78,6 @@ def _isolate_variant_slot(slot_id: str, step_name: str) -> str:
     )
 
 
-def _parse_step_case_fields(step_name: str) -> tuple[str, str | None, str | None]:
-    clean = step_name.removeprefix(VARIANT_STEP_PREFIX).strip() or "trajectory_step"
-    if clean.startswith("eval_role_") and len(clean) > len("eval_role_"):
-        return f"role:{clean[10:]}", clean[10:], None
-    if clean.startswith("eval_skill_") and len(clean) > len("eval_skill_"):
-        skill_id = clean[11:].replace("_", "-")
-        return f"skill:{skill_id}", None, skill_id
-    return clean, None, None
-
-
 def trajectory_to_run_record(record: Mapping[str, Any]) -> dict[str, Any]:
     """Normalize one ``rl_trajectory_record`` mapping into a digestable run metric dict."""
     ce = _as_map(record.get("checker_evaluation"))
@@ -95,7 +86,7 @@ def trajectory_to_run_record(record: Mapping[str, Any]) -> dict[str, Any]:
         str(record.get("selected_model_id") or ce.get("drafter_model_id") or "unknown").strip(),
         raw_step,
     )
-    case_id, role_id, skill_id = _parse_step_case_fields(raw_step)
+    case_id, role_id, skill_id = parse_step_case_fields(raw_step, VARIANT_STEP_PREFIX)
     traj_status = str(record.get("status") or "blocked").strip()
     agreement = str(
         ce.get("agreement_status")
@@ -245,6 +236,16 @@ def _estimated_cost(
     return 0.0
 
 
+def _resolve_local_load_state(job: Mapping[str, Any]) -> tuple[str | None, bool]:
+    raw_state = str(job.get("local_load_state") or "").strip()
+    if raw_state in {"preloaded_warm", "cold_load"}:
+        return raw_state, raw_state == "cold_load"
+    if "local_cold_load" in job and job.get("local_cold_load") is not None:
+        is_cold = bool(job.get("local_cold_load"))
+        return ("cold_load" if is_cold else "preloaded_warm"), is_cold
+    return None, False
+
+
 def extract_run_metric(job: Mapping[str, Any], report: Mapping[str, Any]) -> dict[str, Any]:
     """Build one compact per-run metric record from a gate-loop ``report``."""
     case = _as_map(job.get("case"))
@@ -266,7 +267,7 @@ def extract_run_metric(job: Mapping[str, Any], report: Mapping[str, Any]) -> dic
     )
     display_slot = str(job.get("display_slot_id") or job["slot_id"])
     lat_ms = max(0, int(drafter.get("latency_ms") or metrics.get("total_latency_ms") or 0))
-    is_cold = bool(job.get("local_cold_load", False))
+    local_load_state, is_cold = _resolve_local_load_state(job)
     in_tok = max(0, int(drafter.get("input_tokens") or metrics.get("input_tokens") or 0))
     out_tok = max(0, int(drafter.get("output_tokens") or metrics.get("output_tokens") or 0))
     think_tok = _num_int(drafter.get("thinking_tokens"))
@@ -306,7 +307,9 @@ def extract_run_metric(job: Mapping[str, Any], report: Mapping[str, Any]) -> dic
         "verdict_valid": verdict_ok,
         "fault_owner": fault_owner,
         "latency_ms": lat_ms,
+        "local_load_state": local_load_state,
         "local_cold_load": is_cold,
+        "cold_load_overhead_ms": None,
         "steady_state_latency_ms": None if is_cold else lat_ms,
         "input_tokens": in_tok,
         "output_tokens": out_tok,
@@ -334,6 +337,7 @@ __all__ = [
     "BILLING_REQUIRED_STATUS_CODE",
     "RATE_LIMIT_STATUS_CODE",
     "VARIANT_STEP_PREFIX",
+    "attach_cold_load_overhead",
     "extract_failure_reason",
     "extract_run_metric",
     "is_billing_required_report",

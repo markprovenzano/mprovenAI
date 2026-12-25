@@ -6,8 +6,6 @@ import math
 import threading
 import time
 from collections.abc import Callable, Mapping
-from concurrent.futures import ThreadPoolExecutor
-from concurrent.futures import TimeoutError as FuturesTimeoutError
 from contextlib import AbstractContextManager, nullcontext
 from typing import Any
 
@@ -24,10 +22,12 @@ from .job_budget_health import (
     replacement_checker,
     rollup_job_budget,
 )
+from .runtime_policy import EvalRuntimePolicy, load_eval_runtime_policy
 
-SLOW_LANE_LATENCY_P95_MS = 2500
-SLOW_LANE_TIMEOUT_SECONDS = 90
-LOCAL_COLD_LOAD_TIMEOUT_SECONDS = 180.0
+_DEFAULT_RUNTIME_POLICY = load_eval_runtime_policy()
+SLOW_LANE_LATENCY_P95_MS = int(_DEFAULT_RUNTIME_POLICY.slow_lane_latency_p95_ms)
+SLOW_LANE_TIMEOUT_SECONDS = float(_DEFAULT_RUNTIME_POLICY.slow_lane_timeout_seconds)
+LOCAL_COLD_LOAD_TIMEOUT_SECONDS = float(_DEFAULT_RUNTIME_POLICY.local_cold_load_timeout_seconds)
 
 
 def invoke_with_job_timeout(
@@ -35,20 +35,26 @@ def invoke_with_job_timeout(
     *,
     timeout_seconds: float | None,
 ) -> tuple[dict[str, Any] | None, bool, int]:
-    """Run one job call under an isolated per-job timeout without halting sibling slots."""
+    """Run one job call under a daemon-thread timeout without blocking interpreter exit."""
     started = time.monotonic()
     if timeout_seconds is None or timeout_seconds <= 0:
         return fn(), False, max(0, int((time.monotonic() - started) * 1000))
-    worker = ThreadPoolExecutor(max_workers=1)
-    future = worker.submit(fn)
-    try:
-        result = future.result(timeout=timeout_seconds)
-        worker.shutdown(wait=False)
-        return result, False, max(0, int((time.monotonic() - started) * 1000))
-    except FuturesTimeoutError:
-        future.cancel()
-        worker.shutdown(wait=False)
+    outcome: dict[str, Any] = {}
+
+    def _runner() -> None:
+        try:
+            outcome["result"] = fn()
+        except BaseException as exc:  # noqa: BLE001
+            outcome["error"] = exc
+
+    worker = threading.Thread(target=_runner, name="mproven-eval-job-timeout", daemon=True)
+    worker.start()
+    worker.join(timeout=timeout_seconds)
+    if worker.is_alive():
         return None, True, max(1, int(timeout_seconds * 1000))
+    if "error" in outcome:
+        raise outcome["error"]
+    return outcome.get("result"), False, max(0, int((time.monotonic() - started) * 1000))
 
 
 def is_local_loopback_slot(
@@ -79,22 +85,27 @@ def is_local_loopback_slot(
     return False
 
 
-def is_slow_lane_slot(slot_entry: Mapping[str, Any] | None) -> bool:
+def is_slow_lane_slot(
+    slot_entry: Mapping[str, Any] | None,
+    *,
+    runtime_policy: EvalRuntimePolicy | None = None,
+) -> bool:
     """Return True when a non-local catalog slot declares high latency or a long timeout."""
     if not isinstance(slot_entry, Mapping) or is_local_loopback_slot(slot_entry):
         return False
+    pol = runtime_policy or load_eval_runtime_policy()
     p95 = slot_entry.get("latency_p95_ms")
     if (
         isinstance(p95, int | float)
         and not isinstance(p95, bool)
-        and p95 >= SLOW_LANE_LATENCY_P95_MS
+        and p95 >= pol.slow_lane_latency_p95_ms
     ):
         return True
     timeout = slot_entry.get("timeout_seconds")
     return (
         isinstance(timeout, int | float)
         and not isinstance(timeout, bool)
-        and timeout >= SLOW_LANE_TIMEOUT_SECONDS
+        and timeout >= pol.slow_lane_timeout_seconds
     )
 
 
@@ -200,7 +211,9 @@ def effective_job_timeout_seconds(
             _positive_float(entry.get("timeout_seconds")) if isinstance(entry, Mapping) else None
         )
         if is_cold_load:
-            return max(slot_t or 0.0, LOCAL_COLD_LOAD_TIMEOUT_SECONDS)
+            raw_pol = ctx.get("eval_runtime_policy")
+            pol = raw_pol if isinstance(raw_pol, EvalRuntimePolicy) else load_eval_runtime_policy()
+            return max(slot_t or 0.0, pol.local_cold_load_timeout_seconds)
         return slot_t
     base = _base_timeout_seconds(ctx, tracker, slot_id)
     if remaining is None:

@@ -121,6 +121,20 @@
       "minimum": 0,
       "description": "Provisional measured step duration in milliseconds."
     },
+    "local_load_state": {
+      "type": ["string", "null"],
+      "enum": ["preloaded_warm", "cold_load", null],
+      "description": "Provisional local VRAM residency classification ahead of local execution (preloaded_warm, cold_load, or null for cloud)."
+    },
+    "local_cold_load": {
+      "type": ["boolean", "null"],
+      "description": "Provisional boolean indicating whether a local model invocation incurred a cold VRAM load."
+    },
+    "cold_load_overhead_ms": {
+      "type": ["integer", "null"],
+      "minimum": 0,
+      "description": "Provisional measured cold-load latency overhead in milliseconds above warm steady-state baseline."
+    },
     "estimated_cost_usd": {
       "type": "number",
       "minimum": 0,

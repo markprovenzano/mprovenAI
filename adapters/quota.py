@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import sys
 import threading
 from collections.abc import Callable, Mapping
 from typing import TYPE_CHECKING, Any
@@ -19,6 +20,9 @@ from adapters.quota_parts.integration import (
     latest_quota_observation,
     note_exchange_tokens,
     peek_slot_cooldown_seconds,
+)
+from adapters.quota_parts.integration import (
+    peek_slot_cooldown_detail as _peek_slot_cooldown_detail,
 )
 from adapters.quota_parts.policy import AimdPolicy, clear_policy_cache, load_active_aimd_policy
 from adapters.quota_parts.state import (
@@ -46,6 +50,7 @@ def shared_governor() -> QuotaGovernor:
             _SharedGovernor.governor = QuotaGovernor(
                 load_active_aimd_policy(),
                 state_path=resolve_quota_state_path(),
+                trickle_enabled="unittest" not in sys.modules,
             )
         return _SharedGovernor.governor
 
@@ -149,6 +154,23 @@ def format_quota_governor_lines(payload: Mapping[str, Any] | None) -> list[str]:
     return lines
 
 
+def peek_slot_cooldown_detail(
+    slot: Mapping[str, Any],
+    *,
+    governor: QuotaGovernor | None = None,
+    secret_ref_override: str | None = None,
+    endpoint_url_override: str | None = None,
+) -> tuple[float, str, str]:
+    """Inspect open cooldown returning ``(remaining_seconds, key, scope)``."""
+    active = governor if governor is not None else shared_governor()
+    return _peek_slot_cooldown_detail(
+        slot,
+        governor=active,
+        secret_ref_override=secret_ref_override,
+        endpoint_url_override=endpoint_url_override,
+    )
+
+
 def peek_slot_cooldown(
     slot: Mapping[str, Any],
     *,
@@ -193,6 +215,7 @@ __all__ = [
     "latest_quota_observation",
     "load_active_aimd_policy",
     "peek_slot_cooldown",
+    "peek_slot_cooldown_detail",
     "quota_status_snapshot",
     "record_exchange_tokens",
     "register_quota_observation_hook",
