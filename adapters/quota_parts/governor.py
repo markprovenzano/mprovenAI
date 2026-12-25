@@ -24,14 +24,11 @@ from adapters.quota_parts.pools import (
 )
 from adapters.quota_parts.slot_faults import SlotFaultBook, pressure_scope
 from adapters.quota_parts.state import (
-    atomic_write_quota_state,
-    bucket_from_stored,
-    load_quota_state,
-    persisted_bucket,
+    persist_governor_state,
+    public_bucket_snapshot,
+    restore_governor_state,
 )
 
-SECONDS_PER_MINUTE = 60.0
-_UNIX_TIMESTAMP_FLOOR = 1_000_000_000
 _PERMIT_POLL_SECONDS = 0.05
 
 
@@ -196,12 +193,31 @@ class QuotaGovernor:
             if updated:
                 self._persist()
 
+    def peek_cooldown_seconds(
+        self,
+        bucket_key: str,
+        *,
+        slot_id: str | None = None,
+        pool_key: str | None = None,
+    ) -> float:
+        """Return open bucket, shared-pool, or slot cooldown seconds without sleeping."""
+        if self._policy is None:
+            return 0.0
+        now = self._clock()
+        with self._cv:
+            b = self._buckets.get(bucket_key)
+            p = self._pools.get(pool_key)
+            b_cool = max(0.0, b.cooldown_until - now, b.header_reset_until - now) if b else 0.0
+            p_cool = max(0.0, p.cooldown_until - now, p.header_reset_until - now) if p else 0.0
+            s_cool = self._slots.delay(bucket_key, slot_id, now)
+        return round(max(b_cool, p_cool, s_cool), 3)
+
     def status(self) -> dict[str, Any]:
         """Return a compact, public snapshot of active buckets, pools, and cooldowns."""
         now = self._clock()
         with self._cv:
             buckets = [
-                self._public_bucket(key, bucket, now)
+                public_bucket_snapshot(key, bucket, now)
                 for key, bucket in sorted(self._buckets.items())
             ]
             pools = self._pools.public_snapshot(now)
@@ -320,37 +336,12 @@ class QuotaGovernor:
             pool.in_flight += 1
         return None
 
-    def _public_bucket(self, key: str, bucket: BucketState, now: float) -> dict[str, Any]:
-        cool = max(0.0, bucket.cooldown_until - now, bucket.header_reset_until - now)
-        return {
-            "bucket_key": key,
-            "concurrency": bucket.concurrency,
-            "in_flight": bucket.in_flight,
-            "cooldown_seconds": round(cool, 3),
-            "quota_source": bucket.quota_source,
-            "rpm_limit": bucket.rpm_limit,
-            "tpm_limit": bucket.tpm_limit,
-            "success_count": bucket.success_count,
-            "pressure_count": bucket.pressure_count,
-        }
-
     def _persist(self) -> None:
-        payload = {
-            "version": 1,
-            "buckets": {key: persisted_bucket(bucket) for key, bucket in self._buckets.items()},
-            "pools": self._pools.export_state(),
-            "slot_cooldowns": self._slots.export_state(),
-        }
-        atomic_write_quota_state(self._state_path, payload)
+        persist_governor_state(self._state_path, self._buckets, self._pools, self._slots)
 
     def _load(self) -> None:
         if self._policy is None:
             return
-        stored = load_quota_state(self._state_path)
-        raw_buckets = stored.get("buckets")
-        if isinstance(raw_buckets, Mapping):
-            for key, raw in raw_buckets.items():
-                if isinstance(raw, Mapping):
-                    self._buckets[str(key)] = bucket_from_stored(raw, self._policy.min_concurrency)
-        self._pools.load_state(stored.get("pools"), self._policy.min_concurrency)
-        self._slots.load_state(stored.get("slot_cooldowns"))
+        self._buckets = restore_governor_state(
+            self._state_path, self._pools, self._slots, self._policy.min_concurrency
+        )

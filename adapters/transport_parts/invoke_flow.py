@@ -174,14 +174,23 @@ def invoke(
         ) from exc
     if not (HTTP_OK_MIN <= http_resp.status_code <= HTTP_OK_MAX):
         safe_detail = extract_http_error_detail(http_resp.body)
+        obs = latest_quota_observation()
         retry_after = _parse_retry_after_seconds(http_resp.headers)
+        if retry_after is None and isinstance(obs, Mapping):
+            raw_ra = obs.get("retry_after_seconds")
+            if isinstance(raw_ra, int) and not isinstance(raw_ra, bool) and raw_ra >= 0:
+                retry_after = raw_ra
+        quota_source = (
+            str(obs.get("quota_source") or "").strip() or None if isinstance(obs, Mapping) else None
+        )
         error = live_transport("classify_http_status_error")(
             http_resp.status_code,
             model_id=request.model_id,
             safe_detail=safe_detail,
             retry_after_seconds=retry_after,
+            quota_source=quota_source,
         )
-        error.quota_observation = latest_quota_observation()
+        error.quota_observation = obs
         raise error
 
     delta, in_tokens, out_tokens, excerpt = adapter.parse_response_body(http_resp.body)

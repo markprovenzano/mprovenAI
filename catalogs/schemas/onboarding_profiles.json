@@ -14,6 +14,14 @@
         "minLength": 1
       }
     },
+    "non_chat_modality_patterns": {
+      "type": "object",
+      "description": "Declarative vendor-agnostic mapping from lowercase model-ID tokens to explicit non-chat modalities (completions_fim, ner_extraction, batch_endpoint, audio_tts, audio_stt, embeddings, rerank, moderation, image_video).",
+      "additionalProperties": {
+        "type": "string",
+        "minLength": 1
+      }
+    },
     "access_gate_error_patterns": {
       "type": "array",
       "description": "Declarative vendor-agnostic error phrases classifying HTTP 400/403 terms-acceptance or organization access-gate responses as UPSTREAM_ACCESS_GATE.",

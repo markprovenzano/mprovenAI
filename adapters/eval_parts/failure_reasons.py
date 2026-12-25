@@ -16,6 +16,10 @@ from adapters.transport_parts.status import (
     extract_http_error_detail,
 )
 
+from .infra_faults import (
+    extract_rate_limit_metadata,
+    format_rate_limit_reason,
+)
 from .quarantine import is_unreachable_error
 
 RATE_LIMIT_STATUS_CODE = 429
@@ -32,11 +36,18 @@ def _status_code(err: Mapping[str, Any]) -> int | None:
     return int(code) if isinstance(code, int) and not isinstance(code, bool) and code > 0 else None
 
 
-def _format_http_code_reason(code: int, fid: str, redacted_detail: str) -> str:
+def _format_http_code_reason(
+    code: int,
+    fid: str,
+    redacted_detail: str,
+    *,
+    retry_after: int | None = None,
+    quota_source: str | None = None,
+) -> str:
     if code == BILLING_REQUIRED_STATUS_CODE:
         return "HTTP 402 (billing_required)"
     if code == RATE_LIMIT_STATUS_CODE:
-        return "HTTP 429 (rate_limit_exceeded)"
+        return format_rate_limit_reason(redacted_detail, retry_after, quota_source)
     if redacted_detail:
         return f"HTTP {code}: {redacted_detail}"
     return f"HTTP {code} ({fid})" if fid else f"HTTP {code}"
@@ -58,7 +69,12 @@ def extract_http_diagnostics(part: Any) -> tuple[int | None, str | None]:
         else ""
     )
     if code is not None:
-        return code, _format_http_code_reason(code, fid, redacted_detail)
+        retry_after, quota_source = (
+            extract_rate_limit_metadata(part) if code == RATE_LIMIT_STATUS_CODE else (None, None)
+        )
+        return code, _format_http_code_reason(
+            code, fid, redacted_detail, retry_after=retry_after, quota_source=quota_source
+        )
     return None, fid or (redacted_detail or None)
 
 
@@ -168,17 +184,17 @@ def format_scoreboard_issue(stats: Mapping[str, Any]) -> str:
     raw = str(stats.get("failure_reason") or "").strip()
     code = stats.get("last_http_status")
     fault_class = str(stats.get("fault_class") or "").strip().upper()
+    if fault_class == "SKIPPED_POOL_COOLING" or raw == "skipped_pool_cooling":
+        return "skipped_pool_cooling"
     if fault_class == FAULT_UPSTREAM_ACCESS_GATE or raw == "access_gated":
         return f"access_gated (http_{code})" if isinstance(code, int) else "access_gated"
     if fault_class in INTERNAL_FAULT_CLASSES or fault_class == FAULT_UPSTREAM_PROVIDER:
         return f"{fault_class.lower()} (http_{code})" if isinstance(code, int) else fault_class
     if raw == "billing_required" or code == BILLING_REQUIRED_STATUS_CODE:
         return "http_402"
-    if raw == "blocked":
-        return "gate_rejected"
     if raw == "model_unavailable" and isinstance(code, int) and not isinstance(code, bool):
         return f"http_{code}"
-    return raw or "-"
+    return "gate_rejected" if raw == "blocked" else (raw or "-")
 
 
 def format_slot_with_model(slot_id: str, upstream_model: str | None) -> str:

@@ -184,6 +184,35 @@ def exclude_quarantined_defaults(
     return [slot_id for slot_id in slots if slot_id not in quarantined]
 
 
+EMPTY_SUMMARY_BUCKET: dict[str, Any] = {
+    "runs": 0,
+    "evaluable_runs": 0,
+    "capability_runs": 0,
+    "infra_fault_runs": 0,
+    "skipped_cooling_runs": 0,
+    "checker_fault_runs": 0,
+    "passed_runs": 0,
+    "pass_rate": 0.0,
+    "capability_pass_rate": None,
+    "verdict_compliance_rate": 0.0,
+    "median_latency_ms": 0.0,
+    "avg_input_tokens": 0.0,
+    "avg_output_tokens": 0.0,
+    "total_input_tokens": 0,
+    "total_output_tokens": 0,
+    "rate_limit_hits": 0,
+    "billing_required_hits": 0,
+    "dead_model_hits": 0,
+    "transient_error_hits": 0,
+    "avg_reward": 0.0,
+    "failure_reason": None,
+    "fault_class": None,
+    "last_http_status": None,
+    "last_error_reason": None,
+    "upstream_model": None,
+}
+
+
 def build_slot_feedback_rows(
     slot_id: str,
     raw_stats: Mapping[str, Any],

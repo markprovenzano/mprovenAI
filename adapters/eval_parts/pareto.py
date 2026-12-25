@@ -7,6 +7,7 @@ from collections import defaultdict
 from collections.abc import Mapping, Sequence
 from typing import Any
 
+from .infra_faults import is_infra_fault_metric
 from .metrics import passing_latency_ms
 
 _SKEW_GAP = 0.5
@@ -31,7 +32,7 @@ def _domain_name(run: Mapping[str, Any]) -> str:
 
 
 def _evaluable(runs: Sequence[Mapping[str, Any]]) -> list[Mapping[str, Any]]:
-    return [run for run in runs if not run.get("checker_infra")]
+    return [run for run in runs if not run.get("checker_infra") and not is_infra_fault_metric(run)]
 
 
 def _passed(run: Mapping[str, Any]) -> bool:
@@ -307,7 +308,7 @@ def disagreement_lines(runs: Sequence[Any]) -> list[str]:
     grouped: dict[str, list[str]] = defaultdict(list)
     seen: set[tuple[str, str, str]] = set()
     for run in runs:
-        if not isinstance(run, Mapping) or run.get("checker_infra"):
+        if not isinstance(run, Mapping) or run.get("checker_infra") or is_infra_fault_metric(run):
             continue
         slot_id = str(run.get("slot_id") or "").strip()
         case_id = str(run.get("case_id") or "").strip()

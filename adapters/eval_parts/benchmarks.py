@@ -15,6 +15,7 @@ from mprovenAI.harness.validate import load_schema, validate_payload
 
 from .canary_eval import attach_reviewer_canary_grade, build_reviewer_canary_cases
 from .cases import build_eval_cases, build_role_and_skill_cases
+from .infra_faults import is_drafter_infra_fault
 
 DEFAULT_EVAL_BENCHMARKS_PATH = Path("catalogs/eval_benchmarks.json")
 DEFAULT_EVAL_BENCHMARKS_SCHEMA = Path("catalogs/schemas/eval_benchmarks.json")
@@ -247,15 +248,11 @@ def _grade_schema(
 
 
 def _as_mapping(value: object) -> Mapping[str, Any]:
-    if isinstance(value, Mapping):
-        return value
-    return {}
+    return value if isinstance(value, Mapping) else {}
 
 
 def _as_list(value: object) -> list[Any]:
-    if isinstance(value, list):
-        return value
-    return []
+    return value if isinstance(value, list) else []
 
 
 def _grade_claim(check: Mapping[str, Any], text: str, case: Mapping[str, Any], _root: Path) -> bool:
@@ -326,17 +323,12 @@ def _response_text(report: Mapping[str, Any]) -> str:
 def attach_benchmark_grade(
     metric: dict[str, Any], job: Mapping[str, Any], report: Mapping[str, Any]
 ) -> dict[str, Any]:
-    """Attach deterministic rubric or reviewer-canary results when present on the case."""
+    """Attach deterministic rubric or reviewer-canary results, isolating infrastructure faults."""
     case = job.get("case")
     if isinstance(case, Mapping) and case.get("kind") == "reviewer_canary":
         return attach_reviewer_canary_grade(metric, job, report)
     if not isinstance(case, Mapping) or not isinstance(case.get("rubric"), Mapping):
         return metric
-    grade = grade_benchmark_response(case, _response_text(report))
-    metric["benchmark_passed"] = grade["passed"]
-    metric["failed_checks"] = grade["failed_checks"]
-    if not grade["passed"] and metric.get("failure_reason") in _RUBRIC_REWRITE_REASONS:
-        metric["failure_reason"] = "rubric_failed"
     metric["split"] = str(case.get("split") or "dev")
     metric["suite_id"] = str(case.get("suite_id") or "all")
     metric["domain"] = str(case.get("domain") or case.get("suite_id") or "all")
@@ -345,4 +337,13 @@ def attach_benchmark_grade(
     floor = case.get("pareto_viability_floor")
     if isinstance(floor, int | float) and not isinstance(floor, bool):
         metric["pareto_viability_floor"] = float(floor)
+    if is_drafter_infra_fault(metric, report):
+        metric["infra_fault"] = True
+        metric["failed_checks"] = []
+        return metric
+    grade = grade_benchmark_response(case, _response_text(report))
+    metric["benchmark_passed"] = grade["passed"]
+    metric["failed_checks"] = grade["failed_checks"]
+    if not grade["passed"] and metric.get("failure_reason") in _RUBRIC_REWRITE_REASONS:
+        metric["failure_reason"] = "rubric_failed"
     return metric

@@ -8,6 +8,7 @@ from collections.abc import Mapping
 from typing import Any
 
 from adapters.contracts import REDACTED_SECRET_PLACEHOLDER, AdapterTransportError
+from adapters.quota_parts.integration import latest_quota_observation
 from mprovenAI.harness.runtime_policy import redact_sensitive_text
 
 from .constants import (
@@ -100,6 +101,51 @@ def _is_waf_or_user_agent_block(status_code: int, detail: str) -> bool:
     return any(marker in lowered for marker in _WAF_BLOCK_MARKERS)
 
 
+def _resolve_rate_limit_context(
+    retry_after_seconds: int | None,
+    quota_source: str | None,
+) -> tuple[int | None, str | None]:
+    """Fill missing 429 retry-after and quota-source diagnostics from the active exchange."""
+    eff_retry = retry_after_seconds
+    eff_source = (
+        quota_source.strip() if isinstance(quota_source, str) and quota_source.strip() else None
+    )
+    if eff_retry is not None and eff_source is not None:
+        return eff_retry, eff_source
+    obs = latest_quota_observation()
+    if not isinstance(obs, Mapping) or not obs.get("pressure"):
+        return eff_retry, eff_source
+    if eff_retry is None:
+        raw_ra = obs.get("retry_after_seconds")
+        if isinstance(raw_ra, int) and not isinstance(raw_ra, bool) and raw_ra >= 0:
+            eff_retry = raw_ra
+    if eff_source is None:
+        raw_src = str(obs.get("quota_source") or "").strip()
+        if raw_src:
+            eff_source = raw_src
+    return eff_retry, eff_source
+
+
+def _format_rate_limit_detail(
+    clean_detail: str,
+    retry_after_seconds: int | None,
+    quota_source: str | None,
+) -> str:
+    """Surface redacted 429 body detail together with retry-after and quota-source metadata."""
+    meta: list[str] = []
+    if retry_after_seconds is not None and "retry_after=" not in clean_detail:
+        meta.append(f"retry_after={retry_after_seconds}s")
+    if quota_source and "quota_source=" not in clean_detail:
+        meta.append(f"quota_source={quota_source}")
+    if clean_detail and meta:
+        return f"{clean_detail} ({', '.join(meta)})"
+    if clean_detail:
+        return clean_detail
+    if meta:
+        return f"rate_limit_exceeded ({', '.join(meta)})"
+    return "rate_limit_exceeded"
+
+
 def _make_status_error(  # noqa: PLR0913
     status_code: int,
     *,
@@ -109,10 +155,16 @@ def _make_status_error(  # noqa: PLR0913
     retryable: bool,
     guidance: str,
     retry_after_seconds: int | None = None,
+    quota_source: str | None = None,
 ) -> AdapterTransportError:
     clean_detail = extract_http_error_detail(safe_detail)
+    detail_text = (
+        _format_rate_limit_detail(clean_detail, retry_after_seconds, quota_source)
+        if status_code == HTTP_TOO_MANY_REQUESTS
+        else clean_detail
+    )
     return AdapterTransportError(
-        f"model transport returned HTTP {status_code}: {clean_detail}",
+        f"model transport returned HTTP {status_code}: {detail_text}",
         failure_id=failure_id,
         model_id=model_id,
         retryable=retryable,
@@ -123,12 +175,43 @@ def _make_status_error(  # noqa: PLR0913
     )
 
 
+def _rate_limit_error(
+    status_code: int,
+    *,
+    model_id: str,
+    safe_detail: str,
+    retry_after_seconds: int | None,
+    quota_source: str | None,
+) -> AdapterTransportError:
+    eff_retry, eff_source = _resolve_rate_limit_context(retry_after_seconds, quota_source)
+    meta_bits = [
+        *([] if eff_retry is None else [f"retry_after={eff_retry}s"]),
+        *([] if not eff_source else [f"quota_source={eff_source}"]),
+    ]
+    meta_note = f" [{', '.join(meta_bits)}]" if meta_bits else ""
+    return _make_status_error(
+        status_code,
+        failure_id="rate_limit_exceeded",
+        model_id=model_id,
+        safe_detail=safe_detail,
+        retryable=True,
+        guidance=(
+            f"Model slot '{model_id}' hit a rate or quota limit (HTTP 429){meta_note}. "
+            "Allow catalog fallback to an alternate slot, wait for quota cooldown, "
+            "or switch to a local model slot in catalogs/models.json."
+        ),
+        retry_after_seconds=eff_retry,
+        quota_source=eff_source,
+    )
+
+
 def classify_http_status_error(
     status_code: int,
     *,
     model_id: str,
     safe_detail: str,
     retry_after_seconds: int | None = None,
+    quota_source: str | None = None,
 ) -> AdapterTransportError:
     """Map a non-2xx HTTP status into a structured, redacted ``AdapterTransportError``."""
     if status_code == HTTP_PAYMENT_REQUIRED:
@@ -145,18 +228,12 @@ def classify_http_status_error(
             ),
         )
     if status_code == HTTP_TOO_MANY_REQUESTS:
-        return _make_status_error(
+        return _rate_limit_error(
             status_code,
-            failure_id="rate_limit_exceeded",
             model_id=model_id,
             safe_detail=safe_detail,
-            retryable=True,
-            guidance=(
-                f"Model slot '{model_id}' hit a rate or quota limit (HTTP 429). "
-                "Allow catalog fallback to an alternate slot, wait for quota cooldown, "
-                "or switch to a local model slot in catalogs/models.json."
-            ),
             retry_after_seconds=retry_after_seconds,
+            quota_source=quota_source,
         )
     if status_code in {HTTP_TIMEOUT, HTTP_GATEWAY_TIMEOUT}:
         return _make_status_error(

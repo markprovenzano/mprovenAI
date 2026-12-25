@@ -18,25 +18,53 @@ from adapters.eval_parts.explore_state import (
     resolve_explore_state_path,
     save_explore_state,
 )
-from adapters.model_check_parts.gate_loop import _resolve_loop_harness_profile
-from adapters.model_check_parts.telemetry_log import (
-    append_trajectory_jsonl,
-    validate_and_redact_trajectory,
-)
-from mprovenAI.harness.runtime_policy import build_trajectory_record
+from adapters.eval_parts.infra_faults import append_sweep_halt_trace, build_timeout_metric
 
 SHORT_CIRCUIT_FAULT_CLASSES: frozenset[str] = frozenset(
     {"UPSTREAM_PROVIDER_FAULT", "UPSTREAM_MODEL_DEPRECATED", "UPSTREAM_ACCESS_GATE"}
 )
+RATE_LIMIT_SHORT_CIRCUIT_REASON = "rate_limit_short_circuit"
+DEFAULT_VARIANT_RATE_LIMIT_THRESHOLD = 1
+DEFAULT_SLOT_RATE_LIMIT_THRESHOLD = 2
+_HTTP_TOO_MANY_REQUESTS = 429
+
+
+def _is_variant_target(job: Mapping[str, Any], metric: Mapping[str, Any], key: str) -> bool:
+    return bool(
+        job.get("is_exploration_variant")
+        or metric.get("is_exploration_variant")
+        or str(job.get("upstream_model_override") or "").strip()
+        or str(metric.get("upstream_model_override") or "").strip()
+        or "[" in key
+    )
+
+
+def _is_drafter_rate_limit(metric: Mapping[str, Any]) -> bool:
+    if metric.get("fault_owner") == "checker" or metric.get("checker_infra"):
+        return False
+    reason = str(metric.get("failure_reason") or "").strip()
+    return (
+        bool(metric.get("rate_limited"))
+        or reason == "rate_limit_exceeded"
+        or metric.get("last_http_status") == _HTTP_TOO_MANY_REQUESTS
+    )
 
 
 class SlotFaultShortCircuit:
-    """Thread-safe in-sweep short-circuit tracker for degraded, deprecated, or billing slots."""
+    """Thread-safe in-sweep short-circuit tracker for degraded, billing, or 429 targets."""
 
-    def __init__(self) -> None:
+    def __init__(
+        self,
+        *,
+        variant_rate_limit_threshold: int = DEFAULT_VARIANT_RATE_LIMIT_THRESHOLD,
+        slot_rate_limit_threshold: int = DEFAULT_SLOT_RATE_LIMIT_THRESHOLD,
+    ) -> None:
         self._lock = threading.Lock()
         self._tripped: dict[str, str] = {}
         self._skipped_counts: dict[str, int] = {}
+        self._consecutive_429: dict[str, int] = {}
+        self._variant_rl_threshold = max(1, int(variant_rate_limit_threshold))
+        self._slot_rl_threshold = max(1, int(slot_rate_limit_threshold))
 
     def target_key(self, job: Mapping[str, Any]) -> str:
         """Return canonical per-target key distinguishing base slots from variant overrides."""
@@ -44,7 +72,7 @@ class SlotFaultShortCircuit:
         return display
 
     def is_tripped(self, job: Mapping[str, Any]) -> bool:
-        """Return True when this slot/variant already hit a terminal fault in this sweep."""
+        """Return True when this slot/variant already hit a terminal or 429 fault in this sweep."""
         key = self.target_key(job)
         with self._lock:
             return key in self._tripped
@@ -56,16 +84,31 @@ class SlotFaultShortCircuit:
             self._skipped_counts[key] = self._skipped_counts.get(key, 0) + 1
 
     def maybe_trip_from_metric(self, job: Mapping[str, Any], metric: Mapping[str, Any]) -> bool:
-        """Short-circuit remaining sweep cases when a terminal upstream/billing fault occurs."""
-        reason = _terminal_short_circuit_reason(metric)
-        if not reason:
-            return False
+        """Short-circuit remaining sweep cases on terminal faults or repeated HTTP 429 hits."""
         key = self.target_key(job)
         if not key:
             return False
-        with self._lock:
-            self._tripped[key] = reason
-        return True
+        if reason := _terminal_short_circuit_reason(metric):
+            with self._lock:
+                self._tripped[key] = reason
+            return True
+        if _is_drafter_rate_limit(metric):
+            threshold = (
+                self._variant_rl_threshold
+                if _is_variant_target(job, metric, key)
+                else self._slot_rl_threshold
+            )
+            with self._lock:
+                hits = self._consecutive_429.get(key, 0) + 1
+                self._consecutive_429[key] = hits
+                if hits >= threshold:
+                    self._tripped[key] = RATE_LIMIT_SHORT_CIRCUIT_REASON
+                    return True
+            return False
+        if metric.get("fault_owner") != "checker" and not metric.get("checker_infra"):
+            with self._lock:
+                self._consecutive_429[key] = 0
+        return False
 
     def snapshot(self) -> dict[str, dict[str, Any]]:
         """Return redacted summary of short-circuited targets and saved calls."""
@@ -109,46 +152,6 @@ def invoke_with_job_timeout(
         future.cancel()
         worker.shutdown(wait=False)
         return None, True, max(1, int(timeout_seconds * 1000))
-
-
-def build_timeout_metric(job: Mapping[str, Any], elapsed_ms: int) -> dict[str, Any]:
-    """Build a structured single-job timeout metric isolating the slow call from sibling slots."""
-    raw_case = job.get("case")
-    case: Mapping[str, Any] = raw_case if isinstance(raw_case, Mapping) else {}
-    return {
-        "pass_index": int(job.get("pass_index") or 1),
-        "tested_role": str(job.get("tested_role") or "drafter"),
-        "slot_id": str(job.get("display_slot_id") or job.get("slot_id") or ""),
-        "base_slot_id": str(job.get("slot_id") or ""),
-        "upstream_model": job.get("upstream_model_override"),
-        "upstream_model_override": job.get("upstream_model_override"),
-        "checker_slot_id": str(job.get("checker_slot_id") or ""),
-        "case_id": str(case.get("case_id") or ""),
-        "role_id": case.get("role_id"),
-        "skill_id": case.get("skill_id"),
-        "status": "blocked",
-        "agreement_status": "blocked",
-        "verdict_valid": False,
-        "fault_owner": "drafter",
-        "latency_ms": max(1, int(elapsed_ms)),
-        "input_tokens": 0,
-        "output_tokens": 0,
-        "thinking_tokens": 0,
-        "rate_limited": False,
-        "billing_required": False,
-        "dead_model": False,
-        "transient_error": True,
-        "checker_infra": False,
-        "job_timed_out": True,
-        "failure_reason": "provider_timeout",
-        "fault_class": None,
-        "fault_attribution": None,
-        "last_http_status": None,
-        "last_error_reason": f"Per-job latency timeout exceeded ({elapsed_ms}ms).",
-        "reward_signal": -1.0,
-        "estimated_cost_usd": 0.0,
-        "is_exploration_variant": bool(job.get("is_exploration_variant", False)),
-    }
 
 
 def _extract_case_skills(case: Mapping[str, Any], metric: Mapping[str, Any]) -> list[str]:
@@ -288,39 +291,6 @@ def sync_degraded_cooldowns_from_runs(
     return recorded
 
 
-def append_sweep_halt_trace(
-    tracker: CycleBudgetTracker, ctx: Mapping[str, Any], log_lock: threading.Lock
-) -> None:
-    """Emit a redacted budget-halt trajectory trace when a sweep cycle halts cleanly."""
-    log_path = ctx.get("trajectory_log_path")
-    if log_path is None or not tracker.halted:
-        return
-    shared_kw = ctx.get("shared_loop_kwargs") or {}
-    profile = _resolve_loop_harness_profile(str(shared_kw.get("harness_id") or "dev"))
-    halt = tracker.to_trajectory_budget_halt()
-    reason = str(tracker.halt_reason or "budget_cap_reached")
-    record = build_trajectory_record(
-        profile=profile,
-        step_name="eval_sweep_budget_halt",
-        phase_before="EVAL_SWEEP",
-        phase_after=None,
-        status="blocked",
-        reward_signal=-0.5,
-        stages_executed=["budget_guardrail_halt", "emit_telemetry"],
-        failure_ids=list(dict.fromkeys(["budget_cap_reached", reason])),
-        latency_ms=int(halt.get("elapsed_ms") or 0),
-        estimated_cost_usd=float(halt.get("estimated_cost_usd") or 0.0),
-        input_tokens=int(halt.get("total_tokens_used") or 0),
-        output_tokens=0,
-        attempt_count=max(1, int(halt.get("iterations_used") or 1)),
-        redact_pii=True,
-    )
-    record["budget_halt"] = halt
-    validated = validate_and_redact_trajectory(record)
-    with log_lock:
-        append_trajectory_jsonl(log_path, validated, catalogs_dir=ctx.get("catalogs_dir"))
-
-
 def resolve_job_timeout_seconds(
     ctx: Mapping[str, Any], tracker: CycleBudgetTracker | None
 ) -> float | None:
@@ -336,6 +306,9 @@ def resolve_job_timeout_seconds(
 
 
 __all__ = [
+    "DEFAULT_SLOT_RATE_LIMIT_THRESHOLD",
+    "DEFAULT_VARIANT_RATE_LIMIT_THRESHOLD",
+    "RATE_LIMIT_SHORT_CIRCUIT_REASON",
     "SHORT_CIRCUIT_FAULT_CLASSES",
     "SlotFaultShortCircuit",
     "append_sweep_halt_trace",
