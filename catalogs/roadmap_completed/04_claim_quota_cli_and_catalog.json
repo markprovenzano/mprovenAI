@@ -1,0 +1,345 @@
+{
+  "completed_slices": [
+    {
+      "slice_id": "claim-vs-execution-verification",
+      "epic": "verification-gates",
+      "title": "Deeper Claim-vs.-Execution and Hallucination Verification Gates",
+      "status": "completed",
+      "branch_name": "feat/claim-vs-execution-verification-and-roadmap-sync",
+      "pr_ref": "#115",
+      "merged_commit": "abebbe2e6e0b0ed5918bf524639b91ce0bbeba9d",
+      "objective": "Cross-check drafter plan and summary claims against actual execution receipts with a zero-token deterministic gate before human approval: explicit file paths, Python symbols via AST, and test or gate pass claims grounded in sandboxed verification receipts.",
+      "deliverables": [
+        "Zero-token claim verification in adapters/dogfood_parts/claim_verification.py cross-checking explicit file, symbol, and command claims against applied files, AST symbols, and sandboxed verification receipts.",
+        "Dogfood loop wiring that rolls the workspace back and surfaces redacted unverified_claims ahead of human approval when a claim contradicts execution receipts.",
+        "Active claim_vs_execution_verification gate in catalogs/gates/ plus unit tests for verified claims, unverified claims, and dynamic roadmap ranking."
+      ],
+      "dependencies": [
+        "live-multimodel-drafter-checker-loop"
+      ],
+      "exit_criteria": [
+        "Claim-vs.-execution verification flags unsupported or mismatched output claims deterministically across test and live run scenarios.",
+        "All local .venv pre-commit hooks, deterministic gates, module_boundary_check, pure projection isolation, and >= 80% coverage checks pass."
+      ],
+      "catalog_impacts": [
+        "catalogs/gates.json",
+        "catalogs/skills.json",
+        "catalogs/roadmap.json",
+        "catalogs/roadmap_completed.json"
+      ],
+      "adaptation_hooks": [
+        "Extend model-assisted claim checks from observed dogfood mismatches."
+      ],
+      "live_models_active": true,
+      "target_model_slots": [
+        "local_gpu_reasoning",
+        "cloud_nvidia_nim_default",
+        "cloud_groq_fast"
+      ],
+      "priority_signals": {
+        "compounding_leverage": 0.98,
+        "unblocks_count": 0.94,
+        "risk_reduction": 0.97,
+        "readiness": 0.96,
+        "effort_inverse": 0.9,
+        "priority_tier": "immediate",
+        "rationale": "Merged in PR #115. Zero-token claim verification grounds dogfood outcomes in execution receipts ahead of the quota governor, golden eval suite, and browser UI."
+      },
+      "notes": "Merged to main via PR #115 (commit abebbe2e6e0b0ed5918bf524639b91ce0bbeba9d); zero-token claim verification cross-checks explicit file, symbol, and command claims against execution receipts and rolls the workspace back when a claim is unverified."
+    },
+    {
+      "slice_id": "adaptive-quota-and-concurrency-governor",
+      "epic": "verification-gates",
+      "title": "Adaptive Quota and Concurrency Governor",
+      "status": "completed",
+      "branch_name": "feat/adaptive-quota-and-concurrency-governor",
+      "pr_ref": "#116",
+      "merged_commit": "e04afd7e342b2514617f05606159b0e7bf48bc82",
+      "objective": "Add a stdlib, catalog-driven quota and concurrency governor behind adapters/ that reads live provider rate-limit headers (x-ratelimit-remaining-*, retry-after, quota_source provider_header), falls back to cataloged rpm_limit and tpm_limit from catalogs/models/ and pacing_mode from catalogs/resilience.json, and uses AIMD adaptive concurrency plus cooldowns per provider and key with zero hardcoded concurrency caps or vendor names so eval_sweep, model_check, and dogfood use available free-tier capacity. Runtime quota awareness persists under ledger/. External routers such as litellm stay pluggable behind adapters/.",
+      "deliverables": [
+        "Stdlib quota governor behind adapters/ that records live rate-limit headers (x-ratelimit-remaining-*, retry-after) with quota_source provider_header.",
+        "Catalog fallback to rpm_limit and tpm_limit from catalogs/models/ and pacing_mode from catalogs/resilience.json, with AIMD concurrency and cooldowns per provider and key.",
+        "Runtime quota awareness persisted under ledger/ for eval_sweep, model_check, and dogfood, while external routers such as litellm stay pluggable behind adapters/."
+      ],
+      "dependencies": [
+        "live-multimodel-drafter-checker-loop",
+        "sandboxed-tool-execution-boundary"
+      ],
+      "exit_criteria": [
+        "The governor paces eval_sweep, model_check, and dogfood from live headers or catalog rpm_limit, tpm_limit, and pacing_mode with zero hardcoded concurrency caps or vendor names.",
+        "Quota awareness persists under ledger/ and local deterministic gates, unit tests, coverage threshold, and pre-commit checks pass."
+      ],
+      "catalog_impacts": [
+        "catalogs/models.json",
+        "catalogs/resilience.json",
+        "catalogs/roadmap.json",
+        "catalogs/roadmap_completed.json"
+      ],
+      "adaptation_hooks": [
+        "Tune AIMD increase and cooldown from persisted ledger quota observations while provider header names stay catalog-driven."
+      ],
+      "live_models_active": true,
+      "target_model_slots": [
+        "local_gpu_default",
+        "cloud_groq_fast"
+      ],
+      "priority_signals": {
+        "compounding_leverage": 0.95,
+        "unblocks_count": 0.9,
+        "risk_reduction": 0.92,
+        "readiness": 0.88,
+        "effort_inverse": 0.82,
+        "priority_tier": "immediate",
+        "rationale": "Merged in PR #116. A catalog-driven quota and concurrency governor paces free-tier throughput across eval_sweep, model_check, and dogfood."
+      },
+      "notes": "Merged to main via PR #116 (commit e04afd7e342b2514617f05606159b0e7bf48bc82); the quota governor paces non-loopback cloud calls for eval_sweep, model_check, and dogfood and reloads redacted state from ledger/quota_state.json."
+    },
+    {
+      "slice_id": "golden-eval-benchmark-suite",
+      "epic": "verification-gates",
+      "title": "Golden Eval Benchmark Suite",
+      "status": "completed",
+      "branch_name": "feat/golden-eval-calibration-and-fault-isolation",
+      "pr_ref": "#118",
+      "merged_commit": "1d584c4356219a4f3e389e62097486c528672f4f",
+      "objective": "Curate a deterministic golden task suite measuring pass rate, multi-judge positional and verbosity bias calibration, structured HITL disagreement surfacing, and FinOps Pareto curves across model slots ahead of RL tuning.",
+      "deliverables": [
+        "Catalog-driven golden benchmark catalog catalogs/eval_benchmarks.json with deterministic exact, regex, AST, and schema graders, redacted baselines under ledger/eval_baselines/, and a compact scoreboard summary.",
+        "Curated golden task fixtures with multi-judge positional and verbosity bias calibration and structured HITL disagreement surfacing.",
+        "Slot-level benchmark reporter emitting pass rate, drafter-versus-checker agreement, per-domain capability scores, and FinOps Pareto curves in redacted routing_feedback.",
+        "Slot-level fault isolation, one drafter job per (slot, case), and checker-infrastructure reward exclusion."
+      ],
+      "dependencies": [
+        "live-multimodel-drafter-checker-loop"
+      ],
+      "exit_criteria": [
+        "The golden suite reports pass rate, bias-calibrated multi-judge agreement, surfaced HITL disagreements, and accuracy-cost-latency Pareto curves for each targeted slot.",
+        "Local deterministic gates, unit tests, coverage threshold, and pre-commit checks pass."
+      ],
+      "catalog_impacts": [
+        "catalogs/eval_benchmarks.json",
+        "catalogs/schemas/eval_benchmarks.json",
+        "catalogs/telemetry.json",
+        "catalogs/roadmap.json",
+        "catalogs/roadmap_completed.json"
+      ],
+      "adaptation_hooks": [
+        "Extend the golden task set as verified live trajectories accumulate.",
+        "Feed per-domain scores and the FinOps Pareto frontier into quota-and-pareto-aware live routing."
+      ],
+      "live_models_active": true,
+      "target_model_slots": [
+        "local_gpu_default",
+        "local_gpu_reasoning",
+        "cloud_nvidia_nim_default",
+        "cloud_groq_fast"
+      ],
+      "priority_signals": {
+        "compounding_leverage": 0.88,
+        "unblocks_count": 0.82,
+        "risk_reduction": 0.84,
+        "readiness": 0.76,
+        "effort_inverse": 0.7,
+        "priority_tier": "immediate",
+        "rationale": "Archived after PR #117 and PR #118. The golden suite grades cataloged cases, compares redacted baselines, and records per-domain scores, bias calibration, and the FinOps Pareto frontier."
+      },
+      "notes": "Merged to main via PR #117 (commit 252b563a7528b142c83b16bd492162b4fe3ec31d; golden benchmark catalog, graders, and redacted baselines) and PR #118 (commit 1d584c4356219a4f3e389e62097486c528672f4f; slot-level fault isolation, one drafter job per (slot, case), checker-infra reward exclusion, bias calibration, and the FinOps Pareto frontier)."
+    },
+    {
+      "slice_id": "quota-and-pareto-aware-live-routing",
+      "epic": "verification-gates",
+      "title": "Quota and Pareto Aware Live Routing",
+      "status": "completed",
+      "branch_name": "feat/quota-pareto-routing-and-roadmap-sync",
+      "pr_ref": "#119",
+      "merged_commit": "17cceacd5d1ac20554e118bdf06bb005ff640c8b",
+      "objective": "Close the live routing loop so dynamic slot selection reads open quota cooldowns and fresh FinOps Pareto plus per-domain scores before an HTTP request, keeping each Gemini free-tier model on its own quota bucket.",
+      "deliverables": [
+        "Pareto frontier membership limited to slots at or above the catalog viability floor, with median latency taken from passing responses.",
+        "Distinct quota_bucket_key values and free-tier rpm_limit ceilings on each Gemini slot in catalogs/models/.",
+        "Dynamic drafter and checker selection that skips slots in an active bucket or per-slot cooldown and boosts fresh Pareto-optimal, high-domain-pass slots."
+      ],
+      "dependencies": [
+        "adaptive-quota-and-concurrency-governor",
+        "golden-eval-benchmark-suite"
+      ],
+      "exit_criteria": [
+        "Sub-floor, zero-pass, and zero-millisecond timeout slots stay off the Pareto frontier, and cooled slots stay unselected while an open slot remains.",
+        "Local deterministic gates, unit tests, coverage threshold, and pre-commit checks pass."
+      ],
+      "catalog_impacts": [
+        "catalogs/models.json",
+        "catalogs/eval_benchmarks.json",
+        "catalogs/resilience.json",
+        "catalogs/roadmap.json"
+      ],
+      "adaptation_hooks": [
+        "Tune pareto_viability_floor and routing_feedback_max_age_seconds from the next live benchmark sweep."
+      ],
+      "live_models_active": true,
+      "target_model_slots": [
+        "local_gpu_default",
+        "cloud_gemini_free",
+        "cloud_gemini_flash_lite",
+        "cloud_groq_fast"
+      ],
+      "priority_signals": {
+        "compounding_leverage": 0.97,
+        "unblocks_count": 0.94,
+        "risk_reduction": 0.93,
+        "readiness": 0.92,
+        "effort_inverse": 0.88,
+        "priority_tier": "immediate",
+        "rationale": "Archived after PR #119. Live routing consults quota cooldowns and fresh Pareto plus domain scores before an HTTP request."
+      },
+      "notes": "Merged to main via PR #119 (commit 17cceacd5d1ac20554e118bdf06bb005ff640c8b)."
+    },
+    {
+      "slice_id": "catalog-wave1-skills-roles-and-formats",
+      "epic": "catalog-ingestion",
+      "title": "Activate Wave 1 Skills, Roles, Formats, and Prompt Templates",
+      "status": "completed",
+      "branch_name": "feat/wave1-catalog-activation-and-wiring-polish",
+      "pr_ref": "#120",
+      "merged_commit": "24483ee13d20b2e24dd8edf0d60f4e77498ca29b",
+      "objective": "Populate and activate Wave 1 skills, roles, input and output formats, and prompt templates through adapters.ingest, then verify token-bloat reduction and audit_verdict_contract gains with eval_sweep --benchmark.",
+      "deliverables": [
+        "Wave 1 skills, roles, input formats, output formats, and prompt templates admitted through adapters.ingest with strict schema validation.",
+        "Benchmark evidence from python -m adapters.eval_sweep --benchmark showing lower output-token bloat and stronger audit_verdict_contract pass rate."
+      ],
+      "dependencies": [
+        "modular-catalog-ingestion-pipeline",
+        "role-contracts-and-handoff-schemas",
+        "golden-eval-benchmark-suite"
+      ],
+      "exit_criteria": [
+        "Activated Wave 1 catalog entries pass catalog hygiene, normalization, and positive-framing gates.",
+        "A benchmark sweep records token-bloat reduction and audit_verdict_contract gains against the saved baseline.",
+        "Local deterministic gates, unit tests, coverage threshold, and pre-commit checks pass."
+      ],
+      "catalog_impacts": [
+        "catalogs/skills.json",
+        "catalogs/roles.json",
+        "catalogs/input_formats.json",
+        "catalogs/output_formats.json",
+        "catalogs/templates.json",
+        "catalogs/roadmap.json"
+      ],
+      "adaptation_hooks": [
+        "Admit further Wave 1 candidates through the same adapters.ingest path as benchmark evidence accumulates."
+      ],
+      "live_models_active": true,
+      "target_model_slots": [
+        "local_gpu_default",
+        "cloud_nvidia_nim_default",
+        "cloud_groq_fast"
+      ],
+      "priority_signals": {
+        "compounding_leverage": 0.92,
+        "unblocks_count": 0.88,
+        "risk_reduction": 0.86,
+        "readiness": 0.84,
+        "effort_inverse": 0.78,
+        "priority_tier": "immediate",
+        "rationale": "Archived after PR #120. Wave 1 skills, roles, formats, and prompt-assembly blocks are active on the catalog-driven model_check and eval_sweep path."
+      },
+      "notes": "Merged to main via PR #120 (commit 24483ee13d20b2e24dd8edf0d60f4e77498ca29b)."
+    },
+    {
+      "slice_id": "sandboxed-tool-calling-and-claim-grounding",
+      "epic": "enterprise-hardening",
+      "title": "Sandboxed Tool Calling and Claim Grounding",
+      "status": "completed",
+      "branch_name": "feat/sandboxed-tool-calling-and-claim-grounding",
+      "pr_ref": "#121",
+      "merged_commit": "7fdc049fc8d458201958aa2b9b52f39553bce1c4",
+      "objective": "Activate Wave 2 sandboxed dev tools in catalogs/tools/ and benchmark live multi-step tool execution plus claim verification inside dogfood.",
+      "deliverables": [
+        "Wave 2 sandboxed dev tools activated in catalogs/tools/ behind the existing workspace-confined runner.",
+        "Live multi-step tool execution and claim verification benchmarks recorded through python -m adapters.dogfood."
+      ],
+      "dependencies": [
+        "sandboxed-tool-execution-boundary",
+        "claim-vs-execution-verification"
+      ],
+      "exit_criteria": [
+        "Sandboxed tool calls stay workspace-confined, and claim verification grounds tool and file claims in execution receipts.",
+        "Local deterministic gates, unit tests, coverage threshold, and pre-commit checks pass."
+      ],
+      "catalog_impacts": [
+        "catalogs/tools.json",
+        "catalogs/gates.json",
+        "catalogs/roadmap.json"
+      ],
+      "adaptation_hooks": [
+        "Add further Wave 2 tools through the same sandboxed catalog contract as dogfood traces accumulate."
+      ],
+      "live_models_active": true,
+      "target_model_slots": [
+        "local_gpu_default",
+        "cloud_nvidia_nim_default",
+        "cloud_groq_fast"
+      ],
+      "priority_signals": {
+        "compounding_leverage": 0.86,
+        "unblocks_count": 0.8,
+        "risk_reduction": 0.84,
+        "readiness": 0.76,
+        "effort_inverse": 0.68,
+        "priority_tier": "immediate",
+        "rationale": "Archived after PR #121. Sandboxed tool calls stay workspace-confined and claim verification grounds tool and file claims in execution receipts."
+      },
+      "notes": "Merged to main via PR #121 (commit 7fdc049fc8d458201958aa2b9b52f39553bce1c4)."
+    },
+    {
+      "slice_id": "cli-simplification-model-health-and-contract-export",
+      "epic": "product-separation",
+      "title": "Unified CLI, Model-Health Maintenance, and Ingestion Contract Export",
+      "status": "completed",
+      "branch_name": "feat/cli-simplification-model-health-and-contract-export",
+      "pr_ref": "#122",
+      "merged_commit": "12e865144cc4f3adf399e9d835971e7a78d07006",
+      "objective": "Give non-technical users one plain CLI, a drift-free ingestion contract, automated model-health pause proposals, and dogfood context that includes existing files named in the task.",
+      "deliverables": [
+        "Thin unified CLI python -m adapters.cli with doctor, check, ingest, build, and maintain verbs and smart defaults.",
+        "Deterministic ingestion contract exporter writing docs/INGESTION_CONTRACT.md from schemas, ingest specs, and current catalog IDs.",
+        "Catalog-driven model-health proposals that set status paused on chronically failing slots when --apply validates the shard.",
+        "Dogfood task parsing that attaches existing workspace files named in the task before drafting."
+      ],
+      "dependencies": [
+        "modular-catalog-ingestion-pipeline",
+        "sandboxed-tool-calling-and-claim-grounding",
+        "autonomous-dogfood-builder-loop"
+      ],
+      "exit_criteria": [
+        "python -m adapters.cli dispatches doctor, check, ingest, build, and maintain while the existing adapters CLIs stay available.",
+        "docs/INGESTION_CONTRACT.md matches the deterministic exporter, and model-health writes occur only after --apply and schema validation.",
+        "Local deterministic gates, unit tests, coverage threshold, and pre-commit checks pass."
+      ],
+      "catalog_impacts": [
+        "catalogs/roadmap.json",
+        "catalogs/models.json",
+        "docs/INGESTION_CONTRACT.md"
+      ],
+      "adaptation_hooks": [
+        "Regenerate docs/INGESTION_CONTRACT.md after schema or catalog ID changes.",
+        "Tune the repeated-failure threshold from live quota and routing-feedback traces."
+      ],
+      "live_models_active": true,
+      "target_model_slots": [
+        "local_gpu_default",
+        "cloud_groq_fast"
+      ],
+      "priority_signals": {
+        "compounding_leverage": 0.94,
+        "unblocks_count": 0.9,
+        "risk_reduction": 0.88,
+        "readiness": 0.86,
+        "effort_inverse": 0.8,
+        "priority_tier": "immediate",
+        "rationale": "Archived after PR #122. The unified CLI, the live ingestion contract, and model-health proposals are on main."
+      },
+      "notes": "Merged to main via PR #122 (commit 12e865144cc4f3adf399e9d835971e7a78d07006)."
+    }
+  ]
+}

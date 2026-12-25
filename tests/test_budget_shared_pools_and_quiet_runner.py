@@ -33,6 +33,7 @@ from adapters.quota_parts.headers import parse_quota_headers
 from adapters.quota_parts.policy import AimdPolicy
 from scripts import quiet_checks
 
+from mprovenAI.harness.catalog_hygiene import load_catalog_payload
 from mprovenAI.harness.runtime_policy import select_next_roadmap_slice
 
 _PATTERNS = ("x-ratelimit-limit-*", "x-ratelimit-remaining-*", "x-ratelimit-reset-*", "retry-after")
@@ -424,7 +425,9 @@ class QuietChecksAndRoadmapTests(unittest.TestCase):
         self.assertIn("AssertionError: expected budget halt", fail_out)
 
     def test_roadmap_archived_and_next_slice_ranked(self) -> None:
-        completed = json.loads(Path("catalogs/roadmap_completed.json").read_text(encoding="utf-8"))
+        completed, completed_err = load_catalog_payload(Path("catalogs/roadmap_completed.json"))
+        self.assertIsNone(completed_err)
+        assert completed is not None
         done_ids = {entry["slice_id"] for entry in completed["completed_slices"]}
         self.assertIn("eval-budget-retry-halt-conditions", done_ids)
         roadmap = json.loads(Path("catalogs/roadmap.json").read_text(encoding="utf-8"))

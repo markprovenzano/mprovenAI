@@ -241,8 +241,9 @@ def ingest_normalized_event(conn: WarehouseConnection, event: Mapping[str, Any])
         INSERT INTO fact_trials (
           trial_sk, event_hash, run_sk, model_sk, case_sk, trial_index, ttft_ms,
           total_latency_ms, output_tokens, cost_usd, verbosity_ratio, passed,
-          verdict_status, observed_at_utc, payload_sha256
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+          verdict_status, observed_at_utc, payload_sha256, is_capability_trial,
+          is_infra_fault, infra_fault_class, excluded_from_capability
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
         """,
         (
             trial_sk,
@@ -260,6 +261,10 @@ def ingest_normalized_event(conn: WarehouseConnection, event: Mapping[str, Any])
             event["verdict_status"],
             event["timestamp_utc"],
             event["payload_sha256"],
+            int(event.get("is_capability_trial", 1)),
+            int(event.get("is_infra_fault", 0)),
+            str(event.get("infra_fault_class") or ""),
+            int(event.get("excluded_from_capability", 0)),
         ),
     )
     _insert_skills(conn, trial_sk, list(event.get("skill_ids") or []))

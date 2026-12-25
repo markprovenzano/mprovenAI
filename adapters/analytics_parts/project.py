@@ -19,6 +19,7 @@ from .paths import (
     resolve_parquet_out_path,
     resolve_trajectory_input_path,
 )
+from .trial_class import load_excluded_trace_windows
 
 
 def _read_jsonl(source: Path) -> tuple[list[Mapping[str, Any]], int]:
@@ -60,6 +61,7 @@ def project_eval_analytics(
         raise FileNotFoundError(f"trajectory input path not found: {source}")
     records, malformed = _read_jsonl(source)
     slot_index = load_model_slot_index(catalogs_dir=catalogs_dir)
+    excluded_windows = load_excluded_trace_windows(catalogs_dir=catalogs_dir)
     conn = connect_warehouse(db_path)
     ingested = 0
     deduplicated = 0
@@ -70,7 +72,12 @@ def project_eval_analytics(
         for record in records:
             try:
                 outcome = ingest_normalized_event(
-                    conn, normalize_event(record, model_slot_index=slot_index)
+                    conn,
+                    normalize_event(
+                        record,
+                        model_slot_index=slot_index,
+                        excluded_trace_windows=excluded_windows,
+                    ),
                 )
             except (TypeError, ValueError, KeyError):
                 rejected += 1

@@ -51,10 +51,13 @@ def read_warehouse_views(db_path: Path) -> dict[str, list[dict[str, Any]]]:
             "pass_rate",
             "avg_verbosity_ratio",
             "avg_latency_ms",
+            "p50_latency_ms",
             "total_cost_usd",
+            "infra_fault_count",
         )
         lift_cols = (
             "slot_id",
+            "upstream_model",
             "skill_id",
             "skill_pass_rate",
             "baseline_pass_rate",
@@ -109,13 +112,18 @@ def _load_slot_prior_weights(catalogs_dir: Path | None = None) -> dict[str, floa
     return priors
 
 
+def _lift_group_key(slot_id: str, upstream_model: str) -> str:
+    return f"{slot_id}\0{upstream_model}" if upstream_model else slot_id
+
+
 def _group_skill_lift(rows: Sequence[Mapping[str, Any]]) -> dict[str, list[float]]:
     grouped: dict[str, list[float]] = {}
     for row in rows:
         slot_id = str(row.get("slot_id") or "").strip()
+        upstream = str(row.get("upstream_model") or "").strip()
         delta = row.get("skill_lift_delta")
         if slot_id and isinstance(delta, int | float) and not isinstance(delta, bool):
-            grouped.setdefault(slot_id, []).append(float(delta))
+            grouped.setdefault(_lift_group_key(slot_id, upstream), []).append(float(delta))
     return grouped
 
 
@@ -193,17 +201,23 @@ def _calibrate_slot_entry(  # noqa: PLR0913
     slot_id = str(row.get("slot_id") or "").strip()
     upstream_model = str(row.get("upstream_model") or slot_id).strip() or slot_id
     trial_count = max(0, int(row.get("trial_count") or 0))
-    lift_vals = lift_by_slot.get(slot_id, [])
+    lift_vals = lift_by_slot.get(_lift_group_key(slot_id, upstream_model), [])
     avg_lift = (sum(lift_vals) / len(lift_vals)) if lift_vals else None
     pass_rate = float(row.get("pass_rate") or 0.0)
+    p50_raw = row.get("p50_latency_ms")
     avg_latency = float(row.get("avg_latency_ms") or 0.0)
+    p50_latency = float(p50_raw) if isinstance(p50_raw, int | float) else avg_latency
     total_cost = float(row.get("total_cost_usd") or 0.0)
     slot_metrics = {
+        "slot_id": slot_id,
+        "provider": str(row.get("provider") or ""),
         "trial_count": trial_count,
         "pass_rate": pass_rate,
         "avg_latency_ms": avg_latency,
+        "p50_latency_ms": p50_latency,
         "total_cost_usd": total_cost,
         "avg_skill_lift_delta": avg_lift,
+        "infra_fault_count": max(0, int(row.get("infra_fault_count") or 0)),
     }
     empirical_propensity = (trial_count / total_trials) if total_trials > 0 else 1.0
     slot_outcomes = outcomes_by_slot.get(slot_id, ()) if outcomes_enabled else ()
@@ -225,6 +239,8 @@ def _calibrate_slot_entry(  # noqa: PLR0913
             "below_min_samples": bool(shaped["below_min_samples"]),
             "pass_rate": round(pass_rate, 6),
             "avg_latency_ms": round(avg_latency, 3),
+            "p50_latency_ms": round(p50_latency, 3),
+            "infra_fault_count": slot_metrics["infra_fault_count"],
             "total_cost_usd": round(total_cost, 6),
             "avg_skill_lift_delta": None if avg_lift is None else round(avg_lift, 6),
             "daily_drift_days": len(drift_by_slot.get(slot_id, ())),
@@ -264,6 +280,7 @@ def calibrate_income_reach_rewards(  # noqa: PLR0913
         **policy,
         "actual_outcome_weights": dict(active_profile["weights"]),
         "outcome_metric_weights": dict(active_profile["weights"]),
+        "technical_only": not bool(active_profile["enabled"]),
     }
     priors = _load_slot_prior_weights(catalogs_dir=catalogs_dir)
     views = read_warehouse_views(db_path)

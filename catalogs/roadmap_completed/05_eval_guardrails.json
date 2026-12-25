@@ -1,0 +1,556 @@
+{
+  "completed_slices": [
+    {
+      "slice_id": "notebooklm-catalog-population-and-gap-discovery",
+      "epic": "catalog-ingestion",
+      "title": "NotebookLM Catalog Population and Gap Discovery",
+      "status": "completed",
+      "branch_name": "fix/dynamic-local-discovery-diagnostics-and-hopper-cleanup",
+      "pr_ref": "#128",
+      "merged_commit": "decb8dcef3082c0231fd1e63b21557e5fbc89f90",
+      "objective": "Curate high-leverage NotebookLM batches through adapters.ingest, benchmark the gains, and surface real schema and ingestion gaps from those batches.",
+      "deliverables": [
+        "Curated high-leverage NotebookLM and Idea Hopper batches admitted through adapters.ingest with live Google Doc ingestion-contract sync (PR #123).",
+        "Idea triage staging, automated PR publishing, dry-run triage ledger separation, and post-publish hopper cleanup (PR #124, PR #125, PR #127, PR #128).",
+        "Schema, retired-model tombstone, dead-model quarantine, held-out eval split, and unified dynamic local discovery gaps resolved from real batch validation (PR #126, PR #127, PR #128)."
+      ],
+      "dependencies": [
+        "modular-catalog-ingestion-pipeline"
+      ],
+      "exit_criteria": [
+        "Admitted NotebookLM and Idea Hopper batches pass catalog hygiene, normalization, and positive-framing gates.",
+        "Live benchmark sweeps and runtime diagnostics confirm gains and capture surfaced ingestion gaps on main.",
+        "Local deterministic gates, unit tests, coverage threshold, and pre-commit checks pass."
+      ],
+      "catalog_impacts": [
+        "catalogs/skills.json",
+        "catalogs/tools.json",
+        "catalogs/roles.json",
+        "catalogs/models.json",
+        "catalogs/models_retired.json",
+        "catalogs/onboarding_profiles.json",
+        "catalogs/roadmap.json"
+      ],
+      "adaptation_hooks": [
+        "Admit further NotebookLM and Idea Hopper batches through adapters.ingest and adapters.cli triage as benchmark evidence accumulates.",
+        "Promote surfaced eval and self-improvement guardrails through the immediate roadmap slices."
+      ],
+      "live_models_active": true,
+      "target_model_slots": [
+        "local_gpu_default",
+        "cloud_groq_fast"
+      ],
+      "priority_signals": {
+        "compounding_leverage": 0.86,
+        "unblocks_count": 0.78,
+        "risk_reduction": 0.8,
+        "readiness": 0.74,
+        "effort_inverse": 0.72,
+        "priority_tier": "immediate",
+        "rationale": "Archived after PR #123 through PR #128 delivered Google Doc contract publishing, Idea Hopper triage and publishing, retired-model tombstones, dead-model quarantine, and unified dynamic local discovery."
+      },
+      "notes": "Completed across PR #123 (f7e775cba3d47cde368b8fb8261cf326d83b4a7b), PR #124 (6b940a2), PR #125 (d169a15), PR #126 (531497a), PR #127 (59f2de4), and PR #128 (decb8dcef3082c0231fd1e63b21557e5fbc89f90)."
+    },
+    {
+      "slice_id": "eval-budget-retry-halt-conditions",
+      "epic": "eval-guardrails",
+      "title": "Hard Iteration, Token, and Dollar Spend Caps, Dynamic Shared Provider Pooling, and Quiet Verification Runner",
+      "status": "completed",
+      "branch_name": "feat/eval-budget-shared-pools-and-quiet-checks",
+      "pr_ref": "#131",
+      "merged_commit": "1248a65",
+      "objective": "Enforce catalog-driven per-cycle iteration, retry, wall-clock, latency, token, cost, and consecutive-failure guardrails across eval sweeps, Drafter-Checker, and dogfood loops, coordinate dynamic shared provider pools from live headers and observed pressure, and ship a Windows/PowerShell-safe quiet verification runner.",
+      "deliverables": [
+        "Declarative budget_guardrails policy (eval_cycle_budget_guardrails) in catalogs/resilience.json, token/budget defaults in catalogs/harnesses.json, active budget_cap_reached in catalogs/failures.json, and budget_halt telemetry in catalogs/schemas/rl_trajectory_record.json wired through adapters/budget.py across eval_parts, model_check_parts, and dogfood_parts.",
+        "Dynamic shared provider pooling in adapters/quota_parts/pools.py, buckets.py, governor.py, headers.py, integration.py, state.py, and routing_signals.py coordinating shared account/project concurrency, proactive live-header reset pacing, and 429 backoff across NVIDIA NIM and Gemini slots.",
+        "Windows/PowerShell-safe quiet verification helper scripts/quiet_checks.py and scripts/run_quiet_checks.ps1 with AGENTS.md defaulting builder verification to quiet checks and unittest -q."
+      ],
+      "dependencies": [
+        "adaptive-quota-and-concurrency-governor",
+        "golden-eval-benchmark-suite",
+        "quota-and-pareto-aware-live-routing"
+      ],
+      "exit_criteria": [
+        "Eval sweeps, Drafter-Checker, and dogfood loops exit cleanly with redacted budget halt summaries and workspace preservation whenever iteration, retry, wall-clock, latency, token, spend, or failure ceilings are reached.",
+        "Shared provider pools coordinate concurrency, proactive header resets, and 429 cooldowns across concurrent slots with zero hardcoded static caps.",
+        "Quiet verification runner passes deterministic gates, unittest -q with >= 80% coverage, and linters."
+      ],
+      "catalog_impacts": [
+        "catalogs/resilience.json",
+        "catalogs/schemas/resilience.json",
+        "catalogs/harnesses.json",
+        "catalogs/schemas/harnesses.json",
+        "catalogs/models.json",
+        "catalogs/schemas/models.json",
+        "catalogs/failures.json",
+        "catalogs/schemas/rl_trajectory_record.json",
+        "catalogs/roadmap.json",
+        "catalogs/roadmap_completed.json"
+      ],
+      "adaptation_hooks": [
+        "Tune budget_guardrails ceilings and AIMD header patterns declaratively in catalogs/resilience.json and catalogs/harnesses.json from live eval sweeps."
+      ],
+      "live_models_active": true,
+      "target_model_slots": [
+        "local_gpu_default",
+        "cloud_groq_fast",
+        "cloud_nvidia_nim_default",
+        "cloud_nvidia_nim_lightning",
+        "cloud_gemini_flash_lite"
+      ],
+      "priority_signals": {
+        "compounding_leverage": 0.96,
+        "unblocks_count": 0.94,
+        "risk_reduction": 0.96,
+        "readiness": 0.95,
+        "effort_inverse": 0.92,
+        "priority_tier": "immediate",
+        "rationale": "Archived in PR #131 alongside dynamic shared provider pooling and quiet verification enforcement; unlocks eval-promote-via-pr-boundary and eval-golden-trajectories next."
+      },
+      "notes": "Merged to main via PR #131 (commit 1248a65) following PR #129 (d1cfc7d) and PR #130 (ac6e338)."
+    },
+    {
+      "slice_id": "eval-promote-via-pr-boundary",
+      "epic": "eval-guardrails",
+      "title": "Automated Sweep Scorecard Diffs Behind PR Merge Approval, Cross-Provider Reviewers, and Hopper Safety",
+      "status": "completed",
+      "branch_name": "roadmap_iteration_resilience_and_routing",
+      "pr_ref": "#133",
+      "merged_commit": "3ae2be1",
+      "objective": "Formalize the PR-only promotion boundary with eval scorecard diffs, local pre-push main protection, stakes-based cross-provider reviewer routing, Hopper tool ingestion and cleanup safety, and offline test env scrubbing.",
+      "deliverables": [
+        "Deterministic scorecard diff generator and PR-only promotion boundary in adapters/promote.py and adapters/promote_parts/ plus local pre-push main guard scripts/block_direct_main_push.py in .pre-commit-config.yaml.",
+        "Catalog-driven stakes-based cross-provider reviewer policy in catalogs/harnesses.json and adapters/model_check_parts/reviewer_routing.py wired into triage and dogfood with Drafter and Reviewers visibility in CLI summaries and PR bodies.",
+        "Hopper tool normalization, omitted-idea repair guard, PR-diff card attribution guarding Google Doc cleanup, fast pre-PR triage check, dynamic test invariants, and MPROVENAI_* env scrubbing in scripts/quiet_checks.py."
+      ],
+      "dependencies": [
+        "golden-eval-benchmark-suite",
+        "quota-and-pareto-aware-live-routing",
+        "cli-simplification-model-health-and-contract-export"
+      ],
+      "exit_criteria": [
+        "Automated eval scorecards and dogfood loops promote strictly via feature-branch pull requests while local pre-push hooks block direct pushes to main.",
+        "Local deterministic gates, unit tests with MPROVENAI_* scrubbed, coverage threshold, and pre-commit checks pass."
+      ],
+      "catalog_impacts": [
+        "catalogs/harnesses.json",
+        "catalogs/schemas/harnesses.json",
+        "catalogs/roadmap.json",
+        "catalogs/roadmap_completed.json"
+      ],
+      "adaptation_hooks": [
+        "Tune stakes_depth reviewer counts in catalogs/harnesses.json as multi-provider headroom grows."
+      ],
+      "live_models_active": true,
+      "target_model_slots": [
+        "local_gpu_default",
+        "cloud_groq_fast",
+        "cloud_nvidia_nim_default"
+      ],
+      "priority_signals": {
+        "compounding_leverage": 0.92,
+        "unblocks_count": 0.9,
+        "risk_reduction": 0.94,
+        "readiness": 0.9,
+        "effort_inverse": 0.86,
+        "priority_tier": "immediate",
+        "rationale": "Archived in PR #133; unlocks eval-golden-trajectories as the next immediate build slice."
+      },
+      "notes": "Merged to main via PR #133 (commit 3ae2be1) from branch roadmap_iteration_resilience_and_routing."
+    },
+    {
+      "slice_id": "routing-24h-endpoint-discovery-rotation",
+      "epic": "routing-and-discovery",
+      "title": "Bounded Rotating Candidate Evaluation from 24h Provider Discovery Cache",
+      "status": "completed",
+      "branch_name": "cross_provider_routing_fixes",
+      "pr_ref": "#135",
+      "merged_commit": "f43fdfe",
+      "objective": "Close 24h provider /models discovery cache gaps (composite (provider, endpoint_url) keys, catalog health_paths, reappeared_retired detection, and >50% partial-listing guard) and feed unaccounted chat-capable cloud models into bounded 80/15/5 rotating evaluation inside adapters/eval_sweep.py within budget and shared-pool guardrails.",
+      "deliverables": [
+        "Composite (provider, endpoint_url) cache keys, catalog health_paths probing, reappeared_retired detection in doctor and maintain summaries, and >50% partial-listing guard in adapters/onboarding_parts/provider_cache.py and provider_discovery.py.",
+        "Bounded rotating candidate selector and CLI flags (--explore-discovered, --explore-split 80/15/5, --explore-max-candidates) in adapters/eval_parts/exploration.py and exploration_pools.py skipping cooling pools and emitting redacted onboarding recommendations with zero catalog mutation.",
+        "Paired with cross-provider reviewer eligibility/ranking/failover fixes, muse-glimmer-1.5 official sampling defaults + Ollama context advisory, and 400/404/422 control + sibling fault-attribution probes."
+      ],
+      "dependencies": [
+        "eval-budget-retry-halt-conditions",
+        "quota-and-pareto-aware-live-routing",
+        "golden-eval-benchmark-suite"
+      ],
+      "exit_criteria": [
+        "Rotating candidate evaluation benchmarks a bounded batch of newly discovered cloud models inside budget and shared-pool caps with zero automatic catalog mutation.",
+        "Local deterministic gates, unit tests under CI canary overrides, coverage threshold, and pre-commit checks pass."
+      ],
+      "catalog_impacts": [
+        "catalogs/models.json",
+        "catalogs/schemas/models.json",
+        "catalogs/onboarding_profiles.json",
+        "catalogs/roadmap.json",
+        "catalogs/roadmap_completed.json"
+      ],
+      "adaptation_hooks": [
+        "Tune rotating candidate batch sizes, 80/15/5 split ratios, and pass-rate recommendation floors declaratively from observed eval_sweep scorecards."
+      ],
+      "live_models_active": true,
+      "target_model_slots": [
+        "cloud_nvidia_nim_default",
+        "cloud_groq_fast",
+        "cloud_gemini_flash_lite",
+        "cloud_openrouter_free"
+      ],
+      "priority_signals": {
+        "compounding_leverage": 0.82,
+        "unblocks_count": 0.76,
+        "risk_reduction": 0.78,
+        "readiness": 0.84,
+        "effort_inverse": 0.8,
+        "priority_tier": "immediate",
+        "rationale": "Completed across PR #134 (8e2e424) and PR #135 (f43fdfe); archived so eval-golden-trajectories became #1 next."
+      },
+      "notes": "Part 1 landed in PR #134 (commit 8e2e424); Part 2 merged via PR #135 (commit f43fdfe)."
+    },
+    {
+      "slice_id": "eval-golden-trajectories",
+      "epic": "eval-guardrails",
+      "title": "Full-Run and Tool-Call Golden Trajectory Assertions, Skill-Contract Injection, and Live Run Fixes",
+      "status": "completed",
+      "branch_name": "eval_golden_trajectories",
+      "pr_ref": "#136",
+      "merged_commit": "00f5a0f",
+      "objective": "Grade full multi-step execution and tool-call trajectories across tool calls, retrieved context, state paths, diffs, telemetry redaction, budget bounds, and final states alongside dynamic skill-contract injection and live fault-attribution, exploration, and triage publish fixes.",
+      "deliverables": [
+        "Strict Draft 2020-12 golden trajectory contract in catalogs/schemas/golden_trajectory.json and catalogs/golden_trajectories.json registered in catalogs/meta.json and catalogs/gates/.",
+        "Deterministic evaluator in adapters/eval_parts/golden_trajectories.py and golden_trajectory_checks.py wired into adapters/eval_sweep.py (--golden-trajectories, --trajectory-input, --trajectory-id) for offline and live run grading.",
+        "Dynamic skill-contract loader in adapters/model_check_parts/skill_injection.py injecting structured contracts from catalogs/skills/ into eval_sweep --include-skills, triage prompts, and dogfood drafting prompts.",
+        "Live run fixes: Bitwarden sibling backend preservation and degraded-400 UPSTREAM_PROVIDER_FAULT attribution, scoreboard last_error_reason and fault_class surfacing, exploration max_output_tokens clamping (<= 2048) and --max-per-provider cap, exact triage --publish failing step and redacted stderr surfacing, and de-hardcoded local sampling assertions."
+      ],
+      "dependencies": [
+        "golden-eval-benchmark-suite",
+        "sandboxed-tool-calling-and-claim-grounding",
+        "claim-vs-execution-verification"
+      ],
+      "exit_criteria": [
+        "Golden trajectory evaluation deterministically verifies tool calls, retrieved context, state paths, diffs, redaction, budgets, and final state across offline and recorded runs.",
+        "Local deterministic gates, full unittest coverage >= 80%, CI canary checks, and pre-commit hooks pass."
+      ],
+      "catalog_impacts": [
+        "catalogs/golden_trajectories.json",
+        "catalogs/schemas/golden_trajectory.json",
+        "catalogs/meta.json",
+        "catalogs/gates.json",
+        "catalogs/roadmap.json",
+        "catalogs/roadmap_completed.json"
+      ],
+      "adaptation_hooks": [
+        "Add full-run golden trajectory contracts whenever new workspace tools, skills, or multi-step workflows onboard."
+      ],
+      "live_models_active": true,
+      "target_model_slots": [
+        "local_gpu_default",
+        "cloud_groq_fast",
+        "cloud_nvidia_nim_default"
+      ],
+      "priority_signals": {
+        "compounding_leverage": 0.9,
+        "unblocks_count": 0.86,
+        "risk_reduction": 0.9,
+        "readiness": 0.86,
+        "effort_inverse": 0.82,
+        "priority_tier": "immediate",
+        "rationale": "Merged to main via PR #136 (commit 00f5a0f); unlocked eval-one-change-auto-revert."
+      },
+      "notes": "Merged to main via PR #136 (commit 00f5a0f)."
+    },
+    {
+      "slice_id": "eval-one-change-auto-revert",
+      "epic": "eval-guardrails",
+      "title": "Single-Diff Improvement Cycles with Automatic Revert, Specialized Micro-Reviewers, Canary Skill-Lift Telemetry, and 24h Degraded Cooldown",
+      "status": "completed",
+      "branch_name": "eval_one_change_auto_revert",
+      "pr_ref": "#138",
+      "merged_commit": "c647f56",
+      "objective": "Isolate each automated improvement cycle to one scoped diff with automatic workspace revert and redacted ledger audit logging, alongside deterministic ingest hygiene guards, anti-rubber-stamp specialist micro-reviewers, paired reviewer canaries with RL/ML skill-lift telemetry, 24-hour degraded-model cooldown, cross-provider cursor rotation, and live eval sweep and test-isolation fixes.",
+      "deliverables": [
+        "Atomic one-change experiment runner (adapters/promote_parts/one_change.py) and dogfood single-diff guard (adapters/dogfood_parts/one_change_guard.py) wired into adapters/promote.py, adapters/dogfood.py, and adapters/eval_sweep.py with automatic rollback and redacted ledger/one_change_audit.jsonl logging.",
+        "Zero-token ingest hygiene guards (adapters/ingest_parts/hygiene_guards.py) enforcing mutable tool cacheable/confirmation invariants, clean slug IDs, and concrete exit conditions, plus golden examples and 3-specialist checklist micro-reviewers (adapters/triage_parts/micro_reviewers.py, audit_panel.py, draft.py) failing closed on bare approvals.",
+        "Paired poisoned/clean reviewer canary cases and RL/ML skill-lift telemetry (adapters/eval_parts/canary_eval.py, catalogs/schemas/rl_trajectory_record.json, routing_feedback.json) measuring defect catch, false positive, rubber-stamp rates, and skill_lift_delta.",
+        "In-sweep terminal-fault short-circuiting, persistent 24h degraded cooldown and provider_cursor rotation in ledger/explore_state.json (adapters/eval_parts/explore_state.py, job_guards.py), benchmark + role/skill case preservation, rubric pass-rate accounting, exploration baseline exclusion, per-job latency timeout isolation, venv PATH prepending in publish_git.py, synthetic Hopper test isolation, and dynamic roadmap invariants."
+      ],
+      "dependencies": [
+        "autonomous-dogfood-builder-loop",
+        "golden-eval-benchmark-suite",
+        "claim-vs-execution-verification"
+      ],
+      "exit_criteria": [
+        "Single-diff experiments revert cleanly on any gate, golden trajectory, benchmark, latency, or cost regression while writing redacted audit records strictly outside catalogs/.",
+        "Local deterministic gates, full unittest coverage >= 80%, CI canary checks, golden trajectories, and pre-commit hooks pass."
+      ],
+      "catalog_impacts": [
+        "catalogs/harnesses.json",
+        "catalogs/schemas/rl_trajectory_record.json",
+        "catalogs/meta.json",
+        "catalogs/roadmap.json",
+        "catalogs/roadmap_completed.json"
+      ],
+      "adaptation_hooks": [
+        "Calibrate specialist reviewer skill bindings and 24h degraded cooldown windows from empirical eval_sweep skill_lift_profiles and explore_state.json telemetry."
+      ],
+      "live_models_active": true,
+      "target_model_slots": [
+        "local_gpu_default",
+        "cloud_groq_fast",
+        "cloud_nvidia_nim_default"
+      ],
+      "priority_signals": {
+        "compounding_leverage": 0.88,
+        "unblocks_count": 0.84,
+        "risk_reduction": 0.92,
+        "readiness": 0.84,
+        "effort_inverse": 0.8,
+        "priority_tier": "immediate",
+        "rationale": "Completed on branch eval_one_change_auto_revert (PR #138, c647f56); unlocks eval-trace-regression-loop next."
+      },
+      "notes": "Merged to main via PR #138 (commit c647f56)."
+    },
+    {
+      "slice_id": "eval-trace-regression-loop",
+      "epic": "eval-guardrails",
+      "title": "Version-Linked Eval Scores, Failing-Trace Regression Capture, Per-Job Retry Isolation, and Scope-Split Baselines",
+      "status": "completed",
+      "branch_name": "eval_trace_regression_loop",
+      "pr_ref": "#139",
+      "merged_commit": "fe961e361722530c55886ecca7537ae4787a1a23",
+      "objective": "Link every evaluation quality score to exact prompt, model, and dataset versions, convert verified failing live traces into permanent redacted regression cases, isolate per-job retry budgets and deterministic canary grading, close micro-reviewer skill-lift telemetry blind spots, and isolate eval latency baselines by scope.",
+      "deliverables": [
+        "Per-job retry isolation removing the global sweep retry_cap_reached abort, single-call deterministic reviewer canary grading without secondary LLM checker calls, and compact terminal Skill-Lift scoreboard table (adapters/eval_parts/canary_runner.py, jobs.py, skill_lift_report.py, scoreboard.py).",
+        "Backwards-compatible Draft 2020-12 rl_trajectory_record.json telemetry hygiene computing skill_lift_delta, latency_delta_ms, and token_delta strictly on matched completed (slot, case_id) pairs alongside incomplete_pair_rate, balanced precision/recall penalizing clean false positives, and stakes_depth.high=3 cross-provider panel_provider_diversity.",
+        "Scope-isolated latency baselines (ledger/eval_baselines/<scope>.json) with cross-scope mismatch guards so local sweeps stay separate from cloud medians (adapters/eval_parts/baseline.py, cli.py).",
+        "Version-fingerprint provenance linking eval runs, trajectories, and saved baselines to exact prompt template hash, model slot plus upstream_model tag, and dataset revision, plus deterministic redacted trace-to-case promotion (--extract-regressions) targeting planned eval_benchmarks.json cases (adapters/eval_parts/version_provenance.py, trace_regression.py, trace_regression_cases.py, catalogs/schemas/eval_benchmarks.json)."
+      ],
+      "dependencies": [
+        "golden-eval-benchmark-suite",
+        "quota-and-pareto-aware-live-routing",
+        "notebooklm-catalog-population-and-gap-discovery"
+      ],
+      "exit_criteria": [
+        "Quality scores carry exact prompt, model, and dataset version metadata, failing traces convert cleanly into redacted schema-valid planned regression cases, and per-job retry isolation plus scope-split baselines pass all checks.",
+        "Local deterministic gates, full unittest coverage >= 80%, CI canary checks, golden trajectories, and pre-commit hooks pass."
+      ],
+      "catalog_impacts": [
+        "catalogs/schemas/rl_trajectory_record.json",
+        "catalogs/schemas/eval_benchmarks.json",
+        "catalogs/roadmap.json",
+        "catalogs/roadmap_completed.json"
+      ],
+      "adaptation_hooks": [
+        "Feed recurring roadblock, canary rubber-stamp, and checker-disagreement traces directly into staged planned regression cases for PR review."
+      ],
+      "live_models_active": true,
+      "target_model_slots": [
+        "local_gpu_default",
+        "cloud_groq_fast",
+        "cloud_nvidia_nim_default"
+      ],
+      "priority_signals": {
+        "compounding_leverage": 0.86,
+        "unblocks_count": 0.82,
+        "risk_reduction": 0.88,
+        "readiness": 0.82,
+        "effort_inverse": 0.78,
+        "priority_tier": "immediate",
+        "rationale": "Completed on branch eval_trace_regression_loop (PR #139); unlocks eval-gate-ratchet-canaries-and-guards next."
+      },
+      "notes": "Merged to main via PR #139 (commit fe961e361722530c55886ecca7537ae4787a1a23); delivered per-job retry isolation, direct deterministic canary grading, Skill-Lift scoreboard table, matched-pair telemetry hygiene, scope-split baselines, version provenance, and redacted trace-to-regression extraction."
+    },
+    {
+      "slice_id": "eval-gate-ratchet-canaries-and-guards",
+      "epic": "eval-guardrails",
+      "title": "Gate-Ratchet Canaries, Shadow-Mode Rollout, and Regression Guards",
+      "status": "completed",
+      "branch_name": "feat/eval-gate-ratchet-canaries-and-guards",
+      "pr_ref": "#141",
+      "merged_commit": "0660bdca04b81cba8d9c6111328f123c87462280",
+      "objective": "Validate every proposed deterministic gate ratchet against golden pass and fail canary fixtures in shadow mode before activating blocking enforcement, halting promotion whenever false-positive or false-negative rates cross declared thresholds.",
+      "deliverables": [
+        "Strict Draft 2020-12 canary pass/fail fixture contract and shadow-mode rollout fields across catalogs/schemas/gate_ratchet_record.json, catalogs/schemas/gates.json, catalogs/schemas/eval_benchmarks.json, catalogs/gates/01_core_framing_and_contracts.json, and catalogs/eval_benchmarks.json.",
+        "Core canary validator, shadow-mode rollout evaluator against golden trajectories, and runtime shadow-mode gate observation in src/mprovenAI/harness/gate_ratchet_canaries.py, gates.py, policy/pre_call.py, policy/post_call.py, and gate_runners/review_checks.py.",
+        "Offline shadow-mode rollout evaluator CLI (--gate-ratchet-canaries, --ratchet-candidate, --ratchet-log) in adapters/eval_parts/gate_ratchet_rollout.py and promotion hold guards in adapters/promote_parts/one_change.py and pr_boundary.py.",
+        "Synthetic unit tests verifying automatic hold on canary or golden-trajectory regressions and clean promotion when false-positive and false-negative ceilings pass."
+      ],
+      "dependencies": [
+        "golden-eval-benchmark-suite",
+        "eval-promote-via-pr-boundary"
+      ],
+      "exit_criteria": [
+        "Candidate deterministic gates clear shadow-mode canary fixtures ahead of blocking promotion.",
+        "Local deterministic gates, unit tests, coverage threshold, and pre-commit checks pass."
+      ],
+      "catalog_impacts": [
+        "catalogs/gates.json",
+        "catalogs/eval_benchmarks.json",
+        "catalogs/roadmap.json",
+        "catalogs/roadmap_completed.json"
+      ],
+      "adaptation_hooks": [
+        "Expand canary fixture coverage whenever new failure patterns promote into deterministic gates."
+      ],
+      "live_models_active": false,
+      "target_model_slots": [
+        "local_gpu_default",
+        "cloud_groq_fast"
+      ],
+      "priority_signals": {
+        "compounding_leverage": 0.84,
+        "unblocks_count": 0.78,
+        "risk_reduction": 0.88,
+        "readiness": 0.82,
+        "effort_inverse": 0.78,
+        "priority_tier": "immediate",
+        "rationale": "Completed on branch feat/eval-gate-ratchet-canaries-and-guards (PR #141); unlocks eval-verifier-bias-and-silent-drift-guards next."
+      },
+      "notes": "Delivered canary pass/fail fixture contract, shadow-mode rollout evaluator against golden trajectories, runtime shadow-mode observation, and one-change/PR promotion hold guards on branch feat/eval-gate-ratchet-canaries-and-guards (PR #141)."
+    },
+    {
+      "slice_id": "eval-verifier-bias-and-silent-drift-guards",
+      "epic": "eval-guardrails",
+      "title": "Verifier Bias Calibration, Position-Swap Audits, and Silent-Drift Guards",
+      "status": "completed",
+      "branch_name": "feat/eval-verifier-bias-and-silent-drift-guards",
+      "pr_ref": "#142",
+      "merged_commit": "720e78fa33df7451a85e10318146f25708b745cc",
+      "objective": "Detect checker verbosity bias, self-preference skew, rubber-stamp approval drift, and silent capability regressions across held-out eval sweeps using position-swapped cross-provider audits and deterministic calibration thresholds.",
+      "deliverables": [
+        "Position-swap and cross-provider checker calibration checks inside adapters/eval_parts/ measuring verbosity skew and self-preference bias.",
+        "Silent-drift guard comparing rolling held-out pass rates and disagreement rates against saved baselines under ledger/eval_baselines/.",
+        "Unit tests verifying deterministic flagging of rubber-stamp checkers and silent held-out drift."
+      ],
+      "dependencies": [
+        "golden-eval-benchmark-suite",
+        "quota-and-pareto-aware-live-routing"
+      ],
+      "exit_criteria": [
+        "Eval sweeps surface calibrated verifier bias metrics and flag silent held-out drift deterministically.",
+        "Local deterministic gates, unit tests, coverage threshold, and pre-commit checks pass."
+      ],
+      "catalog_impacts": [
+        "catalogs/eval_benchmarks.json",
+        "catalogs/telemetry.json",
+        "catalogs/roadmap.json",
+        "catalogs/roadmap_completed.json"
+      ],
+      "adaptation_hooks": [
+        "Calibrate verifier bias alert thresholds from multi-provider eval sweep history."
+      ],
+      "live_models_active": true,
+      "target_model_slots": [
+        "local_gpu_default",
+        "cloud_groq_fast",
+        "cloud_nvidia_nim_default"
+      ],
+      "priority_signals": {
+        "compounding_leverage": 0.82,
+        "unblocks_count": 0.76,
+        "risk_reduction": 0.86,
+        "readiness": 0.8,
+        "effort_inverse": 0.78,
+        "priority_tier": "immediate",
+        "rationale": "Completed on branch feat/eval-verifier-bias-and-silent-drift-guards (PR #142); unlocks remaining eval-guardrail and orchestration slices."
+      },
+      "notes": "Delivered position-swap and cross-provider verifier-bias calibration, rubber-stamp flagging, and silent held-out drift guards against ledger/eval_baselines/ on branch feat/eval-verifier-bias-and-silent-drift-guards (PR #142)."
+    },
+    {
+      "slice_id": "eval-analytics-db-projection",
+      "epic": "eval-guardrails",
+      "title": "Eval Analytics Database Projection and Star-Schema Warehouse",
+      "status": "completed",
+      "branch_name": "feat/eval-analytics-db-projection",
+      "pr_ref": "#143",
+      "merged_commit": "17450ec1924ea41b2864b51c1b2f1120d7ca9dfe",
+      "objective": "Project append-only eval traces into a derived Kimball star-schema analytics warehouse behind adapters/, keeping catalogs immutable and heavy payloads in a cold dimension.",
+      "deliverables": [
+        "Derived analytics warehouse indexing ledger/eval_traces.jsonl under ledger/analytics/ with SCD Type 2 model dimensions, narrow fact tables, and versioned SQL views.",
+        "Idempotent event_hash ingestion, UTC timestamps, DB-level CHECK constraints, and secret/PII redaction ahead of warehouse writes.",
+        "Offline eval_sweep --project-analytics CLI with DuckDB plus Parquet export when available and a stdlib sqlite3 fallback sharing the same ANSI SQL DDL."
+      ],
+      "dependencies": [
+        "golden-eval-benchmark-suite",
+        "eval-verifier-bias-and-silent-drift-guards"
+      ],
+      "exit_criteria": [
+        "Re-ingesting the same JSONL produces zero duplicate warehouse rows and catalogs stay unchanged.",
+        "Local deterministic gates, unit tests, coverage threshold, and pre-commit checks pass."
+      ],
+      "catalog_impacts": [
+        "catalogs/roadmap.json",
+        "catalogs/roadmap_completed.json"
+      ],
+      "adaptation_hooks": [
+        "Feed warehouse views into income-reach reward calibration and offline routing analysis."
+      ],
+      "live_models_active": false,
+      "target_model_slots": [
+        "local_gpu_default",
+        "cloud_groq_fast"
+      ],
+      "priority_signals": {
+        "compounding_leverage": 0.88,
+        "unblocks_count": 0.86,
+        "risk_reduction": 0.84,
+        "readiness": 0.82,
+        "effort_inverse": 0.8,
+        "priority_tier": "immediate",
+        "rationale": "Completed on branch feat/eval-analytics-db-projection (PR #143); unlocks rl-income-reach-reward-loop next."
+      },
+      "notes": "Merged to main via PR #143 (commit 17450ec1924ea41b2864b51c1b2f1120d7ca9dfe); delivered adapter-isolated eval analytics warehouse projection, idempotent JSONL ingestion, SCD Type 2 dimensions, and versioned SQL views."
+    },
+    {
+      "slice_id": "rl-income-reach-reward-loop",
+      "epic": "eval-guardrails",
+      "title": "RL Income-Reach Reward Loop from Analytics Warehouse Signals",
+      "status": "completed",
+      "branch_name": "feat/rl-income-reach-reward-loop",
+      "pr_ref": "#144",
+      "merged_commit": "d975299359c7753c3c9f461703f8cc7b67aff728",
+      "objective": "Close a catalog-bounded RL reward loop scoring two-tier income-reach outcomes from derived eval analytics warehouse views and persisting redacted propensity and calibration snapshots strictly outside catalogs/.",
+      "deliverables": [
+        "Live warehouse hygiene fixes enriching missing provider and fallback upstream_model from read-only sharded catalogs/models/ during projection and defaulting --reviewer-canaries to append redacted traces to ledger/eval_traces.jsonl outside unit tests.",
+        "Declarative income_reach_reward_policy extensions across catalogs/telemetry.json, catalogs/routers.json, and Draft 2020-12 schemas (telemetry.json, routers.json, rl_trajectory_record.json) declaring bounded weights and hard safety ceilings.",
+        "Adapter-isolated two-tier reward shaper and offline calibration loop (adapters/analytics_parts/income_reach.py and reward_loop.py) reading warehouse views, importing redacted delayed actual outcomes, writing ledger/analytics/reward_calibration.json, and wiring offline eval_sweep --calibrate-rewards."
+      ],
+      "dependencies": [
+        "eval-analytics-db-projection"
+      ],
+      "exit_criteria": [
+        "Income-reach rewards stay inside catalog-declared safety bounds using warehouse views with zero catalog mutation.",
+        "Local deterministic gates, unit tests, coverage threshold, and pre-commit checks pass."
+      ],
+      "catalog_impacts": [
+        "catalogs/routers.json",
+        "catalogs/telemetry.json",
+        "catalogs/schemas/routers.json",
+        "catalogs/schemas/telemetry.json",
+        "catalogs/schemas/rl_trajectory_record.json",
+        "catalogs/roadmap.json",
+        "catalogs/roadmap_completed.json"
+      ],
+      "adaptation_hooks": [
+        "Tune income-reach reward weights and delayed actual-outcome multipliers from warehouse-derived eval history."
+      ],
+      "live_models_active": true,
+      "target_model_slots": [
+        "local_gpu_default",
+        "cloud_groq_fast"
+      ],
+      "priority_signals": {
+        "compounding_leverage": 0.9,
+        "unblocks_count": 0.88,
+        "risk_reduction": 0.86,
+        "readiness": 0.84,
+        "effort_inverse": 0.8,
+        "priority_tier": "immediate",
+        "rationale": "Completed on branch feat/rl-income-reach-reward-loop (PR #144); unlocks thin-local-ui-and-edge-bridge and bounded-branching-subloops next."
+      },
+      "notes": "Delivered live warehouse provider enrichment, reviewer-canary default trace persistence, declarative income-reach reward policies, two-tier bounded reward calibration, and offline --calibrate-rewards on branch feat/rl-income-reach-reward-loop (PR #144)."
+    }
+  ]
+}

@@ -24,6 +24,7 @@
           "max_conversion_proxy": 0.1,
           "max_value_usd": 10.0,
           "latency_budget_ms": 5000,
+          "local_latency_budget_ms": 30000,
           "skill_lift_bonus_weight": 0.25
         },
         "outcome_metric_weights": {},
@@ -62,6 +63,7 @@
         "min_samples_for_calibration": 3,
         "default_propensity_floor": 0.05
       },
+      "excluded_trace_windows": [],
       "redact_pii": true,
       "emit_rl_trajectories": true,
       "retention_days": 7,

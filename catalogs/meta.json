@@ -511,11 +511,11 @@
       "allow_retirement": false,
       "onboarding_status": "active",
       "curation_policy": {
-        "max_recommended_lines": 1800,
-        "max_recommended_entries": 48,
-        "split_strategy": "archive_completed_slices",
+        "max_recommended_lines": 700,
+        "max_recommended_entries": 96,
+        "split_strategy": "split_by_domain_category",
         "overlap_watch_targets": ["roadmap.json"],
-        "split_plan_note": "The entry cap keeps headroom above the current completed archive so the next merged slices stay inside curation bounds. Partition archived milestone history into per-milestone archive catalogs when the historical slice count approaches that cap."
+        "split_plan_note": "Active domain-folder sharding under catalogs/roadmap_completed/*.json (Milestone 5 core slices, Milestone 5 hardening slices, adapter runtime and ingestion slices, claim quota CLI and catalog slices, and eval guardrail slices) loaded through the generic folder-capable catalog loader via the canonical catalogs/roadmap_completed.json key."
       },
       "entry_onboarding_requirements": {
         "require_schema_validation": true,

@@ -1,0 +1,472 @@
+{
+  "completed_slices": [
+    {
+      "slice_id": "5.8.1",
+      "milestone": 5,
+      "title": "Roadmap Archiving, Slim Forward Focus, and Database Normalization Plan",
+      "status": "completed",
+      "branch_name": "feat/milestone5-roadmap-archiving-and-slim-focus",
+      "pr_ref": "#65",
+      "merged_commit": "3b13e252774e1e51122067a7abeca5f16a62c3c5",
+      "objective": "Keep catalogs/roadmap.json lean and forward-looking by archiving completed Milestone 5 slices (including Slice 5.8 merged via PR #64) into catalogs/roadmap_completed.json under a strict Draft 2020-12 schema, enforcing active-vs-completed separation via deterministic gates, and recording the planned database normalization and storage engine evaluation roadmap slice.",
+      "deliverables": [
+        "Completed Roadmap catalog (catalogs/roadmap_completed.json) governed by strict Draft 2020-12 schema catalogs/schemas/roadmap_completed.json recording Milestone 5 Slices 5.1 through 5.8.",
+        "Lean forward-looking catalogs/roadmap.json and tightened catalogs/schemas/roadmap.json focused exclusively on in_progress, planned, and deferred slices.",
+        "Database normalization and SQLite, PostgreSQL, and DuckDB evaluation roadmap slice recorded declaratively ahead of any storage refactor.",
+        "Declarative roadmap_archiving_gate in catalogs/gates.json, catalogs/meta.json, src/mprovenAI/harness/catalog_hygiene.py, src/mprovenAI/harness/code_checks.py, and src/mprovenAI/harness/run_gates.py verifying active-vs-completed separation, cross-store slice ID uniqueness, resolved dependencies, and ADR revisit-trigger awareness across archived slices.",
+        "Dedicated tests/test_roadmap_archiving.py, updated tests/test_roadmap_catalog.py, and synchronized docs/architecture.md, GLOSSARY.md, README.md, and HANDOFF.md."
+      ],
+      "dependencies": [
+        "5.8"
+      ],
+      "exit_criteria": [
+        "catalogs/roadmap.json holds zero completed slices and stays well within curation size bounds in catalogs/meta.json.",
+        "catalogs/roadmap_completed.json records Slices 5.1 through 5.8 with strict Draft 2020-12 schema compliance and zero duplicate slice IDs across stores.",
+        "roadmap_archiving_gate, catalog_onboarding_and_retention_gate, adr_presence_check, module_boundary_check, and all active gates pass deterministically.",
+        "All local .venv pre-commit hooks, deterministic gates, and >= 80% coverage checks pass."
+      ],
+      "catalog_impacts": [
+        "catalogs/roadmap.json",
+        "catalogs/schemas/roadmap.json",
+        "catalogs/roadmap_completed.json",
+        "catalogs/schemas/roadmap_completed.json",
+        "catalogs/meta.json",
+        "catalogs/gates.json",
+        "catalogs/schemas/gates.json"
+      ],
+      "adaptation_hooks": [
+        "Move each newly merged slice from catalogs/roadmap.json to catalogs/roadmap_completed.json in the next slice setup so the forward roadmap stays compact for fresh stateless sessions.",
+        "Partition catalogs/roadmap_completed.json by milestone once historical slice volume exceeds declared curation bounds in catalogs/meta.json."
+      ],
+      "live_models_active": true,
+      "notes": "Merged to main via PR #65 (commit 3b13e252774e1e51122067a7abeca5f16a62c3c5); archived Slices 5.1-5.8 into catalogs/roadmap_completed.json and activated roadmap_archiving_gate."
+    },
+    {
+      "slice_id": "5.8.2",
+      "milestone": 5,
+      "title": "Dynamic Roadmap Prioritization and Model, Tool, Skill, and Secret Onboarding Contracts",
+      "status": "completed",
+      "branch_name": "feat/milestone5-dynamic-prioritization-and-onboarding",
+      "pr_ref": "#66",
+      "merged_commit": "06fb49269c2a957c24f04a2faedc8b99e75824c6",
+      "objective": "Add declarative catalog-driven roadmap prioritization scoring and selection, defer database storage evaluation behind higher-leverage near-term capabilities, and expand onboarding contracts across models, tools, skills, and guided secret-reference workflows.",
+      "deliverables": [
+        "Archived Slice 5.8.1 (#65, 3b13e252774e1e51122067a7abeca5f16a62c3c5) in catalogs/roadmap_completed.json with updated roadmap_archiving_gate provenance.",
+        "Declarative prioritization_policy and per-slice priority_signals in catalogs/roadmap.json and catalogs/schemas/roadmap.json with dynamic ranking and selection helpers in runtime_policy.py and catalog_hygiene.py.",
+        "Reprioritized forward roadmap placing model/tool/skill/secret onboarding and live multi-tier execution ahead of deferred Slice 5.10 database storage evaluation.",
+        "Expanded onboarding contracts across catalogs/schemas/catalog_entry_onboarding.json, models.json, tools.json, skills.json, secrets.json, and adapters/contracts.py plus adapters/transport.py supporting multi-slot onboarding and safe guided secret-reference validation."
+      ],
+      "dependencies": [
+        "5.8.1"
+      ],
+      "exit_criteria": [
+        "Dynamic roadmap ranking selects higher-leverage onboarding and live execution slices ahead of deferred Slice 5.10 purely from catalog signals.",
+        "Batch and single-entry onboarding validation verifies local and cloud model slots, reusable tools and skills, and guided secret:// setup while keeping raw secrets outside Git and catalogs.",
+        "All local .venv pre-commit hooks, deterministic gates, and >= 80% coverage checks pass."
+      ],
+      "catalog_impacts": [
+        "catalogs/roadmap.json",
+        "catalogs/schemas/roadmap.json",
+        "catalogs/roadmap_completed.json",
+        "catalogs/schemas/roadmap_completed.json",
+        "catalogs/schemas/catalog_entry_onboarding.json",
+        "catalogs/models.json",
+        "catalogs/schemas/models.json",
+        "catalogs/tools.json",
+        "catalogs/schemas/tools.json",
+        "catalogs/skills.json",
+        "catalogs/schemas/skills.json",
+        "catalogs/secrets.json",
+        "catalogs/schemas/secrets.json",
+        "catalogs/gates.json",
+        "catalogs/meta.json"
+      ],
+      "adaptation_hooks": [
+        "Tune prioritization_policy weights and slice priority_signals declaratively in catalogs/roadmap.json as empirical throughput and roadblock telemetry accumulate.",
+        "Extend guided secret setup hints and batch onboarding checks purely through catalog schemas and isolated adapters/ resolvers."
+      ],
+      "live_models_active": true,
+      "target_model_slots": [
+        "local_gpu_default",
+        "local_vllm_high_throughput",
+        "local_openai_compatible_workstation",
+        "coordination_routed_default",
+        "cloud_fast_routine_routed"
+      ],
+      "notes": "Merged to main via PR #66 (commit 06fb49269c2a957c24f04a2faedc8b99e75824c6); delivered declarative roadmap prioritization and expanded onboarding contracts."
+    },
+    {
+      "slice_id": "5.8.3",
+      "milestone": 5,
+      "title": "Catalog Check-Selection Skill and Guided Model, Skill, Tool, and Secret Onboarding",
+      "status": "completed",
+      "branch_name": "feat/milestone5-catalog-check-skill-and-guided-onboarding",
+      "pr_ref": "#67",
+      "merged_commit": "cb8220193ede94375df2de9a481e4a09b6267b96",
+      "objective": "Deliver a scoped catalog-driven verification check-selection skill conserving tokens across minimal vs. full runs alongside plain-English guided onboarding presets and redacted validation workflows for local/cloud models, reusable skills and tools, and external secret:// references.",
+      "deliverables": [
+        "Archived Slice 5.8.2 (#66, 06fb49269c2a957c24f04a2faedc8b99e75824c6) in catalogs/roadmap_completed.json with updated roadmap_archiving_gate provenance.",
+        "Active scoped-verification-checks skill with declarative check_selection_policy in catalogs/skills.json and catalogs/schemas/skills.json plus dynamic select_verification_checks and scoped CLI/runner support in skills.py and run_gates.py.",
+        "Plain-English Onboarding presets catalog (catalogs/onboarding_presets.json + catalogs/schemas/onboarding_presets.json) registered in catalogs/meta.json and catalogs/gates.json covering local Ollama, local OpenAI-compatible, cloud routed, scoped inline skill, reusable CLI/MCP tool, and guided secret:// workflows.",
+        "Guided onboarding rendering and redacted validation helpers in src/mprovenAI/harness/onboarding.py, catalog_hygiene.py, and isolated adapters/onboarding.py keeping raw secrets strictly outside Git, catalogs, diagnostics, and logs."
+      ],
+      "dependencies": [
+        "5.8.2"
+      ],
+      "exit_criteria": [
+        "Dynamic check selection resolves minimal vs. full verification checks cleanly by change scope and harness profile, conserving token budget while escalating automatically on high-impact infrastructure, workflow, or schema changes.",
+        "Users and small local models can render and validate local/cloud model slots, scoped skills, reusable tools, and external secret:// references through catalog presets while keeping raw credentials strictly redacted and outside Git.",
+        "All local .venv pre-commit hooks, deterministic gates, and >= 80% coverage checks pass."
+      ],
+      "catalog_impacts": [
+        "catalogs/skills.json",
+        "catalogs/schemas/skills.json",
+        "catalogs/onboarding_presets.json",
+        "catalogs/schemas/onboarding_presets.json",
+        "catalogs/meta.json",
+        "catalogs/gates.json",
+        "catalogs/roadmap.json",
+        "catalogs/roadmap_completed.json"
+      ],
+      "adaptation_hooks": [
+        "Tune check_selection_policy scope_rules, token budgets, and escalation thresholds purely in catalogs/skills.json from empirical verification runtimes and gate hit rates.",
+        "Add new onboarding presets directly to catalogs/onboarding_presets.json validated automatically by catalog_onboarding_and_retention_gate."
+      ],
+      "live_models_active": true,
+      "target_model_slots": [
+        "local_gpu_default",
+        "local_vllm_high_throughput",
+        "local_openai_compatible_workstation",
+        "coordination_routed_default",
+        "cloud_fast_routine_routed"
+      ],
+      "notes": "Merged to main via PR #67 (commit cb8220193ede94375df2de9a481e4a09b6267b96); delivered catalog check-selection skill and plain-English guided onboarding presets and helpers."
+    },
+    {
+      "slice_id": "5.8.4",
+      "milestone": 5,
+      "title": "Live Local/Cloud Execution Testing and Multi-Tier Task Delegation",
+      "status": "completed",
+      "branch_name": "feat/milestone5-slice-5-8-4-live-execution-and-delegation",
+      "pr_ref": "#68",
+      "merged_commit": "c60c1211c0b9b7c38097e12b7e6d5fcb660abe98",
+      "objective": "Exercise live local GPU/endpoint and cloud model slots end-to-end through GenericCatalogModelAdapter and catalog-driven multi-tier delegation, routing large complex reasoning tasks to high-capability slots while delegating routine microsteps to fast local slots.",
+      "deliverables": [
+        "Archived Slice 5.8.3 (#67, cb8220193ede94375df2de9a481e4a09b6267b96) in catalogs/roadmap_completed.json with updated roadmap_archiving_gate provenance.",
+        "Catalog-driven multi-tier delegation policy and selection rules in catalogs/routers.json, catalogs/schemas/routers.json, catalogs/schemas/goal_context.json, and src/mprovenAI/harness/routing.py separating complex high-stakes reasoning tasks from smaller routine local microsteps.",
+        "Routing-bound adapter execution (build_routed_step_handler and bind_routing_decision), cloud endpoint_url_overrides readiness handling, and opt-in endpoint reachability probing in adapters/contracts.py, adapters/transport.py, and adapters/onboarding.py with redacted secret:// resolution and fallback failover.",
+        "Lightweight notebook-to-catalog candidate staging format in docs/architecture.md and HANDOFF.md for preparing planned skill, tool, and model entries externally during quota cooldowns.",
+        "Unit and opt-in/mocked live-adapter tests verifying local vs. cloud onboarding, secret:// redaction, multi-tier delegation, offline failover, and usage/RL trajectory telemetry."
+      ],
+      "dependencies": [
+        "5.8.3"
+      ],
+      "exit_criteria": [
+        "Live and mocked local/cloud execution tests verify deterministic pre/post-call gates, secret redaction, endpoint reachability diagnostics, fallback failover, and crash-safe disk Ledger commits.",
+        "Multi-tier delegation routes complex high-stakes tasks and routine microsteps to matching cataloged delegation_tier slots with zero hardcoded model IDs in Python.",
+        "All local .venv pre-commit hooks, deterministic gates, and >= 80% coverage checks pass."
+      ],
+      "catalog_impacts": [
+        "catalogs/models.json",
+        "catalogs/routers.json",
+        "catalogs/schemas/routers.json",
+        "catalogs/schemas/goal_context.json",
+        "catalogs/schemas/rl_trajectory_record.json",
+        "catalogs/gates.json",
+        "catalogs/roadmap.json",
+        "catalogs/roadmap_completed.json"
+      ],
+      "adaptation_hooks": [
+        "Feed live execution trajectory samples into catalogs/adrs.json revisit triggers and contextual_bandit_router offline evaluation.",
+        "Tune multi-tier delegation tier_fallback_order, prefer_local_for_tiers, and fallback chains declaratively in catalogs/routers.json from empirical pass-rate data."
+      ],
+      "live_models_active": true,
+      "target_model_slots": [
+        "local_cpu_fast",
+        "local_gpu_default",
+        "local_vllm_high_throughput",
+        "local_openai_compatible_workstation",
+        "coordination_routed_default",
+        "cloud_reasoning_high_stakes",
+        "cloud_fast_routine_routed"
+      ],
+      "notes": "Merged to main via PR #68 (commit c60c1211c0b9b7c38097e12b7e6d5fcb660abe98); delivered live local/cloud execution wiring, multi-tier delegation, opt-in endpoint reachability probes, and notebook-to-catalog staging guidance."
+    },
+    {
+      "slice_id": "5.8.5",
+      "milestone": 5,
+      "title": "End-User Setup Walkthrough, Ollama Readiness Prompting, and Multi-Backend Secret Resolvers",
+      "status": "completed",
+      "branch_name": "feat/milestone5-walkthrough-ollama-and-secrets",
+      "pr_ref": "#69",
+      "merged_commit": "86d40cef970048b52038b383e3a9b17991b21c7f",
+      "objective": "Deliver a clear non-technical setup walkthrough and onboarding helpers that explicitly check or prompt on Ollama availability while offering local vs. cloud fallback paths cleanly, backed by catalog-driven secret backend selection highlighting Bitwarden (preferred) alongside OS keyring and ephemeral env fast paths strictly under adapters/.",
+      "deliverables": [
+        "Archived Slice 5.8.4 (#68, c60c1211c0b9b7c38097e12b7e6d5fcb660abe98) in catalogs/roadmap_completed.json with updated roadmap_archiving_gate provenance.",
+        "Declarative backend preference ranking and onboarding tiers in catalogs/secrets.json and catalogs/schemas/secrets.json highlighting Bitwarden as preferred alongside OS keyring and local_env fast paths, plus aligned onboarding presets in catalogs/onboarding_presets.json.",
+        "Isolated BitwardenSecretResolver, OsKeyringSecretResolver, catalog-driven default registry builder, and Ollama-readiness prompting plus non-technical setup walkthrough helpers under adapters/ keeping raw credentials strictly behind SecretValue and secret:// URIs.",
+        "Clear non-technical end-user setup walkthrough in docs/architecture.md and HANDOFF.md covering explicit Ollama readiness checks, local vs. cloud/fallback paths, and Bitwarden / OS keyring / local_env setup.",
+        "Unit tests verifying Ollama-not-assumed prompting and fallback guidance, secret:// resolution and redaction across Bitwarden, OS keyring, and local_env backends, and live/mocked adapter execution."
+      ],
+      "dependencies": [
+        "5.8.4"
+      ],
+      "exit_criteria": [
+        "Setup walkthrough and onboarding helpers explicitly check or prompt on Ollama availability and surface local, alternate-local, and cloud fallback paths cleanly without assuming Ollama is running.",
+        "Secret backend selection remains catalog-driven in catalogs/secrets.json with Bitwarden preferred alongside OS keyring and local_env fast paths resolved strictly behind adapters/ and SecretValue.",
+        "All local .venv pre-commit hooks, deterministic gates, module_boundary_check, projection purity, and >= 80% coverage checks pass."
+      ],
+      "catalog_impacts": [
+        "catalogs/secrets.json",
+        "catalogs/schemas/secrets.json",
+        "catalogs/onboarding_presets.json",
+        "catalogs/models.json",
+        "catalogs/adrs.json",
+        "catalogs/gates.json",
+        "catalogs/roadmap.json",
+        "catalogs/roadmap_completed.json"
+      ],
+      "adaptation_hooks": [
+        "Reorder or expand secret backends (such as activating openbao or infisical) purely through preference_rank and recommended_tier in catalogs/secrets.json.",
+        "Extend local runtime readiness probing to new local inference servers purely by adding entries in catalogs/models.json."
+      ],
+      "live_models_active": true,
+      "target_model_slots": [
+        "local_cpu_fast",
+        "local_gpu_default",
+        "local_openai_compatible_workstation",
+        "cloud_fast_routine_routed",
+        "cloud_reasoning_high_stakes"
+      ],
+      "notes": "Merged to main via PR #69 (commit 86d40cef970048b52038b383e3a9b17991b21c7f); delivered Point A to Point B end-user setup walkthrough, explicit Ollama readiness prompting, and Bitwarden, OS keyring, and local_env secret resolvers."
+    },
+    {
+      "slice_id": "5.8.6",
+      "milestone": 5,
+      "title": "Resilient Catalog-Driven Endpoint Probing and Live Ollama Smoke Hardening",
+      "status": "completed",
+      "branch_name": "feat/milestone5-slice-5-8-6-resilient-endpoint-probing",
+      "pr_ref": "#70",
+      "merged_commit": "87a304bf102214224fde21c5536c2fd4188bd8a5",
+      "objective": "Make HTTP endpoint reachability probing and request path joining resilient and declaratively configurable across catalogs/models.json and adapters/ so local Ollama endpoints (such as http://localhost:11434 and http://localhost:11434/v1) and OpenAI-compatible or cloud endpoints succeed cleanly across 404/405 subpath fallbacks while preserving real error reporting for offline, unauthorized, or persistently missing endpoints.",
+      "deliverables": [
+        "Archived Slice 5.8.5 (#69, 86d40cef970048b52038b383e3a9b17991b21c7f) in catalogs/roadmap_completed.json with updated roadmap_archiving_gate provenance.",
+        "Declarative health_paths field in catalogs/schemas/models.json, catalogs/models.json, and catalogs/onboarding_presets.json plus normalized /v1/chat/completions local slot paths.",
+        "Catalog- and adapter-configurable multi-path reachability probing (resolve_probe_paths, DEFAULT_HEALTH_PATHS, PROBE_FALLBACK_STATUS_CODES, and overlapping-segment URL joining) in adapters/transport.py and adapters/onboarding.py falling back across 404/405 subpaths while halting immediately on 401/403, 5xx, and connection failures.",
+        "Hardened opt-in live smoke test and unit test suite in tests/test_live_execution_and_delegation.py and tests/test_walkthrough_ollama_and_secrets.py covering bare/v1 Ollama URLs, 404/405 subpath fallbacks, custom adapter defaults, and persistent failure guidance."
+      ],
+      "dependencies": [
+        "5.8.5"
+      ],
+      "exit_criteria": [
+        "Probing local Ollama slots configured with either http://localhost:11434 or http://localhost:11434/v1 succeeds via catalog health_paths (/v1/models, /api/tags, /models, /) and resolves /v1/chat/completions cleanly.",
+        "Offline, timeout, 401/403 authentication, 5xx server, and all-404 probe failures surface redacted actionable guidance with attempted URLs.",
+        "All local .venv pre-commit hooks, deterministic gates, module_boundary_check, projection purity, and >= 80% coverage checks pass."
+      ],
+      "catalog_impacts": [
+        "catalogs/models.json",
+        "catalogs/schemas/models.json",
+        "catalogs/onboarding_presets.json",
+        "catalogs/gates.json",
+        "catalogs/roadmap.json",
+        "catalogs/roadmap_completed.json"
+      ],
+      "adaptation_hooks": [
+        "Customize ordered health_paths per inference server purely in catalogs/models.json or via adapter default_health_paths with zero core Python changes.",
+        "Extend live smoke coverage to additional local or cloud model slots purely via catalog entries and environment overrides."
+      ],
+      "live_models_active": true,
+      "target_model_slots": [
+        "local_gpu_default",
+        "local_cpu_fast",
+        "local_vllm_high_throughput",
+        "local_openai_compatible_workstation"
+      ],
+      "notes": "Merged to main via PR #70 (commit 87a304bf102214224fde21c5536c2fd4188bd8a5); delivered catalog-driven health_paths probing, overlapping-segment URL joining, and live Ollama smoke hardening."
+    },
+    {
+      "slice_id": "5.8.7",
+      "milestone": 5,
+      "title": "Local and Cloud Live Execution Readiness, Secret Redaction, and Candidate Drafting",
+      "status": "completed",
+      "branch_name": "feat/milestone5-local-and-cloud-live-execution",
+      "pr_ref": "#71",
+      "merged_commit": "c352b323522ed42f85a9558a0a4bdc871d5f6ed1",
+      "objective": "Verify end-to-end cloud OpenAI-compatible and local Ollama model slot readiness, multi-backend secret:// resolution with NVIDIA NIM and Groq key redaction, local-vs-cloud routing fallback with actionable guidance, and safe planned candidate entry drafting without mutating active catalogs.",
+      "deliverables": [
+        "Archived Slice 5.8.6 (#70, 87a304bf102214224fde21c5536c2fd4188bd8a5) in catalogs/roadmap_completed.json with updated roadmap_archiving_gate provenance.",
+        "Catalog model slots and router rules in catalogs/models.json and catalogs/routers.json adding local_gpu_reasoning and cloud_openai_compatible_direct for bidirectional local-vs-cloud routing and fallback.",
+        "Edge secret_ref_override support across adapters/contracts.py, adapters/transport.py, and adapters/onboarding.py plus NVIDIA NIM and Groq secret pattern ratchets in code_checks.py and transport redaction.",
+        "Non-mutating planned candidate batch drafting helper (draft_planned_candidate_batch) in src/mprovenAI/harness/onboarding.py plus unit and opt-in/mocked live-adapter tests."
+      ],
+      "dependencies": [
+        "5.8.6"
+      ],
+      "exit_criteria": [
+        "Cloud OpenAI-compatible slots and local Ollama slots validate, probe, route, and fail over bidirectionally across Bitwarden, OS keyring, and local_env with zero raw secrets in Git, catalogs, logs, or telemetry.",
+        "Planned candidate entry drafting validates local model, cloud model, scoped skill, and tool batches cleanly without mutating active catalogs.",
+        "All local .venv pre-commit hooks, deterministic gates, module_boundary_check, projection purity, and >= 80% coverage checks pass."
+      ],
+      "catalog_impacts": [
+        "catalogs/models.json",
+        "catalogs/routers.json",
+        "catalogs/gates.json",
+        "catalogs/roadmap.json",
+        "catalogs/roadmap_completed.json"
+      ],
+      "adaptation_hooks": [
+        "Swap local Ollama tags, cloud OpenAI-compatible endpoints, and external secret:// references purely via user configuration overrides and catalogs/models.json with zero core Python changes.",
+        "Stage future Notebook-derived planned catalog candidates through draft_planned_candidate_batch ahead of curated PR admission."
+      ],
+      "live_models_active": true,
+      "target_model_slots": [
+        "local_cpu_fast",
+        "local_gpu_default",
+        "local_gpu_reasoning",
+        "cloud_fast_routine_routed",
+        "cloud_openai_compatible_direct",
+        "cloud_reasoning_high_stakes"
+      ],
+      "notes": "Merged to main via PR #71 (commit c352b323522ed42f85a9558a0a4bdc871d5f6ed1); delivered local and cloud live execution readiness, NVIDIA NIM and Groq key redaction, secret_ref_override support, and non-mutating planned candidate drafting."
+    },
+    {
+      "slice_id": "5.8.8",
+      "milestone": 5,
+      "title": "Groq/Cloudflare Transport Headers, Capability Labeling, Provider Defaults, and Model-Check Utility",
+      "status": "completed",
+      "branch_name": "feat/milestone5-8-8-groq-transport-and-onboarding",
+      "pr_ref": "#72",
+      "merged_commit": "5b5f4735a0ff8ae9083ab8a8372dbe91ec7556f7",
+      "objective": "Support configurable HTTP headers and explicit non-urllib User-Agent defaults across transport and reachability probes (preventing Cloudflare Error 1010 blocks on endpoints such as Groq), introduce declarative capability_labels and cleaner provider-default slots across Ollama, NVIDIA NIM, and Groq, and provide a read-only inspectable model-check CLI/helper for monitoring drafter vs. mismatch-checker runs.",
+      "deliverables": [
+        "Archived Slice 5.8.7 (#71, c352b323522ed42f85a9558a0a4bdc871d5f6ed1) in catalogs/roadmap_completed.json with updated roadmap_archiving_gate provenance.",
+        "Configurable user_agent and default_headers fields in catalogs/schemas/models.json, catalogs/models.json, catalogs/onboarding_presets.json, adapters/contracts.py, and adapters/transport.py (including DEFAULT_USER_AGENT, merge_http_headers, and clear HTTP 403 WAF/User-Agent guidance with zero secret leakage).",
+        "Declarative capability_labels and cleaner slot/provider defaults (including cloud_nvidia_nim_default, cloud_groq_fast, and local Ollama default_upstream_model hints) plus list_model_slots_by_capability and resolve_model_slot_profile in adapters/onboarding.py.",
+        "Read-only inspectable model-check CLI and helper (adapters/model_check.py: run_model_check and run_drafter_and_checker) printing or saving redacted structured reports outside catalogs/ with zero catalog mutation, backed by dedicated unit tests."
+      ],
+      "dependencies": [
+        "5.8.7"
+      ],
+      "exit_criteria": [
+        "HTTP GET probes and OpenAI-compatible POST calls send configurable headers and an explicit non-urllib User-Agent by default, surface clear redacted guidance on HTTP 403 Cloudflare Error 1010 blocks, and keep all raw secrets redacted.",
+        "Catalog capability_labels and provider-default slots enable switching across local Ollama, NVIDIA NIM, and Groq with minimal override ceremony while keeping zero hardcoded choices in core Python.",
+        "The model-check utility runs drafter and mismatch-checker checks cleanly, blocks writes into catalogs/, preserves catalog immutability, and passes all local .venv pre-commit hooks, deterministic gates, and >= 80% coverage checks."
+      ],
+      "catalog_impacts": [
+        "catalogs/models.json",
+        "catalogs/schemas/models.json",
+        "catalogs/onboarding_presets.json",
+        "catalogs/gates.json",
+        "catalogs/roadmap.json",
+        "catalogs/roadmap_completed.json"
+      ],
+      "adaptation_hooks": [
+        "Add or adjust provider headers, User-Agent strings, default_upstream_model hints, and capability_labels purely in declarative catalogs with zero core Python changes.",
+        "Use adapters/model_check.py output reports across local Ollama, NVIDIA NIM, and Groq to calibrate eval_priors and drafter vs. mismatch-checker pairings."
+      ],
+      "live_models_active": true,
+      "target_model_slots": [
+        "local_cpu_fast",
+        "local_gpu_default",
+        "local_gpu_reasoning",
+        "cloud_nvidia_nim_default",
+        "cloud_groq_fast",
+        "cloud_openai_compatible_direct"
+      ],
+      "notes": "Merged to main via PR #72 (commit 5b5f4735a0ff8ae9083ab8a8372dbe91ec7556f7); delivered Groq/Cloudflare transport headers, declarative capability labels, provider defaults, and read-only model-check monitoring."
+    },
+    {
+      "slice_id": "5.8.9",
+      "milestone": 5,
+      "title": "Catalog Normalization, Centralized Onboarding Split, and Normalization Gate",
+      "status": "completed",
+      "branch_name": "feat/catalog-normalization-and-onboarding-split",
+      "pr_ref": "#73",
+      "merged_commit": "933c7c1ecf711cc60a28142c05805008913a4e82",
+      "objective": "Keep catalogs/models.json lean and ML-prepared for core slot identity, routing, and transport attributes by extracting capability_labels into catalogs/model_capabilities.json and centralizing per-entity onboarding profiles across models.json and secrets.json into catalogs/onboarding_profiles.json, updating cloud_nvidia_nim_default to nvidia/nemotron-3.5-super-vl-120b-a12b, and enforcing normalization and onboarding separation via an active deterministic catalog_normalization_gate.",
+      "deliverables": [
+        "Archived Slice 5.8.8 (#72, 5b5f4735a0ff8ae9083ab8a8372dbe91ec7556f7) in catalogs/roadmap_completed.json with updated roadmap_archiving_gate provenance.",
+        "Dedicated Model capabilities catalog (catalogs/model_capabilities.json + catalogs/schemas/model_capabilities.json) and centralized Onboarding profiles catalog (catalogs/onboarding_profiles.json + catalogs/schemas/onboarding_profiles.json) registered in catalogs/meta.json and catalogs/gates.json.",
+        "Normalized lean catalogs/models.json (updating cloud_nvidia_nim_default to nvidia/nemotron-3.5-super-vl-120b-a12b with supports_vision=true), catalogs/secrets.json, and catalogs/onboarding_presets.json plus backward-compatible lookups across adapters/contracts.py, adapters/secrets.py, adapters/onboarding.py, adapters/model_check.py, and src/mprovenAI/harness/onboarding.py.",
+        "Active declarative catalog_normalization_gate in catalogs/gates.json, catalogs/schemas/gates.json, catalogs/skills.json, src/mprovenAI/harness/catalog_hygiene.py, and src/mprovenAI/harness/run_gates.py verifying onboarding separation, retired inline fields, preset template hygiene, and cross-catalog foreign-key referential integrity."
+      ],
+      "dependencies": [
+        "5.8.8"
+      ],
+      "exit_criteria": [
+        "catalogs/models.json, catalogs/secrets.json, and other domain catalogs omit embedded onboarding workflow definitions and retired inline capability_labels while preserving full caller compatibility via centralized companion catalogs.",
+        "catalog_normalization_gate passes deterministically across all 25 registered catalogs and blocks reintroducing inline onboarding fields, orphan foreign keys, or stale preset templates.",
+        "All local .venv pre-commit hooks, deterministic gates, module_boundary_check, pure projection isolation, and >= 80% coverage checks pass."
+      ],
+      "catalog_impacts": [
+        "catalogs/models.json",
+        "catalogs/schemas/models.json",
+        "catalogs/model_capabilities.json",
+        "catalogs/schemas/model_capabilities.json",
+        "catalogs/onboarding_profiles.json",
+        "catalogs/schemas/onboarding_profiles.json",
+        "catalogs/onboarding_presets.json",
+        "catalogs/secrets.json",
+        "catalogs/schemas/secrets.json",
+        "catalogs/meta.json",
+        "catalogs/gates.json",
+        "catalogs/schemas/gates.json",
+        "catalogs/skills.json",
+        "catalogs/roadmap.json",
+        "catalogs/roadmap_completed.json"
+      ],
+      "adaptation_hooks": [
+        "Extend normalization_policy disallowed field lists and companion_foreign_keys purely in catalogs/gates.json as additional domain catalogs split out secondary metadata.",
+        "Onboard new model slots alongside companion model_capabilities and onboarding_profiles drafts via draft_planned_candidate_batch without inflating core catalogs/models.json."
+      ],
+      "live_models_active": true,
+      "target_model_slots": [
+        "local_gpu_default",
+        "local_cpu_fast",
+        "local_gpu_reasoning",
+        "cloud_nvidia_nim_default",
+        "cloud_groq_fast",
+        "cloud_openai_compatible_direct"
+      ],
+      "notes": "Merged to main via PR #73 (commit 933c7c1ecf711cc60a28142c05805008913a4e82); delivered catalog normalization, centralized onboarding split, and the active catalog_normalization_gate."
+    },
+    {
+      "slice_id": "5.8.10",
+      "milestone": 5,
+      "title": "Catalog Guide, Ingestion Procedure, and Roadmap Fine-Tuning",
+      "status": "completed",
+      "branch_name": "feat/catalog-guide-ingestion-and-roadmap-tuning",
+      "pr_ref": "#74",
+      "merged_commit": "48d5c75832f79773f017005e5772236e80d49334",
+      "objective": "Consolidate a grouped catalog reference and repeatable planned-first entry ingestion procedure in docs/catalogs-and-ingestion.md, fine-tune roadmap sequencing to prioritize real live execution validation ahead of new structural layers, and record explicit follow-up delegation hooks for Grok and Antigravity local multi-file editing and .venv gate runs.",
+      "deliverables": [
+        "Concise grouped catalog map and repeatable planned-first catalog entry ingestion procedure documented in docs/catalogs-and-ingestion.md.",
+        "Roadmap sequencing and notes in catalogs/roadmap.json tuned for live end-to-end execution validation and clear Grok / Antigravity follow-up handoffs.",
+        "Synchronized source-of-truth references across docs/architecture.md, GLOSSARY.md, and HANDOFF.md."
+      ],
+      "dependencies": [
+        "5.8.9"
+      ],
+      "exit_criteria": [
+        "Grouped catalog map and planned-first ingestion workflow are documented clearly with affirmative framing and zero raw credentials.",
+        "Roadmap slices reflect live-run validation priorities and Grok / Antigravity follow-up boundaries cleanly.",
+        "All local .venv gates, unit tests, coverage thresholds, and pre-commit checks pass on the branch."
+      ],
+      "catalog_impacts": [
+        "catalogs/roadmap.json"
+      ],
+      "adaptation_hooks": [
+        "Use docs/catalogs-and-ingestion.md as the standard intake checklist before drafting new planned catalog candidates.",
+        "Route multi-file code edits, local .venv gate runs, and live provider endpoint verification through Grok or Antigravity sessions."
+      ],
+      "live_models_active": true,
+      "target_model_slots": [
+        "local_gpu_default",
+        "local_gpu_reasoning",
+        "cloud_nvidia_nim_default",
+        "cloud_groq_fast"
+      ],
+      "notes": "Merged to main via PR #74 (commit 48d5c75832f79773f017005e5772236e80d49334); delivered the grouped catalog guide, planned-first entry ingestion procedure, and roadmap sequencing for live execution validation."
+    }
+  ]
+}

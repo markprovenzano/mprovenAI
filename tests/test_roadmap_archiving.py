@@ -14,6 +14,7 @@ from mprovenAI.harness.catalog_hygiene import (
     ROADMAP_COMPLETED_SCHEMA_PATH,
     ROADMAP_SCHEMA_PATH,
     audit_catalog_hygiene,
+    iter_catalog_source_files,
     load_catalog_registry,
     load_roadmap_slices,
     validate_catalog_curation_action,
@@ -459,7 +460,7 @@ class TestRoadmapOnboardingAndRetention(unittest.TestCase):
     def test_boundaries_complexity_and_all_active_gates_pass(self) -> None:
         """Projection purity, adapter isolation, complexity cap, security scan, and gates pass."""
         self.assertTrue(ROADMAP_CATALOG_PATH.is_file())
-        self.assertTrue(ROADMAP_COMPLETED_CATALOG_PATH.is_file())
+        self.assertTrue(iter_catalog_source_files(ROADMAP_COMPLETED_CATALOG_PATH))
         self.assertEqual(module_boundary_check(Path(".")), [])
         py_files = sorted(Path("src").rglob("*.py")) + sorted(Path("adapters").rglob("*.py"))
         self.assertEqual(complexity_cap_check(py_files, max_complexity=10), [])
