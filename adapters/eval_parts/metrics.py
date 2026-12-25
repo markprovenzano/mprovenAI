@@ -15,6 +15,7 @@ from .failure_reasons import (
     part_failure_id,
     trajectory_failure_reason,
 )
+from .infra_faults import extract_rate_limit_metadata, is_infra_fault_metric
 from .quarantine import is_dead_model_error, is_transient_error
 
 VARIANT_STEP_PREFIX = "eval_variant_"
@@ -33,9 +34,8 @@ _CHECKER_INFRA_IDS = frozenset(
 
 
 def _num_int(value: Any) -> int:
-    return (
-        max(0, int(value)) if isinstance(value, int | float) and not isinstance(value, bool) else 0
-    )
+    is_num = isinstance(value, int | float) and not isinstance(value, bool)
+    return max(0, int(value)) if is_num else 0
 
 
 def _num_float(value: Any) -> float:
@@ -118,7 +118,7 @@ def trajectory_to_run_record(record: Mapping[str, Any]) -> dict[str, Any]:
     ok_run = traj_status in {"reviewed", "committed"} and agreement == "agreed"
     status = "ok" if ok_run else "blocked"
     drafter_lat = _num_int(ce.get("drafter_latency_ms"))
-    return {
+    row: dict[str, Any] = {
         "slot_id": slot_id,
         "step_name": raw_step,
         "variant_run": raw_step.startswith(VARIANT_STEP_PREFIX),
@@ -145,21 +145,18 @@ def trajectory_to_run_record(record: Mapping[str, Any]) -> dict[str, Any]:
             rate_limited or "provider_timeout" in fids or "endpoint_unreachable" in fids
         ),
         "failure_reason": trajectory_failure_reason(
-            status,
-            agreement,
-            fids,
-            gate_passed and not verdict_valid,
+            status, agreement, fids, gate_passed and not verdict_valid
         ),
         "reward_signal": _num_float(record.get("reward_signal")),
     }
+    row["infra_fault"] = is_infra_fault_metric(row)
+    return row
 
 
 def _checker_infra_id(checker: Mapping[str, Any]) -> str | None:
     """Return the checker infrastructure failure id when the checker itself faulted."""
-    failure_id = part_failure_id(checker)
-    if failure_id in _CHECKER_INFRA_IDS:
-        return failure_id
-    return None
+    fid = part_failure_id(checker)
+    return fid if fid in _CHECKER_INFRA_IDS else None
 
 
 def _is_transport_fault(part: Mapping[str, Any]) -> bool:
@@ -248,9 +245,7 @@ def _checker_infra_active(
     drafter: Mapping[str, Any], checker: Mapping[str, Any], gates: Mapping[str, Any]
 ) -> str | None:
     """Return the checker infra id when the drafter output itself is evaluable."""
-    if drafter.get("status") != "ok":
-        return None
-    if gates and not bool(gates.get("passed", True)):
+    if drafter.get("status") != "ok" or (gates and not bool(gates.get("passed", True))):
         return None
     return _checker_infra_id(checker)
 
@@ -295,13 +290,14 @@ def extract_run_metric(job: Mapping[str, Any], report: Mapping[str, Any]) -> dic
         )
     )
     last_http_status, last_error_reason = extract_http_diagnostics(drafter)
+    retry_after, quota_source = extract_rate_limit_metadata(drafter)
     drafter_err, fault_attr = (
         _as_map(drafter.get("error")),
         _as_map(drafter.get("fault_attribution")),
     )
     fc_raw = str(drafter_err.get("fault_class") or fault_attr.get("fault_class") or "").strip()
     up_raw = str(drafter.get("upstream_model") or job.get("upstream_model_override") or "").strip()
-    return {
+    metric: dict[str, Any] = {
         "pass_index": int(job["pass_index"]),
         "tested_role": str(job["tested_role"]),
         "slot_id": display_slot,
@@ -330,9 +326,13 @@ def extract_run_metric(job: Mapping[str, Any], report: Mapping[str, Any]) -> dic
         "fault_attribution": dict(fault_attr) if fault_attr else None,
         "last_http_status": last_http_status,
         "last_error_reason": last_error_reason,
+        "retry_after_seconds": retry_after,
+        "quota_source": quota_source,
         "reward_signal": None if infra else float(traj.get("reward_signal", -1.0)),
         "estimated_cost_usd": _estimated_cost(drafter, metrics, traj),
     }
+    metric["infra_fault"] = is_infra_fault_metric(metric)
+    return metric
 
 
 __all__ = [

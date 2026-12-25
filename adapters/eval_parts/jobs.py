@@ -24,6 +24,7 @@ from .canary_runner import (
     rollup_job_budget,
 )
 from .exploration import clamped_explore_max_tokens
+from .infra_faults import check_job_pool_cooldown
 from .job_guards import (
     SlotFaultShortCircuit,
     append_sweep_halt_trace,
@@ -143,10 +144,11 @@ def _invoke_job_report(  # noqa: PLR0913
     checker_id: str,
     ctx: Mapping[str, Any],
     *,
+    d_ovr: Mapping[str, Any] | None,
+    c_ovr: Mapping[str, Any] | None,
     job_tracker: CycleBudgetTracker | None,
     local_lock: threading.Lock,
 ) -> tuple[dict[str, Any] | None, bool, int]:
-    d_ovr, c_ovr = _build_role_overrides(active, slot_id, checker_id, ctx)
     step_name = str(active["case"]["step_name"])
     eff_step = variant_step_name(step_name) if active.get("upstream_model_override") else step_name
     accepts = _accepts_kwarg(ctx["gate_loop_runner"], "budget_tracker")
@@ -192,9 +194,21 @@ def _execute_job(  # noqa: PLR0913
     raw_variant = str(active.get("upstream_model_override") or "").strip()
     is_explore = bool(raw_variant and (slot_id, raw_variant) in explore_pairs)
     active["is_exploration_variant"] = is_explore
+    d_ovr, c_ovr = _build_role_overrides(active, slot_id, checker_id, ctx)
+    if (cooling_metric := check_job_pool_cooldown(active, slot_id, d_ovr, ctx)) is not None:
+        cooling_metric = _benchmarks.attach_benchmark_grade(cooling_metric, active, {})
+        rollup_job_budget(tracker, None, cooling_metric)
+        return cooling_metric
     job_tracker = build_job_budget_tracker(tracker)
     report, timed_out, elapsed_ms = _invoke_job_report(
-        active, slot_id, checker_id, ctx, job_tracker=job_tracker, local_lock=local_lock
+        active,
+        slot_id,
+        checker_id,
+        ctx,
+        d_ovr=d_ovr,
+        c_ovr=c_ovr,
+        job_tracker=job_tracker,
+        local_lock=local_lock,
     )
     if timed_out or report is None:
         metric = build_timeout_metric(active, elapsed_ms)

@@ -19,6 +19,7 @@ from .canary_eval import (
     is_completed_canary_run,
     summarize_skill_lift_telemetry,
 )
+from .infra_faults import is_budget_exempt_infra_fault
 from .job_guards import enrich_trajectory_for_case
 
 PER_JOB_HALT_CONDITIONS: frozenset[str] = frozenset({"latency_cap_reached", "retry_cap_reached"})
@@ -31,18 +32,13 @@ def build_job_budget_tracker(
     if sweep_tracker is None:
         return None
     cfg = sweep_tracker.config
-    job_cfg = CycleBudgetConfig(
-        policy_id=cfg.policy_id,
-        max_iterations=None,
-        max_retries=cfg.max_retries,
-        max_wall_clock_seconds=None,
-        max_latency_ms=None,
-        max_total_tokens=None,
-        max_cost_usd=None,
-        halt_on_consecutive_failures=None,
-        halt_conditions=("retry_cap_reached",) if cfg.max_retries is not None else (),
+    return CycleBudgetTracker(
+        CycleBudgetConfig(
+            policy_id=cfg.policy_id,
+            max_retries=cfg.max_retries,
+            halt_conditions=("retry_cap_reached",) if cfg.max_retries is not None else (),
+        )
     )
-    return CycleBudgetTracker(job_cfg)
 
 
 def rollup_job_budget(
@@ -50,14 +46,11 @@ def rollup_job_budget(
     job_tracker: CycleBudgetTracker | None,
     metric: Mapping[str, Any],
 ) -> None:
-    """Roll one completed job's tokens, cost, latency, and outcome onto ``sweep_tracker``."""
+    """Roll one completed job's usage onto ``sweep_tracker`` without infra-fault halts."""
     if sweep_tracker is None:
         return
-    usage: Mapping[str, Any] = {}
-    if job_tracker is not None:
-        raw_usage = job_tracker.snapshot().get("usage")
-        if isinstance(raw_usage, Mapping):
-            usage = raw_usage
+    raw_usage = job_tracker.snapshot().get("usage") if job_tracker is not None else None
+    usage: Mapping[str, Any] = raw_usage if isinstance(raw_usage, Mapping) else {}
     used_job = int(usage.get("iterations_used") or 0) > 0
     tokens = (
         int(usage.get("total_tokens_used") or 0)
@@ -73,16 +66,21 @@ def rollup_job_budget(
         int(usage.get("max_observed_latency_ms") or 0) if used_job else 0,
         int(metric.get("latency_ms") or 0),
     )
-    transport_succeeded = metric.get("status") == "ok" or (
-        bool(metric.get("deterministic_canary_graded")) and is_completed_canary_run(metric)
+    is_cooling_skip = bool(metric.get("skipped_pool_cooling")) or (
+        str(metric.get("failure_reason") or "").strip() == "skipped_pool_cooling"
+    )
+    transport_ok = (
+        metric.get("status") == "ok"
+        or is_budget_exempt_infra_fault(metric)
+        or (bool(metric.get("deterministic_canary_graded")) and is_completed_canary_run(metric))
     )
     sweep_tracker.record_call(
         tokens=tokens,
         cost_usd=cost,
         latency_ms=latency,
-        succeeded=transport_succeeded,
+        succeeded=transport_ok,
         is_retry=False,
-        count_iteration=True,
+        count_iteration=not is_cooling_skip,
     )
 
 

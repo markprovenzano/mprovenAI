@@ -63,31 +63,44 @@ def _promotion_finding(
     )
 
 
+def _capability_run_count(stats: Mapping[str, Any]) -> int:
+    if "capability_runs" in stats:
+        return _num_int(stats.get("capability_runs"))
+    return _num_int(stats.get("evaluable_runs", stats.get("runs", 1)))
+
+
 def _slot_findings(slot_id: str, stats: Mapping[str, Any]) -> list[str]:
     """Generate affirmative tagged finding lines for one evaluated model slot."""
     pass_rate = _num_float(stats.get("pass_rate"))
     verdict_rate = _num_float(stats.get("verdict_compliance_rate"))
     avg_out = _num_float(stats.get("avg_output_tokens"))
     rate_hits = _num_int(stats.get("rate_limit_hits"))
+    cooling_skips = _num_int(stats.get("skipped_cooling_runs"))
     reason = str(stats.get("failure_reason") or "mixed outcomes").strip()
     fault_class = str(stats.get("fault_class") or "").strip().upper()
     last_err = str(stats.get("last_error_reason") or "").strip()
     findings, is_billing = fault_and_quarantine_findings(
         slot_id, stats, reason=reason, fault_class=fault_class, last_err=last_err
     )
-    evaluable = _num_int(stats.get("evaluable_runs", stats.get("runs", 1)))
+    cap_runs = _capability_run_count(stats)
     if rate_hits > 0:
+        detail = f" ({last_err})" if last_err else ""
         findings.append(
-            f"[RATE_LIMITED] {slot_id}: recorded {rate_hits} rate-limit hit(s); "
+            f"[RATE_LIMITED] {slot_id}: recorded {rate_hits} rate-limit hit(s){detail}; "
             "spread traffic across alternate ready slots or lower concurrency."
         )
-    if evaluable > 0 and pass_rate < UNRELIABLE_PASS_FLOOR:
+    elif cooling_skips > 0:
+        findings.append(
+            f"[COOLING_SKIPPED] {slot_id}: skipped {cooling_skips} call(s) while shared pool "
+            "cooled; retry once open cooldown clears."
+        )
+    if cap_runs > 0 and pass_rate < UNRELIABLE_PASS_FLOOR:
         issue_ctx = format_issue_detail(reason, fault_class, last_err)
         findings.append(
             f"[UNRELIABLE] {slot_id}: pass rate {pass_rate:.0%} ({issue_ctx}); "
             "route primary traffic to higher-pass slots while diagnosing."
         )
-    if evaluable > 0 and verdict_rate < VERDICT_COMPLIANCE_FLOOR:
+    if cap_runs > 0 and verdict_rate < VERDICT_COMPLIANCE_FLOOR:
         findings.append(
             f"[VERDICT_DRIFT] {slot_id}: AuditVerdict compliance {verdict_rate:.0%}; "
             "pair with a stricter checker slot or tighten JSON schema guidance."
@@ -98,7 +111,7 @@ def _slot_findings(slot_id: str, stats: Mapping[str, Any]) -> list[str]:
             "apply tighter max_output_tokens or compact-handoff framing."
         )
     if promo := _promotion_finding(
-        slot_id, stats, evaluable=evaluable, blocked_signal=rate_hits > 0 or is_billing
+        slot_id, stats, evaluable=cap_runs, blocked_signal=rate_hits > 0 or is_billing
     ):
         findings.append(promo)
     return findings
@@ -111,6 +124,7 @@ def _pad_recommendations(deduped: list[str], by_slot: Mapping[str, Any]) -> list
     ordered = sorted(
         ((str(sid), st) for sid, st in by_slot.items() if isinstance(st, Mapping)),
         key=lambda pair: (
+            -(1 if _capability_run_count(pair[1]) > 0 else 0),
             -_num_float(pair[1].get("pass_rate")),
             _num_float(pair[1].get("median_latency_ms")),
             pair[0],
@@ -154,7 +168,7 @@ def derive_actionable_recommendations(summary: Mapping[str, Any]) -> list[str]:
 
 
 def _render_slot_table(by_slot: Mapping[str, Any]) -> list[str]:
-    """Render an aligned compact scoreboard table for all evaluated slots."""
+    """Render an aligned compact scoreboard table separating capability trials from infra faults."""
     labels = {
         str(sid): format_slot_with_model(
             str(sid),
@@ -164,22 +178,28 @@ def _render_slot_table(by_slot: Mapping[str, Any]) -> list[str]:
     }
     width = max(len("Slot"), *(len(label) for label in labels.values()))
     header = (
-        f"{'Slot':<{width}}  {'Runs':>4}  {'Pass':>5}  {'Verd':>5}  "
-        f"{'MedMs':>6}  {'OutTok':>6}  {'429':>3}  {'Reward':>6}  Issue"
+        f"{'Slot':<{width}}  {'Cap':>4}  {'Pass':>5}  {'Verd':>5}  "
+        f"{'MedMs':>6}  {'OutTok':>6}  {'Infra':>5}  {'429':>3}  {'Reward':>6}  Issue"
     )
     rows = [header, "-" * len(header)]
     for slot_id, stats in sorted(by_slot.items()):
         if not isinstance(stats, Mapping):
             continue
         label = labels[str(slot_id)]
+        cap_runs = _capability_run_count(stats)
+        infra_runs = _num_int(stats.get("infra_fault_runs"))
+        pass_cell = f"{_num_float(stats.get('pass_rate')):>5.0%}" if cap_runs > 0 else f"{'n=0':>5}"
+        verd_cell = (
+            f"{_num_float(stats.get('verdict_compliance_rate')):>5.0%}"
+            if cap_runs > 0
+            else f"{'-':>5}"
+        )
         issue = format_scoreboard_issue(stats)
         rows.append(
-            f"{label:<{width}}  {_num_int(stats.get('runs')):>4}  "
-            f"{_num_float(stats.get('pass_rate')):>5.0%}  "
-            f"{_num_float(stats.get('verdict_compliance_rate')):>5.0%}  "
+            f"{label:<{width}}  {f'n={cap_runs}':>4}  {pass_cell}  {verd_cell}  "
             f"{_num_float(stats.get('median_latency_ms')):>6.0f}  "
             f"{_num_float(stats.get('avg_output_tokens')):>6.0f}  "
-            f"{_num_int(stats.get('rate_limit_hits')):>3}  "
+            f"{infra_runs:>5}  {_num_int(stats.get('rate_limit_hits')):>3}  "
             f"{_num_float(stats.get('avg_reward')):>+6.2f}  {issue}"
         )
     return rows
@@ -278,9 +298,15 @@ def _exploration_line(redacted: Mapping[str, Any]) -> str | None:
     provs = ", ".join(str(p) for p in (exp.get("providers_sampled") or ())) or "none"
     cooling = exp.get("skipped_cooling_providers") or ()
     cool_note = f"; skipped cooling: {', '.join(str(p) for p in cooling)}" if cooling else ""
+    by_mod = exp.get("skipped_by_modality")
+    mod_note = ""
+    if isinstance(by_mod, Mapping) and by_mod:
+        parts = [f"{m}={len(v)}" for m, v in sorted(by_mod.items()) if isinstance(v, list) and v]
+        if parts:
+            mod_note = f"; skipped non-chat: {', '.join(parts)}"
     return (
         f"Exploration rotation ({split}): {exp_n} explore, {rec_n} recovery "
-        f"(providers: {provs}{cool_note})"
+        f"(providers: {provs}{cool_note}{mod_note})"
     )
 
 

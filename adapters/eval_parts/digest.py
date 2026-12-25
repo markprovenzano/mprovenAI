@@ -16,8 +16,9 @@ from mprovenAI.harness.runtime_policy import redact_payload_values
 
 from .canary_eval import summarize_skill_lift_telemetry
 from .failure_reasons import top_observed_error
+from .infra_faults import is_infra_fault_metric
 from .pareto import attach_finops_profile
-from .quarantine import build_slot_feedback_rows, slot_quarantine_state
+from .quarantine import EMPTY_SUMMARY_BUCKET, build_slot_feedback_rows, slot_quarantine_state
 from .scoreboard import (
     UNRELIABLE_PASS_FLOOR,
     derive_actionable_recommendations,
@@ -56,17 +57,18 @@ def _top_failure_reason(bucket_runs: Sequence[Mapping[str, Any]]) -> str | None:
 
 
 def _collect_bucket_series(bucket_runs: Sequence[Mapping[str, Any]]) -> dict[str, Any]:
-    passed = verdict_ok = rate_hits = billing_hits = dead_hits = transient_hits = checker_faults = 0
+    passed = verdict_ok = rate_hits = billing_hits = dead_hits = transient_hits = 0
+    checker_faults = infra_faults = cooling_skips = cap_runs = 0
     latencies: list[int] = []
     in_tok: list[int] = []
     out_tok: list[int] = []
     rewards: list[float] = []
     for run in bucket_runs:
-        is_checker_fault = run.get("fault_owner") == "checker" or bool(run.get("checker_infra"))
-        checker_faults += int(is_checker_fault)
-        verdict_ok += int(bool(run.get("verdict_valid", False)))
-        if not is_checker_fault:
-            passed += int(_is_passed_run(run))
+        is_checker = run.get("fault_owner") == "checker" or bool(run.get("checker_infra"))
+        is_infra = (not is_checker) and is_infra_fault_metric(run)
+        checker_faults += int(is_checker)
+        infra_faults += int(is_infra)
+        if not is_checker:
             rate_hits += int(bool(run.get("rate_limited", False)))
             billing_hits += int(
                 bool(run.get("billing_required", False))
@@ -74,10 +76,18 @@ def _collect_bucket_series(bucket_runs: Sequence[Mapping[str, Any]]) -> dict[str
             )
             dead_hits += int(bool(run.get("dead_model", False)))
             transient_hits += int(bool(run.get("transient_error", False)))
+            cooling_skips += int(
+                bool(run.get("skipped_pool_cooling", False))
+                or str(run.get("failure_reason") or "").strip() == "skipped_pool_cooling"
+            )
+            if not is_infra:
+                cap_runs += 1
+                passed += int(_is_passed_run(run))
+                verdict_ok += int(bool(run.get("verdict_valid", False)))
         latencies.append(_safe_int(run.get("latency_ms")))
         in_tok.append(_safe_int(run.get("input_tokens")))
         out_tok.append(_safe_int(run.get("output_tokens")))
-        if not run.get("checker_infra"):
+        if not run.get("checker_infra") and run.get("reward_signal") is not None:
             rewards.append(_safe_float(run.get("reward_signal")))
     return {
         "passed": passed,
@@ -87,36 +97,14 @@ def _collect_bucket_series(bucket_runs: Sequence[Mapping[str, Any]]) -> dict[str
         "dead_hits": dead_hits,
         "transient_hits": transient_hits,
         "checker_faults": checker_faults,
+        "infra_faults": infra_faults,
+        "cooling_skips": cooling_skips,
+        "capability_runs": cap_runs,
         "latencies": latencies,
         "in_tok": in_tok,
         "out_tok": out_tok,
         "rewards": rewards,
     }
-
-
-_EMPTY_BUCKET: dict[str, Any] = {
-    "runs": 0,
-    "evaluable_runs": 0,
-    "checker_fault_runs": 0,
-    "passed_runs": 0,
-    "pass_rate": 0.0,
-    "verdict_compliance_rate": 0.0,
-    "median_latency_ms": 0.0,
-    "avg_input_tokens": 0.0,
-    "avg_output_tokens": 0.0,
-    "total_input_tokens": 0,
-    "total_output_tokens": 0,
-    "rate_limit_hits": 0,
-    "billing_required_hits": 0,
-    "dead_model_hits": 0,
-    "transient_error_hits": 0,
-    "avg_reward": 0.0,
-    "failure_reason": None,
-    "fault_class": None,
-    "last_http_status": None,
-    "last_error_reason": None,
-    "upstream_model": None,
-}
 
 
 def _bucket_upstream_model(bucket_runs: Sequence[Mapping[str, Any]]) -> str | None:
@@ -149,17 +137,23 @@ def _aggregate_bucket(bucket_runs: Sequence[Mapping[str, Any]]) -> dict[str, Any
     """Compute pass, verdict, latency, token, rate-limit, billing, and reward metrics."""
     count = len(bucket_runs)
     if count == 0:
-        return dict(_EMPTY_BUCKET)
+        return dict(EMPTY_SUMMARY_BUCKET)
     s = _collect_bucket_series(bucket_runs)
     evaluable = max(0, count - s["checker_faults"])
+    cap_runs = s["capability_runs"]
+    cap_pass = round(s["passed"] / cap_runs, 4) if cap_runs > 0 else None
     last_code, last_err = top_observed_error(bucket_runs)
     return {
         "runs": count,
         "evaluable_runs": evaluable,
+        "capability_runs": cap_runs,
+        "infra_fault_runs": s["infra_faults"],
+        "skipped_cooling_runs": s["cooling_skips"],
         "checker_fault_runs": s["checker_faults"],
         "passed_runs": s["passed"],
-        "pass_rate": round(s["passed"] / evaluable, 4) if evaluable > 0 else 0.0,
-        "verdict_compliance_rate": round(s["verdict_ok"] / evaluable, 4) if evaluable > 0 else 0.0,
+        "pass_rate": cap_pass if cap_pass is not None else 0.0,
+        "capability_pass_rate": cap_pass,
+        "verdict_compliance_rate": round(s["verdict_ok"] / cap_runs, 4) if cap_runs > 0 else 0.0,
         "median_latency_ms": round(float(statistics.median(s["latencies"])), 1),
         "avg_input_tokens": round(sum(s["in_tok"]) / count, 1),
         "avg_output_tokens": round(sum(s["out_tok"]) / count, 1),
@@ -239,11 +233,16 @@ def _slot_health(stats: Mapping[str, Any]) -> str:
         return "billing_required"
     if slot_quarantine_state(stats)[0]:
         return "quarantined"
-    if _safe_int(stats.get("rate_limit_hits")) > 0:
+    if (
+        _safe_int(stats.get("rate_limit_hits")) > 0
+        or _safe_int(stats.get("skipped_cooling_runs")) > 0
+    ):
         return "rate_limited"
-    evaluable = _safe_int(stats.get("evaluable_runs", stats.get("runs")))
-    if evaluable == 0 and _safe_int(stats.get("checker_fault_runs")) > 0:
-        return "healthy"
+    cap_runs = _safe_int(
+        stats.get("capability_runs", stats.get("evaluable_runs", stats.get("runs")))
+    )
+    if cap_runs == 0:
+        return "healthy" if _safe_int(stats.get("infra_fault_runs")) == 0 else "degraded"
     return "degraded" if _safe_float(stats.get("pass_rate")) < UNRELIABLE_PASS_FLOOR else "healthy"
 
 

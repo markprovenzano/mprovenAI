@@ -163,6 +163,63 @@ def bucket_matches_summary(item: Mapping[str, Any], catalog_keys: set[str]) -> b
         return False
 
 
+def public_bucket_snapshot(key: str, bucket: BucketState, now: float) -> dict[str, Any]:
+    """Build one redacted public bucket status row."""
+    cool = max(0.0, bucket.cooldown_until - now, bucket.header_reset_until - now)
+    return {
+        "bucket_key": key,
+        "concurrency": bucket.concurrency,
+        "in_flight": bucket.in_flight,
+        "cooldown_seconds": round(cool, 3),
+        "quota_source": bucket.quota_source,
+        "rpm_limit": bucket.rpm_limit,
+        "tpm_limit": bucket.tpm_limit,
+        "success_count": bucket.success_count,
+        "pressure_count": bucket.pressure_count,
+    }
+
+
+def persist_governor_state(
+    state_path: Path,
+    buckets: Mapping[str, BucketState],
+    pools: Any,
+    slots: Any,
+) -> None:
+    """Atomically persist bucket, shared-pool, and slot-cooldown state."""
+    atomic_write_quota_state(
+        state_path,
+        {
+            "version": 1,
+            "buckets": {k: persisted_bucket(b) for k, b in buckets.items()},
+            "pools": pools.export_state(),
+            "slot_cooldowns": slots.export_state(),
+        },
+    )
+
+
+def restore_governor_state(
+    state_path: Path,
+    pools: Any,
+    slots: Any,
+    min_concurrency: int,
+) -> dict[str, BucketState]:
+    """Restore persisted buckets, shared pools, and slot cooldowns."""
+    stored = load_quota_state(state_path)
+    raw_buckets = stored.get("buckets")
+    buckets = (
+        {
+            str(k): bucket_from_stored(raw, min_concurrency)
+            for k, raw in raw_buckets.items()
+            if isinstance(raw, Mapping)
+        }
+        if isinstance(raw_buckets, Mapping)
+        else {}
+    )
+    pools.load_state(stored.get("pools"), min_concurrency)
+    slots.load_state(stored.get("slot_cooldowns"))
+    return buckets
+
+
 def _stored_float(raw: Mapping[str, Any], key: str) -> float:
     value = raw.get(key, 0)
     if isinstance(value, bool) or not isinstance(value, int | float):

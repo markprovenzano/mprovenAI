@@ -10,6 +10,7 @@ from typing import Any
 
 from mprovenAI.harness.runtime_policy import redact_sensitive_text
 
+from .infra_faults import is_infra_fault_metric
 from .metrics import VARIANT_STEP_PREFIX, trajectory_to_run_record
 
 
@@ -80,6 +81,13 @@ def build_failure_taxonomy(runs: Sequence[Mapping[str, Any]]) -> dict[str, int]:
         if run.get("fault_owner") == "checker" or run.get("checker_infra"):
             continue
         if _is_verified_success(run):
+            continue
+        if is_infra_fault_metric(run):
+            reason = redact_sensitive_text(
+                str(run.get("failure_reason") or "infra_fault").strip(),
+                redact_pii=True,
+            )
+            counts[reason] += 1
             continue
         failed_checks = run.get("failed_checks")
         if isinstance(failed_checks, list) and failed_checks:

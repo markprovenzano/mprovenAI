@@ -172,6 +172,52 @@ def execute_governed_http(
         return response
 
 
+DEFAULT_SWEEP_COOLDOWN_SKIP_SECONDS = 5.0
+
+
+def peek_slot_cooldown_seconds(
+    slot: Mapping[str, Any],
+    *,
+    governor: QuotaGovernor | None,
+    secret_ref_override: str | None = None,
+    endpoint_url_override: str | None = None,
+) -> tuple[float, str]:
+    """Inspect open bucket, pool, or slot cooldown seconds ahead of an outbound sweep call."""
+    if governor is None or governor.policy is None:
+        return 0.0, ""
+    raw_ep = endpoint_url_override or slot.get("endpoint_url")
+    endpoint_url = str(raw_ep).strip() if isinstance(raw_ep, str) and raw_ep.strip() else None
+    if is_loopback_endpoint(endpoint_url):
+        return 0.0, ""
+    raw_secret = secret_ref_override or slot.get("secret_ref")
+    secret_ref = (
+        str(raw_secret).strip() if isinstance(raw_secret, str) and raw_secret.strip() else None
+    )
+    provider = str(slot.get("provider") or "").strip()
+    raw_bk = slot.get("quota_bucket_key")
+    raw_pk = slot.get("quota_pool_key")
+    bucket_key = derive_bucket_key(
+        provider=provider,
+        endpoint_url=endpoint_url,
+        secret_ref=secret_ref,
+        quota_bucket_key=str(raw_bk).strip()
+        if isinstance(raw_bk, str) and raw_bk.strip()
+        else None,
+    )
+    pool_key = derive_pool_key(
+        provider=provider,
+        endpoint_url=endpoint_url,
+        secret_ref=secret_ref,
+        quota_pool_key=str(raw_pk).strip() if isinstance(raw_pk, str) and raw_pk.strip() else None,
+    )
+    remaining = governor.peek_cooldown_seconds(
+        bucket_key,
+        slot_id=str(slot.get("model_id") or "").strip() or None,
+        pool_key=pool_key,
+    )
+    return remaining, pool_key or bucket_key
+
+
 def note_exchange_tokens(
     request: ModelInvocationRequest, tokens: int, governor: QuotaGovernor | None
 ) -> None:

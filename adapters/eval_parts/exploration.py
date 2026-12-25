@@ -20,7 +20,9 @@ from .exploration_pools import (
     accounted_and_retired_maps,
     build_provider_pools,
     catalog_entries,
+    classify_model_modality,
     is_chat_capable_model,
+    load_non_chat_modality_patterns,
     load_non_chat_model_patterns,
     provider_models_from_cache,
     resolve_rotation_state_path,
@@ -63,18 +65,10 @@ def _compute_capacity_caps(
     cap = max(1, int(max_candidates))
     if max_iterations is not None and max_iterations > 0:
         est_cap = max(1, math.floor(max_iterations * est_pct / _SPLIT_PERCENT_TOTAL))
-        exp_cap = min(
-            cap,
-            max(
-                1 if exp_pct > 0 else 0, math.floor(max_iterations * exp_pct / _SPLIT_PERCENT_TOTAL)
-            ),
-        )
-        rec_cap = min(
-            cap,
-            max(
-                1 if rec_pct > 0 else 0, math.floor(max_iterations * rec_pct / _SPLIT_PERCENT_TOTAL)
-            ),
-        )
+        exp_raw = math.floor(max_iterations * exp_pct / _SPLIT_PERCENT_TOTAL)
+        rec_raw = math.floor(max_iterations * rec_pct / _SPLIT_PERCENT_TOTAL)
+        exp_cap = min(cap, max(1 if exp_pct > 0 else 0, exp_raw))
+        rec_cap = min(cap, max(1 if rec_pct > 0 else 0, rec_raw))
         return min(established_count, est_cap), exp_cap, rec_cap
     base_total = max(established_count, 1)
     exp_cap = min(cap, max(1 if exp_pct > 0 else 0, round(base_total * exp_pct / max(1, est_pct))))
@@ -102,6 +96,22 @@ def _partition_open_providers(
     return base_slot_by_prov, sorted(skipped_cooling)
 
 
+def _sorted_modality_skips(raw: Mapping[str, list[str]]) -> dict[str, list[str]]:
+    return {mod: sorted(items) for mod, items in sorted(raw.items()) if items}
+
+
+def _persist_rotation_cursors(
+    state_path: Path | None,
+    explore_state: dict[str, Any],
+    cursors: dict[str, int],
+    provider_cursor: int,
+    explore_picks: Sequence[Mapping[str, Any]],
+) -> None:
+    if explore_picks:
+        explore_state.update({"cursors": cursors, "provider_cursor": provider_cursor})
+        save_explore_state(state_path, explore_state)
+
+
 def plan_exploration_rotation(  # noqa: PLR0913
     models_catalog: Mapping[str, Any] | Sequence[Mapping[str, Any]],
     ready_cloud_slots: Sequence[str],
@@ -119,8 +129,7 @@ def plan_exploration_rotation(  # noqa: PLR0913
     now: float | None = None,
 ) -> dict[str, Any]:
     """Select bounded rotating exploration and recovery candidates across non-cooling providers."""
-    root = workspace_root or Path(".")
-    split = parse_capacity_split(split_spec)
+    root, split = workspace_root or Path("."), parse_capacity_split(split_spec)
     entries = catalog_entries(models_catalog)
     by_id = {str(e["model_id"]).strip(): e for e in entries if str(e.get("model_id") or "").strip()}
     accounted_by_prov, retired_by_prov = accounted_and_retired_maps(entries, root)
@@ -137,14 +146,16 @@ def plan_exploration_rotation(  # noqa: PLR0913
     state_path = resolve_rotation_state_path(explore_state_path, workspace_root=root)
     explore_state = load_explore_state(state_path)
     degraded_keys = active_degraded_cooldown_keys(explore_state, now=moment)
-    non_chat_patterns = load_non_chat_model_patterns(root / "catalogs")
+    skipped_by_modality: dict[str, list[str]] = {}
     explore_pools, recovery_pools = build_provider_pools(
         base_slot_by_prov,
         cached_by_prov,
         accounted_by_prov,
         retired_by_prov,
         degraded_keys=degraded_keys,
-        non_chat_patterns=non_chat_patterns,
+        non_chat_patterns=load_non_chat_model_patterns(root / "catalogs"),
+        modality_patterns=load_non_chat_modality_patterns(root / "catalogs"),
+        skipped_by_modality=skipped_by_modality,
     )
     est_cap, exp_cap, rec_cap = _compute_capacity_caps(
         established_count=established_count,
@@ -171,18 +182,13 @@ def plan_exploration_rotation(  # noqa: PLR0913
         "recovery",
         max_per_provider=max_per_provider,
     )
-    if explore_picks:
-        explore_state["cursors"] = cursors
-        explore_state["provider_cursor"] = provider_cursor_box["provider_cursor"]
-        save_explore_state(state_path, explore_state)
+    _persist_rotation_cursors(
+        state_path, explore_state, cursors, provider_cursor_box["provider_cursor"], explore_picks
+    )
     return {
         "enabled": True,
         "split": f"{split[0]}/{split[1]}/{split[2]}",
-        "budget_allocation": {
-            "established": est_cap,
-            "explore": exp_cap,
-            "recovery": rec_cap,
-        },
+        "budget_allocation": {"established": est_cap, "explore": exp_cap, "recovery": rec_cap},
         "explore_variants": explore_picks,
         "recovery_variants": recovery_picks,
         "max_per_provider": max_per_provider,
@@ -190,6 +196,7 @@ def plan_exploration_rotation(  # noqa: PLR0913
         "provider_cursor": provider_cursor_box["provider_cursor"],
         "skipped_cooling_providers": skipped_cooling,
         "skipped_degraded_models": sorted(f"{p}|{m}" for p, m in degraded_keys),
+        "skipped_by_modality": _sorted_modality_skips(skipped_by_modality),
         "providers_sampled": sorted({p["provider"] for p in (*explore_picks, *recovery_picks)}),
         "cache_path": cache_path.as_posix() if cache_path is not None else None,
         "rotation_state_path": state_path.as_posix() if state_path is not None else None,
@@ -200,16 +207,15 @@ def plan_exploration_rotation(  # noqa: PLR0913
 def _index_exploration_tiers(
     exploration_plan: Mapping[str, Any],
 ) -> dict[tuple[str, str], tuple[str, str]]:
-    indexed: dict[tuple[str, str], tuple[str, str]] = {}
-    for key in ("explore_variants", "recovery_variants"):
-        for item in exploration_plan.get(key) or ():
-            if isinstance(item, Mapping):
-                pair = (str(item.get("slot_id") or ""), str(item.get("upstream_model") or ""))
-                indexed[pair] = (
-                    str(item.get("tier") or "explore"),
-                    str(item.get("provider") or ""),
-                )
-    return indexed
+    return {
+        (str(item.get("slot_id") or ""), str(item.get("upstream_model") or "")): (
+            str(item.get("tier") or "explore"),
+            str(item.get("provider") or ""),
+        )
+        for key in ("explore_variants", "recovery_variants")
+        for item in exploration_plan.get(key) or ()
+        if isinstance(item, Mapping)
+    }
 
 
 def _format_candidate_rec(pair: tuple[str, str], tier: str, prov: str, rate: float) -> str:
@@ -222,6 +228,14 @@ def _format_candidate_rec(pair: tuple[str, str], tier: str, prov: str, rate: flo
     return (
         f"[ONBOARD_CANDIDATE] {label} ({prov}): {rate:.0%} pass — candidate for "
         "human-approved PR onboarding into catalogs/models/."
+    )
+
+
+def _run_passed(run: Mapping[str, Any]) -> bool:
+    if "benchmark_passed" in run:
+        return bool(run.get("benchmark_passed"))
+    return (
+        str(run.get("status") or "") == "ok" and str(run.get("agreement_status") or "") == "agreed"
     )
 
 
@@ -240,18 +254,7 @@ def build_exploration_recommendations(
             grouped.setdefault(pair, []).append(run)
     recs: list[str] = []
     for pair, items in sorted(grouped.items()):
-        passed = sum(
-            1
-            for r in items
-            if (
-                bool(r.get("benchmark_passed"))
-                if "benchmark_passed" in r
-                else (
-                    str(r.get("status") or "") == "ok"
-                    and str(r.get("agreement_status") or "") == "agreed"
-                )
-            )
-        )
+        passed = sum(1 for r in items if _run_passed(r))
         rate = passed / len(items) if items else 0.0
         if rate >= ONBOARD_PASS_RATE_FLOOR:
             tier, prov = tier_by_pair[pair]
@@ -336,8 +339,10 @@ __all__ = [
     "EXPLORE_ROTATION_STATE_ENV",
     "build_exploration_recommendations",
     "clamped_explore_max_tokens",
+    "classify_model_modality",
     "extract_exploration_variant_pairs",
     "is_chat_capable_model",
+    "load_non_chat_modality_patterns",
     "load_non_chat_model_patterns",
     "merge_exploration_targets",
     "parse_capacity_split",

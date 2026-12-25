@@ -11,7 +11,12 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
-from mprovenAI.harness.catalog_hygiene import load_catalog_payload
+from adapters.eval_parts.modality import (
+    load_non_chat_modality_patterns,
+    load_non_chat_model_patterns,
+    normalize_legacy_non_chat_patterns,
+    normalize_modality_patterns,
+)
 from mprovenAI.harness.runtime_policy import redact_payload_values
 
 DEFAULT_EXPLORE_STATE_PATH = Path("ledger/explore_state.json")
@@ -19,47 +24,6 @@ LEGACY_EXPLORE_ROTATION_STATE_PATH = Path("ledger/explore_rotation_state.json")
 EXPLORE_STATE_ENV = "MPROVEN_EXPLORE_STATE_PATH"
 EXPLORE_ROTATION_STATE_ENV = "MPROVEN_EXPLORE_ROTATION_STATE_PATH"
 DEGRADED_COOLDOWN_SECONDS = 86400
-
-_FALLBACK_NON_CHAT_PATTERNS: tuple[str, ...] = (
-    "embed",
-    "embedding",
-    "rerank",
-    "whisper",
-    "tts",
-    "stt",
-    "transcribe",
-    "speech",
-    "audio",
-    "voice",
-    "music",
-    "diffusion",
-    "video",
-    "moderation",
-    "guard",
-    "shield",
-    "safeguard",
-    "ocr",
-    "retriever",
-)
-
-
-def load_non_chat_model_patterns(catalogs_dir: Path | None = None) -> tuple[str, ...]:
-    """Load declarative ``non_chat_model_patterns`` from ``catalogs/onboarding_profiles.json``."""
-    candidates: list[Path] = []
-    if catalogs_dir is not None:
-        candidates.append(catalogs_dir / "onboarding_profiles.json")
-    candidates.append(Path("catalogs/onboarding_profiles.json"))
-    for path in candidates:
-        if not path.is_file():
-            continue
-        payload, err = load_catalog_payload(path)
-        if err is None and isinstance(payload, Mapping):
-            raw = payload.get("non_chat_model_patterns")
-            if isinstance(raw, list) and raw:
-                cleaned = tuple(str(item).strip().lower() for item in raw if str(item).strip())
-                if cleaned:
-                    return cleaned
-    return _FALLBACK_NON_CHAT_PATTERNS
 
 
 def degraded_cooldown_key(provider: str, upstream_model: str) -> str:
@@ -249,7 +213,10 @@ __all__ = [
     "clear_degraded_cooldown",
     "degraded_cooldown_key",
     "load_explore_state",
+    "load_non_chat_modality_patterns",
     "load_non_chat_model_patterns",
+    "normalize_legacy_non_chat_patterns",
+    "normalize_modality_patterns",
     "record_degraded_cooldown",
     "resolve_explore_state_path",
     "save_explore_state",

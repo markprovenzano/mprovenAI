@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import re
 from collections.abc import Mapping, Sequence
 from pathlib import Path
 from typing import Any
@@ -11,42 +10,19 @@ from adapters.eval_parts.explore_state import (
     DEFAULT_EXPLORE_STATE_PATH,
     EXPLORE_STATE_ENV,
     load_explore_state,
-    load_non_chat_model_patterns,
     resolve_explore_state_path,
     save_explore_state,
+)
+from adapters.eval_parts.modality import (
+    classify_model_modality,
+    is_chat_capable_model,  # noqa: F401
+    load_non_chat_modality_patterns,
+    load_non_chat_model_patterns,
 )
 from adapters.onboarding_parts.provider_cache import norm_model_key, read_retired_by_provider
 
 DEFAULT_EXPLORE_ROTATION_STATE_PATH = DEFAULT_EXPLORE_STATE_PATH
 EXPLORE_ROTATION_STATE_ENV = EXPLORE_STATE_ENV
-_SHORT_TOKEN_MAX_LEN = 3
-
-
-def _matches_non_chat_pattern(lowered: str, token: str) -> bool:
-    if len(token) <= _SHORT_TOKEN_MAX_LEN:
-        return re.search(rf"(?<![a-z0-9]){re.escape(token)}(?![a-z0-9])", lowered) is not None
-    return token in lowered
-
-
-def is_chat_capable_model(
-    model_id: str,
-    provider: str = "",
-    *,
-    patterns: Sequence[str] | None = None,
-    catalogs_dir: Path | None = None,
-) -> bool:
-    """Filter out non-chat media, audio, embedding, OCR, and moderation upstream IDs."""
-    clean = model_id.strip()
-    if not clean:
-        return False
-    _ = provider
-    active = (
-        tuple(str(p).strip().lower() for p in patterns if str(p).strip())
-        if patterns is not None
-        else load_non_chat_model_patterns(catalogs_dir)
-    )
-    lowered = clean.lower()
-    return not any(_matches_non_chat_pattern(lowered, token) for token in active)
 
 
 def resolve_rotation_state_path(
@@ -118,6 +94,30 @@ def provider_models_from_cache(cache_doc: Mapping[str, Any]) -> dict[str, list[s
     return grouped
 
 
+def _collect_chat_eligible(  # noqa: PLR0913
+    discovered: Sequence[str],
+    *,
+    prov: str,
+    blocked: set[tuple[str, str]],
+    active_patterns: tuple[str, ...],
+    modality_patterns: Mapping[str, str],
+    skipped_by_modality: dict[str, list[str]] | None,
+) -> list[str]:
+    prov_l = prov.strip().lower()
+    eligible: list[str] = []
+    for mid in discovered:
+        modality = classify_model_modality(
+            mid, prov, modality_patterns=modality_patterns, patterns=active_patterns
+        )
+        if modality != "chat":
+            if skipped_by_modality is not None:
+                skipped_by_modality.setdefault(modality, []).append(f"{prov}|{mid}")
+            continue
+        if (prov_l, mid.strip().lower()) not in blocked:
+            eligible.append(mid)
+    return eligible
+
+
 def _filter_provider_candidates(  # noqa: PLR0913
     discovered: Sequence[str],
     *,
@@ -126,16 +126,19 @@ def _filter_provider_candidates(  # noqa: PLR0913
     ret_set: set[str],
     blocked: set[tuple[str, str]],
     active_patterns: tuple[str, ...],
+    modality_patterns: Mapping[str, str],
+    skipped_by_modality: dict[str, list[str]] | None,
 ) -> tuple[list[str], list[str]]:
-    prov_l = prov.strip().lower()
-    eligible = [
-        mid
-        for mid in discovered
-        if is_chat_capable_model(mid, prov, patterns=active_patterns)
-        and (prov_l, mid.strip().lower()) not in blocked
-    ]
+    eligible = _collect_chat_eligible(
+        discovered,
+        prov=prov,
+        blocked=blocked,
+        active_patterns=active_patterns,
+        modality_patterns=modality_patterns,
+        skipped_by_modality=skipped_by_modality,
+    )
     unaccounted = [mid for mid in eligible if norm_model_key(mid) not in acct]
-    if prov_l == "openrouter":
+    if prov.strip().lower() == "openrouter":
         unaccounted = [mid for mid in unaccounted if ":free" in mid.lower()] or unaccounted
     return unaccounted, [mid for mid in eligible if norm_model_key(mid) in ret_set]
 
@@ -148,8 +151,10 @@ def build_provider_pools(  # noqa: PLR0913
     *,
     degraded_keys: set[tuple[str, str]] | None = None,
     non_chat_patterns: Sequence[str] | None = None,
+    modality_patterns: Mapping[str, str] | None = None,
+    skipped_by_modality: dict[str, list[str]] | None = None,
 ) -> tuple[dict[str, list[str]], dict[str, list[str]]]:
-    """Build per-provider chat-capable explore and recovery pools skipping 24h degraded models."""
+    """Build per-provider chat-capable explore and recovery pools with modality attribution."""
     explore_pools: dict[str, list[str]] = {}
     recovery_pools: dict[str, list[str]] = {}
     blocked = degraded_keys or set()
@@ -157,6 +162,11 @@ def build_provider_pools(  # noqa: PLR0913
         tuple(non_chat_patterns)
         if non_chat_patterns is not None
         else load_non_chat_model_patterns()
+    )
+    active_modalities = (
+        dict(modality_patterns)
+        if modality_patterns is not None
+        else load_non_chat_modality_patterns()
     )
     for prov in sorted(base_slot_by_prov):
         if not (discovered := cached_by_prov.get(prov, [])):
@@ -168,6 +178,8 @@ def build_provider_pools(  # noqa: PLR0913
             ret_set=retired_by_prov.get(prov, set()),
             blocked=blocked,
             active_patterns=active_patterns,
+            modality_patterns=active_modalities,
+            skipped_by_modality=skipped_by_modality,
         )
     return explore_pools, recovery_pools
 
@@ -270,10 +282,7 @@ def add_eval_exploration_args(
     parser.add_argument(
         "--explore-discovered",
         action="store_true",
-        help=(
-            "Sample a bounded rotating slice of chat-capable unaccounted models from "
-            "ledger/provider_models_cache.json inside budget and shared-pool caps."
-        ),
+        help="Sample bounded rotating chat-capable unaccounted models from provider cache.",
     )
     parser.add_argument(
         "--explore-split",
@@ -290,21 +299,12 @@ def add_eval_exploration_args(
         "--max-per-provider",
         type=int,
         default=None,
-        help=(
-            "Optional cap on sampled exploration candidates per provider "
-            "to keep shared accounts lean."
-        ),
+        help="Optional cap on sampled exploration candidates per provider.",
     )
     parser.add_argument(
-        "--provider-cache",
-        default=None,
-        help="Optional path to provider_models_cache.json outside catalogs/.",
+        "--provider-cache", default=None, help="Path to provider_models_cache.json."
     )
-    parser.add_argument(
-        "--explore-state",
-        default=None,
-        help="Optional path to explore_state.json outside catalogs/.",
-    )
+    parser.add_argument("--explore-state", default=None, help="Path to explore_state.json.")
 
 
 def extract_eval_explore_kwargs(
