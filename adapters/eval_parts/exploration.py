@@ -14,6 +14,7 @@ from adapters.onboarding_parts.provider_cache import (
     resolve_provider_cache_path,
 )
 
+from .exploration_cli import ONBOARD_PASS_RATE_FLOOR, build_exploration_recommendations
 from .exploration_pools import (
     DEFAULT_EXPLORE_ROTATION_STATE_PATH,
     EXPLORE_ROTATION_STATE_ENV,
@@ -38,15 +39,14 @@ from .explore_state import (
     save_explore_state,
 )
 from .pool_constraints import (
-    CONSTRAINED_POOL_DISCOVERY_CONCURRENCY,
     constrained_exploration_targets,
     constrained_pool_keys_from_catalog,
     is_quota_constrained_slot,
 )
+from .targeting import apply_coverage_to_exploration
 
 DEFAULT_EXPLORE_SPLIT = "80/15/5"
 DEFAULT_EXPLORE_MAX_CANDIDATES = 4
-ONBOARD_PASS_RATE_FLOOR = 0.85
 _SPLIT_PERCENT_TOTAL = 100
 
 
@@ -124,6 +124,10 @@ def plan_exploration_rotation(  # noqa: PLR0913
     quota_state_path: Path | None = None,
     cleared_retired_models: Sequence[str] | None = None,
     now: float | None = None,
+    coverage: Any = None,
+    targeting_mode: str = "uniform",
+    established_slots: Sequence[str] = (),
+    slot_upstreams: Mapping[str, str] | None = None,
 ) -> dict[str, Any]:
     """Select bounded rotating exploration and cleared-only recovery candidates."""
     root, split = workspace_root or Path("."), parse_capacity_split(split_spec)
@@ -164,6 +168,16 @@ def plan_exploration_rotation(  # noqa: PLR0913
         max_candidates=max_candidates,
         max_iterations=max_iterations,
     )
+    explore_pools, exp_cap = apply_coverage_to_exploration(
+        explore_pools,
+        base_slot_by_prov,
+        coverage=coverage,
+        targeting_mode=targeting_mode,
+        established_slots=established_slots or list(ready_cloud_slots),
+        slot_upstreams=slot_upstreams or {},
+        base_explore_cap=exp_cap,
+        max_candidates=max_candidates,
+    )
     cursors = dict(explore_state.get("cursors") or {})
     provider_cursor_box = {"provider_cursor": int(explore_state.get("provider_cursor") or 0)}
     constrained_providers, constrained_pool_keys, constrained_caps = (
@@ -200,7 +214,9 @@ def plan_exploration_rotation(  # noqa: PLR0913
         "max_per_provider": max_per_provider,
         "constrained_providers": constrained_providers,
         "constrained_pool_keys": constrained_pool_keys,
-        "constrained_pool_concurrency_cap": CONSTRAINED_POOL_DISCOVERY_CONCURRENCY,
+        "constrained_pool_concurrency_cap": (
+            min(constrained_caps.values()) if constrained_caps else None
+        ),
         "max_output_tokens_cap": DEFAULT_EXPLORE_MAX_OUTPUT_TOKENS,
         "provider_cursor": provider_cursor_box["provider_cursor"],
         "skipped_cooling_providers": skipped_cooling,
@@ -212,60 +228,6 @@ def plan_exploration_rotation(  # noqa: PLR0913
         "rotation_state_path": state_path.as_posix() if state_path is not None else None,
         "catalogs_mutated": False,
     }
-
-
-def _index_exploration_tiers(
-    exploration_plan: Mapping[str, Any],
-) -> dict[tuple[str, str], tuple[str, str]]:
-    return {
-        (str(item.get("slot_id") or ""), str(item.get("upstream_model") or "")): (
-            str(item.get("tier") or "explore"),
-            str(item.get("provider") or ""),
-        )
-        for key in ("explore_variants", "recovery_variants")
-        for item in exploration_plan.get(key) or ()
-        if isinstance(item, Mapping)
-    }
-
-
-def _format_candidate_rec(pair: tuple[str, str], tier: str, prov: str, rate: float) -> str:
-    label = f"{pair[0]}[{pair[1]}]"
-    if tier == "recovery":
-        return (
-            f"[RECOVERY_READY] {label} ({prov}): {rate:.0%} pass — candidate for "
-            "human-approved PR reactivation (catalogs unchanged)."
-        )
-    return (
-        f"[ONBOARD_CANDIDATE] {label} ({prov}): {rate:.0%} pass — candidate for "
-        "human-approved PR onboarding into catalogs/models/."
-    )
-
-
-def _run_passed(run: Mapping[str, Any]) -> bool:
-    if "benchmark_passed" in run:
-        return bool(run.get("benchmark_passed"))
-    return run.get("status") == "ok" and run.get("agreement_status") == "agreed"
-
-
-def build_exploration_recommendations(
-    runs: Sequence[Mapping[str, Any]], exploration_plan: Mapping[str, Any] | None
-) -> list[str]:
-    """Emit redacted scoreboard onboarding/recovery recommendations with zero catalog mutation."""
-    if not isinstance(exploration_plan, Mapping) or not exploration_plan.get("enabled"):
-        return []
-    tier_by_pair = _index_exploration_tiers(exploration_plan)
-    grouped: dict[tuple[str, str], list[Mapping[str, Any]]] = {}
-    for run in runs:
-        pair = (str(run.get("base_slot_id") or ""), str(run.get("upstream_model_override") or ""))
-        if pair in tier_by_pair:
-            grouped.setdefault(pair, []).append(run)
-    recs: list[str] = []
-    for pair, items in sorted(grouped.items()):
-        rate = sum(int(_run_passed(r)) for r in items) / len(items) if items else 0.0
-        if rate >= ONBOARD_PASS_RATE_FLOOR:
-            tier, prov = tier_by_pair[pair]
-            recs.append(_format_candidate_rec(pair, tier, prov, rate))
-    return recs
 
 
 def merge_exploration_targets(  # noqa: PLR0913
@@ -283,6 +245,8 @@ def merge_exploration_targets(  # noqa: PLR0913
     quota_state: Mapping[str, Any] | None,
     quota_state_path: Path | None,
     cleared_retired_models: Sequence[str] | None = None,
+    coverage: Any = None,
+    targeting_mode: str = "uniform",
 ) -> tuple[dict[str, Any] | None, list[tuple[str, str]], bool]:
     """Append bounded rotating exploration/recovery variants when ``explore_discovered`` is set."""
     combined = list(variant_specs)
@@ -301,6 +265,10 @@ def merge_exploration_targets(  # noqa: PLR0913
         quota_state=quota_state,
         quota_state_path=quota_state_path,
         cleared_retired_models=cleared_retired_models,
+        coverage=coverage,
+        targeting_mode=targeting_mode,
+        established_slots=discovery.get("selected_slots") or (),
+        slot_upstreams=discovery.get("slot_upstream_models") or {},
     )
     for key in ("explore_variants", "recovery_variants"):
         for item in plan.get(key) or ():
@@ -326,12 +294,12 @@ def clamped_explore_max_tokens(
 
 
 __all__ = [
-    "CONSTRAINED_POOL_DISCOVERY_CONCURRENCY",
     "DEFAULT_EXPLORE_MAX_CANDIDATES",
     "DEFAULT_EXPLORE_MAX_OUTPUT_TOKENS",
     "DEFAULT_EXPLORE_ROTATION_STATE_PATH",
     "DEFAULT_EXPLORE_SPLIT",
     "EXPLORE_ROTATION_STATE_ENV",
+    "ONBOARD_PASS_RATE_FLOOR",
     "build_exploration_recommendations",
     "clamped_explore_max_tokens",
     "classify_model_modality",

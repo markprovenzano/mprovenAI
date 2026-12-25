@@ -12,6 +12,7 @@ from adapters.quota_parts.buckets import derive_bucket_key, derive_pool_key, is_
 from adapters.quota_parts.governor import QuotaGovernor
 from adapters.quota_parts.headers import detect_quota_exhaustion_scope, parse_quota_headers
 from adapters.quota_parts.slot_faults import pressure_scope
+from adapters.quota_parts.trickle import resolve_sweep_cooldown_skip_seconds
 
 if TYPE_CHECKING:
     from adapters.transport_parts.constants import HttpTransportResponse
@@ -93,6 +94,7 @@ class _ExchangeScope:
     ) -> dict[str, Any]:
         rpm_limit = self._request.rpm_limit
         tpm_limit = self._request.tpm_limit
+        daily_limit = self._request.daily_request_limit
         if scope == "slot":
             return governor.record_slot_fault(
                 self._bucket_key,
@@ -107,6 +109,7 @@ class _ExchangeScope:
                 observation,
                 rpm_limit=rpm_limit,
                 tpm_limit=tpm_limit,
+                daily_request_limit=daily_limit,
                 slot_id=self._slot_id,
                 pool_key=self._pool_key,
             )
@@ -115,6 +118,7 @@ class _ExchangeScope:
             observation,
             rpm_limit=rpm_limit,
             tpm_limit=tpm_limit,
+            daily_request_limit=daily_limit,
             slot_id=self._slot_id,
             pool_key=self._pool_key,
         )
@@ -145,6 +149,7 @@ def open_cloud_scope(
         bucket_key,
         rpm_limit=request.rpm_limit,
         tpm_limit=request.tpm_limit,
+        daily_request_limit=request.daily_request_limit,
         slot_id=request.model_id,
         pool_key=pool_key,
     )
@@ -181,23 +186,23 @@ def execute_governed_http(
         return response
 
 
-DEFAULT_SWEEP_COOLDOWN_SKIP_SECONDS = 5.0
+DEFAULT_SWEEP_COOLDOWN_SKIP_SECONDS = resolve_sweep_cooldown_skip_seconds()
 
 
-def peek_slot_cooldown_seconds(
+def peek_slot_cooldown_detail(
     slot: Mapping[str, Any],
     *,
     governor: QuotaGovernor | None,
     secret_ref_override: str | None = None,
     endpoint_url_override: str | None = None,
-) -> tuple[float, str]:
-    """Inspect open bucket, pool, or slot cooldown seconds ahead of an outbound sweep call."""
+) -> tuple[float, str, str]:
+    """Inspect open cooldown returning ``(remaining_seconds, key, scope)``."""
     if governor is None or governor.policy is None:
-        return 0.0, ""
+        return 0.0, "", ""
     raw_ep = endpoint_url_override or slot.get("endpoint_url")
     endpoint_url = str(raw_ep).strip() if isinstance(raw_ep, str) and raw_ep.strip() else None
     if is_loopback_endpoint(endpoint_url):
-        return 0.0, ""
+        return 0.0, "", ""
     raw_secret = secret_ref_override or slot.get("secret_ref")
     secret_ref = (
         str(raw_secret).strip() if isinstance(raw_secret, str) and raw_secret.strip() else None
@@ -219,12 +224,28 @@ def peek_slot_cooldown_seconds(
         secret_ref=secret_ref,
         quota_pool_key=str(raw_pk).strip() if isinstance(raw_pk, str) and raw_pk.strip() else None,
     )
-    remaining = governor.peek_cooldown_seconds(
+    return governor.peek_cooldown_detail(
         bucket_key,
         slot_id=str(slot.get("model_id") or "").strip() or None,
         pool_key=pool_key,
     )
-    return remaining, pool_key or bucket_key
+
+
+def peek_slot_cooldown_seconds(
+    slot: Mapping[str, Any],
+    *,
+    governor: QuotaGovernor | None,
+    secret_ref_override: str | None = None,
+    endpoint_url_override: str | None = None,
+) -> tuple[float, str]:
+    """Inspect open bucket, pool, or slot cooldown seconds ahead of an outbound sweep call."""
+    remaining, key, _scope = peek_slot_cooldown_detail(
+        slot,
+        governor=governor,
+        secret_ref_override=secret_ref_override,
+        endpoint_url_override=endpoint_url_override,
+    )
+    return remaining, key
 
 
 def note_exchange_tokens(

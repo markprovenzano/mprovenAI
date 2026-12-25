@@ -29,6 +29,29 @@
         "silent_overall_pass_slack": { "type": "number", "minimum": 0, "maximum": 1 }
       }
     },
+    "eval_runtime_policy": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "Declarative slow-lane classification thresholds and local cold-load timeout headroom.",
+      "properties": {
+        "slow_lane_latency_p95_ms": { "type": "integer", "minimum": 1 },
+        "slow_lane_timeout_seconds": { "type": "number", "minimum": 1 },
+        "local_cold_load_timeout_seconds": { "type": "number", "minimum": 1 }
+      }
+    },
+    "coverage_targeting_policy": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "Declarative thresholds governing coverage-first and weakness-targeted eval scheduling.",
+      "properties": {
+        "proven_min_samples": { "type": "integer", "minimum": 1 },
+        "proven_pass_rate_floor": { "type": "number", "minimum": 0, "maximum": 1 },
+        "maintenance_case_limit": { "type": "integer", "minimum": 1 },
+        "under_sampled_threshold": { "type": "integer", "minimum": 1 },
+        "weak_rubber_stamp_floor": { "type": "number", "minimum": 0, "maximum": 1 },
+        "weak_false_positive_floor": { "type": "number", "minimum": 0, "maximum": 1 }
+      }
+    },
     "suites": {
       "type": "array",
       "minItems": 1,

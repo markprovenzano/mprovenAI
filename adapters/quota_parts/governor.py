@@ -22,12 +22,13 @@ from adapters.quota_parts.pools import (
     adapted_success_concurrency,
     header_reset_delay,
 )
-from adapters.quota_parts.slot_faults import SlotFaultBook, pressure_scope
+from adapters.quota_parts.slot_faults import SlotFaultBook, pressure_scope, slot_fault_key
 from adapters.quota_parts.state import (
     persist_governor_state,
     public_bucket_snapshot,
     restore_governor_state,
 )
+from adapters.quota_parts.trickle import compute_trickle_interval_seconds
 
 _PERMIT_POLL_SECONDS = 0.05
 
@@ -52,11 +53,13 @@ class QuotaGovernor:
         state_path: Path,
         clock: Callable[[], float] | None = None,
         sleeper: Callable[[float], None] | None = None,
+        trickle_enabled: bool = True,
     ) -> None:
         self._policy = policy
         self._state_path = state_path
         self._clock = clock or time.time
         self._sleeper = sleeper or time.sleep
+        self._trickle_enabled = bool(trickle_enabled)
         self._cv = threading.Condition()
         self._buckets: dict[str, BucketState] = {}
         self._pools = PoolCoordinator()
@@ -74,15 +77,16 @@ class QuotaGovernor:
         *,
         rpm_limit: int | None,
         tpm_limit: int | None,
+        daily_request_limit: int | None = None,
         slot_id: str | None = None,
         pool_key: str | None = None,
     ) -> None:
-        """Block until bucket, shared pool, and slot cooldown permits are open."""
+        """Block until bucket, shared pool, trickle spacing, and slot cooldown permits open."""
         if self._policy is None:
             return
         with self._cv:
-            bucket = self._ensure(bucket_key, rpm_limit, tpm_limit)
-            pool = self._ensure_pool(pool_key, rpm_limit, tpm_limit, slot_id)
+            bucket = self._ensure(bucket_key, rpm_limit, tpm_limit, daily_request_limit)
+            pool = self._ensure_pool(pool_key, rpm_limit, tpm_limit, daily_request_limit, slot_id)
         while True:
             with self._cv:
                 extra = self._slots.delay(bucket_key, slot_id, self._clock())
@@ -112,47 +116,17 @@ class QuotaGovernor:
             self._pools.set_concurrency_cap(pool_key, max_concurrency)
             self._cv.notify_all()
 
-    def record_success(  # noqa: PLR0913
-        self,
-        bucket_key: str,
-        observation: Mapping[str, Any],
-        *,
-        rpm_limit: int | None,
-        tpm_limit: int | None,
-        slot_id: str | None = None,
-        pool_key: str | None = None,
+    def record_success(
+        self, bucket_key: str, observation: Mapping[str, Any], **kw: Any
     ) -> dict[str, Any]:
         """Record a clean response and adapt bucket and shared pool concurrency."""
-        return self._record(
-            bucket_key,
-            observation,
-            pressure=False,
-            rpm_limit=rpm_limit,
-            tpm_limit=tpm_limit,
-            slot_id=slot_id,
-            pool_key=pool_key,
-        )
+        return self._record(bucket_key, observation, pressure=False, **kw)
 
-    def record_pressure(  # noqa: PLR0913
-        self,
-        bucket_key: str,
-        observation: Mapping[str, Any],
-        *,
-        rpm_limit: int | None,
-        tpm_limit: int | None,
-        slot_id: str | None = None,
-        pool_key: str | None = None,
+    def record_pressure(
+        self, bucket_key: str, observation: Mapping[str, Any], **kw: Any
     ) -> dict[str, Any]:
         """Record shared 429 pressure, lower concurrency, and open bucket + pool cooldown."""
-        return self._record(
-            bucket_key,
-            observation,
-            pressure=True,
-            rpm_limit=rpm_limit,
-            tpm_limit=tpm_limit,
-            slot_id=slot_id,
-            pool_key=pool_key,
-        )
+        return self._record(bucket_key, observation, pressure=True, **kw)
 
     def record_slot_fault(
         self,
@@ -199,16 +173,16 @@ class QuotaGovernor:
             if updated:
                 self._persist()
 
-    def peek_cooldown_seconds(
+    def peek_cooldown_detail(
         self,
         bucket_key: str,
         *,
         slot_id: str | None = None,
         pool_key: str | None = None,
-    ) -> float:
-        """Return open bucket, shared-pool, or slot cooldown seconds without sleeping."""
+    ) -> tuple[float, str, str]:
+        """Return ``(remaining_seconds, key, scope)`` separating pool/429 from slot timeouts."""
         if self._policy is None:
-            return 0.0
+            return 0.0, "", ""
         now = self._clock()
         with self._cv:
             b = self._buckets.get(bucket_key)
@@ -216,7 +190,18 @@ class QuotaGovernor:
             b_cool = max(0.0, b.cooldown_until - now, b.header_reset_until - now) if b else 0.0
             p_cool = max(0.0, p.cooldown_until - now, p.header_reset_until - now) if p else 0.0
             s_cool = self._slots.delay(bucket_key, slot_id, now)
-        return round(max(b_cool, p_cool, s_cool), 3)
+        shared_cool = max(b_cool, p_cool)
+        if shared_cool >= s_cool and shared_cool > 0.0:
+            return round(shared_cool, 3), pool_key or bucket_key, "pool"
+        if s_cool > 0.0:
+            return round(s_cool, 3), slot_fault_key(bucket_key, slot_id or ""), "slot_timeout"
+        return 0.0, "", ""
+
+    def peek_cooldown_seconds(
+        self, bucket_key: str, *, slot_id: str | None = None, pool_key: str | None = None
+    ) -> float:
+        """Return open bucket, shared-pool, or slot cooldown seconds without sleeping."""
+        return self.peek_cooldown_detail(bucket_key, slot_id=slot_id, pool_key=pool_key)[0]
 
     def status(self) -> dict[str, Any]:
         """Return a compact, public snapshot of active buckets, pools, and cooldowns."""
@@ -240,6 +225,7 @@ class QuotaGovernor:
         pressure: bool,
         rpm_limit: int | None,
         tpm_limit: int | None,
+        daily_request_limit: int | None = None,
         slot_id: str | None = None,
         pool_key: str | None = None,
     ) -> dict[str, Any]:
@@ -251,64 +237,76 @@ class QuotaGovernor:
             publish_quota_observation(stored)
             return stored
         with self._cv:
-            bucket = self._ensure(bucket_key, rpm_limit, tpm_limit)
-            self._apply_observation(bucket, stored, pressure=pressure)
-            pool = self._ensure_pool(pool_key, rpm_limit, tpm_limit, slot_id)
+            now = self._clock()
+            bucket = self._ensure(bucket_key, rpm_limit, tpm_limit, daily_request_limit)
+            apply_bucket_observation(
+                bucket,
+                stored,
+                self._policy,
+                now,
+                pressure=pressure,
+                cooldown_fn=cooldown_seconds,
+                success_concurrency_fn=adapted_success_concurrency,
+            )
+            pool = self._ensure_pool(pool_key, rpm_limit, tpm_limit, daily_request_limit, slot_id)
             if pool is not None:
-                self._pools.apply_observation(
-                    pool, stored, self._policy, self._clock(), pressure=pressure
-                )
+                self._pools.apply_observation(pool, stored, self._policy, now, pressure=pressure)
             self._persist()
             self._cv.notify_all()
         publish_quota_observation(stored)
         return stored
 
-    def _apply_observation(
-        self, bucket: BucketState, observation: Mapping[str, Any], *, pressure: bool
-    ) -> None:
-        if self._policy is None:
-            return
-        apply_bucket_observation(
-            bucket,
-            observation,
-            self._policy,
-            self._clock(),
-            pressure=pressure,
-            cooldown_fn=cooldown_seconds,
-            success_concurrency_fn=adapted_success_concurrency,
-        )
-
-    def _ensure_pool(
+    def _ensure_pool(  # noqa: PLR0913
         self,
         pool_key: str | None,
         rpm_limit: int | None,
         tpm_limit: int | None,
+        daily_request_limit: int | None,
         slot_id: str | None,
     ) -> PoolState | None:
         if not pool_key or self._policy is None:
             return None
         return self._pools.ensure(
             pool_key,
-            min_concurrency=self._policy.min_concurrency,
+            policy=self._policy,
             now=self._clock(),
             rpm_limit=rpm_limit,
             tpm_limit=tpm_limit,
+            daily_request_limit=daily_request_limit,
             slot_id=slot_id,
         )
 
-    def _ensure(self, bucket_key: str, rpm_limit: int | None, tpm_limit: int | None) -> BucketState:
+    def _ensure(
+        self,
+        bucket_key: str,
+        rpm_limit: int | None,
+        tpm_limit: int | None,
+        daily_request_limit: int | None = None,
+    ) -> BucketState:
         policy = self._policy
         if policy is None:
             return BucketState(concurrency=0)
-        minimum = policy.min_concurrency
+        now = self._clock()
         bucket = self._buckets.get(bucket_key)
         if bucket is None:
-            bucket = BucketState(concurrency=minimum, window_started=self._clock())
+            bucket = BucketState(concurrency=policy.min_concurrency, window_started=now)
             self._buckets[bucket_key] = bucket
         if rpm_limit is not None:
             bucket.rpm_limit = rpm_limit
         if tpm_limit is not None:
             bucket.tpm_limit = tpm_limit
+        if daily_request_limit is not None:
+            bucket.daily_request_limit = daily_request_limit
+        if bucket.quota_source != "provider_header":
+            bucket.min_interval_seconds = max(
+                bucket.min_interval_seconds,
+                compute_trickle_interval_seconds(
+                    policy,
+                    rpm_limit=bucket.rpm_limit,
+                    daily_request_limit=bucket.daily_request_limit,
+                    now=now,
+                ),
+            )
         return bucket
 
     def _reserve_or_delay(
@@ -334,16 +332,19 @@ class QuotaGovernor:
         if pool is not None and not self._pools.can_reserve(pool):
             return 0.0
         bucket.in_flight += 1
+        if self._trickle_enabled and bucket.min_interval_seconds > 0.0:
+            bucket.next_permit_at = now + bucket.min_interval_seconds
         if pool is not None:
             pool.in_flight += 1
+            if self._trickle_enabled and pool.min_interval_seconds > 0.0:
+                pool.next_permit_at = now + pool.min_interval_seconds
         return None
 
     def _persist(self) -> None:
         persist_governor_state(self._state_path, self._buckets, self._pools, self._slots)
 
     def _load(self) -> None:
-        if self._policy is None:
-            return
-        self._buckets = restore_governor_state(
-            self._state_path, self._pools, self._slots, self._policy.min_concurrency
-        )
+        if self._policy is not None:
+            self._buckets = restore_governor_state(
+                self._state_path, self._pools, self._slots, self._policy.min_concurrency
+            )

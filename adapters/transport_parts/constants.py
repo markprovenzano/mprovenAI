@@ -71,4 +71,4 @@ HttpProbeCallable = Callable[
 DEFAULT_HEALTH_PATH = "/models"
 DEFAULT_HEALTH_PATHS: tuple[str, ...] = ("/models", "/v1/models", "/api/tags", "/")
 PROBE_FALLBACK_STATUS_CODES: frozenset[int] = frozenset({HTTP_NOT_FOUND, HTTP_METHOD_NOT_ALLOWED})
-DEFAULT_PROBE_TIMEOUT_SECONDS = 5
+DEFAULT_PROBE_TIMEOUT_SECONDS = 5  # safety-invariant: bounded HTTP GET probe timeout

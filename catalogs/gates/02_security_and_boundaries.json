@@ -24,6 +24,29 @@
       "description": "Confirms core, adapter, and test modules remain free of hardcoded dummy literals, live model names in assertions outside synthetic fixture prefixes, and exact live-catalog count assertions."
     },
     {
+      "check_id": "uncataloged_policy_cap_gate",
+      "gate_type": "python_check",
+      "execution_phase": "pre_commit",
+      "blocking": true,
+      "target_scope": [
+        "adapters/**/*.py"
+      ],
+      "command_template": "python -m mprovenAI.harness.run_gates",
+      "on_fail_action": "block_commit",
+      "max_gate_retries": 0,
+      "failure_id": "hardcoded_literal",
+      "rl_penalty_weight": -1.0,
+      "applies_to_harnesses": [
+        "all"
+      ],
+      "provenance": {
+        "origin": "core"
+      },
+      "schema_maturity": "stable",
+      "status": "active",
+      "description": "Verifies adapter modules load numeric policy caps, ceilings, concurrencies, cooldowns, timeouts, and RPM/RPD bounds from declarative catalogs or document explicit safety invariants."
+    },
+    {
       "check_id": "secret_scan",
       "gate_type": "python_check",
       "execution_phase": "pre_commit",

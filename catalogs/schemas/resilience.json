@@ -106,6 +106,67 @@
                 "minimum": 1,
                 "description": "Maximum age in seconds for a routing feedback snapshot used to boost Pareto-optimal and high-domain slots. Older snapshots stay unused and selection continues from catalog routing."
               },
+              "sweep_cooldown_skip_seconds": {
+                "type": "number",
+                "minimum": 0,
+                "description": "Open cooldown threshold in seconds above which eval sweeps skip outbound calls immediately."
+              },
+              "daily_quota_cooldown_seconds": {
+                "type": "number",
+                "minimum": 0,
+                "description": "Initial fallback cooldown in seconds when a 429 response indicates daily quota exhaustion without a reset header."
+              },
+              "daily_quota_max_cooldown_seconds": {
+                "type": "number",
+                "minimum": 0,
+                "description": "Maximum escalated cooldown in seconds for repeated daily quota exhaustion responses."
+              },
+              "repeated_429_max_cooldown_seconds": {
+                "type": "number",
+                "minimum": 0,
+                "description": "Maximum escalated cooldown in seconds for consecutive headerless HTTP 429 streaks."
+              },
+              "repeated_429_min_step_seconds": {
+                "type": "number",
+                "minimum": 0,
+                "description": "Minimum escalation base step in seconds for repeated headerless HTTP 429 streaks."
+              },
+              "repeated_pressure_threshold": {
+                "type": "integer",
+                "minimum": 1,
+                "description": "Consecutive HTTP 429 streak count at which fallback cooldown escalation activates."
+              },
+              "degraded_model_cooldown_seconds": {
+                "type": "number",
+                "minimum": 0,
+                "description": "Cooldown duration in seconds for upstream degraded or deprecated models in exploration state."
+              },
+              "tight_rpm_threshold": {
+                "type": "integer",
+                "minimum": 1,
+                "description": "RPM ceiling at or below which dynamic trickle pacing spaces requests smoothly."
+              },
+              "tight_daily_request_threshold": {
+                "type": "integer",
+                "minimum": 1,
+                "description": "Daily request ceiling at or below which dynamic trickle pacing spaces requests smoothly."
+              },
+              "rpm_per_concurrency_unit": {
+                "type": "integer",
+                "minimum": 1,
+                "description": "RPM capacity increment per concurrent in-flight worker on shared pools."
+              },
+              "low_headroom_ratio": {
+                "type": "number",
+                "minimum": 0,
+                "maximum": 1,
+                "description": "Remaining-to-limit header ratio below which dynamic trickle pacing activates."
+              },
+              "max_trickle_interval_seconds": {
+                "type": "number",
+                "minimum": 0,
+                "description": "Upper bound in seconds on dynamic inter-request trickle spacing."
+              },
               "header_name_patterns": {
                 "type": "array",
                 "minItems": 1,

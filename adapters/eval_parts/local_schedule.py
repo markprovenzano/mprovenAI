@@ -2,25 +2,24 @@
 
 from __future__ import annotations
 
-from collections.abc import Mapping, Sequence
+from collections.abc import Collection, Mapping, Sequence
 from pathlib import Path
 from typing import Any
-from urllib import parse as urllib_parse
 
-from adapters.onboarding_parts.slots import match_local_model_tag, normalize_host_endpoint
+from adapters.onboarding_parts.local_vram import (
+    deduplicate_local_slots as _deduplicate_local_slots_core,
+)
+from adapters.onboarding_parts.local_vram import (
+    is_model_loaded_in_vram,
+    probe_loaded_local_models,
+)
+from adapters.onboarding_parts.local_vram import (
+    resolve_live_local_load_state as _resolve_live_local_load_state,
+)
+from adapters.onboarding_parts.slots import match_local_model_tag
 
+from .infra_faults import find_catalog_slot_entry
 from .modality import is_chat_capable_model
-
-
-def _canonical_local_endpoint(raw: Any) -> str:
-    """Normalize local loopback endpoints so ``localhost`` and ``127.0.0.1`` match identically."""
-    norm = normalize_host_endpoint(str(raw)) if isinstance(raw, str) and raw.strip() else None
-    if not norm:
-        return ""
-    parsed = urllib_parse.urlsplit(norm)
-    host = "localhost" if (parsed.hostname or "").lower() == "127.0.0.1" else parsed.hostname or ""
-    netloc = f"{host}:{parsed.port}" if parsed.port is not None else host
-    return urllib_parse.urlunsplit((parsed.scheme.lower(), netloc, parsed.path.rstrip("/"), "", ""))
 
 
 def _catalog_index(
@@ -47,35 +46,13 @@ def deduplicate_local_slots(
     preferred_slot_id: str = "local_gpu_default",
 ) -> tuple[list[str], list[dict[str, Any]]]:
     """Deduplicate local slots resolving to identical ``(endpoint_url, upstream_model)`` pairs."""
-    by_id = _catalog_index(models_catalog)
-    groups: dict[tuple[str, str], list[str]] = {}
-    raw_meta: dict[str, tuple[str, str]] = {}
-    for sid in local_slots:
-        entry = by_id.get(sid, {})
-        ep = str(resolved_endpoints.get(sid) or entry.get("endpoint_url") or "").strip()
-        mod = str(resolved_models.get(sid) or entry.get("upstream_model") or "").strip()
-        raw_meta[sid] = (ep, mod)
-        norm_ep = _canonical_local_endpoint(ep)
-        key = (norm_ep, mod.lower()) if norm_ep else (f"__slot__:{sid}", "")
-        groups.setdefault(key, []).append(sid)
-    kept_set: set[str] = set()
-    skipped: list[dict[str, Any]] = []
-    for members in groups.values():
-        keeper = preferred_slot_id if preferred_slot_id in members else members[0]
-        kept_set.add(keeper)
-        for sid in members:
-            if sid != keeper:
-                ep, mod = raw_meta[sid]
-                skipped.append(
-                    {
-                        "slot_id": sid,
-                        "kept_slot_id": keeper,
-                        "endpoint_url": ep,
-                        "upstream_model": mod or None,
-                        "reason": "duplicate_local_endpoint_model",
-                    }
-                )
-    return [sid for sid in local_slots if sid in kept_set], skipped
+    return _deduplicate_local_slots_core(
+        local_slots,
+        resolved_endpoints=resolved_endpoints,
+        resolved_models=resolved_models,
+        by_id=_catalog_index(models_catalog),
+        preferred_slot_id=preferred_slot_id,
+    )
 
 
 def discovered_local_pairs(discovery: Mapping[str, Any]) -> list[tuple[str, str]]:
@@ -214,8 +191,9 @@ def mark_local_cold_load_jobs(
     local_slots: set[str],
     resolved_local: Mapping[str, str] | None = None,
     slot_upstreams: Mapping[str, str] | None = None,
+    preloaded_models: Collection[str] | None = None,
 ) -> list[dict[str, Any]]:
-    """Tag the first job after every local model-tag transition with ``local_cold_load``."""
+    """Tag local jobs as ``cold_load`` or ``preloaded_warm`` using VRAM residency or swaps."""
     resolved, upstreams = resolved_local or {}, slot_upstreams or {}
     active_key: tuple[str, str] | None = None
     tagged: list[dict[str, Any]] = []
@@ -224,37 +202,86 @@ def mark_local_cold_load_jobs(
         key = _local_job_model_key(
             job, local_slots=local_slots, resolved=resolved, upstreams=upstreams
         )
-        norm = (key[0], key[1].lower()) if key is not None else None
-        is_cold = norm is not None and norm != active_key
-        job["local_cold_load"] = is_cold
-        if norm is not None:
+        if key is None:
+            job["local_cold_load"] = False
+            job["local_load_state"] = None
+        else:
+            norm = (key[0], key[1].lower())
+            if active_key is None and preloaded_models is not None:
+                resident = is_model_loaded_in_vram(key[1], preloaded_models)
+                is_cold = not bool(resident)
+            else:
+                is_cold = norm != active_key
+            job["local_cold_load"] = is_cold
+            job["local_load_state"] = "cold_load" if is_cold else "preloaded_warm"
             active_key = norm
         tagged.append(job)
     return tagged
 
 
+def resolve_live_local_load_state(
+    active: dict[str, Any],
+    slot_id: str,
+    d_ovr: Mapping[str, Any] | None,
+    ctx: Mapping[str, Any],
+) -> None:
+    """Refresh ``local_load_state`` via live ``/api/ps`` before executing a local drafter job."""
+    entry = find_catalog_slot_entry(ctx.get("models_catalog"), slot_id)
+    _resolve_live_local_load_state(active, slot_id, d_ovr, ctx, slot_entry=entry)
+
+
+def _bucket_sample_count(
+    local_sid: str,
+    upstream: str,
+    sample_counts: Mapping[Any, int] | None,
+) -> int:
+    if not isinstance(sample_counts, Mapping):
+        return 0
+    up_l = upstream.strip().lower()
+    for key in ((local_sid, up_l), (local_sid, upstream), up_l, upstream):
+        if key in sample_counts:
+            return max(0, int(sample_counts[key]))
+    return 0
+
+
 def _flatten_local_buckets(
     local_buckets: Mapping[tuple[int, str, str], list[dict[str, Any]]],
     chunk: int | None,
+    sample_counts: Mapping[Any, int] | None = None,
 ) -> list[dict[str, Any]]:
+    def _sort_key(bkey: tuple[int, str, str]) -> tuple[int, int, str, str]:
+        return (
+            bkey[0],
+            _bucket_sample_count(bkey[1], bkey[2], sample_counts),
+            bkey[1],
+            bkey[2],
+        )
+
     if chunk is None:
-        return [item for bkey in sorted(local_buckets) for item in local_buckets[bkey]]
-    chunked: dict[tuple[int, int, str, str], list[dict[str, Any]]] = {}
+        return [
+            item for bkey in sorted(local_buckets, key=_sort_key) for item in local_buckets[bkey]
+        ]
+    chunked: dict[tuple[int, int, int, str, str], list[dict[str, Any]]] = {}
     for (pass_idx, local_sid, up), items in local_buckets.items():
+        cnt = _bucket_sample_count(local_sid, up, sample_counts)
         for offset in range(0, len(items), chunk):
-            chunked[(pass_idx, offset // chunk, local_sid, up)] = items[offset : offset + chunk]
+            chunked[(pass_idx, offset // chunk, cnt, local_sid, up)] = items[
+                offset : offset + chunk
+            ]
     return [item for ckey in sorted(chunked) for item in chunked[ckey]]
 
 
-def group_local_jobs_by_model(
+def group_local_jobs_by_model(  # noqa: PLR0913
     jobs: Sequence[Mapping[str, Any]],
     *,
     local_slots: set[str],
     resolved_local: Mapping[str, str] | None = None,
     slot_upstreams: Mapping[str, str] | None = None,
     batch_size: int | None = None,
+    preloaded_models: Collection[str] | None = None,
+    sample_counts: Mapping[Any, int] | None = None,
 ) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
-    """Partition jobs into concurrent cloud jobs and model-grouped local batches."""
+    """Partition jobs into concurrent cloud jobs and least-sampled/model-grouped local batches."""
     resolved, upstreams = resolved_local or {}, slot_upstreams or {}
     chunk = max(1, int(batch_size)) if batch_size is not None else None
     cloud_jobs: list[dict[str, Any]] = []
@@ -269,12 +296,13 @@ def group_local_jobs_by_model(
             local_buckets.setdefault((pass_idx, key[0], key[1]), []).append(job)
         else:
             cloud_jobs.append(job)
-    grouped_local = _flatten_local_buckets(local_buckets, chunk)
+    grouped_local = _flatten_local_buckets(local_buckets, chunk, sample_counts=sample_counts)
     tagged_local = mark_local_cold_load_jobs(
         grouped_local,
         local_slots=local_slots,
         resolved_local=resolved,
         slot_upstreams=upstreams,
+        preloaded_models=preloaded_models,
     )
     return cloud_jobs, tagged_local
 
@@ -308,6 +336,9 @@ __all__ = [
     "discover_local_tag_variants",
     "discovered_local_pairs",
     "group_local_jobs_by_model",
+    "is_model_loaded_in_vram",
     "mark_local_cold_load_jobs",
+    "probe_loaded_local_models",
+    "resolve_live_local_load_state",
     "resolved_backends",
 ]

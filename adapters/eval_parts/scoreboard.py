@@ -9,6 +9,7 @@ from adapters.budget import format_budget_summary_lines
 from adapters.quota import format_quota_governor_lines
 from mprovenAI.harness.runtime_policy import redact_payload_values
 
+from .exploration_cli import format_duplicate_alias_line, format_exploration_line
 from .failure_reasons import (
     fault_and_quarantine_findings,
     format_issue_detail,
@@ -18,6 +19,7 @@ from .failure_reasons import (
 from .pareto import disagreement_lines, format_pareto_line
 from .silent_drift import format_silent_drift_lines
 from .skill_lift_report import format_skill_lift_table_lines
+from .targeting import format_targeting_and_vram_lines
 from .verifier_bias import format_verifier_bias_lines
 
 FAST_LATENCY_MS = 2500.0
@@ -76,6 +78,7 @@ def _slot_findings(slot_id: str, stats: Mapping[str, Any]) -> list[str]:
     avg_out = _num_float(stats.get("avg_output_tokens"))
     rate_hits = _num_int(stats.get("rate_limit_hits"))
     cooling_skips = _num_int(stats.get("skipped_cooling_runs"))
+    slot_timeout_skips = _num_int(stats.get("skipped_slot_timeout_runs"))
     reason = str(stats.get("failure_reason") or "mixed outcomes").strip()
     fault_class = str(stats.get("fault_class") or "").strip().upper()
     last_err = str(stats.get("last_error_reason") or "").strip()
@@ -93,6 +96,11 @@ def _slot_findings(slot_id: str, stats: Mapping[str, Any]) -> list[str]:
         findings.append(
             f"[COOLING_SKIPPED] {slot_id}: skipped {cooling_skips} call(s) while shared pool "
             "cooled; retry once open cooldown clears."
+        )
+    if slot_timeout_skips > 0:
+        findings.append(
+            f"[TIMEOUT_COOLING] {slot_id}: skipped {slot_timeout_skips} call(s) during slot "
+            "timeout cooldown; retry once slot cooldown clears or raise timeout_seconds."
         )
     if cap_runs > 0 and pass_rate < UNRELIABLE_PASS_FLOOR:
         issue_ctx = format_issue_detail(reason, fault_class, last_err)
@@ -276,40 +284,6 @@ def _format_pareto_and_taxonomy_lines(summary: Mapping[str, Any]) -> list[str]:
     return lines
 
 
-def _duplicate_alias_line(redacted: Mapping[str, Any]) -> str | None:
-    dups = redacted.get("skipped_duplicate_aliases")
-    if not isinstance(dups, Sequence) or isinstance(dups, str | bytes) or not dups:
-        return None
-    dup_desc = ", ".join(
-        f"{d.get('slot_id')}->{d.get('kept_slot_id')}"
-        for d in dups
-        if isinstance(d, Mapping) and d.get("slot_id")
-    )
-    return f"Skipped duplicate local aliases: {dup_desc}" if dup_desc else None
-
-
-def _exploration_line(redacted: Mapping[str, Any]) -> str | None:
-    exp = redacted.get("exploration")
-    if not isinstance(exp, Mapping) or not exp.get("enabled"):
-        return None
-    split = str(exp.get("split") or "80/15/5")
-    exp_n = len(exp.get("explore_variants") or ())
-    rec_n = len(exp.get("recovery_variants") or ())
-    provs = ", ".join(str(p) for p in (exp.get("providers_sampled") or ())) or "none"
-    cooling = exp.get("skipped_cooling_providers") or ()
-    cool_note = f"; skipped cooling: {', '.join(str(p) for p in cooling)}" if cooling else ""
-    by_mod = exp.get("skipped_by_modality")
-    mod_note = ""
-    if isinstance(by_mod, Mapping) and by_mod:
-        parts = [f"{m}={len(v)}" for m, v in sorted(by_mod.items()) if isinstance(v, list) and v]
-        if parts:
-            mod_note = f"; skipped non-chat: {', '.join(parts)}"
-    return (
-        f"Exploration rotation ({split}): {exp_n} explore, {rec_n} recovery "
-        f"(providers: {provs}{cool_note}{mod_note})"
-    )
-
-
 def format_actionable_scoreboard(report: Mapping[str, Any]) -> str:
     """Render one compact, secret/PII-redacted plain-English terminal scoreboard card."""
     redacted = dict(redact_payload_values(report, redact_pii=True))
@@ -335,10 +309,11 @@ def format_actionable_scoreboard(report: Mapping[str, Any]) -> str:
     if review:
         lines.append("Case review:")
         lines.extend(review)
-    if dup_line := _duplicate_alias_line(redacted):
+    if dup_line := format_duplicate_alias_line(redacted):
         lines.append(dup_line)
-    if exp_line := _exploration_line(redacted):
+    if exp_line := format_exploration_line(redacted):
         lines.append(exp_line)
+    lines.extend(format_targeting_and_vram_lines(redacted, by_slot))
     lines.extend(_format_pareto_and_taxonomy_lines(summary))
     lines.append("Actionable Findings:")
     lines.extend(f"- {item}" for item in recs[:MAX_RECOMMENDATIONS])

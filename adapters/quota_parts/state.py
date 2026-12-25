@@ -10,7 +10,7 @@ from collections.abc import Mapping, Sequence
 from pathlib import Path
 from typing import Any
 
-from adapters.quota_parts.buckets import BucketState, derive_bucket_key
+from adapters.quota_parts.buckets import BucketState, derive_bucket_key, safe_bucket_token
 from mprovenAI.harness.catalog_hygiene import load_catalog_payload
 from mprovenAI.harness.runtime_policy import redact_payload_values
 
@@ -77,6 +77,8 @@ def persisted_bucket(bucket: BucketState) -> dict[str, Any]:
         "quota_source": bucket.quota_source,
         "rpm_limit": bucket.rpm_limit,
         "tpm_limit": bucket.tpm_limit,
+        "daily_request_limit": bucket.daily_request_limit,
+        "min_interval_seconds": bucket.min_interval_seconds,
         "limit_requests": bucket.limit_requests,
         "limit_tokens": bucket.limit_tokens,
         "remaining_requests": bucket.remaining_requests,
@@ -103,6 +105,8 @@ def bucket_from_stored(raw: Mapping[str, Any], minimum: int) -> BucketState:
         quota_source=source,
         rpm_limit=_optional_int(raw.get("rpm_limit")),
         tpm_limit=_optional_int(raw.get("tpm_limit")),
+        daily_request_limit=_optional_int(raw.get("daily_request_limit")),
+        min_interval_seconds=max(0.0, _stored_float(raw, "min_interval_seconds")),
         limit_requests=_optional_int(raw.get("limit_requests")),
         limit_tokens=_optional_int(raw.get("limit_tokens")),
         remaining_requests=_optional_int(raw.get("remaining_requests")),
@@ -182,6 +186,8 @@ def public_bucket_snapshot(key: str, bucket: BucketState, now: float) -> dict[st
         "quota_source": bucket.quota_source,
         "rpm_limit": bucket.rpm_limit,
         "tpm_limit": bucket.tpm_limit,
+        "daily_request_limit": bucket.daily_request_limit,
+        "min_interval_seconds": bucket.min_interval_seconds,
         "success_count": bucket.success_count,
         "pressure_count": bucket.pressure_count,
         "consecutive_pressure": bucket.consecutive_pressure,
@@ -228,6 +234,43 @@ def restore_governor_state(
     pools.load_state(stored.get("pools"), min_concurrency)
     slots.load_state(stored.get("slot_cooldowns"))
     return buckets
+
+
+def pool_state_from_stored(
+    value: Mapping[str, Any], *, min_concurrency: int, cap: int | None
+) -> dict[str, Any]:
+    """Normalize persisted shared-pool fields for ``PoolState`` reconstruction."""
+    src = str(value.get("quota_source") or "catalog_fallback")
+    source = src if src in {"provider_header", "catalog_fallback"} else "catalog_fallback"
+    raw_slots = value.get("member_slots")
+    slots = (
+        {safe_bucket_token(str(s)) for s in raw_slots if str(s).strip()}
+        if isinstance(raw_slots, Sequence) and not isinstance(raw_slots, str | bytes)
+        else set()
+    )
+    stored_c = max(min_concurrency, _stored_int(value, "concurrency", min_concurrency))
+    return {
+        "concurrency": min(stored_c, cap) if cap is not None else stored_c,
+        "cooldown_until": _stored_float(value, "cooldown_until"),
+        "header_reset_until": _stored_float(value, "header_reset_until"),
+        "requests_used": max(0, _stored_int(value, "requests_used", 0)),
+        "tokens_used": max(0, _stored_int(value, "tokens_used", 0)),
+        "window_started": _stored_float(value, "window_started"),
+        "quota_source": source,
+        "effective_rpm_limit": _optional_int(value.get("effective_rpm_limit")),
+        "effective_tpm_limit": _optional_int(value.get("effective_tpm_limit")),
+        "effective_daily_limit": _optional_int(value.get("effective_daily_limit")),
+        "min_interval_seconds": max(0.0, _stored_float(value, "min_interval_seconds")),
+        "observed_rpm_ceiling": _optional_int(value.get("observed_rpm_ceiling")),
+        "remaining_requests": _optional_int(value.get("remaining_requests")),
+        "remaining_tokens": _optional_int(value.get("remaining_tokens")),
+        "member_slots": slots,
+        "success_count": max(0, _stored_int(value, "success_count", 0)),
+        "pressure_count": max(0, _stored_int(value, "pressure_count", 0)),
+        "consecutive_pressure": max(0, _stored_int(value, "consecutive_pressure", 0)),
+        "quota_cap_scope": _optional_str(value.get("quota_cap_scope")),
+        "concurrency_cap": cap,
+    }
 
 
 def _stored_float(raw: Mapping[str, Any], key: str) -> float:

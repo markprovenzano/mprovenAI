@@ -182,6 +182,7 @@ class ModelInvocationRequest:
     provider: str = ""
     rpm_limit: int | None = None
     tpm_limit: int | None = None
+    daily_request_limit: int | None = None
     quota_bucket_key: str | None = None
     quota_pool_key: str | None = None
 

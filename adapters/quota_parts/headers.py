@@ -10,6 +10,7 @@ from email.utils import parsedate_to_datetime
 from typing import Any
 
 from adapters.quota_parts.policy import AimdPolicy, active_header_patterns
+from adapters.quota_parts.trickle import active_aimd_policy_or_default
 
 _UNIX_TIMESTAMP_FLOOR = 1_000_000_000
 
@@ -17,11 +18,7 @@ _BLOCKED_HEADER_NAMES = frozenset(
     {"authorization", "proxy-authorization", "cookie", "set-cookie", "x-api-key"}
 )
 DAILY_QUOTA_CAP_SCOPE = "daily_quota_cap"
-DAILY_QUOTA_COOLDOWN_SECONDS = 3600.0
-DAILY_QUOTA_MAX_COOLDOWN_SECONDS = 21600.0
-REPEATED_429_MAX_COOLDOWN_SECONDS = 1800.0
-REPEATED_429_MIN_STEP_SECONDS = 30.0
-_REPEATED_PRESSURE_THRESHOLD = 2
+DAILY_QUOTA_COOLDOWN_SECONDS = float(active_aimd_policy_or_default().daily_quota_cooldown_seconds)
 _DAILY_QUOTA_MARKERS: tuple[str, ...] = (
     "per day",
     "daily limit",
@@ -93,19 +90,23 @@ def escalated_pressure_cooldown_seconds(
     default_cooldown_seconds: int,
     consecutive_pressure: int,
     quota_cap_scope: str | None = None,
+    policy: AimdPolicy | None = None,
 ) -> float:
     """Escalate cooldown across repeated 429 streaks and daily free-tier quota caps."""
+    pol = active_aimd_policy_or_default(policy)
     clean_base = max(0.0, float(base_delay))
     streak = max(1, int(consecutive_pressure))
     if quota_cap_scope == DAILY_QUOTA_CAP_SCOPE:
-        scaled_daily = DAILY_QUOTA_COOLDOWN_SECONDS * (2 ** min(streak - 1, 3))
-        return max(clean_base, min(DAILY_QUOTA_MAX_COOLDOWN_SECONDS, scaled_daily))
-    if streak >= _REPEATED_PRESSURE_THRESHOLD:
+        scaled_daily = pol.daily_quota_cooldown_seconds * (2 ** min(streak - 1, 3))
+        return max(clean_base, min(pol.daily_quota_max_cooldown_seconds, scaled_daily))
+    if streak >= pol.repeated_pressure_threshold:
         floor_step = max(
-            clean_base, float(max(0, int(default_cooldown_seconds))), REPEATED_429_MIN_STEP_SECONDS
+            clean_base,
+            float(max(0, int(default_cooldown_seconds))),
+            pol.repeated_429_min_step_seconds,
         )
         scaled = floor_step * (4 ** min(streak - 1, 4))
-        return max(clean_base, min(REPEATED_429_MAX_COOLDOWN_SECONDS, scaled))
+        return max(clean_base, min(pol.repeated_429_max_cooldown_seconds, scaled))
     return clean_base
 
 

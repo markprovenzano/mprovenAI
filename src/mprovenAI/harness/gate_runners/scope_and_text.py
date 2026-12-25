@@ -10,7 +10,7 @@ from mprovenAI.harness.catalog_hygiene_checks.shard_loader import (
     iter_catalog_source_files,
     load_catalog_payload,
 )
-from mprovenAI.harness.code_checks import anti_hardcoding_check
+from mprovenAI.harness.code_checks import anti_hardcoding_check, uncataloged_policy_cap_check
 from mprovenAI.harness.gate_runners import GATES_CATALOG_PATH
 from mprovenAI.harness.gates import (
     conversation_history_hits,
@@ -226,6 +226,21 @@ def _run_projected_prompt_history_gate(
         [("clean", {"system_prompt": "Step: init. Phase: INIT.", "context": "ledger slice"})],
         [("history", {"context": "ledger slice", "conversation_history": ["user: hi"]})],
     )
+
+
+def _run_uncataloged_policy_cap_gate(
+    gate: Mapping[str, Any],
+    base_dir: Path,
+    _failures_path: Path,
+) -> bool:
+    """Flag uncataloged module-level numeric policy caps in adapter modules."""
+    paths = resolve_scope_paths(gate.get("target_scope", []), base_dir=base_dir)
+    findings = uncataloged_policy_cap_check(paths, base_dir=base_dir)
+    if findings:
+        print(f"HIT uncataloged_policy_cap_gate: {findings}")
+        return True
+    print(f"PASS uncataloged_policy_cap_gate ({len(paths)} files)")
+    return False
 
 
 def _run_anti_hardcoding_gate(

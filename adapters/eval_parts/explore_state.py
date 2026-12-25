@@ -17,13 +17,14 @@ from adapters.eval_parts.modality import (
     normalize_legacy_non_chat_patterns,
     normalize_modality_patterns,
 )
+from adapters.quota_parts.trickle import resolve_degraded_model_cooldown_seconds
 from mprovenAI.harness.runtime_policy import redact_payload_values
 
 DEFAULT_EXPLORE_STATE_PATH = Path("ledger/explore_state.json")
 LEGACY_EXPLORE_ROTATION_STATE_PATH = Path("ledger/explore_rotation_state.json")
 EXPLORE_STATE_ENV = "MPROVEN_EXPLORE_STATE_PATH"
 EXPLORE_ROTATION_STATE_ENV = "MPROVEN_EXPLORE_ROTATION_STATE_PATH"
-DEGRADED_COOLDOWN_SECONDS = 86400
+DEGRADED_COOLDOWN_SECONDS = int(resolve_degraded_model_cooldown_seconds())
 
 
 def degraded_cooldown_key(provider: str, upstream_model: str) -> str:

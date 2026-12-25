@@ -2,8 +2,9 @@
 
 from __future__ import annotations
 
+import inspect
 import threading
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from typing import Any
 
 from adapters.budget import CycleBudgetTracker
@@ -280,8 +281,22 @@ def invoke_sweep_job_call(  # noqa: PLR0913
     return _run()
 
 
+def accepts_kwarg(func: Callable[..., Any], name: str) -> bool:
+    """Return True when ``func`` accepts keyword argument ``name`` or ``**kwargs``."""
+    try:
+        params = inspect.signature(func).parameters.values()
+    except (TypeError, ValueError):
+        return False
+    kinds = (inspect.Parameter.POSITIONAL_OR_KEYWORD, inspect.Parameter.KEYWORD_ONLY)
+    return any(
+        p.kind == inspect.Parameter.VAR_KEYWORD or (p.name == name and p.kind in kinds)
+        for p in params
+    )
+
+
 __all__ = [
     "PER_JOB_HALT_CONDITIONS",
+    "accepts_kwarg",
     "build_job_budget_tracker",
     "flush_canary_trajectories",
     "group_local_jobs_by_model",

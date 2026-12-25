@@ -2,9 +2,8 @@
 
 from __future__ import annotations
 
-import inspect
 import threading
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Mapping, Sequence
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import replace
 from typing import Any
@@ -16,6 +15,7 @@ from adapters.model_check_parts.telemetry_log import append_trajectory_jsonl
 from . import benchmarks as _benchmarks
 from .canary_runner import (
     PER_JOB_HALT_CONDITIONS,
+    accepts_kwarg,
     build_job_budget_tracker,
     flush_canary_trajectories,
     invoke_sweep_job_call,
@@ -32,7 +32,7 @@ from .job_guards import (
     invoke_with_job_timeout,
     resolve_job_timeout_seconds,
 )
-from .local_schedule import group_local_jobs_by_model
+from .local_schedule import group_local_jobs_by_model, resolve_live_local_load_state
 from .metrics import extract_run_metric, variant_step_name
 from .pool_constraints import apply_constrained_discovery_pool_caps
 from .slow_lane import (
@@ -54,18 +54,6 @@ def _prepared_job(job: Mapping[str, Any], health: CheckerHealth, ctx: Mapping[st
         updated, health.excluded(), ctx.get("discovery") or {}
     )
     return updated
-
-
-def _accepts_kwarg(func: Callable[..., Any], name: str) -> bool:
-    try:
-        params = inspect.signature(func).parameters.values()
-    except (TypeError, ValueError):
-        return False
-    kinds = (inspect.Parameter.POSITIONAL_OR_KEYWORD, inspect.Parameter.KEYWORD_ONLY)
-    return any(
-        p.kind == inspect.Parameter.VAR_KEYWORD or (p.name == name and p.kind in kinds)
-        for p in params
-    )
 
 
 def _build_role_overrides(
@@ -115,7 +103,7 @@ def _invoke_job_report(  # noqa: PLR0913
 ) -> tuple[dict[str, Any] | None, bool, int]:
     step_name = str(active["case"]["step_name"])
     eff_step = variant_step_name(step_name) if active.get("upstream_model_override") else step_name
-    accepts = _accepts_kwarg(ctx["gate_loop_runner"], "budget_tracker")
+    accepts = accepts_kwarg(ctx["gate_loop_runner"], "budget_tracker")
     uses_local = job_uses_local_slot(active, slot_id, checker_id, ctx)
     cold_local = uses_local and bool(active.get("local_cold_load"))
     eff_d = clamp_role_timeout_override(d_ovr, timeout_seconds, allow_raise=cold_local)
@@ -162,6 +150,7 @@ def _execute_job_inner(  # noqa: PLR0913
     is_explore = bool(raw_variant and (slot_id, raw_variant) in explore_pairs)
     active["is_exploration_variant"] = is_explore
     d_ovr, c_ovr = _build_role_overrides(active, slot_id, checker_id, ctx)
+    resolve_live_local_load_state(active, slot_id, d_ovr, ctx)
     if (cooling_metric := check_job_pool_cooldown(active, slot_id, d_ovr, ctx)) is not None:
         cooling_metric = _benchmarks.attach_benchmark_grade(cooling_metric, active, {})
         rollup_job_budget(tracker, None, cooling_metric)
@@ -298,6 +287,8 @@ def run_scheduled_jobs(
         local_slots=local_slot_set,
         resolved_local=ctx.get("resolved_local_models"),
         slot_upstreams=ctx.get("slot_upstream_models"),
+        preloaded_models=ctx.get("loaded_local_models"),
+        sample_counts=ctx.get("local_tag_sample_counts"),
     )
     constrained_pools = apply_constrained_discovery_pool_caps(jobs, ctx)
     exec_kw: dict[str, Any] = {

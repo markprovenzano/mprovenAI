@@ -12,6 +12,7 @@ INFRA_FAILURE_IDS: frozenset[str] = frozenset(
     {
         "rate_limit_exceeded",
         "skipped_pool_cooling",
+        "skipped_slot_timeout_cooling",
         "provider_timeout",
         "endpoint_unreachable",
     }

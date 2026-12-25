@@ -19,6 +19,7 @@ from .digest import (
     summarize_sweep_results,
 )
 from .job_guards import sync_degraded_cooldowns_from_runs
+from .runtime_policy import append_sweep_halt_trace, write_routing_feedback_json
 from .version_provenance import build_baseline_version_fingerprint
 
 
@@ -98,6 +99,8 @@ def attach_sweep_postrun_metadata(
         report["short_circuited_slots"] = dict(short_circuited)
     if cooldowns_recorded:
         report["degraded_cooldowns_recorded"] = list(cooldowns_recorded)
+    if isinstance((targeting := ctx.get("targeting_summary")), Mapping):
+        report["targeting"] = dict(targeting)
     return report
 
 
@@ -174,9 +177,80 @@ def finalize_sweep_report(  # noqa: PLR0913
     return dict(redact_payload_values(report, redact_pii=True))
 
 
+def assemble_discovery_from_doctor(  # noqa: PLR0913
+    *,
+    clean_scope: str,
+    doctor: Mapping[str, Any],
+    loaded_models: Any,
+    explicit_clean: list[str],
+    explicit_union: list[str],
+    variant_slots: Sequence[str],
+    paused_ids: set[str],
+    probe_quarantined: bool,
+    routing_feedback: Mapping[str, Any] | None,
+    routing_feedback_path: Path | str | None,
+) -> dict[str, Any]:
+    """Filter doctor slots by pause, quarantine, deduplication, and scope."""
+    from .cases import clean_slots, filter_scoped_slots, resolved_backends  # noqa: PLC0415
+    from .quarantine import (  # noqa: PLC0415
+        exclude_quarantined_defaults,
+        quarantined_slot_ids_from_feedback,
+    )
+
+    live_fb = _variants.resolve_sweep_feedback(routing_feedback, routing_feedback_path)
+    quarantined_ids = quarantined_slot_ids_from_feedback(live_fb)
+    ready_local = _variants.exclude_paused_defaults(
+        clean_slots(doctor.get("ready_local_slots")), paused_ids, explicit_union
+    )
+    all_local = exclude_quarantined_defaults(
+        ready_local, quarantined_ids, explicit_union, probe_quarantined=probe_quarantined
+    )
+    resolved_local_models = dict(doctor.get("resolved_local_models") or {})
+    resolved_local_endpoints = dict(doctor.get("resolved_local_endpoints") or {})
+    skipped_duplicates: list[dict[str, Any]] = []
+    if not variant_slots:
+        all_local, skipped_duplicates = _variants.deduplicate_local_slots(
+            all_local,
+            resolved_endpoints=resolved_local_endpoints,
+            resolved_models=resolved_local_models,
+            models_catalog=loaded_models,
+        )
+    ready_cloud = _variants.exclude_paused_defaults(
+        clean_slots(doctor.get("ready_cloud_slots")), paused_ids, explicit_union
+    )
+    all_cloud = exclude_quarantined_defaults(
+        ready_cloud, quarantined_ids, explicit_union, probe_quarantined=probe_quarantined
+    )
+    scoped_local, scoped_cloud, selected, skipped = filter_scoped_slots(
+        all_local, all_cloud, clean_scope, explicit_union
+    )
+    return _variants.build_discovery_result(
+        clean_scope=clean_scope,
+        scoped_local=scoped_local,
+        scoped_cloud=scoped_cloud,
+        selected=selected,
+        explicit_clean=explicit_clean,
+        skipped=skipped,
+        skipped_duplicates=skipped_duplicates,
+        paused_ids=paused_ids,
+        quarantined_ids=quarantined_ids,
+        resolved_local_models=resolved_local_models,
+        resolved_local_endpoints=resolved_local_endpoints,
+        loaded_models=loaded_models,
+        doctor=doctor,
+        all_local=all_local,
+        all_cloud=all_cloud,
+        backends=resolved_backends(doctor),
+        paused_from_doctor=clean_slots(doctor.get("paused_slots")),
+    )
+
+
 __all__ = [
+    "append_sweep_halt_trace",
+    "assemble_discovery_from_doctor",
     "assemble_eval_sweep_report",
     "attach_sweep_postrun_metadata",
     "finalize_sweep_report",
     "sweep_report_status",
+    "write_routing_feedback_json",
 ]

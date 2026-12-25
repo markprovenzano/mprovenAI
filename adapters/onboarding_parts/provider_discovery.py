@@ -33,7 +33,7 @@ from .provider_cache import (
 from .slots import _normalize_model_entries, _slot_default_upstream_model, is_paused_slot
 
 DEFAULT_SAMPLE_NEW_MODELS = 5
-DEFAULT_CLOUD_PROBE_TIMEOUT_SECONDS = 5
+DEFAULT_CLOUD_PROBE_TIMEOUT_SECONDS = 5  # safety-invariant: bounded cloud listing probe timeout
 
 
 def _collect_accounted_and_retired(
