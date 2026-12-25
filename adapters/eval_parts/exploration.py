@@ -29,29 +29,19 @@ from .exploration_pools import (
     sample_round_robin,
 )
 from .explore_state import (
+    DEFAULT_EXPLORE_MAX_OUTPUT_TOKENS,
     active_degraded_cooldown_keys,
+    cleared_retired_keys,
+    extract_exploration_variant_pairs,
     load_explore_state,
+    parse_capacity_split,
     save_explore_state,
 )
 
 DEFAULT_EXPLORE_SPLIT = "80/15/5"
 DEFAULT_EXPLORE_MAX_CANDIDATES = 4
-DEFAULT_EXPLORE_MAX_OUTPUT_TOKENS = 2048
 ONBOARD_PASS_RATE_FLOOR = 0.85
-_SPLIT_PART_COUNT = 3
 _SPLIT_PERCENT_TOTAL = 100
-
-
-def parse_capacity_split(raw: str | None) -> tuple[int, int, int]:
-    """Parse an ``established/explore/recovery`` percentage triple summing to 100."""
-    text = (raw or DEFAULT_EXPLORE_SPLIT).strip()
-    parts = [p.strip() for p in text.split("/")]
-    if len(parts) != _SPLIT_PART_COUNT or not all(p.isdigit() for p in parts):
-        raise ValueError(f"explore split {raw!r} must use 'E/X/R' integers summing to 100")
-    est, exp, rec = (int(p) for p in parts)
-    if est + exp + rec != _SPLIT_PERCENT_TOTAL:
-        raise ValueError(f"explore split {raw!r} percentages must sum to 100")
-    return est, exp, rec
 
 
 def _compute_capacity_caps(
@@ -126,9 +116,10 @@ def plan_exploration_rotation(  # noqa: PLR0913
     explore_state_path: Path | str | None = None,
     quota_state: Mapping[str, Any] | None = None,
     quota_state_path: Path | None = None,
+    cleared_retired_models: Sequence[str] | None = None,
     now: float | None = None,
 ) -> dict[str, Any]:
-    """Select bounded rotating exploration and recovery candidates across non-cooling providers."""
+    """Select bounded rotating exploration and cleared-only recovery candidates."""
     root, split = workspace_root or Path("."), parse_capacity_split(split_spec)
     entries = catalog_entries(models_catalog)
     by_id = {str(e["model_id"]).strip(): e for e in entries if str(e.get("model_id") or "").strip()}
@@ -146,16 +137,20 @@ def plan_exploration_rotation(  # noqa: PLR0913
     state_path = resolve_rotation_state_path(explore_state_path, workspace_root=root)
     explore_state = load_explore_state(state_path)
     degraded_keys = active_degraded_cooldown_keys(explore_state, now=moment)
+    cleared_retired = cleared_retired_keys(explore_state, cleared_retired_models)
     skipped_by_modality: dict[str, list[str]] = {}
+    skipped_retired: list[str] = []
     explore_pools, recovery_pools = build_provider_pools(
         base_slot_by_prov,
         cached_by_prov,
         accounted_by_prov,
         retired_by_prov,
         degraded_keys=degraded_keys,
+        cleared_retired_keys=cleared_retired,
         non_chat_patterns=load_non_chat_model_patterns(root / "catalogs"),
         modality_patterns=load_non_chat_modality_patterns(root / "catalogs"),
         skipped_by_modality=skipped_by_modality,
+        skipped_retired=skipped_retired,
     )
     est_cap, exp_cap, rec_cap = _compute_capacity_caps(
         established_count=established_count,
@@ -196,6 +191,7 @@ def plan_exploration_rotation(  # noqa: PLR0913
         "provider_cursor": provider_cursor_box["provider_cursor"],
         "skipped_cooling_providers": skipped_cooling,
         "skipped_degraded_models": sorted(f"{p}|{m}" for p, m in degraded_keys),
+        "skipped_retired_models": sorted(dict.fromkeys(skipped_retired)),
         "skipped_by_modality": _sorted_modality_skips(skipped_by_modality),
         "providers_sampled": sorted({p["provider"] for p in (*explore_picks, *recovery_picks)}),
         "cache_path": cache_path.as_posix() if cache_path is not None else None,
@@ -276,6 +272,7 @@ def merge_exploration_targets(  # noqa: PLR0913
     explore_state_path: Path | str | None,
     quota_state: Mapping[str, Any] | None,
     quota_state_path: Path | None,
+    cleared_retired_models: Sequence[str] | None = None,
 ) -> tuple[dict[str, Any] | None, list[tuple[str, str]], bool]:
     """Append bounded rotating exploration/recovery variants when ``explore_discovered`` is set."""
     combined = list(variant_specs)
@@ -293,6 +290,7 @@ def merge_exploration_targets(  # noqa: PLR0913
         explore_state_path=explore_state_path,
         quota_state=quota_state,
         quota_state_path=quota_state_path,
+        cleared_retired_models=cleared_retired_models,
     )
     for key in ("explore_variants", "recovery_variants"):
         for item in plan.get(key) or ():
@@ -300,20 +298,6 @@ def merge_exploration_targets(  # noqa: PLR0913
             if pair not in combined:
                 combined.append(pair)
     return plan, combined, not variant_specs
-
-
-def extract_exploration_variant_pairs(
-    exploration_plan: Mapping[str, Any] | None,
-) -> set[tuple[str, str]]:
-    """Return ``{(slot_id, upstream_model)}`` pairs scheduled by ``--explore-discovered``."""
-    if not isinstance(exploration_plan, Mapping):
-        return set()
-    return {
-        (str(item["slot_id"]), str(item["upstream_model"]))
-        for key in ("explore_variants", "recovery_variants")
-        for item in exploration_plan.get(key) or ()
-        if isinstance(item, Mapping)
-    }
 
 
 def clamped_explore_max_tokens(

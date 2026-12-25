@@ -5,14 +5,18 @@ from __future__ import annotations
 from collections.abc import Mapping, Sequence
 from pathlib import Path
 from typing import Any
-from urllib import parse as urllib_parse
 
 from adapters.model_check_parts.feedback_routing import (
     DEFAULT_ROUTING_FEEDBACK_PATH,
     load_routing_feedback,
 )
 from adapters.model_check_parts.routing_signals import isolated_default_feedback_path
-from adapters.onboarding_parts.slots import normalize_host_endpoint
+
+from .local_schedule import (
+    _catalog_index,
+    deduplicate_local_slots,  # noqa: F401
+    discover_local_tag_variants,
+)
 
 
 def resolve_sweep_feedback(
@@ -42,72 +46,6 @@ def attach_slot_upstream_models(
             ):
                 stats["upstream_model"] = up
     return summary
-
-
-def _canonical_local_endpoint(raw: Any) -> str:
-    """Normalize local loopback endpoints so ``localhost`` and ``127.0.0.1`` match identically."""
-    norm = normalize_host_endpoint(str(raw)) if isinstance(raw, str) and raw.strip() else None
-    if not norm:
-        return ""
-    parsed = urllib_parse.urlsplit(norm)
-    host = "localhost" if (parsed.hostname or "").lower() == "127.0.0.1" else parsed.hostname or ""
-    netloc = f"{host}:{parsed.port}" if parsed.port is not None else host
-    return urllib_parse.urlunsplit((parsed.scheme.lower(), netloc, parsed.path.rstrip("/"), "", ""))
-
-
-def _catalog_index(
-    models_catalog: Mapping[str, Any] | Sequence[Mapping[str, Any]],
-) -> dict[str, Mapping[str, Any]]:
-    raw = (
-        models_catalog.get("models", []) if isinstance(models_catalog, Mapping) else models_catalog
-    )
-    if not isinstance(raw, Sequence) or isinstance(raw, str | bytes):
-        return {}
-    return {
-        str(entry["model_id"]).strip(): entry
-        for entry in raw
-        if isinstance(entry, Mapping) and str(entry.get("model_id") or "").strip()
-    }
-
-
-def deduplicate_local_slots(
-    local_slots: Sequence[str],
-    *,
-    resolved_endpoints: Mapping[str, str],
-    resolved_models: Mapping[str, str],
-    models_catalog: Mapping[str, Any] | Sequence[Mapping[str, Any]],
-    preferred_slot_id: str = "local_gpu_default",
-) -> tuple[list[str], list[dict[str, Any]]]:
-    """Deduplicate local slots resolving to identical ``(endpoint_url, upstream_model)`` pairs."""
-    by_id = _catalog_index(models_catalog)
-    groups: dict[tuple[str, str], list[str]] = {}
-    raw_meta: dict[str, tuple[str, str]] = {}
-    for sid in local_slots:
-        entry = by_id.get(sid, {})
-        ep = str(resolved_endpoints.get(sid) or entry.get("endpoint_url") or "").strip()
-        mod = str(resolved_models.get(sid) or entry.get("upstream_model") or "").strip()
-        raw_meta[sid] = (ep, mod)
-        norm_ep = _canonical_local_endpoint(ep)
-        key = (norm_ep, mod.lower()) if norm_ep else (f"__slot__:{sid}", "")
-        groups.setdefault(key, []).append(sid)
-    kept_set: set[str] = set()
-    skipped: list[dict[str, Any]] = []
-    for members in groups.values():
-        keeper = preferred_slot_id if preferred_slot_id in members else members[0]
-        kept_set.add(keeper)
-        for sid in members:
-            if sid != keeper:
-                ep, mod = raw_meta[sid]
-                skipped.append(
-                    {
-                        "slot_id": sid,
-                        "kept_slot_id": keeper,
-                        "endpoint_url": ep,
-                        "upstream_model": mod or None,
-                        "reason": "duplicate_local_endpoint_model",
-                    }
-                )
-    return [sid for sid in local_slots if sid in kept_set], skipped
 
 
 def slot_upstream_map(
@@ -208,14 +146,22 @@ def exclude_paused_defaults(
 
 
 def resolve_selected_labels(
-    discovery: Mapping[str, Any], variant_specs: Sequence[tuple[str, str]]
+    discovery: Mapping[str, Any],
+    variant_specs: Sequence[tuple[str, str]],
+    *,
+    include_selected: bool = False,
 ) -> list[str]:
-    """Build display slot labels across explicit base slots and variant overrides."""
+    """Build display slot labels across base slots and variant overrides."""
     if not variant_specs:
         return list(discovery["selected_slots"])
     ready_set = set(discovery["all_ready_slots"])
+    base_slots = (
+        list(discovery["selected_slots"])
+        if include_selected
+        else list(discovery["explicit_base_slots"])
+    )
     return [
-        *discovery["explicit_base_slots"],
+        *base_slots,
         *(
             format_variant_label(slot_id, up)
             for slot_id, up in variant_specs
@@ -313,6 +259,17 @@ def build_discovery_result(  # noqa: PLR0913
 ) -> dict[str, Any]:
     """Assemble the standardized ``discover_sweep_slots`` result dictionary."""
     usage = doctor.get("usage_snapshot")
+    slot_upstreams = slot_upstream_map(doctor, loaded_models)
+    local_variants = (
+        discover_local_tag_variants(
+            doctor,
+            scoped_local,
+            resolved_local=resolved_local_models,
+            slot_upstreams=slot_upstreams,
+        )
+        if clean_scope == "local" and not explicit_clean
+        else []
+    )
     return {
         "scope": clean_scope,
         "local_slots": scoped_local,
@@ -325,7 +282,10 @@ def build_discovery_result(  # noqa: PLR0913
         "quarantined_slots": sorted(quarantined_ids),
         "resolved_local_models": resolved_local_models,
         "resolved_local_endpoints": resolved_local_endpoints,
-        "slot_upstream_models": slot_upstream_map(doctor, loaded_models),
+        "discovered_local_variants": [
+            {"slot_id": sid, "upstream_model": tag} for sid, tag in local_variants
+        ],
+        "slot_upstream_models": slot_upstreams,
         "all_ready_local_slots": all_local,
         "all_ready_cloud_slots": all_cloud,
         "all_ready_slots": [*all_local, *all_cloud],

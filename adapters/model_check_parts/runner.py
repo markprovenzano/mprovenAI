@@ -146,6 +146,25 @@ def _finalize_http_error(  # noqa: PLR0913
     )
 
 
+def _slot_profile_kwargs(
+    params: Mapping[str, Any],
+) -> dict[str, Any]:
+    keys = (
+        "endpoint_url_override",
+        "upstream_model_override",
+        "secret_ref_override",
+        "extra_headers",
+        "user_agent",
+        "model_capabilities",
+        "onboarding_profiles",
+    )
+    kw: dict[str, Any] = {k: params[k] for k in keys}
+    for opt in ("max_output_tokens_override", "timeout_seconds_override"):
+        if params.get(opt) is not None:
+            kw[opt] = params[opt]
+    return kw
+
+
 def run_model_check(  # noqa: PLR0913
     slot_id: str,
     prompt: str,
@@ -161,6 +180,7 @@ def run_model_check(  # noqa: PLR0913
     upstream_model_override: str | None = None,
     secret_ref_override: str | None = None,
     max_output_tokens_override: int | None = None,
+    timeout_seconds_override: int | None = None,
     extra_headers: Mapping[str, str] | None = None,
     user_agent: str | None = None,
     system_instruction: str | None = None,
@@ -182,17 +202,7 @@ def run_model_check(  # noqa: PLR0913
     loaded_models, _loaded_secrets, active_resolver = _resolve_check_dependencies(
         models_catalog, secrets_catalog, secret_resolver
     )
-    slot_kw: dict[str, Any] = {
-        "endpoint_url_override": endpoint_url_override,
-        "upstream_model_override": upstream_model_override,
-        "secret_ref_override": secret_ref_override,
-        "extra_headers": extra_headers,
-        "user_agent": user_agent,
-        "model_capabilities": model_capabilities,
-        "onboarding_profiles": onboarding_profiles,
-    }
-    if max_output_tokens_override is not None:
-        slot_kw["max_output_tokens_override"] = max_output_tokens_override
+    slot_kw = _slot_profile_kwargs(locals())
     slot = live_model_check("resolve_model_slot_profile")(loaded_models, slot_id, **slot_kw)
     adapter = live_model_check("GenericCatalogModelAdapter").for_catalog_models(
         loaded_models,

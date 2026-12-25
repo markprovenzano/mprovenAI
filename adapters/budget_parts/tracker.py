@@ -152,6 +152,18 @@ class CycleBudgetTracker:
         with self._lock:
             self._skipped_items += 1
 
+    def remaining_wall_clock_seconds(self) -> float | None:
+        """Return remaining wall-clock budget in seconds when the wall-clock cap is active."""
+        cfg = self._config
+        if (
+            cfg.max_wall_clock_seconds is None
+            or "wall_clock_cap_reached" not in cfg.halt_conditions
+        ):
+            return None
+        with self._lock:
+            elapsed = max(0.0, self._clock() - self._started)
+            return max(0.0, float(cfg.max_wall_clock_seconds) - elapsed)
+
     def _elapsed_ms_locked(self) -> int:
         return max(0, int((self._clock() - self._started) * 1000))
 

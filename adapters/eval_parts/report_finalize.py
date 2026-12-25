@@ -143,7 +143,14 @@ def finalize_sweep_report(  # noqa: PLR0913
         cases=cases,
         runs=runs,
         summary=summary,
-        selected_labels=_variants.resolve_selected_labels(discovery, all_variants),
+        selected_labels=_variants.resolve_selected_labels(
+            discovery,
+            all_variants,
+            include_selected=bool(
+                (exp_plan is not None and exp_plan.get("enabled"))
+                or discovery.get("discovered_local_variants")
+            ),
+        ),
         combined_variants=all_variants,
         routing_feedback=build_routing_feedback_snapshot(summary),
         all_recs=all_recs,

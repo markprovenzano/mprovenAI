@@ -3,10 +3,7 @@
 from __future__ import annotations
 
 import threading
-import time
-from collections.abc import Callable, Mapping, Sequence
-from concurrent.futures import ThreadPoolExecutor
-from concurrent.futures import TimeoutError as FuturesTimeoutError
+from collections.abc import Mapping, Sequence
 from pathlib import Path
 from typing import Any
 
@@ -16,16 +13,23 @@ from adapters.eval_parts.explore_state import (
     load_explore_state,
     record_degraded_cooldown,
     resolve_explore_state_path,
+    revoke_retired_clearance,
     save_explore_state,
 )
 from adapters.eval_parts.infra_faults import append_sweep_halt_trace, build_timeout_metric
+from adapters.eval_parts.slow_lane import effective_job_timeout_seconds, invoke_with_job_timeout
+from adapters.model_check_parts.fault_classification import INTERNAL_FAULT_CLASSES
 
 SHORT_CIRCUIT_FAULT_CLASSES: frozenset[str] = frozenset(
     {"UPSTREAM_PROVIDER_FAULT", "UPSTREAM_MODEL_DEPRECATED", "UPSTREAM_ACCESS_GATE"}
 )
 RATE_LIMIT_SHORT_CIRCUIT_REASON = "rate_limit_short_circuit"
+TIMEOUT_SHORT_CIRCUIT_REASON = "timeout_short_circuit"
 DEFAULT_VARIANT_RATE_LIMIT_THRESHOLD = 1
 DEFAULT_SLOT_RATE_LIMIT_THRESHOLD = 2
+DEFAULT_VARIANT_TIMEOUT_THRESHOLD = 1
+DEFAULT_SLOT_TIMEOUT_THRESHOLD = 2
+_HTTP_NOT_FOUND = 404
 _HTTP_TOO_MANY_REQUESTS = 429
 
 
@@ -50,21 +54,33 @@ def _is_drafter_rate_limit(metric: Mapping[str, Any]) -> bool:
     )
 
 
+def _is_drafter_timeout(metric: Mapping[str, Any]) -> bool:
+    if metric.get("fault_owner") == "checker" or metric.get("checker_infra"):
+        return False
+    reason = str(metric.get("failure_reason") or "").strip()
+    return bool(metric.get("job_timed_out")) or reason == "provider_timeout"
+
+
 class SlotFaultShortCircuit:
-    """Thread-safe in-sweep short-circuit tracker for degraded, billing, or 429 targets."""
+    """Thread-safe in-sweep short-circuit tracker for degraded, billing, timeout, or 429 targets."""
 
     def __init__(
         self,
         *,
         variant_rate_limit_threshold: int = DEFAULT_VARIANT_RATE_LIMIT_THRESHOLD,
         slot_rate_limit_threshold: int = DEFAULT_SLOT_RATE_LIMIT_THRESHOLD,
+        variant_timeout_threshold: int = DEFAULT_VARIANT_TIMEOUT_THRESHOLD,
+        slot_timeout_threshold: int = DEFAULT_SLOT_TIMEOUT_THRESHOLD,
     ) -> None:
         self._lock = threading.Lock()
         self._tripped: dict[str, str] = {}
         self._skipped_counts: dict[str, int] = {}
         self._consecutive_429: dict[str, int] = {}
+        self._consecutive_timeout: dict[str, int] = {}
         self._variant_rl_threshold = max(1, int(variant_rate_limit_threshold))
         self._slot_rl_threshold = max(1, int(slot_rate_limit_threshold))
+        self._variant_to_threshold = max(1, int(variant_timeout_threshold))
+        self._slot_to_threshold = max(1, int(slot_timeout_threshold))
 
     def target_key(self, job: Mapping[str, Any]) -> str:
         """Return canonical per-target key distinguishing base slots from variant overrides."""
@@ -72,7 +88,7 @@ class SlotFaultShortCircuit:
         return display
 
     def is_tripped(self, job: Mapping[str, Any]) -> bool:
-        """Return True when this slot/variant already hit a terminal or 429 fault in this sweep."""
+        """Return True when this slot/variant already hit a terminal, timeout, or 429 fault."""
         key = self.target_key(job)
         with self._lock:
             return key in self._tripped
@@ -83,8 +99,19 @@ class SlotFaultShortCircuit:
         with self._lock:
             self._skipped_counts[key] = self._skipped_counts.get(key, 0) + 1
 
+    def _bump_consecutive(
+        self, counter: dict[str, int], key: str, threshold: int, reason: str
+    ) -> bool:
+        with self._lock:
+            hits = counter.get(key, 0) + 1
+            counter[key] = hits
+            if hits >= threshold:
+                self._tripped[key] = reason
+                return True
+        return False
+
     def maybe_trip_from_metric(self, job: Mapping[str, Any], metric: Mapping[str, Any]) -> bool:
-        """Short-circuit remaining sweep cases on terminal faults or repeated HTTP 429 hits."""
+        """Short-circuit remaining sweep cases on terminal faults, repeated 429s, or timeouts."""
         key = self.target_key(job)
         if not key:
             return False
@@ -92,22 +119,21 @@ class SlotFaultShortCircuit:
             with self._lock:
                 self._tripped[key] = reason
             return True
+        is_var = _is_variant_target(job, metric, key)
         if _is_drafter_rate_limit(metric):
-            threshold = (
-                self._variant_rl_threshold
-                if _is_variant_target(job, metric, key)
-                else self._slot_rl_threshold
+            th = self._variant_rl_threshold if is_var else self._slot_rl_threshold
+            return self._bump_consecutive(
+                self._consecutive_429, key, th, RATE_LIMIT_SHORT_CIRCUIT_REASON
             )
-            with self._lock:
-                hits = self._consecutive_429.get(key, 0) + 1
-                self._consecutive_429[key] = hits
-                if hits >= threshold:
-                    self._tripped[key] = RATE_LIMIT_SHORT_CIRCUIT_REASON
-                    return True
-            return False
+        if _is_drafter_timeout(metric):
+            th = self._variant_to_threshold if is_var else self._slot_to_threshold
+            return self._bump_consecutive(
+                self._consecutive_timeout, key, th, TIMEOUT_SHORT_CIRCUIT_REASON
+            )
         if metric.get("fault_owner") != "checker" and not metric.get("checker_infra"):
             with self._lock:
                 self._consecutive_429[key] = 0
+                self._consecutive_timeout[key] = 0
         return False
 
     def snapshot(self) -> dict[str, dict[str, Any]]:
@@ -131,27 +157,6 @@ def _terminal_short_circuit_reason(metric: Mapping[str, Any]) -> str | None:
     if reason == "access_gated":
         return "UPSTREAM_ACCESS_GATE"
     return "UPSTREAM_MODEL_DEPRECATED" if metric.get("dead_model") else None
-
-
-def invoke_with_job_timeout(
-    fn: Callable[[], dict[str, Any]],
-    *,
-    timeout_seconds: float | None,
-) -> tuple[dict[str, Any] | None, bool, int]:
-    """Run one job call under an isolated per-job timeout without halting sibling slots."""
-    started = time.monotonic()
-    if timeout_seconds is None or timeout_seconds <= 0:
-        return fn(), False, max(0, int((time.monotonic() - started) * 1000))
-    worker = ThreadPoolExecutor(max_workers=1)
-    future = worker.submit(fn)
-    try:
-        result = future.result(timeout=timeout_seconds)
-        worker.shutdown(wait=False)
-        return result, False, max(0, int((time.monotonic() - started) * 1000))
-    except FuturesTimeoutError:
-        future.cancel()
-        worker.shutdown(wait=False)
-        return None, True, max(1, int(timeout_seconds * 1000))
 
 
 def _extract_case_skills(case: Mapping[str, Any], metric: Mapping[str, Any]) -> list[str]:
@@ -252,12 +257,24 @@ def _sync_single_run_cooldown(
     if not prov or not up:
         return False, None
     fc = str(run.get("fault_class") or "").strip().upper()
-    if fc in {"UPSTREAM_PROVIDER_FAULT", "UPSTREAM_ACCESS_GATE"}:
-        reason = str(run.get("last_error_reason") or run.get("failure_reason") or "")
-        if record_degraded_cooldown(
-            state, provider=prov, upstream_model=up, reason=reason, fault_class=fc, now=now
-        ):
-            return True, {"provider": prov, "upstream_model": up, "fault_class": fc}
+    reason_slug = str(run.get("failure_reason") or "").strip()
+    is_missing_404 = (
+        bool(run.get("dead_model"))
+        or reason_slug == "http_404"
+        or run.get("last_http_status") == _HTTP_NOT_FOUND
+    ) and fc not in INTERNAL_FAULT_CLASSES
+    if (
+        fc in {"UPSTREAM_PROVIDER_FAULT", "UPSTREAM_ACCESS_GATE", "UPSTREAM_MODEL_DEPRECATED"}
+        or is_missing_404
+    ):
+        eff_fc = fc or "UPSTREAM_MODEL_DEPRECATED"
+        reason = str(run.get("last_error_reason") or reason_slug or "")
+        revoked = revoke_retired_clearance(state, provider=prov, upstream_model=up)
+        recorded = record_degraded_cooldown(
+            state, provider=prov, upstream_model=up, reason=reason, fault_class=eff_fc, now=now
+        )
+        if recorded or revoked:
+            return True, {"provider": prov, "upstream_model": up, "fault_class": eff_fc}
     elif str(run.get("status") or "") == "ok" and clear_degraded_cooldown(
         state, provider=prov, upstream_model=up
     ):
@@ -292,24 +309,20 @@ def sync_degraded_cooldowns_from_runs(
 
 
 def resolve_job_timeout_seconds(
-    ctx: Mapping[str, Any], tracker: CycleBudgetTracker | None
+    ctx: Mapping[str, Any], tracker: CycleBudgetTracker | None, *, slot_id: str | None = None
 ) -> float | None:
-    """Resolve isolated per-job timeout seconds from explicit option or max_latency_ms."""
-    explicit = ctx.get("job_timeout_seconds")
-    if isinstance(explicit, int | float) and not isinstance(explicit, bool) and explicit > 0:
-        return float(explicit)
-    if tracker is not None and tracker.config.max_latency_ms is not None:
-        ms = int(tracker.config.max_latency_ms)
-        if ms > 0:
-            return ms / 1000.0
-    return None
+    """Resolve isolated per-job timeout clamped to catalog limits and wall-clock budget."""
+    return effective_job_timeout_seconds(ctx, tracker, slot_id=slot_id)
 
 
 __all__ = [
     "DEFAULT_SLOT_RATE_LIMIT_THRESHOLD",
+    "DEFAULT_SLOT_TIMEOUT_THRESHOLD",
     "DEFAULT_VARIANT_RATE_LIMIT_THRESHOLD",
+    "DEFAULT_VARIANT_TIMEOUT_THRESHOLD",
     "RATE_LIMIT_SHORT_CIRCUIT_REASON",
     "SHORT_CIRCUIT_FAULT_CLASSES",
+    "TIMEOUT_SHORT_CIRCUIT_REASON",
     "SlotFaultShortCircuit",
     "append_sweep_halt_trace",
     "build_timeout_metric",

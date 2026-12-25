@@ -34,8 +34,9 @@ _CHECKER_INFRA_IDS = frozenset(
 
 
 def _num_int(value: Any) -> int:
-    is_num = isinstance(value, int | float) and not isinstance(value, bool)
-    return max(0, int(value)) if is_num else 0
+    return (
+        max(0, int(value)) if isinstance(value, int | float) and not isinstance(value, bool) else 0
+    )
 
 
 def _num_float(value: Any) -> float:
@@ -51,9 +52,11 @@ def _response_passed(run: Mapping[str, Any]) -> bool:
 
 
 def _positive_latency(value: Any) -> int | None:
-    if isinstance(value, bool) or not isinstance(value, int | float):
-        return None
-    return int(value) if int(value) > 0 else None
+    return (
+        int(value)
+        if isinstance(value, int | float) and not isinstance(value, bool) and int(value) > 0
+        else None
+    )
 
 
 def passing_latency_ms(run: Mapping[str, Any]) -> int | None:
@@ -153,21 +156,35 @@ def trajectory_to_run_record(record: Mapping[str, Any]) -> dict[str, Any]:
     return row
 
 
+def _verdict_is_valid(report: Mapping[str, Any], checker: Mapping[str, Any]) -> bool:
+    if report.get("deterministic_canary_graded"):
+        if "canary_verdict_valid" in report:
+            return bool(report["canary_verdict_valid"])
+        return not validate_audit_verdict(report.get("normalized_audit_verdict"))
+    return checker.get("status") == "ok" and not validate_audit_verdict(checker.get("parsed_json"))
+
+
 def _checker_infra_id(checker: Mapping[str, Any]) -> str | None:
-    """Return the checker infrastructure failure id when the checker itself faulted."""
     fid = part_failure_id(checker)
     return fid if fid in _CHECKER_INFRA_IDS else None
+
+
+def _checker_infra_active(
+    drafter: Mapping[str, Any], checker: Mapping[str, Any], gates: Mapping[str, Any]
+) -> str | None:
+    if drafter.get("status") != "ok" or (gates and not bool(gates.get("passed", True))):
+        return None
+    return _checker_infra_id(checker)
 
 
 def _is_transport_fault(part: Mapping[str, Any]) -> bool:
     if not part:
         return False
     fid = part_failure_id(part)
-    if fid in _TRANSPORT_FAILURE_IDS:
-        return True
-    err = part.get("error")
-    has_code = isinstance(err, Mapping) and err.get("status_code") is not None
-    return part.get("status") != "ok" and (has_code or fid is not None)
+    has_code = _as_map(part.get("error")).get("status_code") is not None
+    return fid in _TRANSPORT_FAILURE_IDS or (
+        part.get("status") != "ok" and (has_code or fid is not None)
+    )
 
 
 def _classify_fault_owner(
@@ -177,27 +194,27 @@ def _classify_fault_owner(
     agreement: str,
 ) -> str | None:
     """Attribute failure ownership to ``drafter``, ``checker``, ``both``, or ``None``."""
-    drafter_err = drafter.get("status") != "ok"
-    checker_err = _is_transport_fault(checker)
-    if drafter_err and checker_err:
+    d_err, c_err = drafter.get("status") != "ok", _is_transport_fault(checker)
+    if d_err and c_err:
         return "both"
-    if drafter_err:
+    if d_err or (gates and not bool(gates.get("passed", True))):
         return "drafter"
-    if gates and not bool(gates.get("passed", True)):
-        return "drafter"
-    if checker_err:
+    if c_err:
         return "checker"
-    if agreement == "disagreement_flagged":
-        return "drafter"
-    return None
+    return "drafter" if agreement == "disagreement_flagged" else None
+
+
+def _as_map(value: Any) -> Mapping[str, Any]:
+    return value if isinstance(value, Mapping) else {}
 
 
 def _report_has_failure(report: Mapping[str, Any], target_fid: str) -> bool:
-    for part in (report.get("drafter"), report.get("mismatch_checker")):
-        if part_failure_id(part) == target_fid:
-            return True
-    traj = report.get("rl_trajectory_record")
-    fids = traj.get("failure_ids") if isinstance(traj, Mapping) else None
+    if any(
+        part_failure_id(p) == target_fid
+        for p in (report.get("drafter"), report.get("mismatch_checker"))
+    ):
+        return True
+    fids = _as_map(report.get("rl_trajectory_record")).get("failure_ids")
     return isinstance(fids, list) and target_fid in fids
 
 
@@ -227,10 +244,6 @@ def extract_failure_reason(
     )
 
 
-def _as_map(value: Any) -> Mapping[str, Any]:
-    return value if isinstance(value, Mapping) else {}
-
-
 def _estimated_cost(
     drafter: Mapping[str, Any], metrics: Mapping[str, Any], traj: Mapping[str, Any]
 ) -> float:
@@ -241,15 +254,6 @@ def _estimated_cost(
     return 0.0
 
 
-def _checker_infra_active(
-    drafter: Mapping[str, Any], checker: Mapping[str, Any], gates: Mapping[str, Any]
-) -> str | None:
-    """Return the checker infra id when the drafter output itself is evaluable."""
-    if drafter.get("status") != "ok" or (gates and not bool(gates.get("passed", True))):
-        return None
-    return _checker_infra_id(checker)
-
-
 def extract_run_metric(job: Mapping[str, Any], report: Mapping[str, Any]) -> dict[str, Any]:
     """Build one compact per-run metric record from a gate-loop ``report``."""
     case = _as_map(job.get("case"))
@@ -258,10 +262,7 @@ def extract_run_metric(job: Mapping[str, Any], report: Mapping[str, Any]) -> dic
     gates = _as_map(report.get("gates"))
     metrics = _as_map(report.get("metrics"))
     traj = _as_map(report.get("rl_trajectory_record"))
-    verdict_ok = (
-        checker.get("status") == "ok"
-        and len(validate_audit_verdict(checker.get("parsed_json"))) == 0
-    )
+    verdict_ok = _verdict_is_valid(report, checker)
     rate_limited = is_rate_limited_report(report)
     billing_required = is_billing_required_report(report)
     agreement = str(report.get("agreement_status") or "blocked").strip()

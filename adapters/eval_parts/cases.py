@@ -9,7 +9,12 @@ from typing import Any
 from adapters.model_check_parts.skill_injection import format_skill_contract_block
 from mprovenAI.harness.catalog_hygiene import load_catalog_payload
 
-from .canary_runner import group_local_jobs_by_model
+from .local_schedule import (
+    clean_slots,
+    discovered_local_pairs,
+    group_local_jobs_by_model,
+    resolved_backends,  # noqa: F401
+)
 from .variants import format_variant_label
 
 DEFAULT_ROLES_CATALOG_PATH = Path("catalogs/roles.json")
@@ -33,8 +38,7 @@ def load_required_catalog(
 def _load_mapping_catalog(
     supplied: Mapping[str, Any] | None, default_path: Path
 ) -> Mapping[str, Any]:
-    loaded = load_required_catalog(supplied, default_path)
-    if isinstance(loaded, Mapping):
+    if isinstance(loaded := load_required_catalog(supplied, default_path), Mapping):
         return loaded
     raise ValueError(f"expected JSON object catalog at {default_path}")
 
@@ -238,27 +242,6 @@ def _pick_checker(
     return pool[offset % len(pool)] if pool else drafter_id
 
 
-def clean_slots(raw: Any) -> list[str]:
-    """Return deduplicated trimmed non-blank slot IDs from ``raw``."""
-    if not isinstance(raw, Sequence) or isinstance(raw, str | bytes):
-        return []
-    return list(dict.fromkeys(str(item).strip() for item in raw if str(item).strip()))
-
-
-def resolved_backends(doctor: Mapping[str, Any]) -> dict[str, str]:
-    """Extract per-slot resolved secret backend mapping from ``run_runtime_doctor``."""
-    diags = doctor.get("slot_diagnostics")
-    if not isinstance(diags, Sequence) or isinstance(diags, str | bytes):
-        return {}
-    return {
-        str(d["model_id"]).strip(): str(d["resolved_secret_backend"]).strip()
-        for d in diags
-        if isinstance(d, Mapping)
-        and str(d.get("model_id") or "").strip()
-        and str(d.get("resolved_secret_backend") or "").strip()
-    }
-
-
 def _intersect_ordered(items: Sequence[str], allowed: set[str]) -> list[str]:
     return [item for item in items if item in allowed]
 
@@ -269,12 +252,13 @@ def filter_scoped_slots(
     """Filter discovered local and cloud slots by ``scope`` and optional ``explicit_slots``."""
     scoped_local = list(all_local) if scope in {"all", "local"} else []
     scoped_cloud = list(all_cloud) if scope in {"all", "cloud"} else []
-    wanted = clean_slots(explicit_slots)
-    if not wanted:
+    if not (wanted := clean_slots(explicit_slots)):
         return scoped_local, scoped_cloud, [*scoped_local, *scoped_cloud], []
     wanted_set = set(wanted)
-    scoped_local = _intersect_ordered(scoped_local, wanted_set)
-    scoped_cloud = _intersect_ordered(scoped_cloud, wanted_set)
+    scoped_local, scoped_cloud = (
+        _intersect_ordered(scoped_local, wanted_set),
+        _intersect_ordered(scoped_cloud, wanted_set),
+    )
     ready_union = set(scoped_local) | set(scoped_cloud)
     return (
         scoped_local,
@@ -291,15 +275,21 @@ def _resolve_sweep_targets(
     include_selected_with_variants: bool = False,
 ) -> list[tuple[str, str | None]]:
     """Resolve ordered ``(slot_id, upstream_model_override)`` targets for sweep jobs."""
-    if not variant_specs:
-        return [(slot_id, None) for slot_id in discovery["selected_slots"]]
     ready_set = set(discovery["all_ready_slots"])
+    if not variant_specs:
+        targets: list[tuple[str, str | None]] = [(s, None) for s in discovery["selected_slots"]]
+        targets.extend(
+            (sid, up)
+            for sid, up in discovered_local_pairs(discovery)
+            if sid in ready_set and (sid, up) not in targets
+        )
+        return targets
     base_ids = (
         clean_slots(discovery.get("selected_slots"))
         if include_selected_with_variants
         else clean_slots(discovery.get("explicit_base_slots"))
     )
-    targets: list[tuple[str, str | None]] = [(s, None) for s in base_ids if s in ready_set]
+    targets = [(s, None) for s in base_ids if s in ready_set]
     targets.extend((s, u) for s, u in variant_specs if s in ready_set)
     return targets
 

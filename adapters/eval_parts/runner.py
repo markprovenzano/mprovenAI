@@ -194,6 +194,7 @@ def run_eval_sweep(  # noqa: PLR0913
     explore_max_per_provider: int | None = None,
     provider_cache_path: Path | str | None = None,
     explore_state_path: Path | str | None = None,
+    cleared_retired_models: Sequence[str] | None = None,
     quota_state: Mapping[str, Any] | None = None,
     quota_state_path: Path | None = None,
     include_reviewer_canaries: bool = False,
@@ -255,9 +256,17 @@ def run_eval_sweep(  # noqa: PLR0913
         explore_max_per_provider=explore_max_per_provider,
         provider_cache_path=provider_cache_path,
         explore_state_path=explore_state_path,
+        cleared_retired_models=cleared_retired_models,
         quota_state=quota_state,
         quota_state_path=quota_state_path,
     )
+    if scope.strip().lower() == "local" and not variant_specs and not explicit_slots:
+        for item in discovery.get("discovered_local_variants") or ():
+            if isinstance(item, Mapping):
+                pair = (str(item.get("slot_id") or ""), str(item.get("upstream_model") or ""))
+                if pair[0] and pair[1] and pair not in all_variants:
+                    all_variants.append(pair)
+                    keep_sel = True
     jobs = schedule_sweep_jobs(
         discovery,
         cases,

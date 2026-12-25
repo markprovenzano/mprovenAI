@@ -19,7 +19,7 @@ from adapters.eval_parts.skill_lift_report import (
     build_skill_binding_rec,
     compute_matched_pair_deltas,
 )
-from adapters.triage_parts.json_text import extract_json_object
+from adapters.model_check_parts.verdict import extract_structured_verdict_json
 from adapters.triage_parts.micro_reviewers import (
     ADVERSARIAL_DEFECT_SPECIALIST,
     parse_specialist_verdict,
@@ -38,8 +38,13 @@ _INCOMPLETE_REASONS: frozenset[str] = frozenset(
 )
 
 
+_CANARY_REWRITE_REASONS = frozenset(
+    {None, "", "blocked", "gate_rejected", "disagreement_flagged", "audit_verdict_invalid"}
+)
+
+
 def _parse_canary_verdict(mode: str, response_text: str) -> tuple[str, bool]:
-    parsed = extract_json_object(response_text)
+    parsed = extract_structured_verdict_json(response_text)
     if mode == "skill_assisted":
         evaluated = parse_specialist_verdict(parsed, ADVERSARIAL_DEFECT_SPECIALIST)
         return str(evaluated["verdict"]), bool(evaluated["bare_approval_rejected"])
@@ -64,6 +69,13 @@ def _canary_taxonomy(
     if bare_rejected:
         tags.append("bare_approval_rejected")
     return tags
+
+
+def _balanced_score(recall: float, fp_rate: float, poisoned_n: int, clean_n: int) -> float:
+    specificity = 1.0 - fp_rate
+    if poisoned_n and clean_n:
+        return round((recall + specificity) / 2.0, 4)
+    return round(recall, 4) if poisoned_n else (round(specificity, 4) if clean_n else 0.0)
 
 
 def grade_reviewer_canary_response(case: Mapping[str, Any], response_text: str) -> dict[str, Any]:
@@ -128,14 +140,13 @@ def attach_reviewer_canary_grade(
     metric["output_format_id"] = str(case.get("output_format_id") or DEFAULT_CANARY_OUTPUT_FORMAT)
     if report.get("deterministic_canary_graded"):
         metric["deterministic_canary_graded"] = True
-        metric["verdict_valid"] = grade["observed_verdict"] != "unparsed"
+        metric["verdict_valid"] = bool(
+            report.get("canary_verdict_valid", grade["observed_verdict"] != "unparsed")
+        )
         metric["checker_slot_id"] = "deterministic_canary_grader"
-    if not grade["passed"] and metric.get("failure_reason") in {
-        None,
-        "",
-        "blocked",
-        "gate_rejected",
-    }:
+        if grade["passed"] and metric.get("failure_reason") == "audit_verdict_invalid":
+            metric["failure_reason"] = None
+    if not grade["passed"] and metric.get("failure_reason") in _CANARY_REWRITE_REASONS:
         metric["failure_reason"] = (
             grade["defect_taxonomy"][0] if grade["defect_taxonomy"] else "canary_failed"
         )
@@ -151,22 +162,13 @@ def _count_canary_flag(items: Sequence[Mapping[str, Any]], flag: str) -> int:
 
 
 def _collect_canary_taxonomy(items: Sequence[Mapping[str, Any]]) -> dict[str, int]:
-    tax: Counter[str] = Counter()
-    for run in items:
-        grade = run.get("canary_grade")
-        if isinstance(grade, Mapping):
-            for tag in grade.get("defect_taxonomy") or ():
-                tax[str(tag)] += 1
+    tax: Counter[str] = Counter(
+        str(tag)
+        for run in items
+        if isinstance(grade := run.get("canary_grade"), Mapping)
+        for tag in (grade.get("defect_taxonomy") or ())
+    )
     return dict(sorted(tax.items()))
-
-
-def _balanced_score(recall: float, fp_rate: float, poisoned_n: int, clean_n: int) -> float:
-    specificity = 1.0 - fp_rate
-    if poisoned_n and clean_n:
-        return round((recall + specificity) / 2.0, 4)
-    if poisoned_n:
-        return round(recall, 4)
-    return round(specificity, 4) if clean_n else 0.0
 
 
 def _canary_rates(items: Sequence[Mapping[str, Any]]) -> dict[str, Any]:

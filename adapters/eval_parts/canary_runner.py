@@ -6,82 +6,26 @@ import threading
 from collections.abc import Mapping, Sequence
 from typing import Any
 
-from adapters.budget import CycleBudgetConfig, CycleBudgetTracker
+from adapters.budget import CycleBudgetTracker
 from adapters.model_check_parts.evaluation import evaluate_drafter_checker_gates
 from adapters.model_check_parts.gate_loop import _resolve_loop_harness_profile
 from adapters.model_check_parts.runner import run_model_check
 from adapters.model_check_parts.telemetry_log import append_trajectory_jsonl
 from adapters.model_check_parts.trajectory_builder import build_gate_loop_trajectory
+from adapters.model_check_parts.verdict import (
+    extract_structured_verdict_json,
+    normalize_canary_audit_verdict,
+)
 
+from .canary_cases import canary_system_instruction
 from .canary_eval import (
     extract_base_case_id,
     grade_reviewer_canary_response,
-    is_completed_canary_run,
     summarize_skill_lift_telemetry,
 )
-from .infra_faults import is_budget_exempt_infra_fault
 from .job_guards import enrich_trajectory_for_case
-
-PER_JOB_HALT_CONDITIONS: frozenset[str] = frozenset({"latency_cap_reached", "retry_cap_reached"})
-
-
-def build_job_budget_tracker(
-    sweep_tracker: CycleBudgetTracker | None,
-) -> CycleBudgetTracker | None:
-    """Create a fresh per-job tracker isolating ``max_retries`` from sibling sweep jobs."""
-    if sweep_tracker is None:
-        return None
-    cfg = sweep_tracker.config
-    return CycleBudgetTracker(
-        CycleBudgetConfig(
-            policy_id=cfg.policy_id,
-            max_retries=cfg.max_retries,
-            halt_conditions=("retry_cap_reached",) if cfg.max_retries is not None else (),
-        )
-    )
-
-
-def rollup_job_budget(
-    sweep_tracker: CycleBudgetTracker | None,
-    job_tracker: CycleBudgetTracker | None,
-    metric: Mapping[str, Any],
-) -> None:
-    """Roll one completed job's usage onto ``sweep_tracker`` without infra-fault halts."""
-    if sweep_tracker is None:
-        return
-    raw_usage = job_tracker.snapshot().get("usage") if job_tracker is not None else None
-    usage: Mapping[str, Any] = raw_usage if isinstance(raw_usage, Mapping) else {}
-    used_job = int(usage.get("iterations_used") or 0) > 0
-    tokens = (
-        int(usage.get("total_tokens_used") or 0)
-        if used_job
-        else int(metric.get("input_tokens") or 0) + int(metric.get("output_tokens") or 0)
-    )
-    cost = (
-        float(usage.get("estimated_cost_usd") or 0.0)
-        if used_job
-        else float(metric.get("estimated_cost_usd") or 0.0)
-    )
-    latency = max(
-        int(usage.get("max_observed_latency_ms") or 0) if used_job else 0,
-        int(metric.get("latency_ms") or 0),
-    )
-    is_cooling_skip = bool(metric.get("skipped_pool_cooling")) or (
-        str(metric.get("failure_reason") or "").strip() == "skipped_pool_cooling"
-    )
-    transport_ok = (
-        metric.get("status") == "ok"
-        or is_budget_exempt_infra_fault(metric)
-        or (bool(metric.get("deterministic_canary_graded")) and is_completed_canary_run(metric))
-    )
-    sweep_tracker.record_call(
-        tokens=tokens,
-        cost_usd=cost,
-        latency_ms=latency,
-        succeeded=transport_ok,
-        is_retry=False,
-        count_iteration=not is_cooling_skip,
-    )
+from .local_schedule import group_local_jobs_by_model
+from .slow_lane import PER_JOB_HALT_CONDITIONS, build_job_budget_tracker, rollup_job_budget
 
 
 def _model_check_overrides(overrides: Mapping[str, Any] | None) -> dict[str, Any]:
@@ -92,8 +36,27 @@ def _model_check_overrides(overrides: Mapping[str, Any] | None) -> dict[str, Any
         ("upstream_model", "upstream_model_override"),
         ("secret_ref", "secret_ref_override"),
         ("max_output_tokens", "max_output_tokens_override"),
+        ("timeout_seconds", "timeout_seconds_override"),
     )
     return {dst: overrides[src] for src, dst in mapping if overrides.get(src) is not None}
+
+
+def _recover_canary_parsed_json(model_report: dict[str, Any]) -> dict[str, Any] | None:
+    """Extract structured verdict JSON from ``model_report`` when prose wrapped the object."""
+    if isinstance(parsed := model_report.get("parsed_json"), Mapping):
+        return dict(parsed)
+    recovered = extract_structured_verdict_json(str(model_report.get("output_text") or ""))
+    if not isinstance(recovered, Mapping):
+        return None
+    err = model_report.get("error")
+    if (
+        model_report.get("status") != "ok"
+        and isinstance(err, Mapping)
+        and err.get("failure_id") == "invalid_response"
+    ):
+        model_report["status"], model_report["error"] = "ok", None
+    model_report["parsed_json"] = dict(recovered)
+    return dict(recovered)
 
 
 def run_reviewer_canary_job(  # noqa: PLR0913
@@ -116,6 +79,7 @@ def run_reviewer_canary_job(  # noqa: PLR0913
         model_capabilities=shared_loop_kwargs.get("model_capabilities"),
         onboarding_profiles=shared_loop_kwargs.get("onboarding_profiles"),
         secret_resolver=shared_loop_kwargs.get("secret_resolver"),
+        system_instruction=canary_system_instruction(case),
         expect_json=True,
         http_transport=shared_loop_kwargs.get("http_transport"),
         probe_transport=shared_loop_kwargs.get("probe_transport"),
@@ -123,8 +87,15 @@ def run_reviewer_canary_job(  # noqa: PLR0913
         budget_tracker=job_tracker,
         **_model_check_overrides(drafter_overrides),
     )
+    recovered = _recover_canary_parsed_json(model_report)
     transport_ok = model_report.get("status") == "ok"
     grade = grade_reviewer_canary_response(case, str(model_report.get("output_text") or ""))
+    normalized_verdict = normalize_canary_audit_verdict(
+        recovered if recovered is not None else str(model_report.get("output_text") or "")
+    )
+    canary_verdict_valid = (
+        transport_ok and normalized_verdict is not None and grade["observed_verdict"] != "unparsed"
+    )
     if not transport_ok:
         agreement, status = "blocked", "blocked"
     elif grade["passed"]:
@@ -162,6 +133,8 @@ def run_reviewer_canary_job(  # noqa: PLR0913
         "status": status,
         "agreement_status": agreement,
         "deterministic_canary_graded": True,
+        "canary_verdict_valid": canary_verdict_valid,
+        "normalized_audit_verdict": normalized_verdict,
         "drafter": model_report,
         "mismatch_checker": None,
         "gates": gate_summary,
@@ -187,16 +160,15 @@ def _build_pair_meta(
     prefix = (
         "skill_assisted" if str(metric.get("canary_mode") or "") == "skill_assisted" else "baseline"
     )
-    pair_meta.update(
-        {
-            "skill_lift_delta": binding.get("skill_lift_delta"),
-            "incomplete_pair_rate": binding.get("incomplete_pair_rate"),
-            "balanced_score": binding.get(f"{prefix}_balanced_score"),
-            "false_positive_rate": binding.get(f"{prefix}_false_positive_rate"),
-            "latency_delta_ms": binding.get("latency_delta_ms"),
-            "token_delta": binding.get("token_delta"),
-        }
-    )
+    for dst, src in (
+        ("skill_lift_delta", "skill_lift_delta"),
+        ("incomplete_pair_rate", "incomplete_pair_rate"),
+        ("balanced_score", f"{prefix}_balanced_score"),
+        ("false_positive_rate", f"{prefix}_false_positive_rate"),
+        ("latency_delta_ms", "latency_delta_ms"),
+        ("token_delta", "token_delta"),
+    ):
+        pair_meta[dst] = binding.get(src)
     return pair_meta
 
 
@@ -306,33 +278,6 @@ def invoke_sweep_job_call(  # noqa: PLR0913
         with local_lock:
             return _run()
     return _run()
-
-
-def group_local_jobs_by_model(
-    jobs: Sequence[Mapping[str, Any]],
-    *,
-    local_slots: set[str],
-    resolved_local: Mapping[str, str] | None = None,
-    slot_upstreams: Mapping[str, str] | None = None,
-) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
-    """Partition jobs into concurrent cloud jobs and VRAM-grouped local jobs."""
-    resolved, upstreams = resolved_local or {}, slot_upstreams or {}
-    cloud_jobs: list[dict[str, Any]] = []
-    local_buckets: dict[tuple[str, str], list[dict[str, Any]]] = {}
-    for raw in jobs:
-        job = dict(raw)
-        sid, cid = str(job.get("slot_id") or ""), str(job.get("checker_slot_id") or "")
-        case = job.get("case")
-        is_canary = isinstance(case, Mapping) and case.get("kind") == "reviewer_canary"
-        if sid in local_slots or (not is_canary and cid in local_slots):
-            local_sid = sid if sid in local_slots else cid
-            ovr = str(job.get("upstream_model_override") or "").strip() if local_sid == sid else ""
-            up = ovr or str(resolved.get(local_sid) or upstreams.get(local_sid) or "").strip()
-            local_buckets.setdefault((local_sid, up), []).append(job)
-        else:
-            cloud_jobs.append(job)
-    grouped_local = [item for key in sorted(local_buckets) for item in local_buckets[key]]
-    return cloud_jobs, grouped_local
 
 
 __all__ = [

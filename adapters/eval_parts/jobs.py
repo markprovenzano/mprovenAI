@@ -18,7 +18,6 @@ from .canary_runner import (
     PER_JOB_HALT_CONDITIONS,
     build_job_budget_tracker,
     flush_canary_trajectories,
-    group_local_jobs_by_model,
     invoke_sweep_job_call,
     job_uses_local_slot,
     rollup_job_budget,
@@ -33,54 +32,17 @@ from .job_guards import (
     invoke_with_job_timeout,
     resolve_job_timeout_seconds,
 )
+from .local_schedule import group_local_jobs_by_model
 from .metrics import extract_run_metric, variant_step_name
+from .slow_lane import (
+    CHECKER_INFRA_REPEAT_LIMIT,  # noqa: F401
+    CheckerHealth,
+    SlowLaneGate,
+    clamp_role_timeout_override,
+    record_slot_timeout_cooldown,
+    replacement_checker,
+)
 from .version_provenance import attach_run_version_provenance
-
-CHECKER_INFRA_REPEAT_LIMIT = 2
-
-
-class CheckerHealth:
-    """Thread-safe count of checker infrastructure faults during one sweep."""
-
-    def __init__(self) -> None:
-        self._lock = threading.Lock()
-        self._counts: dict[str, int] = {}
-        self._excluded: set[str] = set()
-
-    def excluded(self) -> set[str]:
-        """Return checker slot ids that have repeated infrastructure faults."""
-        with self._lock:
-            return set(self._excluded)
-
-    def note_infra(self, checker_id: str) -> None:
-        """Count one infrastructure fault and exclude the checker once it repeats."""
-        clean = checker_id.strip()
-        if not clean:
-            return
-        with self._lock:
-            count = self._counts.get(clean, 0) + 1
-            self._counts[clean] = count
-            if count >= CHECKER_INFRA_REPEAT_LIMIT:
-                self._excluded.add(clean)
-
-
-def replacement_checker(
-    job: Mapping[str, Any], excluded: set[str], discovery: Mapping[str, Any]
-) -> str:
-    """Return the scheduled checker, or the next ready peer once it is excluded."""
-    current = str(job["checker_slot_id"])
-    if current not in excluded:
-        return current
-    ready = discovery.get("selected_slots") or discovery.get("all_ready_slots")
-    if not isinstance(ready, Sequence) or isinstance(ready, str | bytes):
-        return current
-    drafter = str(job["slot_id"])
-    blocked = {drafter, *excluded}
-    pool = [str(slot) for slot in ready if str(slot) not in blocked]
-    if not pool:
-        return current
-    offset = max(0, int(job.get("pass_index") or 1) - 1)
-    return pool[offset % len(pool)]
 
 
 def _prepared_job(job: Mapping[str, Any], health: CheckerHealth, ctx: Mapping[str, Any]) -> dict:
@@ -148,17 +110,19 @@ def _invoke_job_report(  # noqa: PLR0913
     c_ovr: Mapping[str, Any] | None,
     job_tracker: CycleBudgetTracker | None,
     local_lock: threading.Lock,
+    timeout_seconds: float | None,
 ) -> tuple[dict[str, Any] | None, bool, int]:
     step_name = str(active["case"]["step_name"])
     eff_step = variant_step_name(step_name) if active.get("upstream_model_override") else step_name
     accepts = _accepts_kwarg(ctx["gate_loop_runner"], "budget_tracker")
-    timeout_s = resolve_job_timeout_seconds(ctx, ctx.get("budget_tracker"))
+    eff_d = clamp_role_timeout_override(d_ovr, timeout_seconds)
+    eff_c = clamp_role_timeout_override(c_ovr, timeout_seconds)
     call = lambda: invoke_sweep_job_call(  # noqa: E731
         active,
         slot_id=slot_id,
         checker_id=checker_id,
-        d_ovr=d_ovr,
-        c_ovr=c_ovr,
+        d_ovr=eff_d,
+        c_ovr=eff_c,
         eff_step=eff_step,
         ctx=ctx,
         job_tracker=job_tracker,
@@ -167,11 +131,11 @@ def _invoke_job_report(  # noqa: PLR0913
     )
     if job_uses_local_slot(active, slot_id, checker_id, ctx):
         with local_lock:
-            return invoke_with_job_timeout(call, timeout_seconds=timeout_s)
-    return invoke_with_job_timeout(call, timeout_seconds=timeout_s)
+            return invoke_with_job_timeout(call, timeout_seconds=timeout_seconds)
+    return invoke_with_job_timeout(call, timeout_seconds=timeout_seconds)
 
 
-def _execute_job(  # noqa: PLR0913
+def _execute_job_inner(  # noqa: PLR0913
     job: Mapping[str, Any],
     *,
     ctx: Mapping[str, Any],
@@ -199,6 +163,12 @@ def _execute_job(  # noqa: PLR0913
         cooling_metric = _benchmarks.attach_benchmark_grade(cooling_metric, active, {})
         rollup_job_budget(tracker, None, cooling_metric)
         return cooling_metric
+    timeout_s = resolve_job_timeout_seconds(ctx, tracker, slot_id=slot_id)
+    if timeout_s is not None and timeout_s <= 0.0:
+        if tracker is not None:
+            tracker.check_before_call()
+            tracker.note_skipped_item()
+        return None
     job_tracker = build_job_budget_tracker(tracker)
     report, timed_out, elapsed_ms = _invoke_job_report(
         active,
@@ -209,10 +179,13 @@ def _execute_job(  # noqa: PLR0913
         c_ovr=c_ovr,
         job_tracker=job_tracker,
         local_lock=local_lock,
+        timeout_seconds=timeout_s,
     )
     if timed_out or report is None:
         metric = build_timeout_metric(active, elapsed_ms)
+        record_slot_timeout_cooldown(slot_id, d_ovr, ctx)
         rollup_job_budget(tracker, job_tracker, metric)
+        short_circuit.maybe_trip_from_metric(active, metric)
         return metric
     metric = extract_run_metric(active, report)
     metric["is_exploration_variant"] = is_explore
@@ -243,6 +216,40 @@ def _execute_job(  # noqa: PLR0913
     if ctx.get("rotate_checker") and metric.get("checker_infra"):
         health.note_infra(checker_id)
     return metric
+
+
+def _execute_job(  # noqa: PLR0913
+    job: Mapping[str, Any],
+    *,
+    ctx: Mapping[str, Any],
+    health: CheckerHealth,
+    short_circuit: SlotFaultShortCircuit,
+    local_lock: threading.Lock,
+    log_lock: threading.Lock,
+    pending_canaries: list[tuple[Mapping[str, Any], Mapping[str, Any], Mapping[str, Any]]],
+    slow_lane: SlowLaneGate | None = None,
+) -> dict[str, Any] | None:
+    gate = slow_lane.slot_lock(str(job.get("slot_id") or "")) if slow_lane is not None else None
+    if gate is not None:
+        with gate:
+            return _execute_job_inner(
+                job,
+                ctx=ctx,
+                health=health,
+                short_circuit=short_circuit,
+                local_lock=local_lock,
+                log_lock=log_lock,
+                pending_canaries=pending_canaries,
+            )
+    return _execute_job_inner(
+        job,
+        ctx=ctx,
+        health=health,
+        short_circuit=short_circuit,
+        local_lock=local_lock,
+        log_lock=log_lock,
+        pending_canaries=pending_canaries,
+    )
 
 
 def _dispatch_partitioned_jobs(
@@ -276,9 +283,10 @@ def run_scheduled_jobs(
     local_lock, log_lock = threading.Lock(), threading.Lock()
     pending_canaries: list[tuple[Mapping[str, Any], Mapping[str, Any], Mapping[str, Any]]] = []
     tracker: CycleBudgetTracker | None = ctx.get("budget_tracker")
+    local_slot_set = set(ctx.get("local_slot_set") or ())
     cloud_jobs, local_jobs = group_local_jobs_by_model(
         jobs,
-        local_slots=set(ctx.get("local_slot_set") or ()),
+        local_slots=local_slot_set,
         resolved_local=ctx.get("resolved_local_models"),
         slot_upstreams=ctx.get("slot_upstream_models"),
     )
@@ -289,6 +297,7 @@ def run_scheduled_jobs(
         "local_lock": local_lock,
         "log_lock": log_lock,
         "pending_canaries": pending_canaries,
+        "slow_lane": SlowLaneGate(ctx.get("models_catalog"), local_slot_set),
     }
     results = _dispatch_partitioned_jobs(
         cloud_jobs, local_jobs, exec_kw=exec_kw, max_concurrency=max_concurrency
@@ -318,3 +327,12 @@ def init_sweep_tracker(
         cond for cond in resolved.halt_conditions if cond not in PER_JOB_HALT_CONDITIONS
     )
     return CycleBudgetTracker(replace(resolved, halt_conditions=isolated_conditions))
+
+
+__all__ = [
+    "CHECKER_INFRA_REPEAT_LIMIT",
+    "CheckerHealth",
+    "init_sweep_tracker",
+    "replacement_checker",
+    "run_scheduled_jobs",
+]
