@@ -18,7 +18,8 @@ from .income_reach import (
     load_reach_outcomes,
     shape_income_reach_reward,
 )
-from .normalize import redact_event
+from .normalize import UNSPECIFIED, redact_event
+from .outcome_profiles import resolve_active_outcome_profile
 from .paths import (
     resolve_analytics_db_path,
     resolve_reach_outcomes_path,
@@ -151,62 +152,77 @@ def _atomic_write_json(path: Path, payload: Mapping[str, Any]) -> None:
             tmp_path.unlink(missing_ok=True)
 
 
-def calibrate_income_reach_rewards(
-    *,
-    analytics_db: Path | str | None = None,
-    reach_outcomes: Path | str | None = None,
-    calibration_out: Path | str | None = None,
-    catalogs_dir: Path | None = None,
-    now_utc: str | None = None,
-) -> dict[str, Any]:
-    """Compute bounded two-tier rewards from warehouse views and persist offline calibration."""
-    db_path = resolve_analytics_db_path(analytics_db, catalogs_dir=catalogs_dir)
-    outcomes_path = resolve_reach_outcomes_path(reach_outcomes, catalogs_dir=catalogs_dir)
-    out_path = resolve_reward_calibration_path(calibration_out, catalogs_dir=catalogs_dir)
-    policy = load_income_reach_policy(catalogs_dir=catalogs_dir)
-    priors = _load_slot_prior_weights(catalogs_dir=catalogs_dir)
-    views = read_warehouse_views(db_path)
-    outcome_rows, malformed_outcomes = load_reach_outcomes(
-        outcomes_path, catalogs_dir=catalogs_dir, require_exists=reach_outcomes is not None
-    )
+def _calibration_key(slot_id: str, upstream_model: str, existing: Mapping[str, Any]) -> str:
+    if slot_id not in existing:
+        return slot_id
+    return f"{slot_id}[{upstream_model}]" if upstream_model else slot_id
 
-    dossier_rows = views["v_model_behavior_dossier"]
-    lift_by_slot = _group_skill_lift(views["v_skill_lift_pairs"])
-    drift_by_slot = _group_drift_days(views["v_model_daily_drift"])
-    outcomes_by_slot = _group_outcomes_by_slot(outcome_rows)
-    total_trials = sum(max(0, int(row.get("trial_count") or 0)) for row in dossier_rows)
 
-    slot_calibrations: dict[str, dict[str, Any]] = {}
-    for row in sorted(dossier_rows, key=lambda item: str(item.get("slot_id") or "")):
-        slot_id = str(row.get("slot_id") or "").strip()
-        if not slot_id:
-            continue
-        trial_count = max(0, int(row.get("trial_count") or 0))
-        lift_vals = lift_by_slot.get(slot_id, [])
-        avg_lift = (sum(lift_vals) / len(lift_vals)) if lift_vals else None
-        pass_rate = float(row.get("pass_rate") or 0.0)
-        avg_latency = float(row.get("avg_latency_ms") or 0.0)
-        total_cost = float(row.get("total_cost_usd") or 0.0)
-        slot_metrics = {
-            "trial_count": trial_count,
-            "pass_rate": pass_rate,
-            "avg_latency_ms": avg_latency,
-            "total_cost_usd": total_cost,
-            "avg_skill_lift_delta": avg_lift,
-        }
-        empirical_propensity = (trial_count / total_trials) if total_trials > 0 else 1.0
-        shaped = shape_income_reach_reward(
-            slot_metrics,
-            outcomes_by_slot.get(slot_id, ()),
-            policy,
-            prior_weight=priors.get(slot_id, 0.5),
-            propensity_score=empirical_propensity,
+def _filter_specified_dossier_rows(
+    dossier_rows: Sequence[Mapping[str, Any]],
+) -> tuple[list[dict[str, Any]], int]:
+    valid: list[dict[str, Any]] = []
+    skipped = 0
+    for row in dossier_rows:
+        sid = str(row.get("slot_id") or "").strip()
+        if not sid or sid.lower() == UNSPECIFIED:
+            skipped += 1
+        else:
+            valid.append(dict(row))
+    valid.sort(
+        key=lambda item: (
+            str(item.get("slot_id") or ""),
+            -max(0, int(item.get("trial_count") or 0)),
+            str(item.get("upstream_model") or ""),
         )
-        slot_calibrations[slot_id] = {
+    )
+    return valid, skipped
+
+
+def _calibrate_slot_entry(  # noqa: PLR0913
+    row: Mapping[str, Any],
+    *,
+    total_trials: int,
+    lift_by_slot: Mapping[str, list[float]],
+    drift_by_slot: Mapping[str, list[str]],
+    outcomes_by_slot: Mapping[str, list[dict[str, Any]]],
+    priors: Mapping[str, float],
+    eff_policy: Mapping[str, Any],
+    outcomes_enabled: bool,
+) -> tuple[str, str, dict[str, Any]]:
+    slot_id = str(row.get("slot_id") or "").strip()
+    upstream_model = str(row.get("upstream_model") or slot_id).strip() or slot_id
+    trial_count = max(0, int(row.get("trial_count") or 0))
+    lift_vals = lift_by_slot.get(slot_id, [])
+    avg_lift = (sum(lift_vals) / len(lift_vals)) if lift_vals else None
+    pass_rate = float(row.get("pass_rate") or 0.0)
+    avg_latency = float(row.get("avg_latency_ms") or 0.0)
+    total_cost = float(row.get("total_cost_usd") or 0.0)
+    slot_metrics = {
+        "trial_count": trial_count,
+        "pass_rate": pass_rate,
+        "avg_latency_ms": avg_latency,
+        "total_cost_usd": total_cost,
+        "avg_skill_lift_delta": avg_lift,
+    }
+    empirical_propensity = (trial_count / total_trials) if total_trials > 0 else 1.0
+    slot_outcomes = outcomes_by_slot.get(slot_id, ()) if outcomes_enabled else ()
+    shaped = shape_income_reach_reward(
+        slot_metrics,
+        slot_outcomes,
+        eff_policy,
+        prior_weight=priors.get(slot_id, 0.5),
+        propensity_score=empirical_propensity,
+    )
+    return (
+        slot_id,
+        upstream_model,
+        {
             "slot_id": slot_id,
-            "provider": str(row.get("provider") or "unspecified"),
-            "upstream_model": str(row.get("upstream_model") or slot_id),
+            "provider": str(row.get("provider") or UNSPECIFIED),
+            "upstream_model": upstream_model,
             "trial_count": trial_count,
+            "below_min_samples": bool(shaped["below_min_samples"]),
             "pass_rate": round(pass_rate, 6),
             "avg_latency_ms": round(avg_latency, 3),
             "total_cost_usd": round(total_cost, 6),
@@ -218,14 +234,78 @@ def calibrate_income_reach_rewards(
             "calibrated_weight": shaped["calibrated_weight"],
             "outcome_count": shaped["outcome_count"],
             "income_reach_reward": shaped["income_reach_reward"],
-        }
+        },
+    )
+
+
+def calibrate_income_reach_rewards(  # noqa: PLR0913
+    *,
+    analytics_db: Path | str | None = None,
+    reach_outcomes: Path | str | None = None,
+    calibration_out: Path | str | None = None,
+    catalogs_dir: Path | None = None,
+    outcome_profile: str | None = None,
+    harness_id: str | None = None,
+    now_utc: str | None = None,
+) -> dict[str, Any]:
+    """Compute bounded rewards from warehouse views and persist offline calibration."""
+    db_path = resolve_analytics_db_path(analytics_db, catalogs_dir=catalogs_dir)
+    outcomes_path = resolve_reach_outcomes_path(reach_outcomes, catalogs_dir=catalogs_dir)
+    out_path = resolve_reward_calibration_path(calibration_out, catalogs_dir=catalogs_dir)
+    policy = load_income_reach_policy(catalogs_dir=catalogs_dir)
+    active_profile = resolve_active_outcome_profile(
+        outcome_profile=outcome_profile,
+        harness_id=harness_id,
+        policy=policy,
+        has_explicit_outcomes=reach_outcomes is not None,
+        catalogs_dir=catalogs_dir,
+    )
+    eff_policy = {
+        **policy,
+        "actual_outcome_weights": dict(active_profile["weights"]),
+        "outcome_metric_weights": dict(active_profile["weights"]),
+    }
+    priors = _load_slot_prior_weights(catalogs_dir=catalogs_dir)
+    views = read_warehouse_views(db_path)
+    outcome_rows, malformed_outcomes = (
+        load_reach_outcomes(
+            outcomes_path, catalogs_dir=catalogs_dir, require_exists=reach_outcomes is not None
+        )
+        if active_profile["enabled"]
+        else ([], 0)
+    )
+    lift_by_slot = _group_skill_lift(views["v_skill_lift_pairs"])
+    drift_by_slot = _group_drift_days(views["v_model_daily_drift"])
+    outcomes_by_slot = _group_outcomes_by_slot(outcome_rows)
+    ordered_rows, skipped_unspecified = _filter_specified_dossier_rows(
+        views["v_model_behavior_dossier"]
+    )
+    total_trials = sum(max(0, int(row.get("trial_count") or 0)) for row in ordered_rows)
+    slot_calibrations: dict[str, dict[str, Any]] = {}
+    for row in ordered_rows:
+        slot_id, upstream_model, entry = _calibrate_slot_entry(
+            row,
+            total_trials=total_trials,
+            lift_by_slot=lift_by_slot,
+            drift_by_slot=drift_by_slot,
+            outcomes_by_slot=outcomes_by_slot,
+            priors=priors,
+            eff_policy=eff_policy,
+            outcomes_enabled=bool(active_profile["enabled"]),
+        )
+        slot_calibrations[_calibration_key(slot_id, upstream_model, slot_calibrations)] = entry
 
     timestamp = (now_utc or "").strip() or datetime.now(UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
     report: dict[str, Any] = {
         "status": "ok" if slot_calibrations else "empty",
         "mode": "income_reach_reward_calibration",
+        "harness_id": active_profile["harness_id"],
+        "mode_label": active_profile["mode_label"],
+        "outcome_profile": active_profile["profile_name"],
+        "outcome_profile_enabled": bool(active_profile["enabled"]),
         "calibrated_at_utc": timestamp,
         "policy_version": str(policy["policy_version"]),
+        "min_samples_for_calibration": int(policy["min_samples_for_calibration"]),
         "safety_bounds": {
             "min_reward": float(policy["min_reward"]),
             "max_reward": float(policy["max_reward"]),
@@ -236,6 +316,7 @@ def calibrate_income_reach_rewards(
         "calibration_output_path": str(out_path),
         "views_read": list(CALIBRATION_VIEWS),
         "slots_calibrated": len(slot_calibrations),
+        "skipped_unspecified_slots": skipped_unspecified,
         "outcomes_loaded": len(outcome_rows),
         "malformed_outcomes": malformed_outcomes,
         "slot_calibrations": slot_calibrations,

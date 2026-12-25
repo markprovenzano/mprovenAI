@@ -1,4 +1,15 @@
 {
+  "non_chat_model_patterns": [
+    "embed", "embedding", "rerank", "whisper", "tts", "stt", "transcribe", "transcription",
+    "speech", "audio", "voice", "music", "sound", "diffusion", "image-gen", "text-to-image",
+    "video", "moderation", "guard", "shield", "safeguard", "ocr", "retriever", "realtime"
+  ],
+  "access_gate_error_patterns": [
+    "requires terms acceptance", "accept the terms", "terms of service", "terms of use",
+    "organization admin", "org admin", "access denied for model",
+    "not authorized to access this model", "model access required", "request access",
+    "accept terms", "license agreement"
+  ],
   "profiles": [
     {
       "profile_id": "models:local_gpu_default",

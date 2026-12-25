@@ -76,7 +76,7 @@
           },
           "income_reach_reward_policy": {
             "type": "object",
-            "description": "Provisional bounded income-reach reward shaping policy for offline warehouse calibration.",
+            "description": "Provisional bounded outcome reward shaping policy for offline warehouse calibration supporting Eval Lab technical-only mode and optional domain-agnostic Work Mode outcome profiles.",
             "additionalProperties": false,
             "required": [
               "policy_version",
@@ -84,7 +84,6 @@
               "max_reward",
               "max_weight_delta",
               "potential_proxy_bounds",
-              "actual_outcome_weights",
               "tier_blend_weights"
             ],
             "properties": {
@@ -111,20 +110,38 @@
               },
               "actual_outcome_weights": {
                 "type": "object",
-                "additionalProperties": false,
-                "required": [
-                  "github_star_usd",
-                  "github_fork_usd",
-                  "x_engagement_usd",
-                  "digital_product_sale_multiplier",
-                  "grant_contract_win_multiplier"
-                ],
-                "properties": {
-                  "github_star_usd": { "type": "number", "minimum": 0 },
-                  "github_fork_usd": { "type": "number", "minimum": 0 },
-                  "x_engagement_usd": { "type": "number", "minimum": 0 },
-                  "digital_product_sale_multiplier": { "type": "number", "minimum": 0, "maximum": 2 },
-                  "grant_contract_win_multiplier": { "type": "number", "minimum": 0, "maximum": 2 }
+                "description": "Optional backwards-compatible map of user-defined non-negative numeric outcome metric weights.",
+                "additionalProperties": { "type": "number", "minimum": 0 }
+              },
+              "outcome_metric_weights": {
+                "type": "object",
+                "description": "Optional domain-agnostic map of user-defined non-negative numeric outcome metric weights.",
+                "additionalProperties": { "type": "number", "minimum": 0 }
+              },
+              "default_outcome_profile": {
+                "type": "string",
+                "minLength": 1,
+                "description": "Default named outcome profile identifier (use off for pure Tier-1 technical evaluation)."
+              },
+              "outcome_profiles": {
+                "type": "object",
+                "description": "Optional named domain-agnostic outcome profiles (such as off, engineering_velocity, and creator_income_reach).",
+                "additionalProperties": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": ["enabled", "description"],
+                  "properties": {
+                    "enabled": { "type": "boolean" },
+                    "description": { "type": "string", "minLength": 1 },
+                    "outcome_metric_weights": {
+                      "type": "object",
+                      "additionalProperties": { "type": "number", "minimum": 0 }
+                    },
+                    "actual_outcome_weights": {
+                      "type": "object",
+                      "additionalProperties": { "type": "number", "minimum": 0 }
+                    }
+                  }
                 }
               },
               "tier_blend_weights": {

@@ -6,6 +6,22 @@
   "additionalProperties": false,
   "required": ["profiles"],
   "properties": {
+    "non_chat_model_patterns": {
+      "type": "array",
+      "description": "Declarative vendor-agnostic lowercase tokens identifying non-chat models (audio, TTS, STT, whisper, embedding, rerank, moderation, or OCR) excluded from chat-model exploration.",
+      "items": {
+        "type": "string",
+        "minLength": 1
+      }
+    },
+    "access_gate_error_patterns": {
+      "type": "array",
+      "description": "Declarative vendor-agnostic error phrases classifying HTTP 400/403 terms-acceptance or organization access-gate responses as UPSTREAM_ACCESS_GATE.",
+      "items": {
+        "type": "string",
+        "minLength": 1
+      }
+    },
     "profiles": {
       "type": "array",
       "description": "Centralized per-entity onboarding profiles keyed by profile_id and referencing (entity_catalog, entity_id).",

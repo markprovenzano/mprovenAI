@@ -47,6 +47,17 @@ def add_reward_calibration_args(parser: Any) -> None:
         default=None,
         help="Optional redacted reward-calibration JSON output path outside catalogs/.",
     )
+    parser.add_argument(
+        "--outcome-profile",
+        default=None,
+        help="Optional named outcome profile from catalogs/telemetry.json or 'off' (Eval Lab).",
+    )
+    parser.add_argument(
+        "--harness",
+        choices=["dev", "prod"],
+        default=None,
+        help="Optional harness selector: dev (Eval Lab, technical only) or prod (Work Mode).",
+    )
 
 
 def format_analytics_projection_summary(report: Mapping[str, Any]) -> str:
@@ -74,8 +85,12 @@ def format_reward_calibration_summary(report: Mapping[str, Any]) -> str:
     min_r = float(bounds_map.get("min_reward", -10.0))
     max_r = float(bounds_map.get("max_reward", 100.0))
     max_delta = float(bounds_map.get("max_weight_delta", 0.15))
+    profile_name = str(report.get("outcome_profile") or "off")
+    mode_label = str(report.get("mode_label") or "Eval Lab")
+    skipped_unspec = int(report.get("skipped_unspecified_slots") or 0)
     lines = [
-        "=== mprovenAI Income-Reach Reward Calibration ===",
+        "=== mprovenAI Outcome Reward Calibration ===",
+        f"Outcome profile: {profile_name} ({mode_label})",
         (
             f"Slots calibrated: {int(report.get('slots_calibrated') or 0)} | "
             f"Actual outcomes loaded: {int(report.get('outcomes_loaded') or 0)} | "
@@ -86,6 +101,8 @@ def format_reward_calibration_summary(report: Mapping[str, Any]) -> str:
         f"Calibration output: {report.get('calibration_output_path')}",
         "Catalogs mutated: False",
     ]
+    if skipped_unspec > 0:
+        lines.insert(3, f"Skipped unspecified slots: {skipped_unspec}")
     return "\n".join(lines)
 
 
@@ -110,6 +127,8 @@ def handle_reward_calibration_cli(args: Any, *, catalogs_dir: Path | None = None
         analytics_db=getattr(args, "analytics_db", None),
         reach_outcomes=getattr(args, "reach_outcomes", None),
         calibration_out=getattr(args, "calibration_out", None),
+        outcome_profile=getattr(args, "outcome_profile", None),
+        harness_id=getattr(args, "harness", None),
         catalogs_dir=catalogs_dir,
     )
     if getattr(args, "json_output", False):

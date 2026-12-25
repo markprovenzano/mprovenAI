@@ -14,10 +14,11 @@
       "max_rubber_stamp_rate": 0.15,
       "max_held_out_pass_drop": 0.05,
       "income_reach_reward_policy": {
-        "policy_version": "0.1.0",
+        "policy_version": "0.2.0",
         "min_reward": -10.0,
         "max_reward": 100.0,
         "max_weight_delta": 0.15,
+        "default_outcome_profile": "off",
         "potential_proxy_bounds": {
           "max_reach_proxy": 100.0,
           "max_conversion_proxy": 0.1,
@@ -25,12 +26,34 @@
           "latency_budget_ms": 5000,
           "skill_lift_bonus_weight": 0.25
         },
-        "actual_outcome_weights": {
-          "github_star_usd": 1.0,
-          "github_fork_usd": 2.5,
-          "x_engagement_usd": 0.1,
-          "digital_product_sale_multiplier": 1.0,
-          "grant_contract_win_multiplier": 0.5
+        "outcome_metric_weights": {},
+        "outcome_profiles": {
+          "off": {
+            "enabled": false,
+            "description": "Eval Lab pure technical evaluation skipping Tier-2 delayed outcome weights.",
+            "outcome_metric_weights": {}
+          },
+          "engineering_velocity": {
+            "enabled": true,
+            "description": "Work Mode profile weighting merged pull requests, resolved issues, and verified tasks.",
+            "outcome_metric_weights": {
+              "merged_prs": 5.0,
+              "resolved_issues": 3.0,
+              "verified_tasks": 2.0,
+              "docs_updates": 1.0
+            }
+          },
+          "creator_income_reach": {
+            "enabled": true,
+            "description": "Optional Work Mode profile weighting open-source stars, forks, audience engagement, digital sales, and grants.",
+            "outcome_metric_weights": {
+              "github_star_usd": 1.0,
+              "github_fork_usd": 2.5,
+              "x_engagement_usd": 0.1,
+              "digital_product_sale_multiplier": 1.0,
+              "grant_contract_win_multiplier": 0.5
+            }
+          }
         },
         "tier_blend_weights": {
           "potential_weight": 0.4,

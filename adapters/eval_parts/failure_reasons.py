@@ -7,6 +7,7 @@ from typing import Any
 
 from adapters.budget import VALID_HALT_CONDITIONS
 from adapters.model_check_parts.fault_attribution import (
+    FAULT_UPSTREAM_ACCESS_GATE,
     FAULT_UPSTREAM_PROVIDER,
     INTERNAL_FAULT_CLASSES,
 )
@@ -79,7 +80,12 @@ def specific_part_reason(part: Any) -> str | None:
     if is_unreachable_error(part):
         return "endpoint_unreachable"
     raw_fid = str(err.get("failure_id") or "").strip()
-    if raw_fid in {"internal_param_error", "internal_routing_error", "internal_adapter_error"}:
+    if raw_fid in {
+        "internal_param_error",
+        "internal_routing_error",
+        "internal_adapter_error",
+        "access_gated",
+    }:
         return raw_fid
     code = _status_code(err)
     if code is not None:
@@ -162,6 +168,8 @@ def format_scoreboard_issue(stats: Mapping[str, Any]) -> str:
     raw = str(stats.get("failure_reason") or "").strip()
     code = stats.get("last_http_status")
     fault_class = str(stats.get("fault_class") or "").strip().upper()
+    if fault_class == FAULT_UPSTREAM_ACCESS_GATE or raw == "access_gated":
+        return f"access_gated (http_{code})" if isinstance(code, int) else "access_gated"
     if fault_class in INTERNAL_FAULT_CLASSES or fault_class == FAULT_UPSTREAM_PROVIDER:
         return f"{fault_class.lower()} (http_{code})" if isinstance(code, int) else fault_class
     if raw == "billing_required" or code == BILLING_REQUIRED_STATUS_CODE:
@@ -251,8 +259,9 @@ def fault_and_quarantine_findings(  # noqa: PLR0913
     billing_hits = int(stats.get("billing_required_hits") or 0)
     is_internal = fault_class in INTERNAL_FAULT_CLASSES
     is_provider_fault = fault_class == FAULT_UPSTREAM_PROVIDER
+    is_access_gate = fault_class == FAULT_UPSTREAM_ACCESS_GATE or reason == "access_gated"
     is_billing = billing_hits > 0 or reason == "billing_required"
-    is_quarantined = not (is_internal or is_provider_fault) and (
+    is_quarantined = not (is_internal or is_provider_fault or is_access_gate) and (
         int(stats.get("dead_model_hits") or 0) > 0
         or (
             reason == "model_unavailable"
@@ -261,6 +270,12 @@ def fault_and_quarantine_findings(  # noqa: PLR0913
             and int(stats.get("transient_error_hits") or 0) == 0
         )
     )
+    if is_access_gate:
+        detail = f" ({last_err})" if last_err else ""
+        findings.append(
+            f"[{FAULT_UPSTREAM_ACCESS_GATE}] {slot_id}: provider terms acceptance or org access "
+            f"required{detail}; accept provider terms before retrying."
+        )
     if is_internal:
         detail = f" ({last_err})" if last_err else ""
         findings.append(

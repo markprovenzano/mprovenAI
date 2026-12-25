@@ -26,7 +26,7 @@ from adapters.model_check_parts.telemetry_log import (
 from mprovenAI.harness.runtime_policy import build_trajectory_record
 
 SHORT_CIRCUIT_FAULT_CLASSES: frozenset[str] = frozenset(
-    {"UPSTREAM_PROVIDER_FAULT", "UPSTREAM_MODEL_DEPRECATED"}
+    {"UPSTREAM_PROVIDER_FAULT", "UPSTREAM_MODEL_DEPRECATED", "UPSTREAM_ACCESS_GATE"}
 )
 
 
@@ -82,14 +82,12 @@ def _terminal_short_circuit_reason(metric: Mapping[str, Any]) -> str | None:
     fc = str(metric.get("fault_class") or "").strip().upper()
     if fc in SHORT_CIRCUIT_FAULT_CLASSES:
         return fc
-    if (
-        metric.get("billing_required")
-        or str(metric.get("failure_reason") or "") == "billing_required"
-    ):
+    reason = str(metric.get("failure_reason") or "").strip()
+    if metric.get("billing_required") or reason == "billing_required":
         return "BILLING_REQUIRED"
-    if metric.get("dead_model"):
-        return "UPSTREAM_MODEL_DEPRECATED"
-    return None
+    if reason == "access_gated":
+        return "UPSTREAM_ACCESS_GATE"
+    return "UPSTREAM_MODEL_DEPRECATED" if metric.get("dead_model") else None
 
 
 def invoke_with_job_timeout(
@@ -251,10 +249,10 @@ def _sync_single_run_cooldown(
     if not prov or not up:
         return False, None
     fc = str(run.get("fault_class") or "").strip().upper()
-    if fc == "UPSTREAM_PROVIDER_FAULT":
+    if fc in {"UPSTREAM_PROVIDER_FAULT", "UPSTREAM_ACCESS_GATE"}:
         reason = str(run.get("last_error_reason") or run.get("failure_reason") or "")
         if record_degraded_cooldown(
-            state, provider=prov, upstream_model=up, reason=reason, now=now
+            state, provider=prov, upstream_model=up, reason=reason, fault_class=fc, now=now
         ):
             return True, {"provider": prov, "upstream_model": up, "fault_class": fc}
     elif str(run.get("status") or "") == "ok" and clear_degraded_cooldown(

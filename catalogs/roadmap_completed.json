@@ -1739,6 +1739,7 @@
       "status": "completed",
       "branch_name": "feat/rl-income-reach-reward-loop",
       "pr_ref": "#144",
+      "merged_commit": "d975299359c7753c3c9f461703f8cc7b67aff728",
       "objective": "Close a catalog-bounded RL reward loop scoring two-tier income-reach outcomes from derived eval analytics warehouse views and persisting redacted propensity and calibration snapshots strictly outside catalogs/.",
       "deliverables": [
         "Live warehouse hygiene fixes enriching missing provider and fallback upstream_model from read-only sharded catalogs/models/ during projection and defaulting --reviewer-canaries to append redacted traces to ledger/eval_traces.jsonl outside unit tests.",

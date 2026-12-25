@@ -239,6 +239,21 @@ def flush_canary_trajectories(
             append_trajectory_jsonl(log_path, enriched, catalogs_dir=ctx.get("catalogs_dir"))
 
 
+def job_uses_local_slot(
+    active: Mapping[str, Any],
+    slot_id: str,
+    checker_id: str,
+    ctx: Mapping[str, Any],
+) -> bool:
+    """Return True when executing ``active`` invokes a local GPU/CPU slot."""
+    case = active["case"]
+    is_direct_canary = case.get("kind") == "reviewer_canary" and not ctx.get(
+        "custom_gate_loop_runner"
+    )
+    local_slots = ctx.get("local_slot_set") or set()
+    return slot_id in local_slots or (not is_direct_canary and checker_id in local_slots)
+
+
 def invoke_sweep_job_call(  # noqa: PLR0913
     active: Mapping[str, Any],
     *,
@@ -249,7 +264,7 @@ def invoke_sweep_job_call(  # noqa: PLR0913
     eff_step: str,
     ctx: Mapping[str, Any],
     job_tracker: CycleBudgetTracker | None,
-    local_lock: threading.Lock,
+    local_lock: threading.Lock | None,
     accepts_tracker: bool,
 ) -> dict[str, Any]:
     """Invoke either the direct deterministic canary runner or the Drafter-Checker gate loop."""
@@ -257,58 +272,78 @@ def invoke_sweep_job_call(  # noqa: PLR0913
     is_direct_canary = case.get("kind") == "reviewer_canary" and not ctx.get(
         "custom_gate_loop_runner"
     )
-    uses_local = slot_id in ctx["local_slot_set"] or (
-        not is_direct_canary and checker_id in ctx["local_slot_set"]
-    )
-    if is_direct_canary:
-        if uses_local:
-            with local_lock:
-                return run_reviewer_canary_job(
-                    case,
-                    slot_id=slot_id,
-                    step_name=eff_step,
-                    drafter_overrides=d_ovr,
-                    shared_loop_kwargs=ctx["shared_loop_kwargs"],
-                    job_tracker=job_tracker,
-                )
-        return run_reviewer_canary_job(
-            case,
-            slot_id=slot_id,
-            step_name=eff_step,
-            drafter_overrides=d_ovr,
-            shared_loop_kwargs=ctx["shared_loop_kwargs"],
-            job_tracker=job_tracker,
-        )
-    goal: dict[str, Any] = {"complexity": "standard"}
-    if case.get("delegation_tier"):
-        goal["delegation_tier"] = str(case["delegation_tier"])
-    kw: dict[str, Any] = {
-        **ctx["shared_loop_kwargs"],
-        "drafter_slot_id": slot_id,
-        "checker_slot_id": checker_id,
-        "checker_prompt": str(case["checker_prompt"]),
-        "step_name": eff_step,
-        "expect_step_decision": bool(case.get("expect_step_decision")),
-        "goal": goal,
-        "drafter_overrides": d_ovr,
-        "checker_overrides": c_ovr,
-        "expect_audit_verdict": True,
-        "auto_probe": False,
-    }
-    if job_tracker is not None and accepts_tracker:
-        kw["budget_tracker"] = job_tracker
-    runner = ctx["gate_loop_runner"]
-    if uses_local:
+    uses_local = job_uses_local_slot(active, slot_id, checker_id, ctx)
+
+    def _run() -> dict[str, Any]:
+        if is_direct_canary:
+            return run_reviewer_canary_job(
+                case,
+                slot_id=slot_id,
+                step_name=eff_step,
+                drafter_overrides=d_ovr,
+                shared_loop_kwargs=ctx["shared_loop_kwargs"],
+                job_tracker=job_tracker,
+            )
+        goal: dict[str, Any] = {"complexity": "standard"}
+        if case.get("delegation_tier"):
+            goal["delegation_tier"] = str(case["delegation_tier"])
+        kw: dict[str, Any] = {
+            **ctx["shared_loop_kwargs"],
+            "drafter_slot_id": slot_id,
+            "checker_slot_id": checker_id,
+            "checker_prompt": str(case["checker_prompt"]),
+            "step_name": eff_step,
+            "expect_step_decision": bool(case.get("expect_step_decision")),
+            "goal": goal,
+            "drafter_overrides": d_ovr,
+            "checker_overrides": c_ovr,
+            "expect_audit_verdict": True,
+            "auto_probe": False,
+        }
+        if job_tracker is not None and accepts_tracker:
+            kw["budget_tracker"] = job_tracker
+        return dict(ctx["gate_loop_runner"](str(case["prompt"]), str(case["input_text"]), **kw))
+
+    if uses_local and local_lock is not None:
         with local_lock:
-            return dict(runner(str(case["prompt"]), str(case["input_text"]), **kw))
-    return dict(runner(str(case["prompt"]), str(case["input_text"]), **kw))
+            return _run()
+    return _run()
+
+
+def group_local_jobs_by_model(
+    jobs: Sequence[Mapping[str, Any]],
+    *,
+    local_slots: set[str],
+    resolved_local: Mapping[str, str] | None = None,
+    slot_upstreams: Mapping[str, str] | None = None,
+) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
+    """Partition jobs into concurrent cloud jobs and VRAM-grouped local jobs."""
+    resolved, upstreams = resolved_local or {}, slot_upstreams or {}
+    cloud_jobs: list[dict[str, Any]] = []
+    local_buckets: dict[tuple[str, str], list[dict[str, Any]]] = {}
+    for raw in jobs:
+        job = dict(raw)
+        sid, cid = str(job.get("slot_id") or ""), str(job.get("checker_slot_id") or "")
+        case = job.get("case")
+        is_canary = isinstance(case, Mapping) and case.get("kind") == "reviewer_canary"
+        if sid in local_slots or (not is_canary and cid in local_slots):
+            local_sid = sid if sid in local_slots else cid
+            ovr = str(job.get("upstream_model_override") or "").strip() if local_sid == sid else ""
+            up = ovr or str(resolved.get(local_sid) or upstreams.get(local_sid) or "").strip()
+            local_buckets.setdefault((local_sid, up), []).append(job)
+        else:
+            cloud_jobs.append(job)
+    grouped_local = [item for key in sorted(local_buckets) for item in local_buckets[key]]
+    return cloud_jobs, grouped_local
 
 
 __all__ = [
     "PER_JOB_HALT_CONDITIONS",
     "build_job_budget_tracker",
     "flush_canary_trajectories",
+    "group_local_jobs_by_model",
     "invoke_sweep_job_call",
+    "job_uses_local_slot",
     "rollup_job_budget",
     "run_reviewer_canary_job",
 ]

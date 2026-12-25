@@ -9,6 +9,7 @@ from typing import Any
 from adapters.model_check_parts.skill_injection import format_skill_contract_block
 from mprovenAI.harness.catalog_hygiene import load_catalog_payload
 
+from .canary_runner import group_local_jobs_by_model
 from .variants import format_variant_label
 
 DEFAULT_ROLES_CATALOG_PATH = Path("catalogs/roles.json")
@@ -44,8 +45,7 @@ def _build_role_cases(roles_catalog: Mapping[str, Any]) -> list[dict[str, Any]]:
     entries = [e for e in raw if isinstance(e, Mapping)] if isinstance(raw, list) else []
     cases: list[dict[str, Any]] = []
     for entry in entries:
-        role_id = str(entry.get("role_id") or "").strip()
-        if not role_id:
+        if not (role_id := str(entry.get("role_id") or "").strip()):
             continue
         role_name = str(entry.get("role_name") or role_id).strip()
         desc = str(entry.get("description") or "").strip()
@@ -118,11 +118,7 @@ def _build_skill_cases(skills_catalog: Mapping[str, Any]) -> list[dict[str, Any]
             skill_id, str(entry.get("output_schema") or "")
         )
         contract_block = format_skill_contract_block(entry)
-        input_text = (
-            contract_block
-            if contract_block
-            else f"Skill purpose: {purpose} Exit condition: {exit_cond}"
-        )
+        input_text = contract_block or f"Skill purpose: {purpose} Exit condition: {exit_cond}"
         cases.append(
             {
                 "case_id": f"skill:{skill_id}",
@@ -219,7 +215,6 @@ def build_eval_cases(  # noqa: PLR0913
 
 
 def _checker_pool(drafter_id: str, discovery: Mapping[str, Any], *, rotate: bool) -> list[str]:
-    """Return in-scope checker peers, keeping cloud drafters on cloud peers by default."""
     selected = [s for s in discovery.get("selected_slots", []) if s != drafter_id]
     if rotate and selected:
         return selected
@@ -237,7 +232,6 @@ def _pick_checker(
     offset: int,
     rotate: bool,
 ) -> str:
-    """Select an explicit checker or a distinct ready peer for this drafter."""
     if explicit and explicit.strip():
         return explicit.strip()
     pool = _checker_pool(drafter_id, discovery, rotate=rotate)
@@ -320,31 +314,36 @@ def schedule_sweep_jobs(  # noqa: PLR0913
     variant_specs: Sequence[tuple[str, str]] = (),
     include_selected_with_variants: bool = False,
 ) -> list[dict[str, Any]]:
-    """Build ordered sweep jobs across passes, cases, slots, variants, and checker rotation."""
+    """Build sweep jobs with local-slot work grouped by ``(slot_id, upstream_model)``."""
     targets = _resolve_sweep_targets(
         discovery, variant_specs, include_selected_with_variants=include_selected_with_variants
     )
-    jobs: list[dict[str, Any]] = []
-    for pass_idx in range(1, passes + 1):
-        for case in cases:
-            for idx, (slot_id, upstream_ovr) in enumerate(targets):
-                offset = idx + pass_idx - 1 if rotate_checker else 0
-                cid = _pick_checker(
-                    slot_id,
-                    explicit=checker_slot_id,
-                    discovery=discovery,
-                    offset=offset,
-                    rotate=rotate_checker and not checker_slot_id,
-                )
-                jobs.append(
-                    {
-                        "pass_index": pass_idx,
-                        "case": case,
-                        "slot_id": slot_id,
-                        "upstream_model_override": upstream_ovr,
-                        "display_slot_id": format_variant_label(slot_id, upstream_ovr),
-                        "checker_slot_id": cid,
-                        "tested_role": "drafter",
-                    }
-                )
-    return jobs
+    jobs = [
+        {
+            "pass_index": pass_idx,
+            "case": case,
+            "slot_id": slot_id,
+            "upstream_model_override": upstream_ovr,
+            "display_slot_id": format_variant_label(slot_id, upstream_ovr),
+            "checker_slot_id": _pick_checker(
+                slot_id,
+                explicit=checker_slot_id,
+                discovery=discovery,
+                offset=idx + pass_idx - 1 if rotate_checker else 0,
+                rotate=rotate_checker and not checker_slot_id,
+            ),
+            "tested_role": "drafter",
+        }
+        for pass_idx in range(1, passes + 1)
+        for case in cases
+        for idx, (slot_id, upstream_ovr) in enumerate(targets)
+    ]
+    if not (local_slots := {str(s) for s in (discovery.get("all_ready_local_slots") or ())}):
+        return jobs
+    cloud_jobs, local_jobs = group_local_jobs_by_model(
+        jobs,
+        local_slots=local_slots,
+        resolved_local=discovery.get("resolved_local_models"),
+        slot_upstreams=discovery.get("slot_upstream_models"),
+    )
+    return [*cloud_jobs, *local_jobs]
