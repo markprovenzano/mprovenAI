@@ -34,6 +34,7 @@ from .cases import (
     resolved_backends,
     schedule_sweep_jobs,
 )
+from .local_schedule import append_discovered_local_variants
 from .metrics import RATE_LIMIT_STATUS_CODE
 from .quarantine import exclude_quarantined_defaults, quarantined_slot_ids_from_feedback
 from .report_finalize import finalize_sweep_report as _finalize_sweep_report
@@ -260,13 +261,14 @@ def run_eval_sweep(  # noqa: PLR0913
         quota_state=quota_state,
         quota_state_path=quota_state_path,
     )
-    if scope.strip().lower() == "local" and not variant_specs and not explicit_slots:
-        for item in discovery.get("discovered_local_variants") or ():
-            if isinstance(item, Mapping):
-                pair = (str(item.get("slot_id") or ""), str(item.get("upstream_model") or ""))
-                if pair[0] and pair[1] and pair not in all_variants:
-                    all_variants.append(pair)
-                    keep_sel = True
+    if append_discovered_local_variants(
+        all_variants,
+        discovery,
+        scope=scope,
+        variant_specs=variant_specs,
+        explicit_slots=explicit_slots,
+    ):
+        keep_sel = True
     jobs = schedule_sweep_jobs(
         discovery,
         cases,
@@ -306,6 +308,10 @@ def run_eval_sweep(  # noqa: PLR0913
         explore_variant_pairs=_exp.extract_exploration_variant_pairs(exp_plan),
         job_timeout_seconds=job_timeout_seconds,
     )
+    if quota_state is not None:
+        ctx["quota_state"] = quota_state
+    if exp_plan and exp_plan.get("constrained_pool_keys"):
+        ctx["constrained_pool_keys"] = exp_plan["constrained_pool_keys"]
     runs = _jobs.run_scheduled_jobs(jobs, ctx=ctx, max_concurrency=int(max_concurrency))
     return _finalize_sweep_report(
         runs=runs,

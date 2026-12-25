@@ -309,10 +309,21 @@ def sync_degraded_cooldowns_from_runs(
 
 
 def resolve_job_timeout_seconds(
-    ctx: Mapping[str, Any], tracker: CycleBudgetTracker | None, *, slot_id: str | None = None
+    ctx: Mapping[str, Any],
+    tracker: CycleBudgetTracker | None,
+    *,
+    slot_id: str | None = None,
+    is_cold_load: bool = False,
+    role_overrides: Mapping[str, Any] | None = None,
 ) -> float | None:
-    """Resolve isolated per-job timeout clamped to catalog limits and wall-clock budget."""
-    return effective_job_timeout_seconds(ctx, tracker, slot_id=slot_id)
+    """Resolve per-job timeout keeping loopback local cold loads free of cloud clamping."""
+    return effective_job_timeout_seconds(
+        ctx,
+        tracker,
+        slot_id=slot_id,
+        is_cold_load=is_cold_load,
+        role_overrides=role_overrides,
+    )
 
 
 __all__ = [

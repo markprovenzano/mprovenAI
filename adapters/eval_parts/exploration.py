@@ -37,6 +37,12 @@ from .explore_state import (
     parse_capacity_split,
     save_explore_state,
 )
+from .pool_constraints import (
+    CONSTRAINED_POOL_DISCOVERY_CONCURRENCY,
+    constrained_exploration_targets,
+    constrained_pool_keys_from_catalog,
+    is_quota_constrained_slot,
+)
 
 DEFAULT_EXPLORE_SPLIT = "80/15/5"
 DEFAULT_EXPLORE_MAX_CANDIDATES = 4
@@ -160,6 +166,9 @@ def plan_exploration_rotation(  # noqa: PLR0913
     )
     cursors = dict(explore_state.get("cursors") or {})
     provider_cursor_box = {"provider_cursor": int(explore_state.get("provider_cursor") or 0)}
+    constrained_providers, constrained_pool_keys, constrained_caps = (
+        constrained_exploration_targets(base_slot_by_prov, by_id, live_quota)
+    )
     explore_picks = sample_round_robin(
         explore_pools,
         base_slot_by_prov,
@@ -167,6 +176,7 @@ def plan_exploration_rotation(  # noqa: PLR0913
         exp_cap,
         "explore",
         max_per_provider=max_per_provider,
+        per_provider_caps=constrained_caps,
         provider_cursor_state=provider_cursor_box,
     )
     recovery_picks = sample_round_robin(
@@ -176,6 +186,7 @@ def plan_exploration_rotation(  # noqa: PLR0913
         rec_cap,
         "recovery",
         max_per_provider=max_per_provider,
+        per_provider_caps=constrained_caps,
     )
     _persist_rotation_cursors(
         state_path, explore_state, cursors, provider_cursor_box["provider_cursor"], explore_picks
@@ -187,6 +198,9 @@ def plan_exploration_rotation(  # noqa: PLR0913
         "explore_variants": explore_picks,
         "recovery_variants": recovery_picks,
         "max_per_provider": max_per_provider,
+        "constrained_providers": constrained_providers,
+        "constrained_pool_keys": constrained_pool_keys,
+        "constrained_pool_concurrency_cap": CONSTRAINED_POOL_DISCOVERY_CONCURRENCY,
         "max_output_tokens_cap": DEFAULT_EXPLORE_MAX_OUTPUT_TOKENS,
         "provider_cursor": provider_cursor_box["provider_cursor"],
         "skipped_cooling_providers": skipped_cooling,
@@ -230,14 +244,11 @@ def _format_candidate_rec(pair: tuple[str, str], tier: str, prov: str, rate: flo
 def _run_passed(run: Mapping[str, Any]) -> bool:
     if "benchmark_passed" in run:
         return bool(run.get("benchmark_passed"))
-    return (
-        str(run.get("status") or "") == "ok" and str(run.get("agreement_status") or "") == "agreed"
-    )
+    return run.get("status") == "ok" and run.get("agreement_status") == "agreed"
 
 
 def build_exploration_recommendations(
-    runs: Sequence[Mapping[str, Any]],
-    exploration_plan: Mapping[str, Any] | None,
+    runs: Sequence[Mapping[str, Any]], exploration_plan: Mapping[str, Any] | None
 ) -> list[str]:
     """Emit redacted scoreboard onboarding/recovery recommendations with zero catalog mutation."""
     if not isinstance(exploration_plan, Mapping) or not exploration_plan.get("enabled"):
@@ -250,8 +261,7 @@ def build_exploration_recommendations(
             grouped.setdefault(pair, []).append(run)
     recs: list[str] = []
     for pair, items in sorted(grouped.items()):
-        passed = sum(1 for r in items if _run_passed(r))
-        rate = passed / len(items) if items else 0.0
+        rate = sum(int(_run_passed(r)) for r in items) / len(items) if items else 0.0
         if rate >= ONBOARD_PASS_RATE_FLOOR:
             tier, prov = tier_by_pair[pair]
             recs.append(_format_candidate_rec(pair, tier, prov, rate))
@@ -316,6 +326,7 @@ def clamped_explore_max_tokens(
 
 
 __all__ = [
+    "CONSTRAINED_POOL_DISCOVERY_CONCURRENCY",
     "DEFAULT_EXPLORE_MAX_CANDIDATES",
     "DEFAULT_EXPLORE_MAX_OUTPUT_TOKENS",
     "DEFAULT_EXPLORE_ROTATION_STATE_PATH",
@@ -324,8 +335,10 @@ __all__ = [
     "build_exploration_recommendations",
     "clamped_explore_max_tokens",
     "classify_model_modality",
+    "constrained_pool_keys_from_catalog",
     "extract_exploration_variant_pairs",
     "is_chat_capable_model",
+    "is_quota_constrained_slot",
     "load_non_chat_modality_patterns",
     "load_non_chat_model_patterns",
     "merge_exploration_targets",

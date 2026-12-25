@@ -9,6 +9,7 @@ from dataclasses import dataclass
 from typing import Any
 from urllib.parse import urlparse
 
+from adapters.quota_parts.headers import escalated_pressure_cooldown_seconds
 from adapters.quota_parts.policy import AimdPolicy
 from mprovenAI.harness.runtime_policy import redact_sensitive_text
 
@@ -36,6 +37,8 @@ class BucketState:
     remaining_tokens: int | None = None
     success_count: int = 0
     pressure_count: int = 0
+    consecutive_pressure: int = 0
+    quota_cap_scope: str | None = None
 
 
 def endpoint_host(endpoint_url: str | None) -> str:
@@ -152,12 +155,23 @@ def apply_bucket_observation(  # noqa: PLR0913
     if pressure:
         decreased = math.floor(bucket.concurrency * policy.multiplicative_decrease_factor)
         bucket.concurrency = max(policy.min_concurrency, int(decreased))
-        bucket.cooldown_until = max(
-            bucket.cooldown_until, now + cooldown_fn(observation, policy, now)
-        )
         bucket.pressure_count += 1
+        bucket.consecutive_pressure += 1
+        raw_scope = observation.get("quota_cap_scope")
+        cap_scope = raw_scope.strip() if isinstance(raw_scope, str) and raw_scope.strip() else None
+        if cap_scope:
+            bucket.quota_cap_scope = cap_scope
+        delay = escalated_pressure_cooldown_seconds(
+            cooldown_fn(observation, policy, now),
+            default_cooldown_seconds=policy.default_cooldown_seconds,
+            consecutive_pressure=bucket.consecutive_pressure,
+            quota_cap_scope=cap_scope,
+        )
+        bucket.cooldown_until = max(bucket.cooldown_until, now + delay)
         return
     bucket.success_count += 1
+    bucket.consecutive_pressure = 0
+    bucket.quota_cap_scope = None
     if bucket.remaining_requests == 0 or bucket.remaining_tokens == 0:
         bucket.header_reset_until = max(
             bucket.header_reset_until, now + cooldown_fn(observation, policy, now)

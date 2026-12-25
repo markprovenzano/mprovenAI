@@ -3,16 +3,110 @@
 from __future__ import annotations
 
 import math
+import re
 from collections.abc import Mapping
 from datetime import UTC, datetime
 from email.utils import parsedate_to_datetime
 from typing import Any
 
-from adapters.quota_parts.policy import active_header_patterns
+from adapters.quota_parts.policy import AimdPolicy, active_header_patterns
+
+_UNIX_TIMESTAMP_FLOOR = 1_000_000_000
 
 _BLOCKED_HEADER_NAMES = frozenset(
     {"authorization", "proxy-authorization", "cookie", "set-cookie", "x-api-key"}
 )
+DAILY_QUOTA_CAP_SCOPE = "daily_quota_cap"
+DAILY_QUOTA_COOLDOWN_SECONDS = 3600.0
+DAILY_QUOTA_MAX_COOLDOWN_SECONDS = 21600.0
+REPEATED_429_MAX_COOLDOWN_SECONDS = 1800.0
+REPEATED_429_MIN_STEP_SECONDS = 30.0
+_REPEATED_PRESSURE_THRESHOLD = 2
+_DAILY_QUOTA_MARKERS: tuple[str, ...] = (
+    "per day",
+    "daily limit",
+    "daily quota",
+    "daily cap",
+    "requests per day",
+    "tokens per day",
+    "free tier",
+    "free-tier",
+    "exceeded your current quota",
+    "quota exceeded",
+    "quota exhausted",
+    "24 hours",
+    "24h limit",
+    "resets tomorrow",
+)
+_DAILY_QUOTA_TOKEN_RE = re.compile(r"\b(?:rpd|tpd)\b", re.IGNORECASE)
+
+
+def detect_quota_exhaustion_scope(body: str | None) -> str | None:
+    """Classify daily or free-tier quota exhaustion signals from redacted 429 response text."""
+    if not isinstance(body, str) or not body.strip():
+        return None
+    lowered = body.lower()
+    if any(marker in lowered for marker in _DAILY_QUOTA_MARKERS):
+        return DAILY_QUOTA_CAP_SCOPE
+    if _DAILY_QUOTA_TOKEN_RE.search(lowered):
+        return DAILY_QUOTA_CAP_SCOPE
+    return None
+
+
+def _opt_int_val(value: Any) -> int | None:
+    return value if isinstance(value, int) and not isinstance(value, bool) else None
+
+
+def header_reset_delay(observation: Mapping[str, Any], policy: AimdPolicy, now: float) -> float:
+    """Resolve proactive reset wait seconds from live response headers or catalog fallback."""
+    retry_after = _opt_int_val(observation.get("retry_after_seconds"))
+    if retry_after is not None and retry_after >= 0:
+        return float(retry_after)
+    reset_val = _opt_int_val(observation.get("reset_value"))
+    if reset_val is not None and reset_val >= 0:
+        if reset_val >= _UNIX_TIMESTAMP_FLOOR:
+            return max(0.0, float(reset_val) - now)
+        return float(reset_val)
+    return float(policy.default_cooldown_seconds)
+
+
+def adapted_success_concurrency(
+    current: int,
+    policy: AimdPolicy,
+    remaining_requests: int | None,
+    remaining_tokens: int | None,
+) -> int:
+    """Adapt pool or bucket concurrency dynamically from live header headroom."""
+    if remaining_requests == 0 or remaining_tokens == 0:
+        return policy.min_concurrency
+    if remaining_requests == 1:
+        return max(policy.min_concurrency, min(current, policy.max_concurrency))
+    grown = min(policy.max_concurrency, current + policy.additive_increase_step)
+    if remaining_requests is not None and remaining_requests > 1:
+        return max(policy.min_concurrency, min(grown, remaining_requests))
+    return grown
+
+
+def escalated_pressure_cooldown_seconds(
+    base_delay: float,
+    *,
+    default_cooldown_seconds: int,
+    consecutive_pressure: int,
+    quota_cap_scope: str | None = None,
+) -> float:
+    """Escalate cooldown across repeated 429 streaks and daily free-tier quota caps."""
+    clean_base = max(0.0, float(base_delay))
+    streak = max(1, int(consecutive_pressure))
+    if quota_cap_scope == DAILY_QUOTA_CAP_SCOPE:
+        scaled_daily = DAILY_QUOTA_COOLDOWN_SECONDS * (2 ** min(streak - 1, 3))
+        return max(clean_base, min(DAILY_QUOTA_MAX_COOLDOWN_SECONDS, scaled_daily))
+    if streak >= _REPEATED_PRESSURE_THRESHOLD:
+        floor_step = max(
+            clean_base, float(max(0, int(default_cooldown_seconds))), REPEATED_429_MIN_STEP_SECONDS
+        )
+        scaled = floor_step * (4 ** min(streak - 1, 4))
+        return max(clean_base, min(REPEATED_429_MAX_COOLDOWN_SECONDS, scaled))
+    return clean_base
 
 
 def header_pattern_matches(name: str, pattern: str) -> bool:

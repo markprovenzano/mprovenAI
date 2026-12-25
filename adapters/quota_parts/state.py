@@ -83,6 +83,8 @@ def persisted_bucket(bucket: BucketState) -> dict[str, Any]:
         "remaining_tokens": bucket.remaining_tokens,
         "success_count": bucket.success_count,
         "pressure_count": bucket.pressure_count,
+        "consecutive_pressure": bucket.consecutive_pressure,
+        "quota_cap_scope": bucket.quota_cap_scope,
     }
 
 
@@ -107,7 +109,13 @@ def bucket_from_stored(raw: Mapping[str, Any], minimum: int) -> BucketState:
         remaining_tokens=_optional_int(raw.get("remaining_tokens")),
         success_count=max(0, _stored_int(raw, "success_count", 0)),
         pressure_count=max(0, _stored_int(raw, "pressure_count", 0)),
+        consecutive_pressure=max(0, _stored_int(raw, "consecutive_pressure", 0)),
+        quota_cap_scope=_optional_str(raw.get("quota_cap_scope")),
     )
+
+
+def _optional_str(value: Any) -> str | None:
+    return value.strip() if isinstance(value, str) and value.strip() else None
 
 
 def _optional_int(value: Any) -> int | None:
@@ -176,6 +184,8 @@ def public_bucket_snapshot(key: str, bucket: BucketState, now: float) -> dict[st
         "tpm_limit": bucket.tpm_limit,
         "success_count": bucket.success_count,
         "pressure_count": bucket.pressure_count,
+        "consecutive_pressure": bucket.consecutive_pressure,
+        "quota_cap_scope": bucket.quota_cap_scope,
     }
 
 
