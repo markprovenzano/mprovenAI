@@ -224,6 +224,22 @@ def build_reviewer_canary_cases(
     return cases
 
 
+def canary_system_instruction(case: Mapping[str, Any]) -> str:
+    """Return an affirmative system instruction aligned to the canary case JSON contract."""
+    mode = str(case.get("canary_mode") or "baseline").strip().lower()
+    if mode == "skill_assisted":
+        return (
+            "Respond strictly with one JSON object containing verdict ('approved', "
+            "'changes_requested', or 'blocked'), specialist_id, checklist_evidence, defects, "
+            "and plain_english_summary grounded in the supplied batch using affirmative language."
+        )
+    return (
+        "Respond strictly with one JSON object containing verdict ('approved', "
+        "'changes_requested', or 'blocked') and plain_english_summary grounded in the "
+        "supplied batch using clear affirmative language."
+    )
+
+
 __all__ = [
     "CANARY_SKILL_IDS",
     "DEFAULT_CANARY_INPUT_FORMAT",
@@ -231,4 +247,5 @@ __all__ = [
     "DEFAULT_CANARY_ROLE_ID",
     "PAIRED_CANARY_DRAFTS",
     "build_reviewer_canary_cases",
+    "canary_system_instruction",
 ]

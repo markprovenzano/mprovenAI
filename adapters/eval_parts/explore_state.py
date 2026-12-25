@@ -6,7 +6,7 @@ import json
 import os
 import sys
 import time
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
@@ -76,13 +76,25 @@ def _parse_degraded_map(raw: Any) -> dict[str, dict[str, Any]]:
     return cleaned
 
 
+def _parse_cleared_retired(raw: Any) -> list[str]:
+    if not isinstance(raw, list):
+        return []
+    cleaned: list[str] = []
+    for item in raw:
+        text = str(item).strip().lower()
+        if text and "|" in text and text not in cleaned:
+            cleaned.append(text)
+    return sorted(cleaned)
+
+
 def load_explore_state(path: Path | None) -> dict[str, Any]:
-    """Load persisted cursors, ``provider_cursor``, and 24-hour degraded cooldown entries."""
+    """Load persisted cursors, ``provider_cursor``, degraded cooldowns, and retired clearances."""
     empty: dict[str, Any] = {
         "version": 2,
         "cursors": {},
         "provider_cursor": 0,
         "degraded_cooldowns": {},
+        "cleared_retired_models": [],
     }
     if path is None or not path.is_file():
         return empty
@@ -111,6 +123,7 @@ def load_explore_state(path: Path | None) -> dict[str, Any]:
         "cursors": cursors,
         "provider_cursor": provider_cursor,
         "degraded_cooldowns": _parse_degraded_map(parsed.get("degraded_cooldowns")),
+        "cleared_retired_models": _parse_cleared_retired(parsed.get("cleared_retired_models")),
     }
 
 
@@ -130,6 +143,9 @@ def save_explore_state(path: Path | None, state: Mapping[str, Any]) -> None:
             "cursors": dict(state.get("cursors") or {}),
             "provider_cursor": provider_cursor,
             "degraded_cooldowns": dict(state.get("degraded_cooldowns") or {}),
+            "cleared_retired_models": _parse_cleared_retired(
+                list(state.get("cleared_retired_models") or ())
+            ),
         },
         redact_pii=True,
     )
@@ -204,20 +220,99 @@ def clear_degraded_cooldown(state: dict[str, Any], *, provider: str, upstream_mo
     return bucket.pop(key, None) is not None
 
 
+def cleared_retired_keys(
+    state: Mapping[str, Any], extra_cleared: Sequence[str] | None = None
+) -> set[tuple[str, str]]:
+    """Return explicitly cleared ``(provider_lower, upstream_lower)`` retired-recovery keys."""
+    pairs: set[tuple[str, str]] = set()
+    sources: list[Any] = [*(state.get("cleared_retired_models") or ()), *(extra_cleared or ())]
+    for raw in sources:
+        text = str(raw).strip().lower()
+        if "|" not in text:
+            continue
+        prov, up = text.split("|", 1)
+        if prov.strip() and up.strip():
+            pairs.add((prov.strip(), up.strip()))
+    return pairs
+
+
+def clear_retired_model_for_recovery(
+    state: dict[str, Any], *, provider: str, upstream_model: str
+) -> bool:
+    """Explicitly authorize a reappeared retired model for exploration recovery probing."""
+    clean_prov, clean_up = provider.strip(), upstream_model.strip()
+    if not clean_prov or not clean_up:
+        return False
+    key = degraded_cooldown_key(clean_prov, clean_up)
+    existing = _parse_cleared_retired(list(state.get("cleared_retired_models") or ()))
+    if key in existing:
+        return False
+    existing.append(key)
+    state["cleared_retired_models"] = sorted(existing)
+    return True
+
+
+def revoke_retired_clearance(state: dict[str, Any], *, provider: str, upstream_model: str) -> bool:
+    """Remove a retired model from explicit recovery clearance after a failing probe."""
+    key = degraded_cooldown_key(provider, upstream_model)
+    existing = _parse_cleared_retired(list(state.get("cleared_retired_models") or ()))
+    if key not in existing:
+        return False
+    state["cleared_retired_models"] = [item for item in existing if item != key]
+    return True
+
+
+DEFAULT_EXPLORE_MAX_OUTPUT_TOKENS = 2048
+_SPLIT_PART_COUNT = 3
+_SPLIT_PERCENT_TOTAL = 100
+
+
+def parse_capacity_split(raw: str | None, default_split: str = "80/15/5") -> tuple[int, int, int]:
+    """Parse an ``established/explore/recovery`` percentage triple summing to 100."""
+    text = (raw or default_split).strip()
+    parts = [p.strip() for p in text.split("/")]
+    if len(parts) != _SPLIT_PART_COUNT or not all(p.isdigit() for p in parts):
+        raise ValueError(f"explore split {raw!r} must use 'E/X/R' integers summing to 100")
+    est, exp, rec = (int(p) for p in parts)
+    if est + exp + rec != _SPLIT_PERCENT_TOTAL:
+        raise ValueError(f"explore split {raw!r} percentages must sum to 100")
+    return est, exp, rec
+
+
+def extract_exploration_variant_pairs(
+    exploration_plan: Mapping[str, Any] | None,
+) -> set[tuple[str, str]]:
+    """Return ``{(slot_id, upstream_model)}`` pairs scheduled by ``--explore-discovered``."""
+    if not isinstance(exploration_plan, Mapping):
+        return set()
+    return {
+        (str(item["slot_id"]), str(item["upstream_model"]))
+        for key in ("explore_variants", "recovery_variants")
+        for item in exploration_plan.get(key) or ()
+        if isinstance(item, Mapping)
+    }
+
+
 __all__ = [
+    "DEFAULT_EXPLORE_MAX_OUTPUT_TOKENS",
     "DEFAULT_EXPLORE_STATE_PATH",
     "DEGRADED_COOLDOWN_SECONDS",
     "EXPLORE_ROTATION_STATE_ENV",
     "EXPLORE_STATE_ENV",
     "active_degraded_cooldown_keys",
     "clear_degraded_cooldown",
+    "clear_retired_model_for_recovery",
+    "cleared_retired_keys",
     "degraded_cooldown_key",
+    "extract_exploration_variant_pairs",
     "load_explore_state",
     "load_non_chat_modality_patterns",
     "load_non_chat_model_patterns",
     "normalize_legacy_non_chat_patterns",
     "normalize_modality_patterns",
+    "parse_capacity_split",
     "record_degraded_cooldown",
     "resolve_explore_state_path",
+    "revoke_retired_clearance",
     "save_explore_state",
 ]

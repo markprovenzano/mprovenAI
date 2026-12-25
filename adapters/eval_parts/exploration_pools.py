@@ -6,6 +6,10 @@ from collections.abc import Mapping, Sequence
 from pathlib import Path
 from typing import Any
 
+from adapters.eval_parts.exploration_cli import (
+    add_eval_exploration_args,  # noqa: F401
+    extract_eval_explore_kwargs,  # noqa: F401
+)
 from adapters.eval_parts.explore_state import (
     DEFAULT_EXPLORE_STATE_PATH,
     EXPLORE_STATE_ENV,
@@ -125,9 +129,11 @@ def _filter_provider_candidates(  # noqa: PLR0913
     acct: set[str],
     ret_set: set[str],
     blocked: set[tuple[str, str]],
+    cleared_retired: set[tuple[str, str]],
     active_patterns: tuple[str, ...],
     modality_patterns: Mapping[str, str],
     skipped_by_modality: dict[str, list[str]] | None,
+    skipped_retired: list[str] | None,
 ) -> tuple[list[str], list[str]]:
     eligible = _collect_chat_eligible(
         discovered,
@@ -137,10 +143,23 @@ def _filter_provider_candidates(  # noqa: PLR0913
         modality_patterns=modality_patterns,
         skipped_by_modality=skipped_by_modality,
     )
+    prov_l = prov.strip().lower()
     unaccounted = [mid for mid in eligible if norm_model_key(mid) not in acct]
-    if prov.strip().lower() == "openrouter":
+    if prov_l == "openrouter":
         unaccounted = [mid for mid in unaccounted if ":free" in mid.lower()] or unaccounted
-    return unaccounted, [mid for mid in eligible if norm_model_key(mid) in ret_set]
+    recovery: list[str] = []
+    for mid in eligible:
+        norm_mid = norm_model_key(mid)
+        if norm_mid not in ret_set:
+            continue
+        if (prov_l, norm_mid) in cleared_retired or (
+            prov_l,
+            mid.strip().lower(),
+        ) in cleared_retired:
+            recovery.append(mid)
+        elif skipped_retired is not None:
+            skipped_retired.append(f"{prov}|{mid}")
+    return unaccounted, recovery
 
 
 def build_provider_pools(  # noqa: PLR0913
@@ -150,14 +169,17 @@ def build_provider_pools(  # noqa: PLR0913
     retired_by_prov: Mapping[str, set[str]],
     *,
     degraded_keys: set[tuple[str, str]] | None = None,
+    cleared_retired_keys: set[tuple[str, str]] | None = None,
     non_chat_patterns: Sequence[str] | None = None,
     modality_patterns: Mapping[str, str] | None = None,
     skipped_by_modality: dict[str, list[str]] | None = None,
+    skipped_retired: list[str] | None = None,
 ) -> tuple[dict[str, list[str]], dict[str, list[str]]]:
-    """Build per-provider chat-capable explore and recovery pools with modality attribution."""
+    """Build per-provider chat-capable explore and cleared-only recovery pools."""
     explore_pools: dict[str, list[str]] = {}
     recovery_pools: dict[str, list[str]] = {}
     blocked = degraded_keys or set()
+    cleared = cleared_retired_keys or set()
     active_patterns = (
         tuple(non_chat_patterns)
         if non_chat_patterns is not None
@@ -177,9 +199,11 @@ def build_provider_pools(  # noqa: PLR0913
             acct=accounted_by_prov.get(prov, set()),
             ret_set=retired_by_prov.get(prov, set()),
             blocked=blocked,
+            cleared_retired=cleared,
             active_patterns=active_patterns,
             modality_patterns=active_modalities,
             skipped_by_modality=skipped_by_modality,
+            skipped_retired=skipped_retired,
         )
     return explore_pools, recovery_pools
 
@@ -273,54 +297,3 @@ def sample_round_robin(  # noqa: PLR0913
         sampled_provs = sum(1 for count in offsets.values() if count > 0)
         provider_cursor_state["provider_cursor"] = (start_idx + sampled_provs) % len(base_active)
     return selected
-
-
-def add_eval_exploration_args(
-    parser: Any, *, default_split: str, default_max_candidates: int
-) -> None:
-    """Register rotating provider-discovery exploration flags on an eval_sweep parser."""
-    parser.add_argument(
-        "--explore-discovered",
-        action="store_true",
-        help="Sample bounded rotating chat-capable unaccounted models from provider cache.",
-    )
-    parser.add_argument(
-        "--explore-split",
-        default=default_split,
-        help=f"Capacity split established/explore/recovery (default: {default_split}).",
-    )
-    parser.add_argument(
-        "--explore-max-candidates",
-        type=int,
-        default=default_max_candidates,
-        help=f"Max rotating exploration candidates per sweep (default: {default_max_candidates}).",
-    )
-    parser.add_argument(
-        "--max-per-provider",
-        type=int,
-        default=None,
-        help="Optional cap on sampled exploration candidates per provider.",
-    )
-    parser.add_argument(
-        "--provider-cache", default=None, help="Path to provider_models_cache.json."
-    )
-    parser.add_argument("--explore-state", default=None, help="Path to explore_state.json.")
-
-
-def extract_eval_explore_kwargs(
-    args: Any, *, default_split: str, default_max_candidates: int
-) -> dict[str, Any]:
-    """Extract optional exploration keyword arguments from parsed CLI args."""
-    if not getattr(args, "explore_discovered", False):
-        return {}
-    raw_cap = getattr(args, "max_per_provider", None)
-    return {
-        "explore_discovered": True,
-        "explore_split": str(getattr(args, "explore_split", default_split)),
-        "explore_max_candidates": int(
-            getattr(args, "explore_max_candidates", default_max_candidates)
-        ),
-        "explore_max_per_provider": int(raw_cap) if raw_cap is not None else None,
-        "provider_cache_path": getattr(args, "provider_cache", None),
-        "explore_state_path": getattr(args, "explore_state", None),
-    }

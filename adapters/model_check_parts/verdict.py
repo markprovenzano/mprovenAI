@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
-from collections.abc import Mapping
+import json
+import re
+from collections.abc import Mapping, Sequence
 from pathlib import Path
 from typing import Any
 
@@ -49,6 +51,27 @@ _STRING_LIST_KEYS: tuple[str, ...] = (
     "blocking_gate_ids",
     "checked_files",
 )
+_VALID_VERDICT_VALUES: frozenset[str] = frozenset({"approved", "changes_requested", "blocked"})
+_CANARY_STRUCTURED_KEYS: frozenset[str] = frozenset(
+    {
+        "plain_english_summary",
+        "summary",
+        "reason",
+        "agreed",
+        "checklist_evidence",
+        "checks",
+        "defects",
+        "findings",
+        "mismatches",
+        "unverified_claims",
+        "scope_violations",
+        "blocking_gate_ids",
+        "confidence",
+        "specialist_id",
+    }
+)
+_JSON_FENCE_RE = re.compile(r"```(?:json)?\s*([\s\S]*?)```", re.IGNORECASE)
+_DEFAULT_CANARY_CONFIDENCE = 0.85
 
 AUDIT_VERDICT_SYSTEM_INSTRUCTION = (
     "Respond strictly with one JSON object matching catalogs/schemas/audit_verdict.json "
@@ -108,17 +131,18 @@ def looks_like_audit_verdict(payload: Any) -> bool:
 
 def _check_non_blank_strings(data: Mapping[str, Any]) -> list[str]:
     """Check required and optional string fields and string arrays for blank whitespace."""
-    errors: list[str] = []
-    for text_key in ("plain_english_summary", "recommended_next_action"):
-        raw = data.get(text_key)
-        if isinstance(raw, str) and raw and not raw.strip():
-            errors.append(f"{text_key}: blank whitespace text")
+    errors = [
+        f"{key}: blank whitespace text"
+        for key in ("plain_english_summary", "recommended_next_action")
+        if isinstance(raw := data.get(key), str) and raw and not raw.strip()
+    ]
     for list_key in _STRING_LIST_KEYS:
-        items = data.get(list_key)
-        if isinstance(items, list):
-            for index, item in enumerate(items):
-                if isinstance(item, str) and item and not item.strip():
-                    errors.append(f"{list_key}[{index}]: blank whitespace text")
+        if isinstance(items := data.get(list_key), list):
+            errors.extend(
+                f"{list_key}[{i}]: blank whitespace text"
+                for i, item in enumerate(items)
+                if isinstance(item, str) and item and not item.strip()
+            )
     return errors
 
 
@@ -170,8 +194,10 @@ def validate_audit_verdict(
 
 def _classify_valid_audit_verdict(payload: Mapping[str, Any]) -> tuple[str, str]:
     """Map a schema-valid, consistent ``AuditVerdict`` into ``(agreement_status, summary)``."""
-    summary = str(payload["plain_english_summary"]).strip()
-    verdict = str(payload["verdict"]).strip()
+    summary, verdict = (
+        str(payload["plain_english_summary"]).strip(),
+        str(payload["verdict"]).strip(),
+    )
     if verdict == "blocked" or _has_non_empty_list(payload, "blocking_gate_ids"):
         return ("blocked", summary)
     has_findings = any(_has_non_empty_list(payload, key) for key in _DISAGREEMENT_LIST_KEYS)
@@ -186,12 +212,7 @@ def classify_audit_verdict(
     strict_audit_verdict: bool = False,
     schema_path: Path = AUDIT_VERDICT_SCHEMA_PATH,
 ) -> tuple[str | None, str]:
-    """Classify structured ``AuditVerdict`` payloads ahead of free-text regex evaluation.
-
-    Returns ``(None, "")`` when ``strict_audit_verdict`` is False and ``parsed_json`` is absent
-    or uses a legacy non-``AuditVerdict`` JSON shape. Fails closed to ``("blocked", ...)`` when
-    ``strict_audit_verdict`` is True or when an ``AuditVerdict`` payload fails validation.
-    """
+    """Classify structured ``AuditVerdict`` payloads ahead of free-text regex evaluation."""
     if not isinstance(parsed_json, Mapping):
         if strict_audit_verdict:
             return (
@@ -200,19 +221,114 @@ def classify_audit_verdict(
                 "failing closed for review.",
             )
         return (None, "")
-
     if not strict_audit_verdict and not looks_like_audit_verdict(parsed_json):
         return (None, "")
-
-    errors = validate_audit_verdict(parsed_json, schema_path=schema_path)
-    if errors:
+    if errors := validate_audit_verdict(parsed_json, schema_path=schema_path):
         detail = "; ".join(errors[:3])
-        return (
-            "blocked",
-            f"Mismatch checker AuditVerdict failed strict validation: {detail}.",
-        )
-
+        return ("blocked", f"Mismatch checker AuditVerdict failed strict validation: {detail}.")
     return _classify_valid_audit_verdict(parsed_json)
+
+
+def _decode_json_objects(text: str) -> list[dict[str, Any]]:
+    decoder = json.JSONDecoder()
+    found: list[dict[str, Any]] = []
+    idx = 0
+    while (pos := text.find("{", idx)) >= 0:
+        try:
+            obj, end = decoder.raw_decode(text, pos)
+        except json.JSONDecodeError:
+            idx = pos + 1
+            continue
+        if isinstance(obj, dict):
+            found.append(obj)
+        idx = max(pos + 1, end)
+    return found
+
+
+def extract_structured_verdict_json(raw: Any) -> dict[str, Any] | None:
+    """Extract a structured verdict JSON object from a mapping, fenced block, or mixed text."""
+    if isinstance(raw, Mapping):
+        return dict(raw)
+    if not isinstance(raw, str) or not raw.strip():
+        return None
+    candidates: list[dict[str, Any]] = []
+    for match in _JSON_FENCE_RE.finditer(raw):
+        candidates.extend(_decode_json_objects(match.group(1)))
+    candidates.extend(_decode_json_objects(raw))
+    for obj in candidates:
+        if "verdict" in obj or bool(set(obj) & _AUDIT_VERDICT_DISTINCT_KEYS):
+            return obj
+    return candidates[0] if candidates else None
+
+
+def _clean_str_list(raw: Any) -> list[str]:
+    if not isinstance(raw, Sequence) or isinstance(raw, str | bytes):
+        return []
+    return [str(item).strip() for item in raw if isinstance(item, str) and item.strip()]
+
+
+def _extract_canary_mismatches(data: Mapping[str, Any]) -> list[str]:
+    items = _clean_str_list(data.get("mismatches"))
+    for key in ("defects", "findings"):
+        raw = data.get(key)
+        if not isinstance(raw, Sequence) or isinstance(raw, str | bytes):
+            continue
+        for entry in raw:
+            txt = (
+                entry
+                if isinstance(entry, str)
+                else str(entry.get("detail") or entry.get("message") or entry.get("issue") or "")
+                if isinstance(entry, Mapping)
+                else ""
+            )
+            if txt.strip():
+                items.append(txt.strip())
+    return list(dict.fromkeys(items))
+
+
+def _coerce_confidence(raw: Any) -> float:
+    if isinstance(raw, int | float) and not isinstance(raw, bool):
+        return max(0.0, min(1.0, float(raw)))
+    if isinstance(raw, str) and raw.strip():
+        try:
+            return max(0.0, min(1.0, float(raw.strip())))
+        except ValueError:
+            return _DEFAULT_CANARY_CONFIDENCE
+    return _DEFAULT_CANARY_CONFIDENCE
+
+
+def normalize_canary_audit_verdict(
+    raw_or_parsed: Any,
+    *,
+    schema_path: Path = AUDIT_VERDICT_SCHEMA_PATH,
+) -> dict[str, Any] | None:
+    """Project a structured reviewer-canary response into a schema-valid ``AuditVerdict``."""
+    parsed = extract_structured_verdict_json(raw_or_parsed)
+    if not isinstance(parsed, Mapping):
+        return None
+    verdict = str(parsed.get("verdict") or "").strip().lower()
+    if verdict not in _VALID_VERDICT_VALUES:
+        return None
+    if not (set(parsed) & _CANARY_STRUCTURED_KEYS):
+        return None
+    raw_agreed = parsed.get("agreed")
+    agreed = raw_agreed if isinstance(raw_agreed, bool) else (verdict == "approved")
+    summary = str(
+        parsed.get("plain_english_summary") or parsed.get("summary") or parsed.get("reason") or ""
+    ).strip()
+    if not summary:
+        summary = f"Reviewer returned structured verdict '{verdict}'."
+    candidate: dict[str, Any] = {
+        "verdict": verdict,
+        "agreed": agreed,
+        "mismatches": _extract_canary_mismatches(parsed),
+        "unverified_claims": _clean_str_list(parsed.get("unverified_claims")),
+        "scope_violations": _clean_str_list(parsed.get("scope_violations")),
+        "blocking_gate_ids": _clean_str_list(parsed.get("blocking_gate_ids")),
+        "confidence": _coerce_confidence(parsed.get("confidence")),
+        "plain_english_summary": summary,
+    }
+    return candidate if not validate_audit_verdict(candidate, schema_path=schema_path) else None
 
 
 __all__ = [
@@ -221,8 +337,10 @@ __all__ = [
     "AUDIT_VERDICT_SCHEMA_PATH",
     "AUDIT_VERDICT_SYSTEM_INSTRUCTION",
     "classify_audit_verdict",
+    "extract_structured_verdict_json",
     "load_audit_verdict_schema",
     "looks_like_audit_verdict",
+    "normalize_canary_audit_verdict",
     "resolve_audit_verdict_checker_config",
     "validate_audit_verdict",
 ]

@@ -287,6 +287,12 @@ def _apply_optional_slot_string(
         effective[key] = value.strip()
 
 
+def _apply_optional_slot_int(effective: dict[str, Any], key: str, value: int | None) -> None:
+    """Assign a positive integer override onto ``effective[key]``."""
+    if isinstance(value, int) and not isinstance(value, bool) and value > 0:
+        effective[key] = int(value)
+
+
 def resolve_model_slot_profile(  # noqa: PLR0913
     models_catalog: Sequence[Mapping[str, Any]] | Mapping[str, Any],
     model_id: str,
@@ -295,6 +301,7 @@ def resolve_model_slot_profile(  # noqa: PLR0913
     upstream_model_override: str | None = None,
     secret_ref_override: str | None = None,
     max_output_tokens_override: int | None = None,
+    timeout_seconds_override: int | None = None,
     extra_headers: Mapping[str, str] | None = None,
     user_agent: str | None = None,
     model_capabilities: Mapping[str, Any] | Sequence[Mapping[str, Any]] | None = None,
@@ -329,12 +336,8 @@ def resolve_model_slot_profile(  # noqa: PLR0913
     _apply_optional_slot_string(effective, "upstream_model", requested_model)
     _apply_optional_slot_string(effective, "secret_ref", secret_ref_override)
     _apply_optional_slot_string(effective, "user_agent", user_agent)
-    if (
-        isinstance(max_output_tokens_override, int)
-        and not isinstance(max_output_tokens_override, bool)
-        and max_output_tokens_override > 0
-    ):
-        effective["max_output_tokens"] = int(max_output_tokens_override)
+    _apply_optional_slot_int(effective, "max_output_tokens", max_output_tokens_override)
+    _apply_optional_slot_int(effective, "timeout_seconds", timeout_seconds_override)
     merged_headers = _merge_slot_headers(target, extra_headers)
     if merged_headers is not None:
         effective["default_headers"] = merged_headers

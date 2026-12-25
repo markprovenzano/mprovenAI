@@ -238,6 +238,8 @@ def _invoke_role_slot(
     extra_check_kw: dict[str, Any] = {}
     if ovr.get("max_output_tokens") is not None:
         extra_check_kw["max_output_tokens_override"] = ovr["max_output_tokens"]
+    if ovr.get("timeout_seconds") is not None:
+        extra_check_kw["timeout_seconds_override"] = ovr["timeout_seconds"]
     return dict(
         live_model_check("run_model_check")(
             slot_id,
