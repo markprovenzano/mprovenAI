@@ -5,126 +5,29 @@ from __future__ import annotations
 import math
 import threading
 import time
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Callable, Mapping
 from concurrent.futures import ThreadPoolExecutor
 from concurrent.futures import TimeoutError as FuturesTimeoutError
 from contextlib import AbstractContextManager, nullcontext
 from typing import Any
 
-from adapters.budget import CycleBudgetConfig, CycleBudgetTracker
+from adapters.budget import CycleBudgetTracker
 from adapters.quota import shared_governor
-from adapters.quota_parts.buckets import derive_bucket_key, is_loopback_endpoint
+from adapters.quota_parts.buckets import derive_bucket_key, derive_pool_key, is_loopback_endpoint
 
-from .canary_eval import is_completed_canary_run
-from .infra_faults import find_catalog_slot_entry, is_budget_exempt_infra_fault
+from .infra_faults import find_catalog_slot_entry
+from .job_budget_health import (
+    CHECKER_INFRA_REPEAT_LIMIT,
+    PER_JOB_HALT_CONDITIONS,
+    CheckerHealth,
+    build_job_budget_tracker,
+    replacement_checker,
+    rollup_job_budget,
+)
 
-CHECKER_INFRA_REPEAT_LIMIT = 2
-PER_JOB_HALT_CONDITIONS: frozenset[str] = frozenset({"latency_cap_reached", "retry_cap_reached"})
 SLOW_LANE_LATENCY_P95_MS = 2500
 SLOW_LANE_TIMEOUT_SECONDS = 90
-
-
-def build_job_budget_tracker(
-    sweep_tracker: CycleBudgetTracker | None,
-) -> CycleBudgetTracker | None:
-    """Create a fresh per-job tracker isolating ``max_retries`` from sibling sweep jobs."""
-    if sweep_tracker is None:
-        return None
-    cfg = sweep_tracker.config
-    return CycleBudgetTracker(
-        CycleBudgetConfig(
-            policy_id=cfg.policy_id,
-            max_retries=cfg.max_retries,
-            halt_conditions=("retry_cap_reached",) if cfg.max_retries is not None else (),
-        )
-    )
-
-
-def rollup_job_budget(
-    sweep_tracker: CycleBudgetTracker | None,
-    job_tracker: CycleBudgetTracker | None,
-    metric: Mapping[str, Any],
-) -> None:
-    """Roll one completed job's usage onto ``sweep_tracker`` without infra-fault halts."""
-    if sweep_tracker is None:
-        return
-    raw_usage = job_tracker.snapshot().get("usage") if job_tracker is not None else None
-    usage: Mapping[str, Any] = raw_usage if isinstance(raw_usage, Mapping) else {}
-    used_job = int(usage.get("iterations_used") or 0) > 0
-    tokens = (
-        int(usage.get("total_tokens_used") or 0)
-        if used_job
-        else int(metric.get("input_tokens") or 0) + int(metric.get("output_tokens") or 0)
-    )
-    cost = (
-        float(usage.get("estimated_cost_usd") or 0.0)
-        if used_job
-        else float(metric.get("estimated_cost_usd") or 0.0)
-    )
-    latency = max(
-        int(usage.get("max_observed_latency_ms") or 0) if used_job else 0,
-        int(metric.get("latency_ms") or 0),
-    )
-    is_cooling_skip = bool(metric.get("skipped_pool_cooling")) or (
-        str(metric.get("failure_reason") or "").strip() == "skipped_pool_cooling"
-    )
-    transport_ok = (
-        metric.get("status") == "ok"
-        or is_budget_exempt_infra_fault(metric)
-        or (bool(metric.get("deterministic_canary_graded")) and is_completed_canary_run(metric))
-    )
-    sweep_tracker.record_call(
-        tokens=tokens,
-        cost_usd=cost,
-        latency_ms=latency,
-        succeeded=transport_ok,
-        is_retry=False,
-        count_iteration=not is_cooling_skip,
-    )
-
-
-class CheckerHealth:
-    """Thread-safe count of checker infrastructure faults during one sweep."""
-
-    def __init__(self) -> None:
-        self._lock = threading.Lock()
-        self._counts: dict[str, int] = {}
-        self._excluded: set[str] = set()
-
-    def excluded(self) -> set[str]:
-        """Return checker slot ids that have repeated infrastructure faults."""
-        with self._lock:
-            return set(self._excluded)
-
-    def note_infra(self, checker_id: str) -> None:
-        """Count one infrastructure fault and exclude the checker once it repeats."""
-        clean = checker_id.strip()
-        if not clean:
-            return
-        with self._lock:
-            count = self._counts.get(clean, 0) + 1
-            self._counts[clean] = count
-            if count >= CHECKER_INFRA_REPEAT_LIMIT:
-                self._excluded.add(clean)
-
-
-def replacement_checker(
-    job: Mapping[str, Any], excluded: set[str], discovery: Mapping[str, Any]
-) -> str:
-    """Return the scheduled checker, or the next ready peer once it is excluded."""
-    current = str(job["checker_slot_id"])
-    if current not in excluded:
-        return current
-    ready = discovery.get("selected_slots") or discovery.get("all_ready_slots")
-    if not isinstance(ready, Sequence) or isinstance(ready, str | bytes):
-        return current
-    drafter = str(job["slot_id"])
-    blocked = {drafter, *excluded}
-    pool = [str(slot) for slot in ready if str(slot) not in blocked]
-    if not pool:
-        return current
-    offset = max(0, int(job.get("pass_index") or 1) - 1)
-    return pool[offset % len(pool)]
+LOCAL_COLD_LOAD_TIMEOUT_SECONDS = 180.0
 
 
 def invoke_with_job_timeout(
@@ -148,14 +51,37 @@ def invoke_with_job_timeout(
         return None, True, max(1, int(timeout_seconds * 1000))
 
 
+def is_local_loopback_slot(
+    slot_entry: Mapping[str, Any] | None,
+    *,
+    slot_id: str | None = None,
+    ctx: Mapping[str, Any] | None = None,
+    role_overrides: Mapping[str, Any] | None = None,
+) -> bool:
+    """Return True when a slot targets a local_only or loopback inference endpoint."""
+    clean_id = (slot_id or "").strip()
+    if isinstance(ctx, Mapping) and clean_id and clean_id in (ctx.get("local_slot_set") or set()):
+        return True
+    if (
+        isinstance(slot_entry, Mapping)
+        and str(slot_entry.get("privacy_tier") or "").strip() == "local_only"
+    ):
+        return True
+    for raw_ep in (
+        role_overrides.get("endpoint_url") if isinstance(role_overrides, Mapping) else None,
+        (ctx.get("resolved_local_endpoints") or {}).get(clean_id)
+        if isinstance(ctx, Mapping) and clean_id
+        else None,
+        slot_entry.get("endpoint_url") if isinstance(slot_entry, Mapping) else None,
+    ):
+        if isinstance(raw_ep, str) and raw_ep.strip() and is_loopback_endpoint(raw_ep.strip()):
+            return True
+    return False
+
+
 def is_slow_lane_slot(slot_entry: Mapping[str, Any] | None) -> bool:
     """Return True when a non-local catalog slot declares high latency or a long timeout."""
-    if not isinstance(slot_entry, Mapping):
-        return False
-    if str(slot_entry.get("privacy_tier") or "").strip() == "local_only":
-        return False
-    ep = str(slot_entry.get("endpoint_url") or "").strip()
-    if ep and is_loopback_endpoint(ep):
+    if not isinstance(slot_entry, Mapping) or is_local_loopback_slot(slot_entry):
         return False
     p95 = slot_entry.get("latency_p95_ms")
     if (
@@ -173,13 +99,27 @@ def is_slow_lane_slot(slot_entry: Mapping[str, Any] | None) -> bool:
 
 
 class SlowLaneGate:
-    """Serialize in-flight jobs per high-latency cloud slot so sibling lanes stay fast."""
+    """Serialize high-latency cloud slots and constrained-pool discovery/variant jobs."""
 
-    def __init__(self, models_catalog: Any, local_slots: set[str] | None = None) -> None:
+    def __init__(
+        self,
+        models_catalog: Any,
+        local_slots: set[str] | None = None,
+        constrained_pools: set[str] | None = None,
+    ) -> None:
         self._models_catalog = models_catalog
         self._local_slots = set(local_slots or ())
+        self._constrained_pools = set(constrained_pools or ())
         self._guard = threading.Lock()
         self._locks: dict[str, threading.Lock] = {}
+
+    def _named_lock(self, key: str) -> threading.Lock:
+        with self._guard:
+            lock = self._locks.get(key)
+            if lock is None:
+                lock = threading.Lock()
+                self._locks[key] = lock
+            return lock
 
     def is_slow_slot(self, slot_id: str) -> bool:
         """Return True when ``slot_id`` qualifies for per-slot slow-lane isolation."""
@@ -193,12 +133,29 @@ class SlowLaneGate:
         clean = slot_id.strip()
         if not self.is_slow_slot(clean):
             return nullcontext()
-        with self._guard:
-            lock = self._locks.get(clean)
-            if lock is None:
-                lock = threading.Lock()
-                self._locks[clean] = lock
-            return lock
+        return self._named_lock(f"slot:{clean}")
+
+    def job_lock(self, job: Mapping[str, Any]) -> AbstractContextManager[Any]:
+        """Serialize slow-lane cloud slots and constrained-pool variant/discovery jobs."""
+        clean = str(job.get("slot_id") or "").strip()
+        if not clean or clean in self._local_slots:
+            return nullcontext()
+        is_variant = bool(
+            job.get("is_exploration_variant")
+            or str(job.get("upstream_model_override") or "").strip()
+        )
+        if is_variant and self._constrained_pools:
+            entry = find_catalog_slot_entry(self._models_catalog, clean)
+            if isinstance(entry, Mapping):
+                pkey = derive_pool_key(
+                    provider=str(entry.get("provider") or "").strip(),
+                    endpoint_url=_opt_str(entry.get("endpoint_url")),
+                    secret_ref=_opt_str(entry.get("secret_ref")),
+                    quota_pool_key=_opt_str(entry.get("quota_pool_key")),
+                )
+                if pkey in self._constrained_pools:
+                    return self._named_lock(f"pool:{pkey}")
+        return self.slot_lock(clean)
 
 
 def _positive_float(value: Any) -> float | None:
@@ -230,28 +187,45 @@ def effective_job_timeout_seconds(
     tracker: CycleBudgetTracker | None,
     *,
     slot_id: str | None = None,
+    is_cold_load: bool = False,
+    role_overrides: Mapping[str, Any] | None = None,
 ) -> float | None:
-    """Resolve per-job timeout clamped to catalog ``timeout_seconds`` and wall-clock budget."""
-    base = _base_timeout_seconds(ctx, tracker, slot_id)
+    """Resolve per-job timeout while keeping loopback local slots out of cloud clamping."""
     remaining = tracker.remaining_wall_clock_seconds() if tracker is not None else None
+    if remaining is not None and remaining <= 0.0:
+        return 0.0
+    entry = find_catalog_slot_entry(ctx.get("models_catalog"), slot_id) if slot_id else None
+    if is_local_loopback_slot(entry, slot_id=slot_id, ctx=ctx, role_overrides=role_overrides):
+        slot_t = (
+            _positive_float(entry.get("timeout_seconds")) if isinstance(entry, Mapping) else None
+        )
+        if is_cold_load:
+            return max(slot_t or 0.0, LOCAL_COLD_LOAD_TIMEOUT_SECONDS)
+        return slot_t
+    base = _base_timeout_seconds(ctx, tracker, slot_id)
     if remaining is None:
         return base
-    if remaining <= 0.0:
-        return 0.0
     return min(base, remaining) if base is not None else remaining
 
 
 def clamp_role_timeout_override(
     overrides: Mapping[str, Any] | None,
     timeout_seconds: float | None,
+    *,
+    allow_raise: bool = False,
 ) -> dict[str, Any] | None:
-    """Attach a clamped integer ``timeout_seconds`` onto role overrides when bounded."""
+    """Attach a bounded integer ``timeout_seconds`` onto role overrides."""
     if timeout_seconds is None or timeout_seconds <= 0:
         return dict(overrides) if isinstance(overrides, Mapping) else None
     clamped = max(1, int(math.ceil(timeout_seconds)))
     merged = dict(overrides) if isinstance(overrides, Mapping) else {}
     existing = _positive_float(merged.get("timeout_seconds"))
-    merged["timeout_seconds"] = min(int(existing), clamped) if existing is not None else clamped
+    if existing is None:
+        merged["timeout_seconds"] = clamped
+    else:
+        merged["timeout_seconds"] = (
+            max(int(existing), clamped) if allow_raise else min(int(existing), clamped)
+        )
     return merged
 
 
@@ -307,6 +281,7 @@ def record_slot_timeout_cooldown(
 
 __all__ = [
     "CHECKER_INFRA_REPEAT_LIMIT",
+    "LOCAL_COLD_LOAD_TIMEOUT_SECONDS",
     "PER_JOB_HALT_CONDITIONS",
     "SLOW_LANE_LATENCY_P95_MS",
     "SLOW_LANE_TIMEOUT_SECONDS",
@@ -316,6 +291,7 @@ __all__ = [
     "clamp_role_timeout_override",
     "effective_job_timeout_seconds",
     "invoke_with_job_timeout",
+    "is_local_loopback_slot",
     "is_slow_lane_slot",
     "record_slot_timeout_cooldown",
     "replacement_checker",

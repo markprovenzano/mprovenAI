@@ -1,4 +1,4 @@
-"""Local-scope tag discovery and pass-level round-robin VRAM-safe job scheduling."""
+"""Local-scope tag discovery, model-grouped batching, and cold-load tagging."""
 
 from __future__ import annotations
 
@@ -165,38 +165,118 @@ def discover_local_tag_variants(
 LOCAL_ROUND_ROBIN_BATCH_SIZE = 4
 
 
+def append_discovered_local_variants(
+    all_variants: list[tuple[str, str]],
+    discovery: Mapping[str, Any],
+    *,
+    scope: str,
+    variant_specs: Sequence[tuple[str, str]],
+    explicit_slots: Sequence[str],
+) -> bool:
+    """Append discovered local tags for ``--scope local`` and report if base slots stay."""
+    added = False
+    if scope.strip().lower() != "local" or variant_specs or explicit_slots:
+        return added
+    for item in discovery.get("discovered_local_variants") or ():
+        if not isinstance(item, Mapping):
+            continue
+        pair = (
+            str(item.get("slot_id") or "").strip(),
+            str(item.get("upstream_model") or "").strip(),
+        )
+        if pair[0] and pair[1] and pair not in all_variants:
+            all_variants.append(pair)
+            added = True
+    return added
+
+
+def _local_job_model_key(
+    job: Mapping[str, Any],
+    *,
+    local_slots: set[str],
+    resolved: Mapping[str, str],
+    upstreams: Mapping[str, str],
+) -> tuple[str, str] | None:
+    sid, cid = str(job.get("slot_id") or ""), str(job.get("checker_slot_id") or "")
+    case = job.get("case")
+    is_canary = isinstance(case, Mapping) and case.get("kind") == "reviewer_canary"
+    if sid not in local_slots and (is_canary or cid not in local_slots):
+        return None
+    local_sid = sid if sid in local_slots else cid
+    ovr = str(job.get("upstream_model_override") or "").strip() if local_sid == sid else ""
+    up = ovr or str(resolved.get(local_sid) or upstreams.get(local_sid) or "").strip()
+    return local_sid, up
+
+
+def mark_local_cold_load_jobs(
+    local_jobs: Sequence[dict[str, Any]],
+    *,
+    local_slots: set[str],
+    resolved_local: Mapping[str, str] | None = None,
+    slot_upstreams: Mapping[str, str] | None = None,
+) -> list[dict[str, Any]]:
+    """Tag the first job after every local model-tag transition with ``local_cold_load``."""
+    resolved, upstreams = resolved_local or {}, slot_upstreams or {}
+    active_key: tuple[str, str] | None = None
+    tagged: list[dict[str, Any]] = []
+    for raw in local_jobs:
+        job = dict(raw)
+        key = _local_job_model_key(
+            job, local_slots=local_slots, resolved=resolved, upstreams=upstreams
+        )
+        norm = (key[0], key[1].lower()) if key is not None else None
+        is_cold = norm is not None and norm != active_key
+        job["local_cold_load"] = is_cold
+        if norm is not None:
+            active_key = norm
+        tagged.append(job)
+    return tagged
+
+
+def _flatten_local_buckets(
+    local_buckets: Mapping[tuple[int, str, str], list[dict[str, Any]]],
+    chunk: int | None,
+) -> list[dict[str, Any]]:
+    if chunk is None:
+        return [item for bkey in sorted(local_buckets) for item in local_buckets[bkey]]
+    chunked: dict[tuple[int, int, str, str], list[dict[str, Any]]] = {}
+    for (pass_idx, local_sid, up), items in local_buckets.items():
+        for offset in range(0, len(items), chunk):
+            chunked[(pass_idx, offset // chunk, local_sid, up)] = items[offset : offset + chunk]
+    return [item for ckey in sorted(chunked) for item in chunked[ckey]]
+
+
 def group_local_jobs_by_model(
     jobs: Sequence[Mapping[str, Any]],
     *,
     local_slots: set[str],
     resolved_local: Mapping[str, str] | None = None,
     slot_upstreams: Mapping[str, str] | None = None,
-    batch_size: int = LOCAL_ROUND_ROBIN_BATCH_SIZE,
+    batch_size: int | None = None,
 ) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
-    """Partition jobs into concurrent cloud jobs and round-robin VRAM-batched local jobs."""
+    """Partition jobs into concurrent cloud jobs and model-grouped local batches."""
     resolved, upstreams = resolved_local or {}, slot_upstreams or {}
-    chunk = max(1, int(batch_size))
+    chunk = max(1, int(batch_size)) if batch_size is not None else None
     cloud_jobs: list[dict[str, Any]] = []
     local_buckets: dict[tuple[int, str, str], list[dict[str, Any]]] = {}
     for raw in jobs:
         job = dict(raw)
-        sid, cid = str(job.get("slot_id") or ""), str(job.get("checker_slot_id") or "")
-        case = job.get("case")
-        is_canary = isinstance(case, Mapping) and case.get("kind") == "reviewer_canary"
-        if sid in local_slots or (not is_canary and cid in local_slots):
-            local_sid = sid if sid in local_slots else cid
-            ovr = str(job.get("upstream_model_override") or "").strip() if local_sid == sid else ""
-            up = ovr or str(resolved.get(local_sid) or upstreams.get(local_sid) or "").strip()
+        key = _local_job_model_key(
+            job, local_slots=local_slots, resolved=resolved, upstreams=upstreams
+        )
+        if key is not None:
             pass_idx = max(1, int(job.get("pass_index") or 1))
-            local_buckets.setdefault((pass_idx, local_sid, up), []).append(job)
+            local_buckets.setdefault((pass_idx, key[0], key[1]), []).append(job)
         else:
             cloud_jobs.append(job)
-    chunked: dict[tuple[int, int, str, str], list[dict[str, Any]]] = {}
-    for (pass_idx, local_sid, up), items in local_buckets.items():
-        for offset in range(0, len(items), chunk):
-            chunked[(pass_idx, offset // chunk, local_sid, up)] = items[offset : offset + chunk]
-    grouped_local = [item for key in sorted(chunked) for item in chunked[key]]
-    return cloud_jobs, grouped_local
+    grouped_local = _flatten_local_buckets(local_buckets, chunk)
+    tagged_local = mark_local_cold_load_jobs(
+        grouped_local,
+        local_slots=local_slots,
+        resolved_local=resolved,
+        slot_upstreams=upstreams,
+    )
+    return cloud_jobs, tagged_local
 
 
 def clean_slots(raw: Any) -> list[str]:
@@ -222,10 +302,12 @@ def resolved_backends(doctor: Mapping[str, Any]) -> dict[str, str]:
 
 __all__ = [
     "LOCAL_ROUND_ROBIN_BATCH_SIZE",
+    "append_discovered_local_variants",
     "clean_slots",
     "deduplicate_local_slots",
     "discover_local_tag_variants",
     "discovered_local_pairs",
     "group_local_jobs_by_model",
+    "mark_local_cold_load_jobs",
     "resolved_backends",
 ]

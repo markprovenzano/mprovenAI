@@ -34,6 +34,7 @@ from .job_guards import (
 )
 from .local_schedule import group_local_jobs_by_model
 from .metrics import extract_run_metric, variant_step_name
+from .pool_constraints import apply_constrained_discovery_pool_caps
 from .slow_lane import (
     CHECKER_INFRA_REPEAT_LIMIT,  # noqa: F401
     CheckerHealth,
@@ -115,7 +116,9 @@ def _invoke_job_report(  # noqa: PLR0913
     step_name = str(active["case"]["step_name"])
     eff_step = variant_step_name(step_name) if active.get("upstream_model_override") else step_name
     accepts = _accepts_kwarg(ctx["gate_loop_runner"], "budget_tracker")
-    eff_d = clamp_role_timeout_override(d_ovr, timeout_seconds)
+    uses_local = job_uses_local_slot(active, slot_id, checker_id, ctx)
+    cold_local = uses_local and bool(active.get("local_cold_load"))
+    eff_d = clamp_role_timeout_override(d_ovr, timeout_seconds, allow_raise=cold_local)
     eff_c = clamp_role_timeout_override(c_ovr, timeout_seconds)
     call = lambda: invoke_sweep_job_call(  # noqa: E731
         active,
@@ -129,7 +132,7 @@ def _invoke_job_report(  # noqa: PLR0913
         local_lock=None,
         accepts_tracker=accepts,
     )
-    if job_uses_local_slot(active, slot_id, checker_id, ctx):
+    if uses_local:
         with local_lock:
             return invoke_with_job_timeout(call, timeout_seconds=timeout_seconds)
     return invoke_with_job_timeout(call, timeout_seconds=timeout_seconds)
@@ -163,7 +166,13 @@ def _execute_job_inner(  # noqa: PLR0913
         cooling_metric = _benchmarks.attach_benchmark_grade(cooling_metric, active, {})
         rollup_job_budget(tracker, None, cooling_metric)
         return cooling_metric
-    timeout_s = resolve_job_timeout_seconds(ctx, tracker, slot_id=slot_id)
+    timeout_s = resolve_job_timeout_seconds(
+        ctx,
+        tracker,
+        slot_id=slot_id,
+        is_cold_load=bool(active.get("local_cold_load")),
+        role_overrides=d_ovr,
+    )
     if timeout_s is not None and timeout_s <= 0.0:
         if tracker is not None:
             tracker.check_before_call()
@@ -229,7 +238,7 @@ def _execute_job(  # noqa: PLR0913
     pending_canaries: list[tuple[Mapping[str, Any], Mapping[str, Any], Mapping[str, Any]]],
     slow_lane: SlowLaneGate | None = None,
 ) -> dict[str, Any] | None:
-    gate = slow_lane.slot_lock(str(job.get("slot_id") or "")) if slow_lane is not None else None
+    gate = slow_lane.job_lock(job) if slow_lane is not None else None
     if gate is not None:
         with gate:
             return _execute_job_inner(
@@ -290,6 +299,7 @@ def run_scheduled_jobs(
         resolved_local=ctx.get("resolved_local_models"),
         slot_upstreams=ctx.get("slot_upstream_models"),
     )
+    constrained_pools = apply_constrained_discovery_pool_caps(jobs, ctx)
     exec_kw: dict[str, Any] = {
         "ctx": ctx,
         "health": health,
@@ -297,7 +307,7 @@ def run_scheduled_jobs(
         "local_lock": local_lock,
         "log_lock": log_lock,
         "pending_canaries": pending_canaries,
-        "slow_lane": SlowLaneGate(ctx.get("models_catalog"), local_slot_set),
+        "slow_lane": SlowLaneGate(ctx.get("models_catalog"), local_slot_set, constrained_pools),
     }
     results = _dispatch_partitioned_jobs(
         cloud_jobs, local_jobs, exec_kw=exec_kw, max_concurrency=max_concurrency

@@ -270,7 +270,8 @@ def _dispatch_offline_cli_modes(
     if getattr(args, "gate_ratchet_canaries", False):
         return handle_gate_ratchet_cli(args, catalogs_dir=catalogs_dir)
     if getattr(args, "verifier_bias", False):
-        return handle_verifier_bias_cli(args)
+        default_src = os.environ.get(EVAL_TRACE_PATH_ENV, "").strip() or DEFAULT_EVAL_TRACE_PATH
+        return handle_verifier_bias_cli(args, default_source=default_src, catalogs_dir=catalogs_dir)
     if getattr(args, "extract_regressions", None):
         return handle_trace_regression_cli(args, catalogs_dir=catalogs_dir)
     if args.digest_only:

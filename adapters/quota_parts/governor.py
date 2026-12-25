@@ -106,6 +106,12 @@ class QuotaGovernor:
                 pool.in_flight = max(0, pool.in_flight - 1)
             self._cv.notify_all()
 
+    def cap_pool_concurrency(self, pool_key: str, max_concurrency: int = 1) -> None:
+        """Cap shared pool concurrency (for example to 1 on free/quota-constrained pools)."""
+        with self._cv:
+            self._pools.set_concurrency_cap(pool_key, max_concurrency)
+            self._cv.notify_all()
+
     def record_success(  # noqa: PLR0913
         self,
         bucket_key: str,
@@ -216,12 +222,8 @@ class QuotaGovernor:
         """Return a compact, public snapshot of active buckets, pools, and cooldowns."""
         now = self._clock()
         with self._cv:
-            buckets = [
-                public_bucket_snapshot(key, bucket, now)
-                for key, bucket in sorted(self._buckets.items())
-            ]
-            pools = self._pools.public_snapshot(now)
-            slot_cooldowns = self._slots.snapshot(now)
+            buckets = [public_bucket_snapshot(k, b, now) for k, b in sorted(self._buckets.items())]
+            pools, slot_cooldowns = self._pools.public_snapshot(now), self._slots.snapshot(now)
         return {
             "active_buckets": len(buckets),
             "buckets": buckets,

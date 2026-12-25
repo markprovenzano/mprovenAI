@@ -224,6 +224,19 @@ def _advance_provider_cursors(
             cursors[prov] = (cursors.get(prov, 0) + used) % len(pools_by_provider[prov])
 
 
+def _effective_provider_cap(
+    prov: str, per_prov_cap: int | None, per_provider_caps: Mapping[str, int] | None
+) -> int | None:
+    specific = (
+        _positive_optional_int(per_provider_caps.get(prov))
+        if isinstance(per_provider_caps, Mapping)
+        else None
+    )
+    if per_prov_cap is not None and specific is not None:
+        return min(per_prov_cap, specific)
+    return specific if specific is not None else per_prov_cap
+
+
 def _sample_one_round(  # noqa: PLR0913, PLR0917
     active: list[str],
     pools_by_provider: Mapping[str, list[str]],
@@ -235,6 +248,7 @@ def _sample_one_round(  # noqa: PLR0913, PLR0917
     limit: int,
     tier: str,
     per_prov_cap: int | None,
+    per_provider_caps: Mapping[str, int] | None = None,
 ) -> list[str]:
     next_active: list[str] = []
     for prov in active:
@@ -252,7 +266,8 @@ def _sample_one_round(  # noqa: PLR0913, PLR0917
                 "tier": tier,
             }
         )
-        if offsets[prov] < len(pool) and (per_prov_cap is None or offsets[prov] < per_prov_cap):
+        eff_cap = _effective_provider_cap(prov, per_prov_cap, per_provider_caps)
+        if offsets[prov] < len(pool) and (eff_cap is None or offsets[prov] < eff_cap):
             next_active.append(prov)
     return next_active
 
@@ -265,6 +280,7 @@ def sample_round_robin(  # noqa: PLR0913
     tier: str,
     *,
     max_per_provider: int | None = None,
+    per_provider_caps: Mapping[str, int] | None = None,
     provider_cursor_state: dict[str, int] | None = None,
 ) -> list[dict[str, str]]:
     """Sample up to ``limit`` candidates rotating fairly across providers and model cursors."""
@@ -291,6 +307,7 @@ def sample_round_robin(  # noqa: PLR0913
             limit=limit,
             tier=tier,
             per_prov_cap=per_prov_cap,
+            per_provider_caps=per_provider_caps,
         )
     _advance_provider_cursors(pools_by_provider, cursors, offsets)
     if isinstance(provider_cursor_state, dict) and selected:

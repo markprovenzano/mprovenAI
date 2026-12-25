@@ -19,7 +19,7 @@ from .infra_faults import extract_rate_limit_metadata, is_infra_fault_metric
 from .quarantine import is_dead_model_error, is_transient_error
 
 VARIANT_STEP_PREFIX = "eval_variant_"
-_TRANSPORT_FAILURE_IDS: frozenset[str] = frozenset(
+_TRANSPORT_FAILURE_IDS = frozenset(
     {
         "rate_limit_exceeded",
         "billing_required",
@@ -46,22 +46,19 @@ def _num_float(value: Any) -> float:
 def _response_passed(run: Mapping[str, Any]) -> bool:
     if "benchmark_passed" in run:
         return bool(run.get("benchmark_passed"))
-    return (
-        str(run.get("status") or "") == "ok" and str(run.get("agreement_status") or "") == "agreed"
-    )
+    return run.get("status") == "ok" and run.get("agreement_status") == "agreed"
 
 
 def _positive_latency(value: Any) -> int | None:
-    return (
-        int(value)
-        if isinstance(value, int | float) and not isinstance(value, bool) and int(value) > 0
-        else None
-    )
+    is_pos = isinstance(value, int | float) and not isinstance(value, bool) and int(value) > 0
+    return int(value) if is_pos else None
 
 
-def passing_latency_ms(run: Mapping[str, Any]) -> int | None:
-    """Return latency for one passing response, omitting failed and zero-ms stubs."""
+def passing_latency_ms(run: Mapping[str, Any], *, include_cold_load: bool = False) -> int | None:
+    """Return steady-state latency for one passing response, omitting cold-load runs by default."""
     if run.get("checker_infra") or not _response_passed(run):
+        return None
+    if not include_cold_load and bool(run.get("local_cold_load")):
         return None
     return _positive_latency(run.get("latency_ms"))
 
@@ -72,13 +69,7 @@ def variant_step_name(step_name: str) -> str:
     return clean if clean.startswith(VARIANT_STEP_PREFIX) else f"{VARIANT_STEP_PREFIX}{clean}"
 
 
-def _case_step_name(step_name: str) -> str:
-    """Strip the variant prefix so case, role, and skill ids still parse."""
-    return step_name.removeprefix(VARIANT_STEP_PREFIX)
-
-
 def _isolate_variant_slot(slot_id: str, step_name: str) -> str:
-    """Keep variant samples off the base slot id used for empirical pass_rate."""
     return (
         f"{slot_id}[eval_variant]"
         if step_name.startswith(VARIANT_STEP_PREFIX) and slot_id
@@ -87,7 +78,7 @@ def _isolate_variant_slot(slot_id: str, step_name: str) -> str:
 
 
 def _parse_step_case_fields(step_name: str) -> tuple[str, str | None, str | None]:
-    clean = step_name.strip() or "trajectory_step"
+    clean = step_name.removeprefix(VARIANT_STEP_PREFIX).strip() or "trajectory_step"
     if clean.startswith("eval_role_") and len(clean) > len("eval_role_"):
         return f"role:{clean[10:]}", clean[10:], None
     if clean.startswith("eval_skill_") and len(clean) > len("eval_skill_"):
@@ -104,7 +95,7 @@ def trajectory_to_run_record(record: Mapping[str, Any]) -> dict[str, Any]:
         str(record.get("selected_model_id") or ce.get("drafter_model_id") or "unknown").strip(),
         raw_step,
     )
-    case_id, role_id, skill_id = _parse_step_case_fields(_case_step_name(raw_step))
+    case_id, role_id, skill_id = _parse_step_case_fields(raw_step)
     traj_status = str(record.get("status") or "blocked").strip()
     agreement = str(
         ce.get("agreement_status")
@@ -275,6 +266,7 @@ def extract_run_metric(job: Mapping[str, Any], report: Mapping[str, Any]) -> dic
     )
     display_slot = str(job.get("display_slot_id") or job["slot_id"])
     lat_ms = max(0, int(drafter.get("latency_ms") or metrics.get("total_latency_ms") or 0))
+    is_cold = bool(job.get("local_cold_load", False))
     in_tok = max(0, int(drafter.get("input_tokens") or metrics.get("input_tokens") or 0))
     out_tok = max(0, int(drafter.get("output_tokens") or metrics.get("output_tokens") or 0))
     think_tok = _num_int(drafter.get("thinking_tokens"))
@@ -314,6 +306,8 @@ def extract_run_metric(job: Mapping[str, Any], report: Mapping[str, Any]) -> dic
         "verdict_valid": verdict_ok,
         "fault_owner": fault_owner,
         "latency_ms": lat_ms,
+        "local_cold_load": is_cold,
+        "steady_state_latency_ms": None if is_cold else lat_ms,
         "input_tokens": in_tok,
         "output_tokens": out_tok,
         "thinking_tokens": think_tok,

@@ -107,6 +107,12 @@ def _capability_row(runs: Sequence[Mapping[str, Any]]) -> dict[str, float]:
     latencies = [
         float(latency) for run in graded if (latency := passing_latency_ms(run)) is not None
     ]
+    if not latencies:
+        latencies = [
+            float(latency)
+            for run in graded
+            if (latency := passing_latency_ms(run, include_cold_load=True)) is not None
+        ]
     sample = graded or list(runs)
     return {
         "pass_rate": round(sum(int(_passed(run)) for run in graded) / len(graded), 4)
