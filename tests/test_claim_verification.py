@@ -13,6 +13,7 @@ from adapters.dogfood_parts.claim_verification import verify_execution_claims
 from adapters.dogfood_parts.cli import format_dogfood_summary
 from adapters.dogfood_parts.loop import run_dogfood_builder_loop
 
+from mprovenAI.harness.catalog_hygiene import load_catalog_payload
 from mprovenAI.harness.code_check_rules.claim_wiring import claim_vs_execution_wiring_check
 from mprovenAI.harness.gate_runners.catalog_and_code import _run_claim_vs_execution_gate
 from mprovenAI.harness.runtime_policy import select_next_roadmap_slice
@@ -168,7 +169,9 @@ class RoadmapRankingTests(unittest.TestCase):
         schema = load_schema(Path("catalogs/schemas/roadmap.json"))
         self.assertEqual(validate_payload(roadmap, schema), [])
         by_id = {entry["slice_id"]: entry for entry in roadmap["slices"]}
-        completed = json.loads(Path("catalogs/roadmap_completed.json").read_text(encoding="utf-8"))
+        completed, completed_err = load_catalog_payload(Path("catalogs/roadmap_completed.json"))
+        self.assertIsNone(completed_err)
+        assert completed is not None
         quota = {entry["slice_id"]: entry for entry in completed["completed_slices"]}[
             "adaptive-quota-and-concurrency-governor"
         ]

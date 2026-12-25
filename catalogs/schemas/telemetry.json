@@ -54,6 +54,21 @@
             "minimum": 0,
             "description": "Latency threshold in milliseconds that triggers an observability alert."
           },
+          "excluded_trace_windows": {
+            "type": "array",
+            "description": "Optional read-only historical windows excluded from capability dossiers while append-only traces stay intact.",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["window_id", "start_utc", "end_utc"],
+              "properties": {
+                "window_id": { "type": "string", "minLength": 1 },
+                "start_utc": { "type": "string", "minLength": 1 },
+                "end_utc": { "type": "string", "minLength": 1 },
+                "reason": { "type": "string", "minLength": 1 }
+              }
+            }
+          },
           "alert_on_verifier_bias": {
             "type": "boolean",
             "description": "Indicates whether calibrated verifier-bias findings emit an observability alert."
@@ -105,6 +120,7 @@
                   "max_conversion_proxy": { "type": "number", "minimum": 0, "maximum": 1 },
                   "max_value_usd": { "type": "number", "minimum": 0 },
                   "latency_budget_ms": { "type": "integer", "minimum": 1 },
+                  "local_latency_budget_ms": { "type": "integer", "minimum": 1 },
                   "skill_lift_bonus_weight": { "type": "number", "minimum": 0, "maximum": 1 }
                 }
               },

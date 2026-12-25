@@ -1,0 +1,366 @@
+{
+  "completed_slices": [
+    {
+      "slice_id": "5.1",
+      "milestone": 5,
+      "title": "Environment Tooling, RL Trajectory Schema, and Boundary/Secret Guardrails",
+      "status": "completed",
+      "branch_name": "feat/milestone5-slice-5-1-env-and-guardrails",
+      "pr_ref": "#57",
+      "merged_commit": "10cf263",
+      "objective": "Establish a reproducible project-local .venv with working pre-commit hooks, repair RL trajectory and compact delta schema contracts, and close relative-import, stdlib-purity, and LLM API key scanning gaps ahead of Milestone 5 runtime work.",
+      "deliverables": [
+        "Project-local .venv setup documented in HANDOFF.md with .venv/ and venv/ added to .gitignore.",
+        "Dedicated Draft 2020-12 schema catalogs/schemas/rl_trajectory_record.json wired to rl_trajectory_record in catalogs/output_formats.json.",
+        "minLength: 1 alignment in catalogs/schemas/compact_ledger_delta.json matching catalogs/schemas/step_decision.json.",
+        "Relative-import resolution and I/O or network stdlib isolation in module_boundary_check plus expanded LLM provider API key prefixes in SECRET_PATTERNS.",
+        "Unit tests in tests/test_milestone5_slice_5_1.py verifying schema hygiene, purity boundaries, and secret scanning."
+      ],
+      "dependencies": [],
+      "exit_criteria": [
+        "pre-commit run --all-files passes inside .venv across ruff, ruff-format, mypy, vulture, deptry, and deterministic-gates.",
+        "python -m mprovenAI.harness.run_gates passes all active catalog gates.",
+        "coverage run -m unittest discover -s tests -v passes with >= 80% coverage.",
+        "PR #57 merged cleanly into main with remote CI gates-and-tests passing."
+      ],
+      "catalog_impacts": [
+        "catalogs/schemas/rl_trajectory_record.json",
+        "catalogs/output_formats.json",
+        "catalogs/schemas/compact_ledger_delta.json",
+        "catalogs/gates.json"
+      ],
+      "adaptation_hooks": [
+        "Extend SECRET_PATTERNS or PROJECTION_RESTRICTED_STDLIB declaratively whenever new provider key formats or boundary risks surface.",
+        "Evolve optional provisional fields in catalogs/schemas/rl_trajectory_record.json as offline evaluation signals mature."
+      ],
+      "live_models_active": false,
+      "notes": "Merged to main via PR #57 (commit 10cf263)."
+    },
+    {
+      "slice_id": "5.2",
+      "milestone": 5,
+      "title": "Provisional RL, Goal, Usage/Quota, and Roadblock/Ratchet Schemas plus Dev Preflight",
+      "status": "completed",
+      "branch_name": "feat/milestone5-slice-5-2-schemas-and-plan",
+      "pr_ref": "#58",
+      "merged_commit": "d275781",
+      "objective": "Record the modular Milestone 5 roadmap catalog, introduce provisional Draft 2020-12 schemas and catalog refinements for RL selection, task priority, usage/quotas, and roadblock-to-gate ratcheting, and add a deterministic dev preflight check verifying environment and tool prerequisites.",
+      "deliverables": [
+        "Modular Roadmap catalog (catalogs/roadmap.json + catalogs/schemas/roadmap.json) registered in catalog_integrity_check.",
+        "Schema maturity metadata (schema_maturity: stable or provisional) recorded in catalogs/meta.json and catalogs/schemas/meta.json.",
+        "Provisional Draft 2020-12 schemas: goal_context.json, usage_snapshot.json, roadblock_record.json, and gate_ratchet_record.json.",
+        "Catalog schema refinements across models, routers, harnesses, gates, failures, resilience, skills, roles, secrets, ledger, and step_decision including catalog-driven approval_policy.",
+        "Active non-blocking dev_preflight_check gate verifying local .venv, pre-commit, and PYTHONUTF8/PYTHONPATH prerequisites without false-failing CI.",
+        "Unit tests verifying strict schema validation, catalog-driven approval policy fields, and dev_preflight_check diagnostics."
+      ],
+      "dependencies": [
+        "5.1"
+      ],
+      "exit_criteria": [
+        "All new and refined catalogs validate strictly under catalog_integrity_check and cross-catalog integrity checks.",
+        "dev_preflight_check surfaces missing local prerequisites deterministically with actionable remediation.",
+        "catalogs/models.json validates strictly against catalogs/schemas/models.json with selectable catalog entries.",
+        "All local .venv gates, coverage >= 80%, and pre-commit hooks pass."
+      ],
+      "catalog_impacts": [
+        "catalogs/roadmap.json",
+        "catalogs/schemas/roadmap.json",
+        "catalogs/schemas/goal_context.json",
+        "catalogs/schemas/usage_snapshot.json",
+        "catalogs/schemas/roadblock_record.json",
+        "catalogs/schemas/gate_ratchet_record.json",
+        "catalogs/models.json",
+        "catalogs/routers.json",
+        "catalogs/harnesses.json",
+        "catalogs/gates.json",
+        "catalogs/failures.json",
+        "catalogs/resilience.json",
+        "catalogs/skills.json",
+        "catalogs/roles.json",
+        "catalogs/secrets.json"
+      ],
+      "adaptation_hooks": [
+        "Mark experimental RL, quota, and roadblock columns as provisional so fields can tighten or retire after Slice 5.4 shadow_eval telemetry.",
+        "Promote repeated environment setup friction directly into dev_preflight_check rules via catalogs/gates.json."
+      ],
+      "live_models_active": false,
+      "notes": "Merged to main via PR #58 (commit d275781); completed Roadmap catalog, schema_maturity metadata, provisional Draft 2020-12 schemas, catalog refinements, and active non-blocking dev_preflight_check."
+    },
+    {
+      "slice_id": "5.3",
+      "milestone": 5,
+      "title": "Harness Loop Hardening and Automated Roadblock-to-Gate Loop",
+      "status": "completed",
+      "branch_name": "feat/milestone5-slice-5-3-harness-roadblock-loop",
+      "pr_ref": "#59",
+      "merged_commit": "be5c806",
+      "objective": "Close the runtime roadblock-to-gate feedback loop inside harness.py by evaluating active pre/post-call catalog gates dynamically, emitting redacted trajectory and roadblock records on every outcome, weighting rewards from catalog penalties, wiring resilience retries/circuit breaking, and enforcing explicit dev vs. prod approval boundaries.",
+      "deliverables": [
+        "Dynamic pre_call and post_call catalog gate execution inside src/mprovenAI/harness/harness.py alongside locked core invariants.",
+        "Always-on emission of redacted rl_trajectory_record and roadblock_record events across committed, reviewed, blocked, and adversarial-challenged steps.",
+        "Catalog-weighted reward calculation aggregating gate rl_penalty_weight, failure rl_penalty, and resilience rl_reward_penalty.",
+        "Bounded resilience.json retry execution with expanded_retry_slice error-trace injection, durable attempt_counts updates, delta next_step progression, and circuit-breaker escalation.",
+        "Explicit dev vs. prod harness boundary enforcement (approval_policy, system_mutation_allowed, fail-closed adaptive_loop_policy, allow_iteration_scaling)."
+      ],
+      "dependencies": [
+        "5.2"
+      ],
+      "exit_criteria": [
+        "Promoting a regex_exclusion or schema_validation rule into catalogs/gates.json enforces it in live run_step execution with zero Python edits.",
+        "Blocked and challenged steps emit valid rl_trajectory_record and roadblock_record payloads while preserving the disk Ledger intact.",
+        "Deterministic replay and resilience tests verify bounded retries, circuit-breaker halt, and dev vs. prod approval enforcement."
+      ],
+      "catalog_impacts": [
+        "catalogs/harnesses.json",
+        "catalogs/resilience.json",
+        "catalogs/gates.json",
+        "catalogs/failures.json"
+      ],
+      "adaptation_hooks": [
+        "Adjust roadblock storage policy (Ledger-embedded vs. companion JSONL queue) based on Ledger size and replay benchmarks.",
+        "Tune reward weights and resilience retry ceilings purely in catalogs/harnesses.json and catalogs/resilience.json as failure traces accumulate."
+      ],
+      "live_models_active": false,
+      "notes": "Merged to main via PR #59 (commit be5c806)."
+    },
+    {
+      "slice_id": "5.4",
+      "milestone": 5,
+      "title": "Pure Projection Config Passing and Catalog-Driven Routing with Shadow Evaluation",
+      "status": "completed",
+      "branch_name": "feat/milestone5-slice-5-4-catalog-routing-and-projection",
+      "pr_ref": "#60",
+      "merged_commit": "5f1a152",
+      "objective": "Drive context projection slice bounds explicitly from catalogs/input_formats.json while keeping src/mprovenAI/projection/ strictly pure, expose trade-offs such as roadblock persistence modes and retry/projection profiles as selectable catalog options, and implement deterministic catalog-driven model/handler routing over task priority, remaining usage/quotas, context tiers, capabilities, and cost/latency bounds with shadow_eval counterfactual logging.",
+      "deliverables": [
+        "Explicit caller-supplied input_format slice configuration interface in src/mprovenAI/projection/project.py (including retry context projection, token/list bounds, and redactor hook) preserving zero harness, adapter, or I/O/network imports.",
+        "Selectable catalog trade-off options for roadblock persistence modes (ledger_embedded, companion_jsonl, dual_ledger_and_jsonl, callback_only) and projection/retry profiles across catalogs/harnesses.json, catalogs/memory.json, and catalogs/input_formats.json.",
+        "Pure deterministic catalog-driven routing in src/mprovenAI/harness/routing.py scoring candidate slots from catalogs/models.json and catalogs/routers.json against goal_context and usage_snapshot.",
+        "Context-tier branching, capability tag matching, privacy-tier filtering, latency/cost bounds, fallback-chain traversal, and quota-headroom degradation rules declared in catalogs/routers.json.",
+        "Shadow evaluation logging capturing counterfactual selections, agreement flags, and propensity scores inside routing outcomes and rl_trajectory_record ahead of live adapter activation."
+      ],
+      "dependencies": [
+        "5.3"
+      ],
+      "exit_criteria": [
+        "module_boundary_check confirms src/mprovenAI/projection/ remains free of harness, adapter, and I/O or network stdlib imports.",
+        "Deterministic router selects catalog slots purely from JSON rules with zero hardcoded model or router names in Python.",
+        "Selectable roadblock persistence modes and input_formats projection profiles operate declaratively from catalogs without hardcoding a single trade-off choice.",
+        "Quota degradation, priority-routing, projection-config, and shadow_eval unit tests pass with >= 80% coverage."
+      ],
+      "catalog_impacts": [
+        "catalogs/roadmap.json",
+        "catalogs/input_formats.json",
+        "catalogs/schemas/input_formats.json",
+        "catalogs/harnesses.json",
+        "catalogs/schemas/harnesses.json",
+        "catalogs/memory.json",
+        "catalogs/schemas/memory.json",
+        "catalogs/schemas/goal_context.json",
+        "catalogs/schemas/rl_trajectory_record.json",
+        "catalogs/gates.json",
+        "catalogs/routers.json",
+        "catalogs/models.json"
+      ],
+      "adaptation_hooks": [
+        "Recalibrate context_tier token thresholds, scoring_weights, and quota_degradation_policy directly in catalogs/routers.json from shadow_eval runs.",
+        "Tune roadblock_persistence_policy modes and input_formats projection budgets directly in catalogs/harnesses.json and catalogs/input_formats.json via caller or RL policy selection.",
+        "Enable offline bandit evaluation in Slice 5.6+ once verified trajectory volume exceeds min_samples_before_update."
+      ],
+      "live_models_active": false,
+      "notes": "Merged to main via PR #60 (commit 5f1a152)."
+    },
+    {
+      "slice_id": "5.5",
+      "milestone": 5,
+      "title": "Isolated adapters/ Package Boundary, Secret-Store Contract, and Skills Cleanup (ADR-Gated)",
+      "status": "completed",
+      "branch_name": "feat/milestone5-slice-5-5-adapters-and-skills-cleanup",
+      "pr_ref": "#61",
+      "merged_commit": "b81cbd3",
+      "objective": "Consolidate skills into catalogs/skills.json as the single source of truth (retiring superseded skills/core/ files and narrowing mandatory core skills), define the ADR-gated adapters/ protocol boundary for model, secret-store, and telemetry integrations strictly outside src/mprovenAI/, and activate runtime secret/PII redaction and model activation readiness gates.",
+      "deliverables": [
+        "Skills audit and cleanup retiring superseded skills/core/ markdown files, consolidating narrow universal core skills and harness/step-scoped governance skills in catalogs/skills.json, and updating skills.py, gates, AGENTS.md, and tests.",
+        "Candidate ADR docs/adr/0003-adapters-boundary-and-secret-resolution.md marked Proposed awaiting ADR human gate approval.",
+        "Dynamic ADRs catalog (catalogs/adrs.json + catalogs/schemas/adrs.json) representing deferred ADR dispositions and machine-evaluable revisit triggers for ADRs 0001, 0002, and 0003 without premature acceptance, synchronized by adr_presence_check.",
+        "Abstract stdlib-only protocol contracts (ModelAdapter, SecretResolver, TelemetryExporter, SecretValue, parse_secret_ref, and edge composition builders) isolated in adapters/ outside src/mprovenAI/.",
+        "Active runtime_secret_redaction_gate verifying projected prompts, step decisions, roadblocks, and emitted rl_trajectory_record payloads stay free of unredacted secrets and PII.",
+        "Active model_activation_gate enforcing adapter readiness, acyclic fallback_chain graphs, secret:// catalog references, privacy_tier alignment, and active redaction compliance while permitting planned or empty model catalogs."
+      ],
+      "dependencies": [
+        "5.4"
+      ],
+      "exit_criteria": [
+        "catalogs/skills.json serves as the single source of truth with zero orphaned files under skills/ and narrow core skills separated from scoped governance skills.",
+        "Candidate ADR 0003 and catalogs/adrs.json pass adr_presence_check with deferred revisit triggers tracked cleanly for ADRs 0001, 0002, and 0003.",
+        "module_boundary_check confirms zero direct adapter imports inside src/mprovenAI/ and pure projection isolation.",
+        "Secret-isolation, runtime redaction, model_activation_gate, deferred ADR revisit evaluation, and mock-adapter integration tests verify raw credentials remain absent from Ledger, projected prompts, roadblocks, and telemetry."
+      ],
+      "catalog_impacts": [
+        "catalogs/roadmap.json",
+        "catalogs/adrs.json",
+        "catalogs/schemas/adrs.json",
+        "catalogs/skills.json",
+        "catalogs/schemas/skills.json",
+        "catalogs/secrets.json",
+        "catalogs/gates.json",
+        "catalogs/failures.json",
+        "catalogs/telemetry.json",
+        "catalogs/models.json",
+        "catalogs/templates.json"
+      ],
+      "adaptation_hooks": [
+        "Add new open-source model, secret-store, or observability adapter implementations in adapters/ without modifying core harness orchestration.",
+        "Evaluate catalogs/adrs.json revisit triggers after Slice 5.6 live local model runs to refine or accept candidate ADRs 0001, 0002, and 0003 with empirical evidence.",
+        "Tighten runtime secret/PII redaction patterns and scoped skill bindings declaratively in catalogs/gates.json and catalogs/skills.json as live traces accumulate."
+      ],
+      "live_models_active": false,
+      "notes": "Merged to main via PR #61 (commit b81cbd3); candidate ADRs 0001, 0002, and 0003 remain Proposed on disk and tracked as catalog-backed with explicit revisit triggers in catalogs/adrs.json."
+    },
+    {
+      "slice_id": "5.6",
+      "milestone": 5,
+      "title": "Generic Catalog-Driven Transport Adapter, Complete Skills Consolidation, and Developer Documentation",
+      "status": "completed",
+      "branch_name": "feat/milestone5-slice-5-6-catalog-driven-adapter-and-docs",
+      "pr_ref": "#62",
+      "merged_commit": "ec1f627",
+      "objective": "Retire the remaining skills/init-microstep.md file and skills/ directory into catalogs/skills.json, implement a generic catalog-driven HTTP transport adapter under adapters/ implementing ModelAdapter with zero hardcoded model names, expand multi-option transport metadata in catalogs/models.json, and modernize README.md, AGENTS.md, and source-of-truth docs ahead of live local/routed execution.",
+      "deliverables": [
+        "Complete retirement of skills/init-microstep.md and deletion of the skills/ directory with full inline contract representation (including output_contract and output_schema validation) in catalogs/skills.json, skills.py, catalogs/gates.json, AGENTS.md, and tests.",
+        "Generic stdlib-only HTTP transport adapter (adapters/transport.py \u2014 GenericCatalogModelAdapter) implementing adapters.ModelAdapter strictly outside src/mprovenAI/ with catalog-driven endpoint_url, upstream_model, api_path, auth_header, auth_scheme, sampling bounds, pricing, structured offline/timeout/quota classification (AdapterTransportError), and edge-only secret:// resolution.",
+        "Catalog-declared fallback-chain execution (build_fallback_step_handler, expand_catalog_fallback_chain) and multi-backend SecretResolverRegistry in adapters/contracts.py dispatching dynamically across catalogs/models.json and catalogs/secrets.json with zero hardcoded model or secret backend choices.",
+        "Active model_fallback_escalation resilience policy in catalogs/resilience.json and active model_unavailable, provider_timeout, and rate_limit_exceeded rules in catalogs/failures.json wired into harness invoke_handler recovery, selectable pacing_mode (schedule_only vs. sleep_enabled with injectable sleep_fn), policy-controlled live usage_update_policy (none, in_memory_retry, propagate_to_caller honoring Retry-After headers), comparative token/attempt/routing telemetry in rl_trajectory_record and roadblock_record, require_model_slot routing checks, and plain-English user_guidance.",
+        "Catalog transport metadata (upstream_model, api_path, auth_header, auth_scheme) and multi-option local/routed slots (including local_vllm_high_throughput alongside ollama, litellm, and openai_compatible entries) in catalogs/models.json, catalogs/routers.json, and catalogs/schemas/.",
+        "Comprehensive developer-focused README.md rewrite compatible with marker-preserving reflect_readme.py and active gates, plus refreshed AGENTS.md, docs/architecture.md, GLOSSARY.md, HANDOFF.md, and catalogs/roadmap.json.",
+        "Unit and comparative tests verifying generic catalog-driven transport, multi-slot fallback chains, schedule_only vs. sleep_enabled pacing, none vs. in_memory_retry vs. propagate_to_caller live usage updates, token/attempt/routing telemetry, offline/quota resilience and plain-English guidance, multi-backend secret resolution, skills/ removal, README/AGENTS/roadmap alignment, and gate/schema checks."
+      ],
+      "dependencies": [
+        "5.5"
+      ],
+      "exit_criteria": [
+        "skills/ directory is absent and catalogs/skills.json passes skill_contracts_check and catalog_integrity_check as the sole single source of truth.",
+        "GenericCatalogModelAdapter and build_fallback_step_handler execute catalog-driven requests and fallback chains with zero hardcoded model names or secret backends while preserving module_boundary_check and pure projection/.",
+        "Offline, unreachable, timeout, and quota-exhausted model paths flow cleanly through catalog resilience/roadblock/trajectory handling and surface plain-English user_guidance while preserving the disk Ledger intact.",
+        "model_activation_gate, reflect_readme marker preservation, README/AGENTS positive framing, and all local .venv pre-commit, gate, and >= 80% coverage checks pass.",
+        "Subsequent live local/routed smoke runs can activate selectable slots purely via catalogs/models.json and user configuration."
+      ],
+      "catalog_impacts": [
+        "catalogs/roadmap.json",
+        "catalogs/skills.json",
+        "catalogs/schemas/skills.json",
+        "catalogs/models.json",
+        "catalogs/schemas/models.json",
+        "catalogs/routers.json",
+        "catalogs/resilience.json",
+        "catalogs/schemas/resilience.json",
+        "catalogs/failures.json",
+        "catalogs/schemas/goal_context.json",
+        "catalogs/schemas/rl_trajectory_record.json",
+        "catalogs/schemas/roadblock_record.json",
+        "catalogs/gates.json"
+      ],
+      "adaptation_hooks": [
+        "Swap concrete local or cloud upstream_model identifiers, endpoints, and transport options purely in catalogs/models.json or user configuration with zero core Python changes.",
+        "Feed subsequent live endpoint latency, schema-adherence, and gate-hit trajectories back into Slice 5.2-5.4 provisional schemas, scoring weights, deterministic gates, and catalogs/adrs.json revisit triggers for ADRs 0001-0003."
+      ],
+      "live_models_active": true,
+      "target_model_slots": [
+        "local_gpu_default",
+        "local_vllm_high_throughput",
+        "coordination_routed_default"
+      ],
+      "notes": "Merged to main via PR #62 (commit ec1f627); delivered the generic catalog-driven transport adapter, catalog-driven retry pacing and live usage-snapshot updates, complete skills/ retirement, and modernized README/AGENTS/roadmap docs."
+    },
+    {
+      "slice_id": "5.7",
+      "milestone": 5,
+      "title": "Catalog-Driven ADR Options and Selectable Loop Topologies",
+      "status": "completed",
+      "branch_name": "feat/milestone5-slice-5-7-adr-catalogs",
+      "pr_ref": "#63",
+      "merged_commit": "62bba63",
+      "objective": "Replace static ADR deferral with a catalog-driven ADR-options mechanism mapping each ADR topic to strict Draft 2020-12 catalogs of selectable options, introducing catalogs/loop_topologies.json so the 6-step harness loop operates as one selectable catalog entry alongside alternative topologies adjustable dynamically via profiles, goals, or RL inputs.",
+      "deliverables": [
+        "Loop Topology Catalog (catalogs/loop_topologies.json + catalogs/schemas/loop_topologies.json) defining deterministic_six_step alongside read_only_five_step_review, telemetry_seven_step, human_gated_seven_step, adversarial_eight_step, crawling_audit_seven_step, and council_nine_step_arbitration.",
+        "Dynamic loop topology loading and resolution (load_loop_topologies_catalog, resolve_loop_topology) wired into src/mprovenAI/harness/runtime_policy.py and harness.py with default_loop_topology_id in catalogs/harnesses.json, goal_context loop_topology_id overrides, and rl_trajectory_record loop_topology_id logging while preserving crash-safety and locked safety invariants.",
+        "Catalog-backed ADR mechanism (catalogs/adrs.json, catalogs/schemas/adrs.json, docs/adr/0001..0003.md) linking ADRs 0001, 0002, and 0003 to selectable option_catalogs covering loop topology, state/Ledger/projection modes, harness/routing/resilience profiles, and secret/model/telemetry adapters.",
+        "Enhanced adr_presence_check, validate_adrs_catalog_sync, resolve_adr_option, and catalog_integrity_check enforcement in src/mprovenAI/harness/code_checks.py, run_gates.py, and catalogs/gates.json verifying option-catalog schemas, default/selectable option membership, and ADR markdown synchronization.",
+        "Unit tests in tests/test_milestone5_slice_5_7.py plus synchronized docs/architecture.md, GLOSSARY.md, catalogs/roadmap.json, and HANDOFF.md."
+      ],
+      "dependencies": [
+        "5.6"
+      ],
+      "exit_criteria": [
+        "catalogs/loop_topologies.json and catalogs/adrs.json pass strict Draft 2020-12 catalog_integrity_check and adr_presence_check.",
+        "Harness run_step and run_loop dynamically select cataloged loop topologies without breaking existing 6-step behavior, locked core deterministic safety invariants, or disk Ledger crash-safety.",
+        "resolve_adr_option and validate_adrs_catalog_sync enforce schema compliance, valid option IDs, and markdown references across ADRs 0001-0003.",
+        "src/mprovenAI/projection/ remains strictly pure and adapters/ stays isolated outside src/mprovenAI/ under module_boundary_check.",
+        "All local .venv pre-commit hooks, deterministic gates, and >= 80% coverage checks pass."
+      ],
+      "catalog_impacts": [
+        "catalogs/loop_topologies.json",
+        "catalogs/schemas/loop_topologies.json",
+        "catalogs/adrs.json",
+        "catalogs/schemas/adrs.json",
+        "catalogs/harnesses.json",
+        "catalogs/schemas/harnesses.json",
+        "catalogs/schemas/goal_context.json",
+        "catalogs/schemas/rl_trajectory_record.json",
+        "catalogs/gates.json",
+        "catalogs/roadmap.json"
+      ],
+      "adaptation_hooks": [
+        "Add new loop topologies directly to catalogs/loop_topologies.json and catalogs/adrs.json with zero core Python changes while locked stage ordering prevents unsafe execution.",
+        "Use rl_prior_weight and loop_topology_id trajectory telemetry to let future offline bandits and constrained RL policies compare topologies empirically."
+      ],
+      "live_models_active": true,
+      "notes": "Merged to main via PR #63 (commit 62bba63); transitioned ADRs 0001-0003 from static deferral to catalog-backed selectable option sets and wired catalogs/loop_topologies.json dynamically into harness execution."
+    },
+    {
+      "slice_id": "5.8",
+      "milestone": 5,
+      "title": "Catalog Hygiene, Dynamic ADR Options, Onboarding, and Capability Labeling",
+      "status": "completed",
+      "branch_name": "feat/milestone5-slice-5-8-catalog-hygiene-and-onboarding",
+      "pr_ref": "#64",
+      "merged_commit": "2ec69f3b642dc0d439673a75905d461327fc3724",
+      "objective": "Establish single-source-of-truth loop topology parity, scalable dynamic ADR option resolution, deterministic catalog and entry onboarding gates with long-term retention protection, curation split metadata for oversized catalogs, and extensible capability-labeling foundations.",
+      "deliverables": [
+        "Retirement of redundant inline execution_stages on catalogs/harnesses.json and catalogs/schemas/harnesses.json in favor of required default_loop_topology_id referencing catalogs/loop_topologies.json, enforced by active harness_topology_parity_check.",
+        "Dynamic, scalable catalogs/adrs.json option_catalogs resolution via option_resolution_mode (catalog_eligible, catalog_active, catalog_all, explicit_list), resolve_adr_selectable_options, and list_adr_selectable_options eliminating manual selectable_option_ids maintenance.",
+        "Catalog registry, retention protection classes (protected_core, long_term_foundation, curated_operational, ephemeral_staging), and oversized catalog split/curation metadata in catalogs/meta.json plus strict Draft 2020-12 onboarding schemas (catalogs/schemas/catalog_onboarding.json and catalogs/schemas/catalog_entry_onboarding.json).",
+        "Deterministic catalog and individual entry onboarding validators, long-term retention protection guards, and curation hygiene audits in src/mprovenAI/harness/catalog_hygiene.py wired into active catalog_onboarding_and_retention_gate.",
+        "Unit tests in tests/test_milestone5_slice_5_8.py and synchronized docs/architecture.md, GLOSSARY.md, catalogs/roadmap.json, README.md, and HANDOFF.md, setting the foundation for follow-up bulk model/skill/tool capability labeling and cold-start benchmark calibration."
+      ],
+      "dependencies": [
+        "5.7"
+      ],
+      "exit_criteria": [
+        "catalogs/harnesses.json defines zero inline execution_stages and passes harness_topology_parity_check alongside catalogs/loop_topologies.json.",
+        "Adding a new entry to any ADR-backed catalog exposes it dynamically through resolve_adr_option and list_adr_selectable_options with zero manual edits to catalogs/adrs.json.",
+        "Catalog and entry onboarding gates validate schema compliance, uniqueness, positive framing, secret hygiene, and cross-catalog checks ahead of activation while long-term retention protection blocks retiring protected_core and long_term_foundation catalogs.",
+        "Oversized catalogs (tools.json, gates.json, roadmap.json) declare explicit split_strategy and split_plan_note metadata verified by catalog_onboarding_and_retention_gate.",
+        "All local .venv pre-commit hooks, deterministic gates, and >= 80% coverage checks pass."
+      ],
+      "catalog_impacts": [
+        "catalogs/harnesses.json",
+        "catalogs/schemas/harnesses.json",
+        "catalogs/adrs.json",
+        "catalogs/schemas/adrs.json",
+        "catalogs/meta.json",
+        "catalogs/schemas/meta.json",
+        "catalogs/schemas/catalog_onboarding.json",
+        "catalogs/schemas/catalog_entry_onboarding.json",
+        "catalogs/gates.json",
+        "catalogs/roadmap.json"
+      ],
+      "adaptation_hooks": [
+        "Onboard new catalogs and large model, skill, and tool batches through validate_catalog_onboarding_record and validate_catalog_entry_onboarding while keeping protected foundational catalogs permanently retained.",
+        "Apply declared split_strategy plans on oversized catalogs (tools.json, gates.json, roadmap.json) and extend capability-labeling/cold-start benchmark calibration cleanly as catalog volume scales."
+      ],
+      "live_models_active": true,
+      "notes": "Merged to main via PR #64 (commit 2ec69f3b642dc0d439673a75905d461327fc3724); delivered single-source-of-truth topology parity, dynamic ADR option resolution, deterministic catalog/entry onboarding, long-term retention protection, and oversized catalog curation metadata."
+    }
+  ]
+}

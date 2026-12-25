@@ -15,6 +15,7 @@ from adapters.model_check_parts.slot_resolution import resolve_slots_with_option
 from adapters.quota_parts.buckets import derive_bucket_key
 from adapters.quota_parts.slot_faults import slot_fault_key
 
+from mprovenAI.harness.catalog_hygiene import load_catalog_payload
 from mprovenAI.harness.runtime_policy import select_next_roadmap_slice
 
 _GEMINI_IDS = ("cloud_gemini_flash_lite", "cloud_gemini_free", "cloud_gemini_hydrogen")
@@ -238,7 +239,9 @@ class LiveRoutingSignalTests(unittest.TestCase):
 class RoadmapSyncTests(unittest.TestCase):
     def test_golden_suite_is_archived_and_ranking_leads_with_live_routing(self) -> None:
         forward = json.loads(Path("catalogs/roadmap.json").read_text(encoding="utf-8"))
-        completed = json.loads(Path("catalogs/roadmap_completed.json").read_text(encoding="utf-8"))
+        completed, completed_err = load_catalog_payload(Path("catalogs/roadmap_completed.json"))
+        self.assertIsNone(completed_err)
+        assert completed is not None
         open_ids = {item["slice_id"] for item in forward["slices"]}
         archived = {item["slice_id"]: item for item in completed["completed_slices"]}
         self.assertNotIn("golden-eval-benchmark-suite", open_ids)

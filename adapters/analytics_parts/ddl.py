@@ -79,7 +79,12 @@ TABLE_DDL: tuple[str, ...] = (
       passed INTEGER NOT NULL CHECK (passed IN (0, 1)),
       verdict_status TEXT NOT NULL,
       observed_at_utc TEXT NOT NULL,
-      payload_sha256 TEXT
+      payload_sha256 TEXT,
+      is_capability_trial INTEGER NOT NULL DEFAULT 1 CHECK (is_capability_trial IN (0, 1)),
+      is_infra_fault INTEGER NOT NULL DEFAULT 0 CHECK (is_infra_fault IN (0, 1)),
+      infra_fault_class TEXT NOT NULL DEFAULT '',
+      excluded_from_capability INTEGER NOT NULL DEFAULT 0
+        CHECK (excluded_from_capability IN (0, 1))
     )
     """,
     """
@@ -116,6 +121,14 @@ VIEW_NAMES: tuple[str, ...] = (
     "v_pass_consistency",
     "v_skill_lift_pairs",
     "v_model_behavior_dossier",
+    "v_infra_fault_counts",
+)
+
+ADDITIVE_FACT_TRIAL_COLUMNS: tuple[tuple[str, str], ...] = (
+    ("is_capability_trial", "INTEGER NOT NULL DEFAULT 1"),
+    ("is_infra_fault", "INTEGER NOT NULL DEFAULT 0"),
+    ("infra_fault_class", "TEXT NOT NULL DEFAULT ''"),
+    ("excluded_from_capability", "INTEGER NOT NULL DEFAULT 0"),
 )
 
 VIEW_DDL: tuple[str, ...] = (
@@ -131,6 +144,8 @@ VIEW_DDL: tuple[str, ...] = (
       AVG(t.cost_usd) AS avg_cost_usd
     FROM fact_trials t
     JOIN dim_models m ON m.model_sk = t.model_sk
+    WHERE COALESCE(t.is_capability_trial, 1) = 1
+      AND COALESCE(t.excluded_from_capability, 0) = 0
     GROUP BY m.slot_id, m.upstream_model, substr(t.observed_at_utc, 1, 10)
     """,
     """
@@ -144,12 +159,15 @@ VIEW_DDL: tuple[str, ...] = (
     FROM fact_trials t
     JOIN dim_models m ON m.model_sk = t.model_sk
     LEFT JOIN dim_cases c ON c.case_sk = t.case_sk
+    WHERE COALESCE(t.is_capability_trial, 1) = 1
+      AND COALESCE(t.excluded_from_capability, 0) = 0
     GROUP BY m.slot_id, c.case_id
     """,
     """
     CREATE VIEW v_skill_lift_pairs AS
     SELECT
       assisted.slot_id AS slot_id,
+      assisted.upstream_model AS upstream_model,
       assisted.skill_id AS skill_id,
       AVG(assisted.pass_rate) AS skill_pass_rate,
       AVG(baseline.pass_rate) AS baseline_pass_rate,
@@ -157,12 +175,14 @@ VIEW_DDL: tuple[str, ...] = (
     FROM (
       SELECT
         slot_id,
+        upstream_model,
         skill_id,
         base_case_id,
         AVG(passed) AS pass_rate
       FROM (
         SELECT
           m.slot_id AS slot_id,
+          m.upstream_model AS upstream_model,
           b.skill_id AS skill_id,
           CASE
             WHEN c.case_id LIKE 'canary:skill_assisted:%' THEN substr(c.case_id, 23)
@@ -174,17 +194,21 @@ VIEW_DDL: tuple[str, ...] = (
         JOIN fact_trials t ON t.trial_sk = b.trial_sk
         JOIN dim_models m ON m.model_sk = t.model_sk
         JOIN dim_cases c ON c.case_sk = t.case_sk
+        WHERE COALESCE(t.is_capability_trial, 1) = 1
+          AND COALESCE(t.excluded_from_capability, 0) = 0
       ) assisted_rows
-      GROUP BY slot_id, skill_id, base_case_id
+      GROUP BY slot_id, upstream_model, skill_id, base_case_id
     ) assisted
     JOIN (
       SELECT
         slot_id,
+        upstream_model,
         base_case_id,
         AVG(passed) AS pass_rate
       FROM (
         SELECT
           m.slot_id AS slot_id,
+          m.upstream_model AS upstream_model,
           CASE
             WHEN c.case_id LIKE 'canary:baseline:%' THEN substr(c.case_id, 17)
             WHEN c.case_id LIKE 'canary:skill_assisted:%' THEN substr(c.case_id, 23)
@@ -195,27 +219,86 @@ VIEW_DDL: tuple[str, ...] = (
         JOIN dim_models m ON m.model_sk = t.model_sk
         JOIN dim_cases c ON c.case_sk = t.case_sk
         WHERE t.trial_sk NOT IN (SELECT trial_sk FROM bridge_trial_skills)
+          AND COALESCE(t.is_capability_trial, 1) = 1
+          AND COALESCE(t.excluded_from_capability, 0) = 0
       ) baseline_rows
-      GROUP BY slot_id, base_case_id
+      GROUP BY slot_id, upstream_model, base_case_id
     ) baseline
       ON baseline.slot_id = assisted.slot_id
+     AND baseline.upstream_model = assisted.upstream_model
      AND baseline.base_case_id = assisted.base_case_id
-    GROUP BY assisted.slot_id, assisted.skill_id
+    GROUP BY assisted.slot_id, assisted.upstream_model, assisted.skill_id
     """,
     """
     CREATE VIEW v_model_behavior_dossier AS
     SELECT
+      cap.slot_id AS slot_id,
+      cap.provider AS provider,
+      cap.upstream_model AS upstream_model,
+      cap.trial_count AS trial_count,
+      cap.pass_rate AS pass_rate,
+      cap.avg_verbosity_ratio AS avg_verbosity_ratio,
+      cap.avg_latency_ms AS avg_latency_ms,
+      cap.p50_latency_ms AS p50_latency_ms,
+      cap.total_cost_usd AS total_cost_usd,
+      COALESCE(infra.infra_fault_count, 0) AS infra_fault_count
+    FROM (
+      SELECT
+        m.slot_id AS slot_id,
+        m.provider AS provider,
+        m.upstream_model AS upstream_model,
+        COUNT(*) AS trial_count,
+        AVG(t.passed) AS pass_rate,
+        AVG(t.verbosity_ratio) AS avg_verbosity_ratio,
+        AVG(t.total_latency_ms) AS avg_latency_ms,
+        (
+          SELECT AVG(ranked.total_latency_ms)
+          FROM (
+            SELECT
+              t2.total_latency_ms AS total_latency_ms,
+              ROW_NUMBER() OVER (ORDER BY t2.total_latency_ms) AS rn,
+              COUNT(*) OVER () AS cnt
+            FROM fact_trials t2
+            JOIN dim_models m2 ON m2.model_sk = t2.model_sk AND m2.is_current = 1
+            WHERE m2.slot_id = m.slot_id
+              AND m2.upstream_model = m.upstream_model
+              AND COALESCE(t2.is_capability_trial, 1) = 1
+              AND COALESCE(t2.excluded_from_capability, 0) = 0
+              AND t2.passed = 1
+          ) ranked
+          WHERE ranked.rn * 2 >= ranked.cnt AND ranked.rn * 2 <= ranked.cnt + 2
+        ) AS p50_latency_ms,
+        SUM(t.cost_usd) AS total_cost_usd
+      FROM fact_trials t
+      JOIN dim_models m ON m.model_sk = t.model_sk AND m.is_current = 1
+      WHERE COALESCE(t.is_capability_trial, 1) = 1
+        AND COALESCE(t.excluded_from_capability, 0) = 0
+      GROUP BY m.slot_id, m.provider, m.upstream_model
+    ) cap
+    LEFT JOIN (
+      SELECT
+        m.slot_id AS slot_id,
+        m.upstream_model AS upstream_model,
+        COUNT(*) AS infra_fault_count
+      FROM fact_trials t
+      JOIN dim_models m ON m.model_sk = t.model_sk AND m.is_current = 1
+      WHERE COALESCE(t.is_infra_fault, 0) = 1
+      GROUP BY m.slot_id, m.upstream_model
+    ) infra
+      ON infra.slot_id = cap.slot_id
+     AND infra.upstream_model = cap.upstream_model
+    """,
+    """
+    CREATE VIEW v_infra_fault_counts AS
+    SELECT
       m.slot_id AS slot_id,
-      m.provider AS provider,
       m.upstream_model AS upstream_model,
-      COUNT(*) AS trial_count,
-      AVG(t.passed) AS pass_rate,
-      AVG(t.verbosity_ratio) AS avg_verbosity_ratio,
-      AVG(t.total_latency_ms) AS avg_latency_ms,
-      SUM(t.cost_usd) AS total_cost_usd
+      t.infra_fault_class AS infra_fault_class,
+      COUNT(*) AS infra_fault_count
     FROM fact_trials t
-    JOIN dim_models m ON m.model_sk = t.model_sk AND m.is_current = 1
-    GROUP BY m.slot_id, m.provider, m.upstream_model
+    JOIN dim_models m ON m.model_sk = t.model_sk
+    WHERE COALESCE(t.is_infra_fault, 0) = 1
+    GROUP BY m.slot_id, m.upstream_model, t.infra_fault_class
     """,
 )
 

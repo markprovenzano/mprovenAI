@@ -37,6 +37,8 @@ from adapters.triage_parts.publish_git import summarize_rows
 from adapters.triage_parts.summary import format_triage_summary
 from scripts import block_direct_main_push, quiet_checks
 
+from mprovenAI.harness.catalog_hygiene import load_catalog_payload
+
 
 def _synthetic_models() -> dict[str, Any]:
     """Three distinct providers plus one shared-pool sibling for reviewer routing tests."""
@@ -614,7 +616,9 @@ class PromoteViaPrBoundaryAndMainProtectionTests(unittest.TestCase):
         self.assertIn("block-direct-main-push", cfg_text)
         self.assertIn("stages: [pre-push]", cfg_text)
 
-        completed = json.loads(Path("catalogs/roadmap_completed.json").read_text(encoding="utf-8"))
+        completed, completed_err = load_catalog_payload(Path("catalogs/roadmap_completed.json"))
+        self.assertIsNone(completed_err)
+        assert completed is not None
         by_id = {s["slice_id"]: s for s in completed["completed_slices"]}
         self.assertEqual(by_id["eval-budget-retry-halt-conditions"]["merged_commit"], "1248a65")
         self.assertIn("eval-promote-via-pr-boundary", by_id)

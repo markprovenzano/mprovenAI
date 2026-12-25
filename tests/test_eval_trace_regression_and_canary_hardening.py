@@ -39,6 +39,7 @@ from adapters.eval_parts.version_provenance import (
 )
 from adapters.transport_parts.constants import HttpTransportResponse
 
+from mprovenAI.harness.catalog_hygiene import load_catalog_payload
 from mprovenAI.harness.gates import negative_framing_detector
 from mprovenAI.harness.runtime_policy import (
     scan_payload_sensitive_data,
@@ -704,7 +705,9 @@ class ScopeSplitBaselinesAndTraceRegressionTests(unittest.TestCase):
 
     def test_roadmap_archived_and_next_slice_selected(self) -> None:
         roadmap = json.loads(Path("catalogs/roadmap.json").read_text(encoding="utf-8"))
-        completed = json.loads(Path("catalogs/roadmap_completed.json").read_text(encoding="utf-8"))
+        completed, completed_err = load_catalog_payload(Path("catalogs/roadmap_completed.json"))
+        self.assertIsNone(completed_err)
+        assert completed is not None
         open_ids = {s["slice_id"] for s in roadmap["slices"]}
         done_by_id = {s["slice_id"]: s for s in completed["completed_slices"]}
         self.assertNotIn("eval-trace-regression-loop", open_ids)

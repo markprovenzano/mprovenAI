@@ -27,6 +27,7 @@ from adapters.transport import urllib_http_transport
 from adapters.transport_parts.constants import HttpTransportResponse
 from adapters.transport_parts.invoke_flow import invoke
 
+from mprovenAI.harness.catalog_hygiene import load_catalog_payload
 from mprovenAI.harness.runtime_policy import scan_payload_sensitive_data, select_next_roadmap_slice
 
 _PATTERNS = ("x-ratelimit-remaining-*", "x-ratelimit-reset-*", "retry-after")
@@ -326,7 +327,9 @@ class GovernorBehaviorTests(unittest.TestCase):
 class RoadmapArchiveTests(unittest.TestCase):
     def test_claim_archived_and_quota_ranks_first(self) -> None:
         roadmap = json.loads(Path("catalogs/roadmap.json").read_text(encoding="utf-8"))
-        completed = json.loads(Path("catalogs/roadmap_completed.json").read_text(encoding="utf-8"))
+        completed, completed_err = load_catalog_payload(Path("catalogs/roadmap_completed.json"))
+        self.assertIsNone(completed_err)
+        assert completed is not None
         forward = {entry["slice_id"]: entry for entry in roadmap["slices"]}
         archived = {entry["slice_id"]: entry for entry in completed["completed_slices"]}
         self.assertNotIn("claim-vs-execution-verification", forward)

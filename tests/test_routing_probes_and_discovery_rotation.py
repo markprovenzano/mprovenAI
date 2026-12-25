@@ -861,7 +861,9 @@ class DiscoveryGapsAndExplorationRotationTests(unittest.TestCase):
         self.assertIn("8e2e424", handoff_text)
         roadmap = json.loads(Path("catalogs/roadmap.json").read_text(encoding="utf-8"))
         open_ids = {s["slice_id"] for s in roadmap["slices"]}
-        completed = json.loads(Path("catalogs/roadmap_completed.json").read_text(encoding="utf-8"))
+        completed, completed_err = load_catalog_payload(Path("catalogs/roadmap_completed.json"))
+        self.assertIsNone(completed_err)
+        assert completed is not None
         done_by_id = {s["slice_id"]: s for s in completed["completed_slices"]}
         all_ids = open_ids | set(done_by_id)
         for slug in (

@@ -7,7 +7,7 @@ from collections.abc import Sequence
 from pathlib import Path
 from typing import Any
 
-from .ddl import TABLE_DDL, VIEW_DDL, VIEW_NAMES
+from .ddl import ADDITIVE_FACT_TRIAL_COLUMNS, TABLE_DDL, VIEW_DDL, VIEW_NAMES
 from .paths import duckdb_available, load_optional_module
 
 
@@ -65,10 +65,41 @@ def connect_warehouse(db_path: Path) -> WarehouseConnection:
     return WarehouseConnection(raw, backend="sqlite")
 
 
+def _existing_trial_columns(conn: WarehouseConnection) -> set[str]:
+    """Return current ``fact_trials`` column names across SQLite and DuckDB."""
+    try:
+        rows = conn.fetchall("PRAGMA table_info(fact_trials)")
+        names = {str(row[1]) for row in rows if row and len(row) > 1}
+        if names:
+            return names
+    except (sqlite3.Error, AttributeError, TypeError, ValueError, RuntimeError):
+        names = set()
+    try:
+        rows = conn.fetchall(
+            "SELECT column_name FROM information_schema.columns WHERE table_name = 'fact_trials'"
+        )
+        return {str(row[0]) for row in rows if row}
+    except (sqlite3.Error, AttributeError, TypeError, ValueError, RuntimeError):
+        return names
+
+
+def _ensure_additive_trial_columns(conn: WarehouseConnection) -> None:
+    """Add backwards-compatible ``fact_trials`` columns on existing warehouses."""
+    existing = _existing_trial_columns(conn)
+    for name, decl in ADDITIVE_FACT_TRIAL_COLUMNS:
+        if name in existing:
+            continue
+        try:
+            conn.execute(f"ALTER TABLE fact_trials ADD COLUMN {name} {decl}")
+        except (sqlite3.Error, AttributeError, TypeError, ValueError, RuntimeError):
+            continue
+
+
 def apply_schema(conn: WarehouseConnection) -> None:
     """Create tables and refresh versioned SQL views."""
     for statement in TABLE_DDL:
         conn.execute(statement)
+    _ensure_additive_trial_columns(conn)
     for name in VIEW_NAMES:
         conn.execute(f"DROP VIEW IF EXISTS {name}")
     for statement in VIEW_DDL:

@@ -22,6 +22,7 @@ from adapters.ingest_parts.cli import main as ingest_main
 from adapters.ingest_parts.contract_export import render_ingestion_contract
 from adapters.onboarding_parts.model_health import ModelHealthRequest, maintain_model_slots
 
+from mprovenAI.harness.catalog_hygiene import load_catalog_payload
 from mprovenAI.harness.runtime_policy import select_next_roadmap_slice
 
 _SHA = "7fdc049fc8d458201958aa2b9b52f39553bce1c4"
@@ -230,7 +231,9 @@ class RoadmapRankTests(unittest.TestCase):
         self.assertIn(
             planned["selected_slice"]["priority_tier"], {"immediate", "near_term", "later"}
         )
-        completed = json.loads(Path("catalogs/roadmap_completed.json").read_text(encoding="utf-8"))
+        completed, completed_err = load_catalog_payload(Path("catalogs/roadmap_completed.json"))
+        self.assertIsNone(completed_err)
+        assert completed is not None
         archived = {item["slice_id"]: item for item in completed["completed_slices"]}
         done = archived["sandboxed-tool-calling-and-claim-grounding"]
         self.assertEqual(

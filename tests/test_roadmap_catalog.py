@@ -6,6 +6,7 @@ import unittest
 from pathlib import Path
 
 from mprovenAI.harness.catalog_hygiene import (
+    iter_catalog_source_files,
     load_catalog_payload,
     load_catalog_registry,
     validate_roadmap_archiving,
@@ -35,15 +36,20 @@ class TestMilestone5RoadmapCatalog(unittest.TestCase):
             (ROADMAP_COMPLETED_CATALOG_PATH, ROADMAP_COMPLETED_SCHEMA_PATH),
         ):
             schema_text = schema_path.read_text(encoding="utf-8")
-            catalog_text = catalog_path.read_text(encoding="utf-8")
+            source_files = iter_catalog_source_files(catalog_path)
+            self.assertTrue(source_files, str(catalog_path))
 
             self.assertEqual(negative_framing_detector(schema_text), [], str(schema_path))
             self.assertEqual(stateful_drift_detector(schema_text), [], str(schema_path))
-            self.assertEqual(negative_framing_detector(catalog_text), [], str(catalog_path))
-            self.assertEqual(stateful_drift_detector(catalog_text), [], str(catalog_path))
+            for source in source_files:
+                catalog_text = source.read_text(encoding="utf-8")
+                self.assertEqual(negative_framing_detector(catalog_text), [], str(source))
+                self.assertEqual(stateful_drift_detector(catalog_text), [], str(source))
 
             schema = load_schema(schema_path)
-            catalog = json.loads(catalog_text)
+            catalog, load_err = load_catalog_payload(catalog_path)
+            self.assertIsNone(load_err, str(catalog_path))
+            assert catalog is not None
             self.assertEqual(schema["$schema"], "https://json-schema.org/draft/2020-12/schema")
             self.assertIs(schema["additionalProperties"], False)
             self.assertEqual(validate_payload(catalog, schema), [], str(catalog_path))
@@ -54,7 +60,9 @@ class TestMilestone5RoadmapCatalog(unittest.TestCase):
     def test_live_roadmap_stores_satisfy_structural_invariants(self) -> None:
         """Live catalogs stay non-empty, unique, separated, and provenance-valid."""
         roadmap = json.loads(ROADMAP_CATALOG_PATH.read_text(encoding="utf-8"))
-        completed = json.loads(ROADMAP_COMPLETED_CATALOG_PATH.read_text(encoding="utf-8"))
+        completed, completed_err = load_catalog_payload(ROADMAP_COMPLETED_CATALOG_PATH)
+        self.assertIsNone(completed_err)
+        assert completed is not None
         self.assertIn("prioritization_policy", roadmap)
         active = roadmap["slices"]
         archived = completed["completed_slices"]
@@ -108,7 +116,9 @@ class TestMilestone5RoadmapCatalog(unittest.TestCase):
     def test_open_work_graph_uses_structural_slice_invariants(self) -> None:
         """Active and archived slice ids, epics, and dependencies stay structurally valid."""
         roadmap = json.loads(ROADMAP_CATALOG_PATH.read_text(encoding="utf-8"))
-        completed = json.loads(ROADMAP_COMPLETED_CATALOG_PATH.read_text(encoding="utf-8"))
+        completed, completed_err = load_catalog_payload(ROADMAP_COMPLETED_CATALOG_PATH)
+        self.assertIsNone(completed_err)
+        assert completed is not None
         active = roadmap["slices"]
         archived = completed["completed_slices"]
         registry, _protected, reg_errors = load_catalog_registry()
