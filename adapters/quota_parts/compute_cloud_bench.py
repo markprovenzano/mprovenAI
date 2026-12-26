@@ -290,7 +290,10 @@ def attach_compute_cloud_doctor_report(
     models_catalog: Mapping[str, Any] | None,
 ) -> dict[str, Any]:
     """Attach a read-only compute-cloud bench onto a doctor report with catalogs unchanged."""
-    from adapters.quota_parts.state import load_quota_state, resolve_quota_state_path  # noqa: PLC0415
+    from adapters.quota_parts.state import (  # noqa: PLC0415
+        load_quota_state,
+        resolve_quota_state_path,
+    )
 
     quota_path = resolve_quota_state_path()
     quota_state = load_quota_state(quota_path) if quota_path.is_file() else None
