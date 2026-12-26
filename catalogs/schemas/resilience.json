@@ -178,6 +178,53 @@
               }
             }
           },
+          "outage_watchlist_policy": {
+            "type": "object",
+            "description": "Declarative runtime outage watchlist backoff schedule and bounded health-probe limits for temporarily_unavailable models.",
+            "additionalProperties": false,
+            "required": [
+              "backoff_schedule_seconds",
+              "probe_max_tokens",
+              "probe_timeout_seconds"
+            ],
+            "properties": {
+              "backoff_schedule_seconds": {
+                "type": "array",
+                "minItems": 1,
+                "description": "Escalating re-probe intervals in seconds indexed by consecutive outage probe count.",
+                "items": {
+                  "type": "integer",
+                  "minimum": 1
+                }
+              },
+              "probe_max_tokens": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 64,
+                "description": "Upper bound on output tokens requested during a bounded watchlist recovery probe."
+              },
+              "probe_timeout_seconds": {
+                "type": "integer",
+                "minimum": 1,
+                "description": "HTTP timeout ceiling in seconds for one bounded watchlist recovery probe."
+              },
+              "outage_status_codes": {
+                "type": "array",
+                "items": { "type": "integer", "minimum": 400, "maximum": 599 },
+                "description": "HTTP status codes classifying an upstream outage into temporarily_unavailable."
+              },
+              "outage_failure_reasons": {
+                "type": "array",
+                "items": { "type": "string", "minLength": 1 },
+                "description": "Failure reason slugs classifying an upstream outage into temporarily_unavailable."
+              },
+              "outage_fault_classes": {
+                "type": "array",
+                "items": { "type": "string", "minLength": 1 },
+                "description": "Fault classes classifying an upstream outage into temporarily_unavailable."
+              }
+            }
+          },
           "usage_update_policy": {
             "type": "object",
             "description": "Provisional policy controlling live usage_snapshot health and cooldown updates across retries and fallback attempts.",

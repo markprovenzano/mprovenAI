@@ -6,6 +6,7 @@ from collections.abc import Mapping, Sequence
 from typing import Any
 
 from .coverage import CellCoverage, CoverageSnapshot
+from .local_budget_slice import enforce_pass1_local_fairness, filter_proven_jobs_atomic
 from .runtime_policy import CoverageTargetingPolicy, load_coverage_targeting_policy
 
 VALID_TARGETING_MODES: frozenset[str] = frozenset({"coverage", "uniform"})
@@ -137,17 +138,29 @@ def _job_target_identity(
     return slot_id, upstream, role_id, skill_id
 
 
-def apply_coverage_targeting_to_jobs(
+def apply_coverage_targeting_to_jobs(  # noqa: PLR0913
     jobs: Sequence[Mapping[str, Any]],
     *,
     coverage: CoverageSnapshot,
     discovery: Mapping[str, Any],
     mode: str,
     policy: CoverageTargetingPolicy | None = None,
+    remaining_wall_clock_ms: float | None = None,
+    local_sample_counts: Mapping[Any, int] | None = None,
+    feedback: Mapping[str, Any] | None = None,
+    models_catalog: Any = None,
 ) -> tuple[list[dict[str, Any]], dict[str, Any]]:
-    """Prioritize zero-sample challengers and weak cells while benching proven strong items."""
+    """Prioritize zero-sample challengers and weak cells while preserving pass-1 local fairness."""
     if mode != "coverage" or not coverage.has_history:
-        return [dict(j) for j in jobs], {
+        out = enforce_pass1_local_fairness(
+            jobs,
+            discovery=discovery,
+            remaining_wall_clock_ms=remaining_wall_clock_ms,
+            local_sample_counts=local_sample_counts,
+            feedback=feedback,
+            models_catalog=models_catalog,
+        )
+        return out, {
             "mode": mode,
             "coverage_source": coverage.source,
             "proven_throttled_jobs": 0,
@@ -159,10 +172,8 @@ def apply_coverage_targeting_to_jobs(
         }
     pol = policy or load_coverage_targeting_policy()
     scored: list[tuple[tuple[int, int, int, int], dict[str, Any], int]] = []
-    weak_count = 0
-    undersampled_count = 0
+    weak_count = undersampled_count = 0
     zero_targets: set[str] = set()
-    benched_items: set[str] = set()
     for idx, raw in enumerate(jobs):
         job = dict(raw)
         sid, up, role_id, skill_id = _job_target_identity(job, discovery)
@@ -176,26 +187,22 @@ def apply_coverage_targeting_to_jobs(
         )
         if samples == 0:
             zero_targets.add(str(job.get("display_slot_id") or sid))
-        if tier == _TIER_WEAK:
-            weak_count += 1
-        elif tier in {_TIER_ZERO_SAMPLE_CHALLENGER, _TIER_UNDERSAMPLED}:
-            undersampled_count += 1
+        weak_count += int(tier == _TIER_WEAK)
+        undersampled_count += int(tier in {_TIER_ZERO_SAMPLE_CHALLENGER, _TIER_UNDERSAMPLED})
         job["targeting_tier"] = tier
         scored.append(((pass_idx, tier, samples, idx), job, tier))
     scored.sort(key=lambda item: item[0])
-    selected: list[dict[str, Any]] = []
-    proven_kept: dict[tuple[int, str], int] = {}
-    throttled = 0
-    for _key, job, tier in scored:
-        if tier == _TIER_PROVEN:
-            display = str(job.get("display_slot_id") or job.get("slot_id") or "")
-            pkey = (max(1, int(job.get("pass_index") or 1)), display)
-            if proven_kept.get(pkey, 0) >= pol.maintenance_case_limit:
-                throttled += 1
-                benched_items.add(display)
-                continue
-            proven_kept[pkey] = proven_kept.get(pkey, 0) + 1
-        selected.append(job)
+    selected, throttled, benched_items = filter_proven_jobs_atomic(
+        scored, proven_tier=_TIER_PROVEN, maintenance_case_limit=pol.maintenance_case_limit
+    )
+    selected = enforce_pass1_local_fairness(
+        selected,
+        discovery=discovery,
+        remaining_wall_clock_ms=remaining_wall_clock_ms,
+        local_sample_counts=local_sample_counts,
+        feedback=feedback,
+        models_catalog=models_catalog,
+    )
     return selected, {
         "mode": "coverage",
         "coverage_source": coverage.source,
@@ -306,6 +313,7 @@ __all__ = [
     "apply_coverage_targeting_to_jobs",
     "apply_coverage_to_exploration",
     "coverage_adjusted_explore_cap",
+    "enforce_pass1_local_fairness",
     "format_targeting_and_vram_lines",
     "is_proven_strong",
     "prepare_targeted_sweep_plan",

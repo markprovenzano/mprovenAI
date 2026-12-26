@@ -30,6 +30,8 @@ class EvalRuntimePolicy:
     slow_lane_timeout_seconds: float = 90.0
     local_cold_load_timeout_seconds: float = 180.0
     local_cold_load_swap_fallback_ms: int = 25000
+    local_untested_case_estimate_ms: int = 25000
+    local_pass1_fair_unit_cap: int = 5
     checker_infra_repeat_limit: int = 2
     variant_rate_limit_threshold: int = 1
     slot_rate_limit_threshold: int = 2
@@ -95,6 +97,8 @@ def eval_runtime_policy_from_catalog(catalog: Mapping[str, Any] | None) -> EvalR
         local_cold_load_swap_fallback_ms=_nonneg_int(
             raw, "local_cold_load_swap_fallback_ms", 25000
         ),
+        local_untested_case_estimate_ms=_pos_int(raw, "local_untested_case_estimate_ms", 25000),
+        local_pass1_fair_unit_cap=_pos_int(raw, "local_pass1_fair_unit_cap", 5),
         checker_infra_repeat_limit=_pos_int(raw, "checker_infra_repeat_limit", 2),
         variant_rate_limit_threshold=_pos_int(raw, "variant_rate_limit_threshold", 1),
         slot_rate_limit_threshold=_pos_int(raw, "slot_rate_limit_threshold", 2),

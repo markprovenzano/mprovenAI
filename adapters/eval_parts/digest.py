@@ -58,8 +58,8 @@ def _top_failure_reason(bucket_runs: Sequence[Mapping[str, Any]]) -> str | None:
     return sorted(reasons.items(), key=lambda p: (-p[1], p[0]))[0][0] if reasons else None
 
 
-def _is_flagged_reason(run: Mapping[str, Any], flag: str, reason: str) -> bool:
-    return bool(run.get(flag, False)) or str(run.get("failure_reason") or "").strip() == reason
+def _is_flagged_reason(run: Mapping[str, Any], flag: str) -> bool:
+    return bool(run.get(flag, False)) or str(run.get("failure_reason") or "").strip() == flag
 
 
 def _collect_bucket_series(bucket_runs: Sequence[Mapping[str, Any]]) -> dict[str, Any]:
@@ -79,17 +79,11 @@ def _collect_bucket_series(bucket_runs: Sequence[Mapping[str, Any]]) -> dict[str
         infra_faults += int(is_infra)
         if not is_checker:
             rate_hits += int(bool(run.get("rate_limited", False)))
-            billing_hits += int(_is_flagged_reason(run, "billing_required", "billing_required"))
+            billing_hits += int(_is_flagged_reason(run, "billing_required"))
             dead_hits += int(bool(run.get("dead_model", False)))
             transient_hits += int(bool(run.get("transient_error", False)))
-            cooling_skips += int(
-                _is_flagged_reason(run, "skipped_pool_cooling", "skipped_pool_cooling")
-            )
-            slot_timeout_skips += int(
-                _is_flagged_reason(
-                    run, "skipped_slot_timeout_cooling", "skipped_slot_timeout_cooling"
-                )
-            )
+            cooling_skips += int(_is_flagged_reason(run, "skipped_pool_cooling"))
+            slot_timeout_skips += int(_is_flagged_reason(run, "skipped_slot_timeout_cooling"))
             if not is_infra:
                 cap_runs += 1
                 passed += int(_is_passed_run(run))
@@ -305,6 +299,8 @@ def build_routing_feedback_snapshot(
         "bias_calibration": summary.get("bias_calibration") or {},
         "skill_lift_profiles": list(lift.get("profiles") or ()),
         "recommended_skill_bindings": list(lift.get("recommended_skill_bindings") or ()),
+        "skill_lift_case_flips": list(lift.get("case_flips") or ()),
+        "skill_lift_case_regressions": list(lift.get("case_regression_summary") or ()),
         "panel_provider_diversity": dict(div) if isinstance(div, Mapping) else None,
         "catalogs_mutated": False,
     }

@@ -10,6 +10,10 @@ from adapters.eval_parts.exploration_cli import (
     add_eval_exploration_args,  # noqa: F401
     extract_eval_explore_kwargs,  # noqa: F401
 )
+from adapters.eval_parts.exploration_cooling import (
+    long_cooling_slot_ids,
+    provider_models_from_cache,
+)
 from adapters.eval_parts.explore_state import (
     DEFAULT_EXPLORE_STATE_PATH,
     EXPLORE_STATE_ENV,
@@ -20,6 +24,8 @@ from adapters.eval_parts.explore_state import (
 from adapters.eval_parts.modality import (
     classify_model_modality,
     is_chat_capable_model,  # noqa: F401
+    is_modality_deferred,
+    load_modality_eval_harnesses,
     load_non_chat_modality_patterns,
     load_non_chat_model_patterns,
 )
@@ -78,26 +84,6 @@ def accounted_and_retired_maps(
     return accounted, retired
 
 
-def provider_models_from_cache(cache_doc: Mapping[str, Any]) -> dict[str, list[str]]:
-    """Extract deduplicated reachable upstream model lists grouped by provider."""
-    providers = cache_doc.get("providers")
-    if not isinstance(providers, Mapping):
-        return {}
-    grouped: dict[str, list[str]] = {}
-    for raw_key, entry in sorted(providers.items()):
-        if not isinstance(entry, Mapping) or not entry.get("reachable"):
-            continue
-        prov = str(entry.get("provider") or "").strip() or str(raw_key).split("|", 1)[0].strip()
-        models = entry.get("discovered_models")
-        if prov and isinstance(models, list):
-            bucket = grouped.setdefault(prov, [])
-            for item in models:
-                mid = str(item).strip()
-                if mid and mid not in bucket:
-                    bucket.append(mid)
-    return grouped
-
-
 def _collect_chat_eligible(  # noqa: PLR0913
     discovered: Sequence[str],
     *,
@@ -105,6 +91,8 @@ def _collect_chat_eligible(  # noqa: PLR0913
     blocked: set[tuple[str, str]],
     active_patterns: tuple[str, ...],
     modality_patterns: Mapping[str, str],
+    modality_harnesses: Mapping[str, Mapping[str, Any]] | None = None,
+    active_harnesses: Sequence[str] | set[str] | frozenset[str] | None = None,
     skipped_by_modality: dict[str, list[str]] | None,
 ) -> list[str]:
     prov_l = prov.strip().lower()
@@ -113,7 +101,14 @@ def _collect_chat_eligible(  # noqa: PLR0913
         modality = classify_model_modality(
             mid, prov, modality_patterns=modality_patterns, patterns=active_patterns
         )
-        if modality != "chat":
+        if modality != "chat" and (
+            modality == "invalid"
+            or is_modality_deferred(
+                modality,
+                modality_harnesses=modality_harnesses,
+                active_harnesses=active_harnesses,
+            )
+        ):
             if skipped_by_modality is not None:
                 skipped_by_modality.setdefault(modality, []).append(f"{prov}|{mid}")
             continue
@@ -132,6 +127,8 @@ def _filter_provider_candidates(  # noqa: PLR0913
     cleared_retired: set[tuple[str, str]],
     active_patterns: tuple[str, ...],
     modality_patterns: Mapping[str, str],
+    modality_harnesses: Mapping[str, Mapping[str, Any]] | None = None,
+    active_harnesses: Sequence[str] | set[str] | frozenset[str] | None = None,
     skipped_by_modality: dict[str, list[str]] | None,
     skipped_retired: list[str] | None,
 ) -> tuple[list[str], list[str]]:
@@ -141,6 +138,8 @@ def _filter_provider_candidates(  # noqa: PLR0913
         blocked=blocked,
         active_patterns=active_patterns,
         modality_patterns=modality_patterns,
+        modality_harnesses=modality_harnesses,
+        active_harnesses=active_harnesses,
         skipped_by_modality=skipped_by_modality,
     )
     prov_l = prov.strip().lower()
@@ -172,6 +171,8 @@ def build_provider_pools(  # noqa: PLR0913
     cleared_retired_keys: set[tuple[str, str]] | None = None,
     non_chat_patterns: Sequence[str] | None = None,
     modality_patterns: Mapping[str, str] | None = None,
+    modality_harnesses: Mapping[str, Mapping[str, Any]] | None = None,
+    active_harnesses: Sequence[str] | set[str] | frozenset[str] | None = None,
     skipped_by_modality: dict[str, list[str]] | None = None,
     skipped_retired: list[str] | None = None,
 ) -> tuple[dict[str, list[str]], dict[str, list[str]]]:
@@ -190,6 +191,9 @@ def build_provider_pools(  # noqa: PLR0913
         if modality_patterns is not None
         else load_non_chat_modality_patterns()
     )
+    active_mod_harnesses = (
+        modality_harnesses if modality_harnesses is not None else load_modality_eval_harnesses()
+    )
     for prov in sorted(base_slot_by_prov):
         if not (discovered := cached_by_prov.get(prov, [])):
             continue
@@ -202,6 +206,8 @@ def build_provider_pools(  # noqa: PLR0913
             cleared_retired=cleared,
             active_patterns=active_patterns,
             modality_patterns=active_modalities,
+            modality_harnesses=active_mod_harnesses,
+            active_harnesses=active_harnesses,
             skipped_by_modality=skipped_by_modality,
             skipped_retired=skipped_retired,
         )
@@ -314,3 +320,25 @@ def sample_round_robin(  # noqa: PLR0913
         sampled_provs = sum(1 for count in offsets.values() if count > 0)
         provider_cursor_state["provider_cursor"] = (start_idx + sampled_provs) % len(base_active)
     return selected
+
+
+__all__ = [
+    "DEFAULT_EXPLORE_ROTATION_STATE_PATH",
+    "EXPLORE_ROTATION_STATE_ENV",
+    "accounted_and_retired_maps",
+    "add_eval_exploration_args",
+    "build_provider_pools",
+    "catalog_entries",
+    "classify_model_modality",
+    "extract_eval_explore_kwargs",
+    "is_chat_capable_model",
+    "load_modality_eval_harnesses",
+    "load_non_chat_modality_patterns",
+    "load_non_chat_model_patterns",
+    "load_rotation_cursors",
+    "long_cooling_slot_ids",
+    "provider_models_from_cache",
+    "resolve_rotation_state_path",
+    "sample_round_robin",
+    "save_rotation_cursors",
+]

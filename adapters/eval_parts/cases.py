@@ -46,6 +46,33 @@ def _load_mapping_catalog(
     raise ValueError(f"expected JSON object catalog at {default_path}")
 
 
+def interleave_dimension_buckets(
+    buckets: Sequence[Sequence[Mapping[str, Any]]],
+    *,
+    max_cases: int,
+    coverage: Any = None,
+    targeting_mode: str = "uniform",
+    guarantee_all_dimensions: bool = False,
+) -> list[dict[str, Any]]:
+    """Guarantee one least-sampled case per requested dimension ahead of overflow capping."""
+    non_empty = [list(b) for b in buckets if b]
+    if not non_empty:
+        return []
+    guaranteed = [dict(b[0]) for b in non_empty]
+    overflow = [
+        dict(b[idx])
+        for idx in range(1, max(len(b) for b in non_empty))
+        for b in non_empty
+        if idx < len(b)
+    ]
+    ranked_overflow = rank_catalog_cases_by_coverage(
+        overflow, coverage=coverage, targeting_mode=targeting_mode
+    )
+    cap = max(1, int(max_cases))
+    effective_cap = max(cap, len(guaranteed)) if guarantee_all_dimensions else cap
+    return [*guaranteed, *ranked_overflow][:effective_cap]
+
+
 def build_role_and_skill_cases(  # noqa: PLR0913
     *,
     include_roles: bool = False,
@@ -79,13 +106,14 @@ def build_role_and_skill_cases(  # noqa: PLR0913
         targeting_mode=targeting_mode,
         load_mapping_fn=_load_mapping_catalog,
     )
-    extra: list[dict[str, Any]] = []
-    for idx in range(max((len(b) for b in buckets), default=0)):
-        extra.extend(b[idx] for b in buckets if idx < len(b))
-        if len(extra) >= cap:
-            break
-    ranked = rank_catalog_cases_by_coverage(extra, coverage=coverage, targeting_mode=targeting_mode)
-    return ranked[:cap]
+    guarantee_all = bool(include_formats and include_roles and include_skills)
+    return interleave_dimension_buckets(
+        buckets,
+        max_cases=cap,
+        coverage=coverage,
+        targeting_mode=targeting_mode,
+        guarantee_all_dimensions=guarantee_all,
+    )
 
 
 def build_eval_cases(  # noqa: PLR0913
@@ -128,23 +156,24 @@ def build_eval_cases(  # noqa: PLR0913
     }
     cases: list[dict[str, Any]] = [baseline]
     if include_roles or include_skills or include_formats:
-        cases.extend(
-            build_role_and_skill_cases(
-                include_roles=include_roles,
-                include_skills=include_skills,
-                include_formats=include_formats,
-                max_cases=max(1, cap - 1),
-                roles_catalog=roles_catalog,
-                skills_catalog=skills_catalog,
-                input_formats_catalog=input_formats_catalog,
-                output_formats_catalog=output_formats_catalog,
-                tools_catalog=tools_catalog,
-                roles_catalog_path=roles_catalog_path,
-                skills_catalog_path=skills_catalog_path,
-                coverage=coverage,
-                targeting_mode=targeting_mode,
-            )
+        dim_cases = build_role_and_skill_cases(
+            include_roles=include_roles,
+            include_skills=include_skills,
+            include_formats=include_formats,
+            max_cases=max(1, cap - 1),
+            roles_catalog=roles_catalog,
+            skills_catalog=skills_catalog,
+            input_formats_catalog=input_formats_catalog,
+            output_formats_catalog=output_formats_catalog,
+            tools_catalog=tools_catalog,
+            roles_catalog_path=roles_catalog_path,
+            skills_catalog_path=skills_catalog_path,
+            coverage=coverage,
+            targeting_mode=targeting_mode,
         )
+        cases.extend(dim_cases)
+        if include_formats and include_roles and include_skills:
+            return cases[: max(cap, 1 + len(dim_cases))]
     return cases[:cap]
 
 
@@ -303,7 +332,9 @@ def schedule_sweep_jobs(  # noqa: PLR0913
         preloaded_models=discovery.get("loaded_local_models"),
         sample_counts=local_sample_counts,
     )
-    if targeting_mode == "coverage" and remaining_wall_clock_ms is not None:
+    if remaining_wall_clock_ms is not None and (
+        targeting_mode == "coverage" or len(local_jobs) > 1
+    ):
         local_jobs = partition_local_wall_clock_budget(
             local_jobs,
             remaining_wall_clock_ms=remaining_wall_clock_ms,

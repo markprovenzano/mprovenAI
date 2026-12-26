@@ -7,6 +7,7 @@ from pathlib import Path
 from typing import Any
 
 from adapters.budget import CycleBudgetTracker
+from adapters.onboarding_parts.watchlist_probe import sync_watchlist_from_runs
 from adapters.quota import attach_quota_status
 from mprovenAI.harness.runtime_policy import redact_payload_values
 
@@ -127,6 +128,7 @@ def finalize_sweep_report(  # noqa: PLR0913
     cooldowns = sync_degraded_cooldowns_from_runs(
         runs, models_catalog=loaded_models, explore_state_path=explore_state_path
     )
+    watchlist_sync = sync_watchlist_from_runs(runs, models_catalog=loaded_models)
     summary = _variants.attach_slot_upstream_models(
         summarize_sweep_results(runs, panel_provider_diversity=panel_div),
         discovery.get("slot_upstream_models") or {},
@@ -173,6 +175,8 @@ def finalize_sweep_report(  # noqa: PLR0913
             runs=runs, cases=cases, scope=discovery["scope"], dataset_revision=dataset_rev
         ),
     )
+    if watchlist_sync["recorded"] or watchlist_sync["graduated"]:
+        report["model_watchlist_updates"] = watchlist_sync
     attach_quota_status(report)
     return dict(redact_payload_values(report, redact_pii=True))
 
@@ -245,11 +249,82 @@ def assemble_discovery_from_doctor(  # noqa: PLR0913
     )
 
 
+def build_targeted_sweep_jobs(  # noqa: PLR0913
+    *,
+    discovery: Mapping[str, Any],
+    cases: Sequence[Mapping[str, Any]],
+    passes: int,
+    checker_slot_id: str | None,
+    rotate_checker: bool,
+    all_variants: Sequence[tuple[str, str]],
+    keep_sel: bool,
+    local_counts: Mapping[Any, int] | None,
+    exp_pairs: set[tuple[str, str]],
+    loaded_models: Any,
+    routing_feedback: Mapping[str, Any] | None,
+    quota_state: Mapping[str, Any] | None,
+    rem_ms: float | None,
+    targeting_mode: str,
+    coverage: Any,
+) -> tuple[list[dict[str, Any]], dict[str, Any]]:
+    """Schedule sweep jobs, apply coverage targeting, and enforce pass-1 local fairness."""
+    from .cases import schedule_sweep_jobs  # noqa: PLC0415
+    from .targeting import apply_coverage_targeting_to_jobs  # noqa: PLC0415
+
+    raw_jobs = schedule_sweep_jobs(
+        discovery,
+        cases,
+        passes=passes,
+        checker_slot_id=checker_slot_id,
+        rotate_checker=rotate_checker,
+        variant_specs=all_variants,
+        include_selected_with_variants=keep_sel,
+        local_sample_counts=local_counts,
+        explore_variant_pairs=exp_pairs,
+        models_catalog=loaded_models,
+        feedback=routing_feedback,
+        quota_state=quota_state,
+        remaining_wall_clock_ms=rem_ms,
+        targeting_mode=targeting_mode,
+    )
+    return apply_coverage_targeting_to_jobs(
+        raw_jobs,
+        coverage=coverage,
+        discovery=discovery,
+        mode=targeting_mode,
+        remaining_wall_clock_ms=rem_ms,
+        local_sample_counts=local_counts,
+        feedback=routing_feedback,
+        models_catalog=loaded_models,
+    )
+
+
+def attach_sweep_runtime_ctx(
+    ctx: dict[str, Any],
+    *,
+    quota_state: Mapping[str, Any] | None,
+    exp_plan: Mapping[str, Any] | None,
+    local_counts: Mapping[Any, int] | None,
+    targeting_meta: Mapping[str, Any],
+) -> dict[str, Any]:
+    """Attach optional quota, constrained-pool, local-count, and targeting context fields."""
+    if quota_state is not None:
+        ctx["quota_state"] = quota_state
+    if exp_plan and exp_plan.get("constrained_pool_keys"):
+        ctx["constrained_pool_keys"] = exp_plan["constrained_pool_keys"]
+    if local_counts is not None:
+        ctx["local_tag_sample_counts"] = local_counts
+    ctx["targeting_summary"] = targeting_meta
+    return ctx
+
+
 __all__ = [
     "append_sweep_halt_trace",
     "assemble_discovery_from_doctor",
     "assemble_eval_sweep_report",
     "attach_sweep_postrun_metadata",
+    "attach_sweep_runtime_ctx",
+    "build_targeted_sweep_jobs",
     "finalize_sweep_report",
     "sweep_report_status",
     "write_routing_feedback_json",

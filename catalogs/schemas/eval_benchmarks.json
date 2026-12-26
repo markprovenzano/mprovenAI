@@ -38,6 +38,8 @@
         "slow_lane_timeout_seconds": { "type": "number", "minimum": 1 },
         "local_cold_load_timeout_seconds": { "type": "number", "minimum": 1 },
         "local_cold_load_swap_fallback_ms": { "type": "integer", "minimum": 0 },
+        "local_untested_case_estimate_ms": { "type": "integer", "minimum": 250 },
+        "local_pass1_fair_unit_cap": { "type": "integer", "minimum": 1 },
         "checker_infra_repeat_limit": { "type": "integer", "minimum": 1 },
         "variant_rate_limit_threshold": { "type": "integer", "minimum": 1 },
         "slot_rate_limit_threshold": { "type": "integer", "minimum": 1 },

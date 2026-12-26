@@ -313,3 +313,19 @@ def doctor_status_and_action(
         step = local_action or f"Add key in {b_list} (default: {b_def}), or start local."
         return "needs_setup", [step]
     return status, ([local_action] if local_action else [])
+
+
+def resolve_default_backend(
+    options: Sequence[Mapping[str, Any]], preferred: str | None
+) -> str | None:
+    """Resolve the active default secret backend honoring an explicit preferred override."""
+    active_ids = [str(o["adapter_id"]) for o in options if str(o["status"]) == "active"]
+    pref = preferred.strip() if isinstance(preferred, str) else ""
+    if pref:
+        if active_ids and pref not in active_ids:
+            raise ValueError(f"preferred_secret_backend {pref!r} outside active: {active_ids}")
+        return pref
+    for o in options:
+        if str(o["status"]) == "active" and o.get("environment_allowed", True):
+            return str(o["adapter_id"])
+    return active_ids[0] if active_ids else None

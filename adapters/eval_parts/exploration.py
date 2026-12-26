@@ -7,7 +7,12 @@ from collections.abc import Mapping, Sequence
 from pathlib import Path
 from typing import Any
 
-from adapters.model_check_parts.routing_signals import cooled_slot_ids, load_live_quota_state
+from adapters.model_check_parts.routing_signals import load_live_quota_state
+from adapters.onboarding_parts.model_watchlist import (
+    active_watchlist_keys,
+    load_model_watchlist,
+    resolve_model_watchlist_path,
+)
 from adapters.onboarding_parts.provider_cache import (
     load_provider_models_cache,
     resolve_provider_cache_path,
@@ -23,8 +28,10 @@ from .exploration_pools import (
     catalog_entries,
     classify_model_modality,
     is_chat_capable_model,
+    load_modality_eval_harnesses,
     load_non_chat_modality_patterns,
     load_non_chat_model_patterns,
+    long_cooling_slot_ids,
     provider_models_from_cache,
     resolve_rotation_state_path,
     sample_round_robin,
@@ -53,19 +60,19 @@ def _partition_open_providers(
     by_id: Mapping[str, Mapping[str, Any]],
     cooled: set[str],
 ) -> tuple[dict[str, str], list[str]]:
-    base_slot_by_prov: dict[str, str] = {}
-    skipped_cooling: list[str] = []
+    cooling_provs: set[str] = set()
     for sid in ready_cloud_slots:
         entry = by_id.get(sid)
         prov = str(entry.get("provider") or "").strip() if isinstance(entry, Mapping) else ""
-        if not prov:
-            continue
-        if sid in cooled:
-            if prov not in skipped_cooling:
-                skipped_cooling.append(prov)
-        else:
+        if prov and sid in cooled:
+            cooling_provs.add(prov)
+    base_slot_by_prov: dict[str, str] = {}
+    for sid in ready_cloud_slots:
+        entry = by_id.get(sid)
+        prov = str(entry.get("provider") or "").strip() if isinstance(entry, Mapping) else ""
+        if prov and prov not in cooling_provs:
             base_slot_by_prov.setdefault(prov, sid)
-    return base_slot_by_prov, sorted(skipped_cooling)
+    return base_slot_by_prov, sorted(cooling_provs)
 
 
 def _sorted_modality_skips(raw: Mapping[str, list[str]]) -> dict[str, list[str]]:
@@ -98,6 +105,11 @@ def plan_exploration_rotation(  # noqa: PLR0913
     explore_state_path: Path | str | None = None,
     quota_state: Mapping[str, Any] | None = None,
     quota_state_path: Path | None = None,
+    quota_governor: Any = None,
+    cooldown_skip_threshold_seconds: float | None = None,
+    resolved_backends: Mapping[str, str] | None = None,
+    watchlist_path: Path | str | None = None,
+    active_modality_harnesses: Sequence[str] | set[str] | frozenset[str] | None = None,
     cleared_retired_models: Sequence[str] | None = None,
     now: float | None = None,
     coverage: Any = None,
@@ -116,13 +128,24 @@ def plan_exploration_rotation(  # noqa: PLR0913
         else (load_live_quota_state(quota_state_path) or {})
     )
     moment = time.time() if now is None else float(now)
-    cooled = cooled_slot_ids(live_quota, entries, moment)
+    cooled = long_cooling_slot_ids(
+        live_quota,
+        entries,
+        moment,
+        skip_threshold_seconds=cooldown_skip_threshold_seconds,
+        resolved_backends=resolved_backends,
+        governor=quota_governor,
+    )
     base_slot_by_prov, skipped_cooling = _partition_open_providers(ready_cloud_slots, by_id, cooled)
     cache_path = resolve_provider_cache_path(provider_cache_path, workspace_root=root)
     cached_by_prov = provider_models_from_cache(load_provider_models_cache(cache_path))
     state_path = resolve_rotation_state_path(explore_state_path, workspace_root=root)
     explore_state = load_explore_state(state_path)
-    degraded_keys = active_degraded_cooldown_keys(explore_state, now=moment)
+    wl_path = resolve_model_watchlist_path(watchlist_path, workspace_root=root)
+    watchlist_blocked = active_watchlist_keys(
+        load_model_watchlist(wl_path), now=moment, exclude_due=True
+    )
+    degraded_keys = active_degraded_cooldown_keys(explore_state, now=moment) | watchlist_blocked
     cleared_retired = cleared_retired_keys(explore_state, cleared_retired_models)
     skipped_by_modality: dict[str, list[str]] = {}
     skipped_retired: list[str] = []
@@ -135,6 +158,8 @@ def plan_exploration_rotation(  # noqa: PLR0913
         cleared_retired_keys=cleared_retired,
         non_chat_patterns=load_non_chat_model_patterns(root / "catalogs"),
         modality_patterns=load_non_chat_modality_patterns(root / "catalogs"),
+        modality_harnesses=load_modality_eval_harnesses(root / "catalogs"),
+        active_harnesses=active_modality_harnesses,
         skipped_by_modality=skipped_by_modality,
         skipped_retired=skipped_retired,
     )
@@ -244,6 +269,7 @@ def merge_exploration_targets(  # noqa: PLR0913
         explore_state_path=explore_state_path,
         quota_state=quota_state,
         quota_state_path=quota_state_path,
+        resolved_backends=discovery.get("resolved_backends"),
         cleared_retired_models=cleared_retired_models,
         coverage=coverage,
         targeting_mode=targeting_mode,

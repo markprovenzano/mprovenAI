@@ -18,6 +18,7 @@ from .discovery_helpers import (
     paused_slot_details,
     paused_slot_diag,
     probe_local_runtime_group,
+    resolve_default_backend,
     resolve_doctor_feedback,
     resolve_runtime_local_models,
 )
@@ -32,6 +33,7 @@ from .slots import (
     normalize_host_endpoint,
     resolve_local_env_overrides,
 )
+from .watchlist_probe import attach_doctor_lifecycle_views
 
 DEFAULT_LOCAL_PROBE_TIMEOUT_SECONDS = 3  # safety-invariant: bounded loopback health probe timeout
 DEFAULT_PERIOD_BUDGET_USD = 25.0
@@ -87,21 +89,6 @@ def discover_local_runtime_models(  # noqa: PLR0913
     }
 
 
-def _resolve_default_backend(
-    options: Sequence[Mapping[str, Any]], preferred: str | None
-) -> str | None:
-    active_ids = [str(o["adapter_id"]) for o in options if str(o["status"]) == "active"]
-    pref = preferred.strip() if isinstance(preferred, str) else ""
-    if pref:
-        if active_ids and pref not in active_ids:
-            raise ValueError(f"preferred_secret_backend {pref!r} outside active: {active_ids}")
-        return pref
-    for o in options:
-        if str(o["status"]) == "active" and o.get("environment_allowed", True):
-            return str(o["adapter_id"])
-    return active_ids[0] if active_ids else None
-
-
 def _diagnose_secret_backends(
     secrets_cat: Mapping[str, Any] | None,
     resolver: SecretResolver,
@@ -112,7 +99,7 @@ def _diagnose_secret_backends(
     options = live_onboarding("list_secret_backend_options")(
         secrets_cat, environment=env, secret_resolver=resolver, onboarding_profiles=profiles
     )
-    default_id = _resolve_default_backend(options, preferred)
+    default_id = resolve_default_backend(options, preferred)
     get_res, diags = getattr(resolver, "get_resolver", None), []
     for opt in options:
         aid = str(opt["adapter_id"])
@@ -227,21 +214,25 @@ def _evaluate_slot(
 def _assemble_snapshot(
     entries: Sequence[Mapping[str, Any]], diags: Sequence[Mapping[str, Any]], scope: str, now: Any
 ) -> dict[str, Any]:
-    def _pos(v: Any) -> int | None:
-        return v if isinstance(v, int) and not isinstance(v, bool) and v > 0 else None
-
     period, readings = DEFAULT_PERIOD_BUDGET_USD, []
     for e, d in zip(entries, diags, strict=True):
         raw_qp = e.get("quota_policy")
         qp: Mapping[str, Any] = raw_qp if isinstance(raw_qp, Mapping) else {}
         if isinstance(qp.get("monthly_budget_usd"), int | float):
             period = max(period, float(qp["monthly_budget_usd"]))
+        rpm, tpm, dtok = e.get("rpm_limit"), e.get("tpm_limit"), qp.get("daily_token_limit")
         readings.append(
             {
                 "model_id": str(d["model_id"]),
-                "remaining_rpm": _pos(e.get("rpm_limit")),
-                "remaining_tpm": _pos(e.get("tpm_limit")),
-                "remaining_daily_tokens": _pos(qp.get("daily_token_limit")),
+                "remaining_rpm": rpm
+                if isinstance(rpm, int) and not isinstance(rpm, bool) and rpm > 0
+                else None,
+                "remaining_tpm": tpm
+                if isinstance(tpm, int) and not isinstance(tpm, bool) and tpm > 0
+                else None,
+                "remaining_daily_tokens": dtok
+                if isinstance(dtok, int) and not isinstance(dtok, bool) and dtok > 0
+                else None,
                 "cooldown_until_utc": None,
                 "health_status": str(d["health_status"]),
             }
@@ -267,13 +258,21 @@ def _build_readiness_bundle(
     if isinstance(local_disc, Mapping):
         disc = dict(local_disc)
     else:
-        keys = ("onboarding_profiles", "endpoint_url_overrides", "probe_transport", "env_getter")
-        dkw: dict[str, Any] = {k: opts.get(k) for k in keys}
+        dkw = {
+            k: opts.get(k)
+            for k in (
+                "onboarding_profiles",
+                "endpoint_url_overrides",
+                "probe_transport",
+                "env_getter",
+            )
+        }
         t_sec = int(opts.get("timeout_seconds", DEFAULT_LOCAL_PROBE_TIMEOUT_SECONDS))
         disc = discover_local_runtime_models(models_catalog, timeout_seconds=t_sec, **dkw)
-    reg = live_onboarding("build_default_secret_resolver_registry")
-    env_res = EnvSecretResolver(env_getter=opts.get("env_getter"))
-    res = opts.get("secret_resolver") or reg(secrets_catalog=secrets_cat, env_resolver=env_res)
+    res = opts.get("secret_resolver") or live_onboarding("build_default_secret_resolver_registry")(
+        secrets_catalog=secrets_cat,
+        env_resolver=EnvSecretResolver(env_getter=opts.get("env_getter")),
+    )
     backends, ready_map, default_b = _diagnose_secret_backends(
         secrets_cat, res, profiles, (env, opts.get("preferred_secret_backend"))
     )
@@ -294,8 +293,9 @@ def _build_readiness_bundle(
     local_ids = {str(s["model_id"]) for s in (*parts[0], *parts[1])}
     entries = _normalize_model_entries(models_catalog)
     diags = [_evaluate_slot(e, str(e["model_id"]) in local_ids, ctx) for e in entries]
-    scope = str(opts.get("scope") or "workspace")
-    snap = _assemble_snapshot(entries, diags, scope, opts.get("now_utc"))
+    snap = _assemble_snapshot(
+        entries, diags, str(opts.get("scope") or "workspace"), opts.get("now_utc")
+    )
     return disc, backends, default_b, diags, snap
 
 
@@ -323,25 +323,28 @@ def run_runtime_doctor(
     )
     cloud_disc = maybe_discover_cloud_models(models_catalog, slot_diagnostics=diags, opts=kwargs)
     ctx_advisory = ollama_context_advisory(disc["runtimes"], kwargs.get("env_getter"))
-    report = {
-        "status": status,
-        "ready": bool(healthy),
-        "ready_slots": [*rl, *rc],
-        "ready_local_slots": rl,
-        "ready_cloud_slots": rc,
-        "paused_slots": paused,
-        "paused_slot_details": paused_slot_details(diags, feedback),
-        "local_runtimes": disc["runtimes"],
-        "discovered_local_models": disc["discovered_models"],
-        "resolved_local_models": disc.get("resolved_local_models", {}),
-        "resolved_local_endpoints": disc.get("resolved_local_endpoints", {}),
-        "ollama_context_advisory": ctx_advisory,
-        "default_secret_backend": default_b,
-        "secret_backends": backends,
-        "slot_diagnostics": diags,
-        "provider_model_discovery": cloud_disc,
-        "usage_snapshot": snap,
-        "next_steps": steps,
-        "catalogs_mutated": False,
-    }
+    report = attach_doctor_lifecycle_views(
+        {
+            "status": status,
+            "ready": bool(healthy),
+            "ready_slots": [*rl, *rc],
+            "ready_local_slots": rl,
+            "ready_cloud_slots": rc,
+            "paused_slots": paused,
+            "paused_slot_details": paused_slot_details(diags, feedback),
+            "local_runtimes": disc["runtimes"],
+            "discovered_local_models": disc["discovered_models"],
+            "resolved_local_models": disc.get("resolved_local_models", {}),
+            "resolved_local_endpoints": disc.get("resolved_local_endpoints", {}),
+            "ollama_context_advisory": ctx_advisory,
+            "default_secret_backend": default_b,
+            "secret_backends": backends,
+            "slot_diagnostics": diags,
+            "provider_model_discovery": cloud_disc,
+            "usage_snapshot": snap,
+            "next_steps": steps,
+            "catalogs_mutated": False,
+        },
+        kwargs,
+    )
     return dict(redact_payload_values(report, redact_pii=True))

@@ -31,15 +31,18 @@ from .cases import (
     build_eval_cases,
     clean_slots,
     load_required_catalog,
-    schedule_sweep_jobs,
 )
 from .coverage import CoverageSnapshot
 from .local_schedule import append_discovered_local_variants
 from .metrics import RATE_LIMIT_STATUS_CODE
-from .report_finalize import assemble_discovery_from_doctor as _assemble_discovery_from_doctor
+from .report_finalize import (
+    assemble_discovery_from_doctor as _assemble_discovery_from_doctor,
+)
+from .report_finalize import attach_sweep_runtime_ctx as _attach_sweep_runtime_ctx
+from .report_finalize import build_targeted_sweep_jobs as _build_targeted_sweep_jobs
 from .report_finalize import finalize_sweep_report as _finalize_sweep_report
 from .skill_lift_report import compute_panel_provider_diversity
-from .targeting import apply_coverage_targeting_to_jobs, prepare_targeted_sweep_plan
+from .targeting import prepare_targeted_sweep_plan
 from .version_provenance import compute_dataset_revision
 
 VALID_SWEEP_SCOPES = frozenset({"all", "cloud", "local"})
@@ -255,24 +258,22 @@ def run_eval_sweep(  # noqa: PLR0913
     )
     rem_s = active_tracker.remaining_wall_clock_seconds()
     exp_pairs = _exp.extract_exploration_variant_pairs(exp_plan)
-    raw_jobs = schedule_sweep_jobs(
-        discovery,
-        cases,
+    jobs, targeting_meta = _build_targeted_sweep_jobs(
+        discovery=discovery,
+        cases=cases,
         passes=int(passes),
         checker_slot_id=checker_slot_id,
         rotate_checker=rotate_checker,
-        variant_specs=all_variants,
-        include_selected_with_variants=keep_sel,
-        local_sample_counts=local_counts,
-        explore_variant_pairs=exp_pairs,
-        models_catalog=loaded_models,
-        feedback=routing_feedback,
+        all_variants=all_variants,
+        keep_sel=keep_sel,
+        local_counts=local_counts,
+        exp_pairs=exp_pairs,
+        loaded_models=loaded_models,
+        routing_feedback=routing_feedback,
         quota_state=quota_state,
-        remaining_wall_clock_ms=rem_s * 1000.0 if rem_s is not None else None,
+        rem_ms=rem_s * 1000.0 if rem_s is not None else None,
         targeting_mode=targeting_mode,
-    )
-    jobs, targeting_meta = apply_coverage_targeting_to_jobs(
-        raw_jobs, coverage=coverage, discovery=discovery, mode=targeting_mode
+        coverage=coverage,
     )
     dataset_rev = compute_dataset_revision(cases)
     panel_div = compute_panel_provider_diversity(
@@ -301,16 +302,16 @@ def run_eval_sweep(  # noqa: PLR0913
         env_getter=env_getter,
         http_transport=http_transport,
         probe_transport=probe_transport,
-        explore_variant_pairs=_exp.extract_exploration_variant_pairs(exp_plan),
+        explore_variant_pairs=exp_pairs,
         job_timeout_seconds=job_timeout_seconds,
     )
-    if quota_state is not None:
-        ctx["quota_state"] = quota_state
-    if exp_plan and exp_plan.get("constrained_pool_keys"):
-        ctx["constrained_pool_keys"] = exp_plan["constrained_pool_keys"]
-    if local_counts is not None:
-        ctx["local_tag_sample_counts"] = local_counts
-    ctx["targeting_summary"] = targeting_meta
+    _attach_sweep_runtime_ctx(
+        ctx,
+        quota_state=quota_state,
+        exp_plan=exp_plan,
+        local_counts=local_counts,
+        targeting_meta=targeting_meta,
+    )
     runs = _jobs.run_scheduled_jobs(jobs, ctx=ctx, max_concurrency=int(max_concurrency))
     return _finalize_sweep_report(
         runs=runs,

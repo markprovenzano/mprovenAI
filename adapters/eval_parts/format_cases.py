@@ -317,9 +317,9 @@ def collect_dimension_buckets(  # noqa: PLR0913
     if include_formats:
         raw_groups.extend(
             [
+                build_tool_cases(tools_catalog),
                 build_input_format_cases(input_formats_catalog),
                 build_output_format_cases(output_formats_catalog),
-                build_tool_cases(tools_catalog),
             ]
         )
     return [

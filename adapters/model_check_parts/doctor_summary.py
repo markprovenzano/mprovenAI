@@ -159,10 +159,72 @@ def _format_paused_lines(
     return lines
 
 
+def _mapping_entries(raw: Any) -> list[Mapping[str, Any]]:
+    if not isinstance(raw, Sequence) or isinstance(raw, str | bytes):
+        return []
+    return [item for item in raw if isinstance(item, Mapping)]
+
+
+def _format_watchlist_entry(entry: Mapping[str, Any]) -> str:
+    prov = str(entry.get("provider") or "provider")
+    up = str(entry.get("upstream_model") or "model")
+    probes = int(entry.get("consecutive_outage_probes") or 1)
+    when = "due now" if entry.get("due_for_probe") else str(entry.get("next_probe_at_utc") or "")
+    err = str(entry.get("last_error_reason") or entry.get("failure_reason") or "outage")
+    return f"  - {prov}|{up} [probes={probes}, next={when}, reason={err}]"
+
+
+def _format_watchlist_lines(redacted: Mapping[str, Any], *, show_watchlist: bool) -> list[str]:
+    """Render concise outage watchlist count or expanded ``temporarily_unavailable`` entries."""
+    wl = redacted.get("model_watchlist")
+    if not isinstance(wl, Mapping):
+        return []
+    entries = _mapping_entries(wl.get("entries"))
+    count = int(wl.get("count") or len(entries))
+    if count <= 0:
+        return ["Outage watchlist: none"] if show_watchlist else []
+    due = int(wl.get("due_count") or sum(1 for e in entries if e.get("due_for_probe")))
+    header = f"Outage watchlist: {count} temporarily_unavailable ({due} due for re-probe)"
+    if not show_watchlist:
+        return [f"{header} — pass --show-watchlist for details"]
+    return [header, *(_format_watchlist_entry(e) for e in entries)]
+
+
+def _format_deferred_entry(entry: Mapping[str, Any]) -> str:
+    prov = str(entry.get("provider") or "provider")
+    up = str(entry.get("upstream_model") or "model")
+    mod = str(entry.get("modality") or "non_chat")
+    harness = str(entry.get("required_harness") or f"{mod}_eval")
+    return f"  - {prov}|{up} [modality={mod}, required_harness={harness}]"
+
+
+def _format_deferred_lines(redacted: Mapping[str, Any], *, show_deferred: bool) -> list[str]:
+    """Render concise deferred-modality holding pen counts or expanded modality breakdown."""
+    deferred = redacted.get("deferred_modality_models")
+    if not isinstance(deferred, Mapping):
+        return []
+    entries = _mapping_entries(deferred.get("entries"))
+    count = int(deferred.get("count") or len(entries))
+    if count <= 0:
+        return ["Deferred modalities: none"] if show_deferred else []
+    by_mod = deferred.get("by_modality")
+    breakdown = (
+        ", ".join(f"{m}={c}" for m, c in sorted(by_mod.items()))
+        if isinstance(by_mod, Mapping) and by_mod
+        else f"total={count}"
+    )
+    header = f"Deferred modalities: {count} parked ({breakdown})"
+    if not show_deferred:
+        return [f"{header} — pass --show-deferred for details"]
+    return [header, *(_format_deferred_entry(e) for e in entries)]
+
+
 def format_doctor_summary(
     report: Mapping[str, Any],
     *,
     show_paused: bool = False,
+    show_watchlist: bool = False,
+    show_deferred: bool = False,
     routing_feedback: Mapping[str, Any] | None = None,
 ) -> str:
     """Render a concise, secret/PII-redacted plain-English ``--doctor`` summary card."""
@@ -185,6 +247,8 @@ def format_doctor_summary(
         *_format_paused_lines(
             redacted, by_id, show_paused=show_paused, routing_feedback=routing_feedback
         ),
+        *_format_watchlist_lines(redacted, show_watchlist=show_watchlist),
+        *_format_deferred_lines(redacted, show_deferred=show_deferred),
         f"Slots needing attention: {', '.join(attention) if attention else 'none'}",
     ]
     if disc_line := format_provider_discovery_line(redacted.get("provider_model_discovery")):
