@@ -108,6 +108,7 @@ def _add_maintain(verbs: Any) -> None:
     parser.add_argument("--apply", action="store_true")
     parser.add_argument("--refresh-models", action="store_true")
     parser.add_argument("--workspace", default=".", metavar="PATH")
+    parser.add_argument("--eval-traces", default=None, metavar="PATH")
     _add_json_flag(parser)
 
 
@@ -224,12 +225,21 @@ def _handle_build(args: argparse.Namespace) -> int:
 
 def _handle_maintain(args: argparse.Namespace) -> int:
     """Run model-health maintenance and print a compact card."""
+    workspace = Path(args.workspace)
+    raw_traces = getattr(args, "eval_traces", None)
+    default_traces = workspace / "ledger" / "eval_traces.jsonl"
+    traces_path = (
+        Path(str(raw_traces))
+        if raw_traces
+        else (default_traces if default_traces.is_file() else None)
+    )
     report = maintain_model_slots(
         ModelHealthRequest(
-            workspace_root=Path(args.workspace),
+            workspace_root=workspace,
             apply=bool(args.apply),
             probe=True,
             refresh_models=bool(getattr(args, "refresh_models", False)),
+            eval_traces_path=traces_path,
         )
     )
     redacted = dict(redact_payload_values(report, redact_pii=True))

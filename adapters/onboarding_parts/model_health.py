@@ -21,6 +21,7 @@ from adapters.onboarding_parts.model_health_signals import (
     CHRONIC_FAILURE_IDS,
     _read_object,
     collect_failure_counts,
+    default_maintain_min_recent_failures,
     default_maintain_recency_window_seconds,
     evaluate_pause_eligibility,
 )
@@ -28,13 +29,12 @@ from adapters.onboarding_parts.provider_discovery import (
     format_provider_discovery_line,
     maybe_discover_cloud_models,
 )
-from adapters.quota_parts.trickle import active_aimd_policy_or_default
 from adapters.transport import GenericCatalogModelAdapter, HttpProbeCallable
 from mprovenAI.harness.catalog_hygiene import iter_catalog_source_files
 from mprovenAI.harness.runtime_policy import redact_payload_values
 from mprovenAI.harness.validate import load_schema, validate_payload
 
-DEFAULT_REPEAT_THRESHOLD = int(active_aimd_policy_or_default().repeated_pressure_threshold)
+DEFAULT_REPEAT_THRESHOLD = default_maintain_min_recent_failures()
 _PROBE_TIMEOUT_SECONDS = 5  # safety-invariant: bounded model-health GET probe timeout
 ProbeFn = Callable[[Mapping[str, Any]], Sequence[str]]
 
@@ -246,7 +246,7 @@ def maintain_model_slots(
         now=req.now,
         recency_window_seconds=window_s,
     )
-    threshold = max(1, int(req.repeat_threshold))
+    threshold = max(default_maintain_min_recent_failures(), int(req.repeat_threshold))
     proposals = _build_proposals(
         counts, slots, locations, workspace, threshold, probe=req.probe, probe_fn=probe_fn
     )

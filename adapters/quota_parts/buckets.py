@@ -9,7 +9,11 @@ from dataclasses import dataclass, field
 from typing import Any
 from urllib.parse import urlparse
 
-from adapters.quota_parts.headers import escalated_pressure_cooldown_seconds
+from adapters.quota_parts.headers import (
+    escalated_pressure_cooldown_seconds,
+    resolve_effective_quota_cap_scope,
+    updated_quota_cap_scope,
+)
 from adapters.quota_parts.policy import AimdPolicy
 from adapters.quota_parts.trickle import compute_trickle_interval_seconds
 from adapters.quota_parts.windows import (
@@ -264,10 +268,10 @@ def apply_bucket_observation(  # noqa: PLR0913
         bucket.concurrency = max(policy.min_concurrency, int(decreased))
         bucket.pressure_count += 1
         bucket.consecutive_pressure += 1
-        raw_scope = observation.get("quota_cap_scope")
-        cap_scope = raw_scope.strip() if isinstance(raw_scope, str) and raw_scope.strip() else None
-        if cap_scope:
-            bucket.quota_cap_scope = cap_scope
+        cap_scope = resolve_effective_quota_cap_scope(observation, now=now)
+        bucket.quota_cap_scope = updated_quota_cap_scope(
+            bucket.quota_cap_scope, observation, now=now
+        )
         delay = escalated_pressure_cooldown_seconds(
             cooldown_fn(observation, policy, now),
             default_cooldown_seconds=policy.default_cooldown_seconds,

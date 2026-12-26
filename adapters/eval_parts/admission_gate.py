@@ -169,6 +169,7 @@ def record_job_admission_outcome(  # noqa: PLR0913
         failure_reason=_opt_str(metric.get("failure_reason")),
         fault_class=_opt_str(metric.get("fault_class")),
         error_detail=_opt_str(metric.get("last_error_reason")),
+        fault_scope=_opt_str(metric.get("fault_scope")),
         dead_model=bool(metric.get("dead_model")),
         rate_limited=bool(metric.get("rate_limited")),
         billing_required=bool(metric.get("billing_required")),

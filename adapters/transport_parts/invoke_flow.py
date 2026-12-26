@@ -143,6 +143,7 @@ def invoke(
             plain_english_guidance=exc.plain_english_guidance,
             retry_after_seconds=exc.retry_after_seconds,
             quota_observation=observation,
+            response_headers=exc.response_headers,
         ) from exc
     except TimeoutError as exc:
         raise AdapterTransportError(
@@ -189,6 +190,7 @@ def invoke(
             safe_detail=safe_detail,
             retry_after_seconds=retry_after,
             quota_source=quota_source,
+            response_headers=http_resp.quota_headers or http_resp.headers,
         )
         error.quota_observation = obs
         raise error

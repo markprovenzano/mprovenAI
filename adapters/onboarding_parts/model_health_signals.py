@@ -8,6 +8,7 @@ from pathlib import Path
 from typing import Any
 
 from adapters.onboarding_parts.model_health_recency import (
+    default_maintain_min_recent_failures,
     default_maintain_recency_window_seconds,
     has_healthy_pass_in_blob,
     is_variant_or_non_chat_row,
@@ -15,6 +16,7 @@ from adapters.onboarding_parts.model_health_recency import (
     iter_recent_trace_outcomes,
     nonneg_int,
     parse_timestamp_epoch,
+    partition_pause_eligibility,
     read_json_object,
     row_timestamp,
 )
@@ -96,6 +98,7 @@ def _slot_upstream(slots_by_id: Mapping[str, Mapping[str, Any]] | None, slot_id:
 
 def _absorb_outcomes(  # noqa: PLR0913
     totals: dict[str, dict[str, int]],
+    stale_totals: dict[str, dict[str, int]],
     routing_feedback: Mapping[str, Any],
     known_ids: set[str],
     *,
@@ -103,11 +106,11 @@ def _absorb_outcomes(  # noqa: PLR0913
     now: float,
     window_seconds: float,
     healthy_slots: set[str],
+    undated_slots: set[str],
 ) -> set[str]:
     seen: set[str] = set()
     snap_ts = routing_feedback.get("snapshot_at_utc")
-    if not is_within_recency_window(snap_ts, now=now, window_seconds=window_seconds):
-        return seen
+    snap_recent = is_within_recency_window(snap_ts, now=now, window_seconds=window_seconds)
     outcomes = routing_feedback.get("slot_outcomes")
     if not isinstance(outcomes, Mapping):
         return seen
@@ -116,19 +119,24 @@ def _absorb_outcomes(  # noqa: PLR0913
         if not isinstance(value, Mapping):
             continue
         slot_id = _slot_from_outcome(key, value, known_ids)
-        if slot_id is None:
-            continue
-        if is_variant_or_non_chat_row(
+        if slot_id is None or is_variant_or_non_chat_row(
             key, value, slot_upstream=_slot_upstream(slots_by_id, slot_id)
         ):
             continue
-        if not is_within_recency_window(
-            row_timestamp(value, snap_ts), now=now, window_seconds=window_seconds
-        ):
-            continue
-        if has_healthy_pass_in_blob(value):
+        eff_ts = row_timestamp(value, snap_ts)
+        row_recent = snap_recent and is_within_recency_window(
+            eff_ts, now=now, window_seconds=window_seconds
+        )
+        if snap_recent and has_healthy_pass_in_blob(value, now=now, window_seconds=window_seconds):
             healthy_slots.add(slot_id)
-        _add_counts(totals, slot_id, _tally_blob(value))
+        tally = _tally_blob(value)
+        if not row_recent:
+            if any(tally.values()):
+                _add_counts(stale_totals, slot_id, tally)
+            continue
+        if parse_timestamp_epoch(eff_ts) is None:
+            undated_slots.add(slot_id)
+        _add_counts(totals, slot_id, tally)
         seen.add(slot_id)
     return seen
 
@@ -161,18 +169,21 @@ def _absorb_usage_rows(  # noqa: PLR0913
             model_id, item, slot_upstream=_slot_upstream(slots_by_id, model_id)
         ):
             continue
-        if has_healthy_pass_in_blob(item):
+        if has_healthy_pass_in_blob(item, now=now, window_seconds=window_seconds):
             healthy_slots.add(model_id)
         _add_counts(totals, model_id, _tally_blob(item))
 
 
-def _absorb_cooldowns(
+def _absorb_cooldowns(  # noqa: PLR0913
     totals: dict[str, dict[str, int]],
+    stale_totals: dict[str, dict[str, int]],
     quota_state: Mapping[str, Any],
     known_ids: set[str],
     *,
     now: float,
     window_seconds: float,
+    has_temporal_context: bool,
+    undated_feedback_slots: set[str],
 ) -> None:
     cooldowns = quota_state.get("slot_cooldowns")
     if not isinstance(cooldowns, Mapping):
@@ -183,14 +194,25 @@ def _absorb_cooldowns(
         slot_id = _known_slot(str(key), known_ids)
         if slot_id is None:
             continue
+        tally = _cooldown_tally(value)
+        if not any(tally.values()):
+            continue
         until = parse_timestamp_epoch(value.get("cooldown_until"))
+        explicit_ts = parse_timestamp_epoch(row_timestamp(value))
         if until is not None and (now - until) > window_seconds:
+            _add_counts(stale_totals, slot_id, tally)
             continue
-        if not is_within_recency_window(
-            row_timestamp(value), now=now, window_seconds=window_seconds
+        if explicit_ts is not None and (now - explicit_ts) > window_seconds:
+            _add_counts(stale_totals, slot_id, tally)
+            continue
+        if (
+            until is None
+            and explicit_ts is None
+            and (has_temporal_context or slot_id not in undated_feedback_slots)
         ):
+            _add_counts(stale_totals, slot_id, tally)
             continue
-        _add_counts(totals, slot_id, _cooldown_tally(value))
+        _add_counts(totals, slot_id, tally)
 
 
 def evaluate_pause_eligibility(  # noqa: PLR0913
@@ -210,16 +232,25 @@ def evaluate_pause_eligibility(  # noqa: PLR0913
         if recency_window_seconds is None
         else max(0.0, float(recency_window_seconds))
     )
+    has_temporal_context = (
+        now is not None
+        or parse_timestamp_epoch(routing_feedback.get("snapshot_at_utc")) is not None
+        or (eval_traces_path is not None and eval_traces_path.is_file())
+    )
     totals: dict[str, dict[str, int]] = {}
+    stale_totals: dict[str, dict[str, int]] = {}
     healthy_slots: set[str] = set()
+    undated_feedback_slots: set[str] = set()
     seen = _absorb_outcomes(
         totals,
+        stale_totals,
         routing_feedback,
         known_ids,
         slots_by_id=slots_by_id,
         now=moment,
         window_seconds=window,
         healthy_slots=healthy_slots,
+        undated_slots=undated_feedback_slots,
     )
     _absorb_usage_rows(
         totals,
@@ -231,7 +262,16 @@ def evaluate_pause_eligibility(  # noqa: PLR0913
         window_seconds=window,
         healthy_slots=healthy_slots,
     )
-    _absorb_cooldowns(totals, quota_state, known_ids, now=moment, window_seconds=window)
+    _absorb_cooldowns(
+        totals,
+        stale_totals,
+        quota_state,
+        known_ids,
+        now=moment,
+        window_seconds=window,
+        has_temporal_context=has_temporal_context,
+        undated_feedback_slots=undated_feedback_slots,
+    )
     for slot_id, is_healthy, row in iter_recent_trace_outcomes(
         eval_traces_path, known_ids, now=moment, window_seconds=window
     ):
@@ -239,20 +279,7 @@ def evaluate_pause_eligibility(  # noqa: PLR0913
             healthy_slots.add(slot_id)
         else:
             _add_counts(totals, slot_id, _tally_blob(row))
-    eligible: dict[str, dict[str, int]] = {}
-    suppressed: list[dict[str, Any]] = []
-    for slot_id, counts in sorted(totals.items()):
-        if slot_id in healthy_slots:
-            suppressed.append(
-                {
-                    "model_id": slot_id,
-                    "reason": "recent_healthy_passes",
-                    "failure_counts": dict(counts),
-                }
-            )
-            continue
-        eligible[slot_id] = counts
-    return eligible, suppressed
+    return partition_pause_eligibility(totals, stale_totals, healthy_slots)
 
 
 def collect_failure_counts(  # noqa: PLR0913
@@ -282,6 +309,7 @@ __all__ = [
     "CHRONIC_FAILURE_IDS",
     "_read_object",
     "collect_failure_counts",
+    "default_maintain_min_recent_failures",
     "default_maintain_recency_window_seconds",
     "evaluate_pause_eligibility",
 ]

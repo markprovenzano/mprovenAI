@@ -89,9 +89,9 @@ def expire_stale_headroom_fields(
         return False
     state.remaining_requests = None
     state.remaining_tokens = None
-    state.headroom_reset_at = 0.0
     if _nonneg_float(getattr(state, "header_reset_until", 0.0)) <= now:
         state.header_reset_until = 0.0
+        state.headroom_reset_at = 0.0
     if (
         _nonneg_float(getattr(state, "cooldown_until", 0.0)) <= now
         and int(getattr(state, "consecutive_pressure", 0) or 0) == 0

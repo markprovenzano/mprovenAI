@@ -11,6 +11,7 @@ from pathlib import Path
 from typing import Any
 
 from adapters.quota_parts.buckets import BucketState, derive_bucket_key, safe_bucket_token
+from adapters.quota_parts.cooldown_decay import effective_decayed_cooldown_seconds
 from adapters.quota_parts.windows import (
     deserialize_window_trackers,
     expire_stale_headroom_fields,
@@ -192,7 +193,7 @@ def public_bucket_snapshot(key: str, bucket: BucketState, now: float) -> dict[st
     expire_stale_headroom_fields(
         bucket, now, default_window_seconds=shortest_window_seconds(bucket.windows)
     )
-    cool = max(0.0, bucket.cooldown_until - now, bucket.header_reset_until - now)
+    cool = effective_decayed_cooldown_seconds(bucket, now=now)
     return {
         "bucket_key": key,
         "concurrency": bucket.concurrency,
