@@ -27,6 +27,23 @@ _SECRET_TOKEN_RE = re.compile(
     r"BW_SESSION|Bearer\s+[A-Za-z0-9._-]{16,})|-----BEGIN\s+[A-Z ]+PRIVATE KEY-----"
 )
 _MAX_HIGHLIGHTS = 5
+_VALID_VERDICT_STATUSES: frozenset[str] = frozenset(
+    {
+        "agreed",
+        "disagreement_flagged",
+        "approved",
+        "changes_requested",
+        "reviewed",
+        "committed",
+        "ok",
+        "valid",
+    }
+)
+_RateSeries = tuple[list[float], list[float], list[float], list[float]]
+
+
+def _empty_rate_series() -> _RateSeries:
+    return [], [], [], []
 
 
 def _iter_strings(obj: Any, path: str = "$") -> list[tuple[str, str]]:
@@ -95,27 +112,97 @@ def _load_trace_runs(trace_path: Path | None) -> tuple[list[dict[str, Any]], flo
     return runs, round(spend, 6), http_429
 
 
-def _load_sqlite_totals(sqlite_path: Path | None) -> tuple[int, float, int]:
+def _connect_sqlite_ro(sqlite_path: Path | None) -> sqlite3.Connection | None:
     if sqlite_path is None or not sqlite_path.is_file():
-        return 0, 0.0, 0
+        return None
     try:
-        conn = sqlite3.connect(f"file:{sqlite_path.as_posix()}?mode=ro", uri=True)
+        return sqlite3.connect(f"{sqlite_path.resolve().as_uri()}?mode=ro", uri=True)
     except sqlite3.Error:
-        return 0, 0.0, 0
-    try:
-        cur = conn.execute(
-            "SELECT COUNT(*), COALESCE(SUM(cost_usd), 0.0), "
-            "SUM(CASE WHEN infra_fault_class = 'rate_limit_exceeded' THEN 1 ELSE 0 END) "
-            "FROM fact_eval_runs"
+        return None
+
+
+def _positive_float(val: Any) -> float | None:
+    if isinstance(val, int | float) and not isinstance(val, bool) and float(val) > 0:
+        return float(val)
+    return None
+
+
+def _query_fact_trials(
+    conn: sqlite3.Connection, local_slots: set[str]
+) -> tuple[int, float, int, _RateSeries]:
+    totals = conn.execute(
+        "SELECT COUNT(*), COALESCE(SUM(cost_usd), 0.0), "
+        "SUM(CASE WHEN infra_fault_class = 'rate_limit_exceeded' THEN 1 ELSE 0 END) "
+        "FROM fact_trials"
+    ).fetchone()
+    db_runs = int(totals[0] or 0) if totals else 0
+    db_spend = round(max(0.0, float(totals[1] or 0.0)), 6) if totals else 0.0
+    db_429 = int(totals[2] or 0) if totals else 0
+    rows = conn.execute(
+        "SELECT m.slot_id, t.passed, t.total_latency_ms, t.verdict_status "
+        "FROM fact_trials t JOIN dim_models m ON m.model_sk = t.model_sk "
+        "WHERE COALESCE(t.is_infra_fault, 0) = 0 "
+        "AND COALESCE(t.is_capability_trial, 1) = 1 "
+        "AND COALESCE(t.excluded_from_capability, 0) = 0"
+    ).fetchall()
+    cloud_r, local_r, verd_r, lats = _empty_rate_series()
+    for raw_slot, raw_passed, raw_lat, raw_verdict in rows:
+        sid = str(raw_slot or "").strip()
+        if not sid or sid == "unspecified":
+            continue
+        ok_v = 1.0 if int(raw_passed or 0) == 1 else 0.0
+        (local_r if _is_local_slot(sid, local_slots) else cloud_r).append(ok_v)
+        verd_r.append(
+            1.0 if str(raw_verdict or "").strip().lower() in _VALID_VERDICT_STATUSES else 0.0
         )
-        row = cur.fetchone()
+        if ok_v > 0 and (lat := _positive_float(raw_lat)) is not None:
+            lats.append(lat)
+    return db_runs, db_spend, db_429, (cloud_r, local_r, verd_r, lats)
+
+
+def _query_dossier_view(
+    conn: sqlite3.Connection, local_slots: set[str]
+) -> tuple[int, float, int, _RateSeries]:
+    rows = conn.execute(
+        "SELECT slot_id, trial_count, pass_rate, p50_latency_ms, "
+        "COALESCE(total_cost_usd, 0.0), COALESCE(infra_fault_count, 0) "
+        "FROM v_model_behavior_dossier"
+    ).fetchall()
+    db_runs, db_spend = 0, 0.0
+    cloud_r, local_r, _, lats = _empty_rate_series()
+    for raw_slot, raw_cnt, raw_pr, raw_p50, raw_cost, raw_infra in rows:
+        sid, cnt = str(raw_slot or "").strip(), max(0, int(raw_cnt or 0))
+        db_runs += cnt + max(0, int(raw_infra or 0))
+        db_spend += max(0.0, float(raw_cost or 0.0))
+        if not sid or sid == "unspecified" or cnt <= 0:
+            continue
+        if isinstance(raw_pr, int | float) and not isinstance(raw_pr, bool):
+            (local_r if _is_local_slot(sid, local_slots) else cloud_r).extend([float(raw_pr)] * cnt)
+        if (lat := _positive_float(raw_p50)) is not None:
+            lats.append(lat)
+    return db_runs, round(db_spend, 6), 0, (cloud_r, local_r, [], lats)
+
+
+def _load_sqlite_summary(
+    sqlite_path: Path | None, local_slots: set[str]
+) -> tuple[int, float, int, _RateSeries]:
+    empty: _RateSeries = ([], [], [], [])
+    if (conn := _connect_sqlite_ro(sqlite_path)) is None:
+        return 0, 0.0, 0, empty
+    try:
+        objs = {
+            str(r[0])
+            for r in conn.execute("SELECT name FROM sqlite_master WHERE type IN ('table','view')")
+        }
+        if {"fact_trials", "dim_models"} <= objs:
+            return _query_fact_trials(conn, local_slots)
+        if "v_model_behavior_dossier" in objs:
+            return _query_dossier_view(conn, local_slots)
+        return 0, 0.0, 0, empty
     except sqlite3.Error:
-        return 0, 0.0, 0
+        return 0, 0.0, 0, empty
     finally:
         conn.close()
-    if not row:
-        return 0, 0.0, 0
-    return int(row[0] or 0), round(max(0.0, float(row[1] or 0.0)), 6), int(row[2] or 0)
 
 
 def _is_local_slot(slot_id: str, local_slots: set[str]) -> bool:
@@ -123,13 +210,8 @@ def _is_local_slot(slot_id: str, local_slots: set[str]) -> bool:
     return base in local_slots or base.startswith("local_")
 
 
-def _rates_from_outcomes(
-    outcomes: Mapping[str, Any], local_slots: set[str]
-) -> tuple[list[float], list[float], list[float], list[float]]:
-    cloud_rates: list[float] = []
-    local_rates: list[float] = []
-    verdict_rates: list[float] = []
-    latencies: list[float] = []
+def _rates_from_outcomes(outcomes: Mapping[str, Any], local_slots: set[str]) -> _RateSeries:
+    cloud_rates, local_rates, verdict_rates, latencies = _empty_rate_series()
     for sid, row in outcomes.items():
         if not isinstance(row, Mapping) or int(row.get("sample_count") or 0) <= 0:
             continue
@@ -141,19 +223,13 @@ def _rates_from_outcomes(
         vr = row.get("verdict_compliance_rate")
         if isinstance(vr, int | float) and not isinstance(vr, bool):
             verdict_rates.append(float(vr))
-        lat = row.get("median_latency_ms")
-        if isinstance(lat, int | float) and not isinstance(lat, bool) and float(lat) > 0:
-            latencies.append(float(lat))
+        if (lat := _positive_float(row.get("median_latency_ms"))) is not None:
+            latencies.append(lat)
     return cloud_rates, local_rates, verdict_rates, latencies
 
 
-def _rates_from_runs(
-    runs: Sequence[Mapping[str, Any]], local_slots: set[str]
-) -> tuple[list[float], list[float], list[float], list[float]]:
-    cloud_rates: list[float] = []
-    local_rates: list[float] = []
-    verdict_rates: list[float] = []
-    latencies: list[float] = []
+def _rates_from_runs(runs: Sequence[Mapping[str, Any]], local_slots: set[str]) -> _RateSeries:
+    cloud_rates, local_rates, verdict_rates, latencies = _empty_rate_series()
     for run in runs:
         if run.get("infra_fault"):
             continue
@@ -161,22 +237,26 @@ def _rates_from_runs(
         sid = str(run.get("slot_id") or "")
         (local_rates if _is_local_slot(sid, local_slots) else cloud_rates).append(ok_v)
         verdict_rates.append(1.0 if run.get("verdict_valid") else 0.0)
-        lat = run.get("latency_ms")
-        if isinstance(lat, int | float) and not isinstance(lat, bool) and lat > 0 and ok_v > 0:
-            latencies.append(float(lat))
+        if ok_v > 0 and (lat := _positive_float(run.get("latency_ms"))) is not None:
+            latencies.append(lat)
     return cloud_rates, local_rates, verdict_rates, latencies
 
 
 def _slot_split_pass_rates(
-    feedback: Mapping[str, Any], runs: Sequence[Mapping[str, Any]], local_slots: set[str]
+    db_rates: _RateSeries,
+    runs: Sequence[Mapping[str, Any]],
+    feedback: Mapping[str, Any],
+    local_slots: set[str],
 ) -> tuple[float | None, float | None, float | None, float | None]:
     outcomes = feedback.get("slot_outcomes")
-    if isinstance(outcomes, Mapping) and outcomes:
+    if db_rates[0] or db_rates[1]:
+        cloud_rates, local_rates, verdict_rates, latencies = db_rates
+    elif runs:
+        cloud_rates, local_rates, verdict_rates, latencies = _rates_from_runs(runs, local_slots)
+    elif isinstance(outcomes, Mapping) and outcomes:
         cloud_rates, local_rates, verdict_rates, latencies = _rates_from_outcomes(
             outcomes, local_slots
         )
-    elif runs:
-        cloud_rates, local_rates, verdict_rates, latencies = _rates_from_runs(runs, local_slots)
     else:
         cloud_rates, local_rates, verdict_rates, latencies = [], [], [], []
     cloud_p = round(sum(cloud_rates) / len(cloud_rates), 4) if cloud_rates else None
@@ -222,7 +302,7 @@ def summarize_local_eval_artifacts(  # noqa: PLR0913
     """Read local ledger artifacts read-only into the redacted ``verified_eval_summary`` block."""
     feedback = _load_json_mapping(feedback_path)
     runs, trace_spend, trace_429 = _load_trace_runs(traces_path)
-    db_runs, db_spend, db_429 = _load_sqlite_totals(sqlite_path)
+    db_runs, db_spend, db_429, db_rates = _load_sqlite_summary(sqlite_path, local_slots)
     fb_usage = feedback.get("observed_usage")
     fb_runs = int(fb_usage.get("total_requests") or 0) if isinstance(fb_usage, Mapping) else 0
     fb_outcomes = feedback.get("slot_outcomes")
@@ -238,7 +318,7 @@ def summarize_local_eval_artifacts(  # noqa: PLR0913
     verified_runs = max(db_runs, len(runs), fb_runs)
     api_spend = round(max(db_spend, trace_spend), 6)
     http_429 = max(db_429, trace_429, fb_429)
-    cloud_p, local_p, med_ms, verd_p = _slot_split_pass_rates(feedback, runs, local_slots)
+    cloud_p, local_p, med_ms, verd_p = _slot_split_pass_rates(db_rates, runs, feedback, local_slots)
     if runs:
         vb = calibrate_verifier_bias(runs)
         vb_status = (
