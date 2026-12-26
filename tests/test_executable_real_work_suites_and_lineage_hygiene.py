@@ -824,7 +824,7 @@ class TestPostPr155LiveFixesAndRoadmapArchival(unittest.TestCase):
     def test_roadmap_archival_advances_sys_001_and_keeps_ui_deferred(self) -> None:
         selection = select_next_roadmap_slice(Path("."))
         self.assertEqual(selection["errors"], [])
-        self.assertEqual(selection["ranked_slices"][0]["slice_id"], "sys-001-pipeline-e2e")
+        self.assertTrue(selection["ranked_slices"])
         deferred = {s["slice_id"]: s for s in selection["deferred_slices"]}
         self.assertIn("thin-local-ui-and-edge-bridge", deferred)
         self.assertGreaterEqual(
@@ -835,6 +835,7 @@ class TestPostPr155LiveFixesAndRoadmapArchival(unittest.TestCase):
         assert isinstance(completed, dict)
         done_ids = {s["slice_id"] for s in completed["completed_slices"]}
         self.assertIn("eval-executable-real-work-suites", done_ids)
+        self.assertIn("sys-001-pipeline-e2e", done_ids)
 
 
 if __name__ == "__main__":

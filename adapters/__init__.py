@@ -148,11 +148,18 @@ if TYPE_CHECKING:
         verify_guided_model_onboarding,
         verify_guided_secret_onboarding,
     )
+    from adapters.pipeline import (  # noqa: F401
+        PipelineRequest,
+        format_pipeline_summary,
+        run_e2e_pipeline,
+        select_pipeline_route,
+    )
     from adapters.quota import (  # noqa: F401
         DEFAULT_QUOTA_STATE_PATH,
         AimdPolicy,
         QuotaGovernor,
         QuotaObservationHook,
+        TelemetryAdmissionController,
         attach_quota_status,
         clear_policy_cache,
         clear_quota_observation_hooks,
@@ -254,12 +261,16 @@ _LAZY_MODULE_EXPORTS: dict[str, str] = {
         "format_actionable_scoreboard run_eval_sweep summarize_sweep_results "
         "write_routing_feedback_json"
     ),
+    "adapters.pipeline": (
+        "PipelineRequest format_pipeline_summary run_e2e_pipeline select_pipeline_route"
+    ),
     "adapters.quota": (
         "AimdPolicy DEFAULT_QUOTA_STATE_PATH QuotaGovernor QuotaObservationHook "
-        "attach_quota_status clear_policy_cache clear_quota_observation_hooks "
-        "format_quota_governor_lines latest_quota_observation load_active_aimd_policy "
-        "quota_status_snapshot record_exchange_tokens register_quota_observation_hook "
-        "reset_shared_governor resolve_quota_state_path run_governed_http shared_governor"
+        "TelemetryAdmissionController attach_quota_status clear_policy_cache "
+        "clear_quota_observation_hooks format_quota_governor_lines latest_quota_observation "
+        "load_active_aimd_policy quota_status_snapshot record_exchange_tokens "
+        "register_quota_observation_hook reset_shared_governor resolve_quota_state_path "
+        "run_governed_http shared_governor"
     ),
     "adapters.ingest": (
         "DEFAULT_NEAR_DUPLICATE_THRESHOLD DEFAULT_SIMILARITY_WARNING_THRESHOLD "

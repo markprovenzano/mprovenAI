@@ -215,6 +215,21 @@ def public_bucket_snapshot(key: str, bucket: BucketState, now: float) -> dict[st
     }
 
 
+def build_governor_status(
+    buckets: Mapping[str, BucketState], pools: Any, slots: Any, now: float
+) -> dict[str, Any]:
+    """Build the public redacted status snapshot for ``QuotaGovernor``."""
+    bucket_rows = [public_bucket_snapshot(k, b, now) for k, b in sorted(buckets.items())]
+    pool_rows, slot_rows = pools.public_snapshot(now), slots.snapshot(now)
+    return {
+        "active_buckets": len(bucket_rows),
+        "buckets": bucket_rows,
+        "active_pools": len(pool_rows),
+        "pools": pool_rows,
+        "slot_cooldowns": slot_rows,
+    }
+
+
 def persist_governor_state(
     state_path: Path,
     buckets: Mapping[str, BucketState],

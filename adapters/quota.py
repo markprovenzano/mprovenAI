@@ -8,6 +8,14 @@ from collections.abc import Callable, Mapping
 from typing import TYPE_CHECKING, Any
 
 from adapters.contracts import ModelInvocationRequest
+from adapters.quota_parts.admission import (
+    AdmissionDecision,
+    AdmissionPolicy,
+    RollingOutcomeWindow,
+    TelemetryAdmissionController,
+    classify_fault_scope,
+    load_admission_policy,
+)
 from adapters.quota_parts.governor import QuotaGovernor
 from adapters.quota_parts.hooks import (
     QuotaObservationHook,
@@ -202,24 +210,30 @@ def record_exchange_tokens(request: ModelInvocationRequest, tokens: int) -> None
 
 
 __all__ = [
+    "AdmissionDecision",
+    "AdmissionPolicy",
     "AimdPolicy",
     "DEFAULT_QUOTA_STATE_PATH",
     "DEFAULT_SWEEP_COOLDOWN_SKIP_SECONDS",
-    "resolve_quota_state_path",
     "QuotaGovernor",
     "QuotaObservationHook",
+    "RollingOutcomeWindow",
+    "TelemetryAdmissionController",
     "attach_quota_status",
+    "classify_fault_scope",
     "clear_policy_cache",
     "clear_quota_observation_hooks",
     "format_quota_governor_lines",
     "latest_quota_observation",
     "load_active_aimd_policy",
+    "load_admission_policy",
     "peek_slot_cooldown",
     "peek_slot_cooldown_detail",
     "quota_status_snapshot",
     "record_exchange_tokens",
     "register_quota_observation_hook",
     "reset_shared_governor",
+    "resolve_quota_state_path",
     "run_governed_http",
     "shared_governor",
 ]

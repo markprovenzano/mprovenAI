@@ -51,6 +51,11 @@
         "stakes_depth": { "low": 1, "medium": 2, "high": 3 },
         "surface_disagreement": true
       },
+      "task_class_sla_policy": {
+        "interactive": { "latency_budget_ms": 5000, "max_cost_usd": 0.25, "min_pass_rate": 0.8 },
+        "standard": { "latency_budget_ms": 15000, "max_cost_usd": 0.5, "min_pass_rate": 0.8 },
+        "high_stakes": { "latency_budget_ms": 30000, "max_cost_usd": 1.0, "min_pass_rate": 0.9 }
+      },
       "adaptive_loop_policy": {
         "allow_stage_expansion": true,
         "allow_stage_contraction": true,

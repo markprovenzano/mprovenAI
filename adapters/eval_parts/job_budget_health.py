@@ -57,8 +57,17 @@ def rollup_job_budget(
         int(usage.get("max_observed_latency_ms") or 0) if used_job else 0,
         int(metric.get("latency_ms") or 0),
     )
-    is_cooling_skip = bool(metric.get("skipped_pool_cooling")) or (
-        str(metric.get("failure_reason") or "").strip() == "skipped_pool_cooling"
+    reason = str(metric.get("failure_reason") or "").strip()
+    is_cooling_skip = (
+        bool(metric.get("skipped_pool_cooling"))
+        or bool(metric.get("skipped_slot_timeout_cooling"))
+        or bool(metric.get("skipped_variant_quarantined"))
+        or reason
+        in {
+            "skipped_pool_cooling",
+            "skipped_slot_timeout_cooling",
+            "skipped_variant_quarantined",
+        }
     )
     transport_ok = (
         metric.get("status") == "ok"

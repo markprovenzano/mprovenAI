@@ -14,46 +14,6 @@
   },
   "slices": [
     {
-      "slice_id": "sys-001-pipeline-e2e",
-      "epic": "harness-evolution",
-      "title": "Dynamic Data-Driven End-to-End Pipeline Verification (SYS-001)",
-      "status": "planned",
-      "objective": "Verify the complete autonomous mprovenAI pipeline end to end — runtime discovery, dynamic Pareto and VRAM-aware slot selection, sandboxed tool-grounded drafting, cross-provider AuditVerdict review, deterministic gate verification, and PR-boundary packaging — strictly driven from live telemetry and catalogs.",
-      "deliverables": [
-        "Deterministic end-to-end pipeline harness exercising discovery, dynamic routing, sandboxed surgical edits, claim verification, cross-provider audit review, and redacted RL trajectory emission with zero hardcoded model or vendor assumptions.",
-        "Structured pipeline receipt and golden trajectory contract confirming atomic rollback on unverified claims, gate hits, or checker blocks.",
-        "Comprehensive synthetic and opt-in live smoke tests verifying end-to-end pipeline repeatability across local and cloud pools."
-      ],
-      "dependencies": [
-        "eval-adaptive-round-robin-and-dogfood-roster",
-        "autonomous-dogfood-builder-loop",
-        "eval-promote-via-pr-boundary"
-      ],
-      "exit_criteria": [
-        "Dynamic data-driven SYS-001 end-to-end pipeline passes deterministic replay, golden trajectory assertions, and rollback checks cleanly.",
-        "Local deterministic gates, unit tests with >= 80% coverage, and pre-commit checks pass."
-      ],
-      "catalog_impacts": [
-        "catalogs/golden_trajectories.json",
-        "catalogs/harnesses.json",
-        "catalogs/roadmap.json"
-      ],
-      "adaptation_hooks": [
-        "Use SYS-001 end-to-end verification as the readiness gate unlocking deferred local UI and branching sub-loop work."
-      ],
-      "live_models_active": true,
-      "target_model_slots": ["local_gpu_default", "cloud_groq_fast", "cloud_nvidia_nim_default"],
-      "priority_signals": {
-        "compounding_leverage": 0.92,
-        "unblocks_count": 0.9,
-        "risk_reduction": 0.92,
-        "readiness": 0.86,
-        "effort_inverse": 0.82,
-        "priority_tier": "immediate",
-        "rationale": "End-to-end dynamic pipeline verification validates the autonomous engine holistically before activating deferred frontend work."
-      }
-    },
-    {
       "slice_id": "storage-graduation-sqlite-postgres-duckdb",
       "epic": "storage-scale",
       "title": "Normalized Catalog Storage Evaluation Across SQLite, PostgreSQL, and DuckDB",

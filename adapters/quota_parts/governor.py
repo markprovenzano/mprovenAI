@@ -12,7 +12,6 @@ from adapters.quota_parts.buckets import (
     BucketState,
     apply_bucket_observation,
     bucket_budget_delay,
-    ensure_bucket_state,
     roll_bucket_window,
 )
 from adapters.quota_parts.headroom import compute_cooldown_detail, reserve_or_delay_permit
@@ -24,10 +23,14 @@ from adapters.quota_parts.pools import (
     adapted_success_concurrency,
     header_reset_delay,
 )
+from adapters.quota_parts.rolling_window import (
+    ensure_governor_pair,
+    inspect_and_decay_admission,
+)
 from adapters.quota_parts.slot_faults import SlotFaultBook, pressure_scope, slot_fault_key
 from adapters.quota_parts.state import (
+    build_governor_status,
     persist_governor_state,
-    public_bucket_snapshot,
     restore_governor_state,
 )
 from adapters.quota_parts.windows import note_window_tokens
@@ -57,15 +60,12 @@ class QuotaGovernor:
         sleeper: Callable[[float], None] | None = None,
         trickle_enabled: bool = True,
     ) -> None:
-        self._policy = policy
-        self._state_path = state_path
-        self._clock = clock or time.time
-        self._sleeper = sleeper or time.sleep
+        self._policy, self._state_path = policy, state_path
+        self._clock, self._sleeper = clock or time.time, sleeper or time.sleep
         self._trickle_enabled = bool(trickle_enabled)
         self._cv = threading.Condition()
         self._buckets: dict[str, BucketState] = {}
-        self._pools = PoolCoordinator()
-        self._slots = SlotFaultBook()
+        self._pools, self._slots = PoolCoordinator(), SlotFaultBook()
         self._load()
 
     @property
@@ -112,11 +112,9 @@ class QuotaGovernor:
     def release(self, bucket_key: str, *, pool_key: str | None = None) -> None:
         """Return one in-flight permit for ``bucket_key`` and its shared ``pool_key``."""
         with self._cv:
-            bucket = self._buckets.get(bucket_key)
-            if bucket is not None:
+            if (bucket := self._buckets.get(bucket_key)) is not None:
                 bucket.in_flight = max(0, bucket.in_flight - 1)
-            pool = self._pools.get(pool_key)
-            if pool is not None:
+            if (pool := self._pools.get(pool_key)) is not None:
                 pool.in_flight = max(0, pool.in_flight - 1)
             self._cv.notify_all()
 
@@ -204,6 +202,37 @@ class QuotaGovernor:
             now=now,
         )
 
+    def inspect_admission_state(
+        self, bucket_key: str, *, slot_id: str | None = None, pool_key: str | None = None, **kw: Any
+    ) -> dict[str, Any]:
+        """Decay stale locks and return cooldown, quota_source, and headroom details."""
+        if self._policy is None:
+            return {
+                "remaining_seconds": 0.0,
+                "cooling_key": "",
+                "scope": "",
+                "quota_source": "catalog_fallback",
+            }
+        now = self._clock()
+        with self._cv:
+            b, p = self._buckets.get(bucket_key), self._pools.get(pool_key)
+            s_cool = self._slots.delay(bucket_key, slot_id, now)
+            fkey = slot_fault_key(bucket_key, slot_id or "")
+            detail, changed = inspect_and_decay_admission(
+                b,
+                p,
+                s_cool,
+                bucket_key=bucket_key,
+                pool_key=pool_key,
+                slot_fault_key_val=fkey,
+                now=now,
+                **kw,
+            )
+            if changed:
+                self._persist()
+                self._cv.notify_all()
+        return detail
+
     def peek_cooldown_seconds(
         self, bucket_key: str, *, slot_id: str | None = None, pool_key: str | None = None
     ) -> float:
@@ -214,15 +243,7 @@ class QuotaGovernor:
         """Return a compact, public snapshot of active buckets, pools, and cooldowns."""
         now = self._clock()
         with self._cv:
-            buckets = [public_bucket_snapshot(k, b, now) for k, b in sorted(self._buckets.items())]
-            pools, slot_cooldowns = self._pools.public_snapshot(now), self._slots.snapshot(now)
-        return {
-            "active_buckets": len(buckets),
-            "buckets": buckets,
-            "active_pools": len(pools),
-            "pools": pools,
-            "slot_cooldowns": slot_cooldowns,
-        }
+            return build_governor_status(self._buckets, self._pools, self._slots, now)
 
     def _record(  # noqa: PLR0913
         self,
@@ -281,11 +302,11 @@ class QuotaGovernor:
         quota_windows: Sequence[Any] | None,
         slot_id: str | None,
     ) -> tuple[BucketState, PoolState | None]:
-        bucket = self._ensure(bucket_key, rpm_limit, tpm_limit, daily_request_limit, quota_windows)
-        if not pool_key or self._policy is None:
-            return bucket, None
-        pool = self._pools.ensure(
-            pool_key,
+        return ensure_governor_pair(
+            self._buckets,
+            self._pools,
+            bucket_key=bucket_key,
+            pool_key=pool_key,
             policy=self._policy,
             now=self._clock(),
             rpm_limit=rpm_limit,
@@ -294,34 +315,12 @@ class QuotaGovernor:
             quota_windows=quota_windows,
             slot_id=slot_id,
         )
-        return bucket, pool
 
-    def _ensure(  # noqa: PLR0913
-        self,
-        bucket_key: str,
-        rpm_limit: int | None,
-        tpm_limit: int | None,
-        daily_request_limit: int | None = None,
-        quota_windows: Sequence[Any] | None = None,
-    ) -> BucketState:
-        if self._policy is None:
-            return BucketState(concurrency=0)
-        return ensure_bucket_state(
-            self._buckets,
-            bucket_key,
-            policy=self._policy,
-            now=self._clock(),
-            rpm_limit=rpm_limit,
-            tpm_limit=tpm_limit,
-            daily_request_limit=daily_request_limit,
-            quota_windows=quota_windows,
-        )
+    def _ensure(self, bucket_key: str, rpm_limit: int | None, tpm_limit: int | None) -> BucketState:
+        return self._ensure_pair(bucket_key, None, rpm_limit, tpm_limit, None, None, None)[0]
 
     def _reserve_or_delay(
-        self,
-        bucket: BucketState,
-        pool: PoolState | None = None,
-        extra_delay: float = 0.0,
+        self, bucket: BucketState, pool: PoolState | None = None, extra_delay: float = 0.0
     ) -> float | None:
         now = self._clock()
         return reserve_or_delay_permit(

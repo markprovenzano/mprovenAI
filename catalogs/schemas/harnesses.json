@@ -220,6 +220,20 @@
               }
             }
           },
+          "task_class_sla_policy": {
+            "type": "object",
+            "description": "Declarative task-class latency and cost SLA budgets guiding strictly dynamic routing without static host preferences.",
+            "additionalProperties": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["latency_budget_ms", "max_cost_usd"],
+              "properties": {
+                "latency_budget_ms": { "type": "integer", "minimum": 100 },
+                "max_cost_usd": { "type": "number", "minimum": 0 },
+                "min_pass_rate": { "type": "number", "minimum": 0, "maximum": 1 }
+              }
+            }
+          },
           "adaptive_loop_policy": {
             "type": "object",
             "description": "Bounds governing dynamic goal-driven expansion and contraction of execution stages and iterations.",

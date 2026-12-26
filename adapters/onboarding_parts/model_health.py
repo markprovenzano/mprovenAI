@@ -13,10 +13,16 @@ from adapters.onboarding_parts.local_roster_hygiene import (
     format_local_roster_hygiene_lines,
     inspect_local_ollama_roster_hygiene,
 )
+from adapters.onboarding_parts.model_health_recency import (
+    replacement_model_ids,
+    retired_upstreams_for_provider,
+)
 from adapters.onboarding_parts.model_health_signals import (
     CHRONIC_FAILURE_IDS,
     _read_object,
     collect_failure_counts,
+    default_maintain_recency_window_seconds,
+    evaluate_pause_eligibility,
 )
 from adapters.onboarding_parts.provider_discovery import (
     format_provider_discovery_line,
@@ -47,6 +53,9 @@ class ModelHealthRequest:
     refresh_models: bool = False
     provider_cache_path: Path | None = None
     analytics_db_path: Path | None = None
+    eval_traces_path: Path | None = None
+    recency_window_seconds: float | None = None
+    now: float | None = None
 
 
 def _load_slots(workspace: Path) -> tuple[dict[str, dict[str, Any]], dict[str, Path]]:
@@ -80,31 +89,6 @@ def _probe_slot_models(slot: Mapping[str, Any]) -> list[str]:
     if not isinstance(raw, list):
         return []
     return [str(item).strip() for item in raw if str(item).strip()]
-
-
-def _retired_upstreams_for_provider(workspace: Path, provider: str) -> set[str]:
-    """Return retired upstream model IDs for ``provider`` from ``catalogs/models_retired.json``."""
-    data = _read_object(workspace / "catalogs" / "models_retired.json")
-    rows = data.get("retired_models")
-    if not isinstance(rows, list):
-        return set()
-    clean_provider = provider.strip()
-    return {
-        str(row.get("upstream_model") or "").strip()
-        for row in rows
-        if isinstance(row, Mapping)
-        and str(row.get("provider") or "").strip() == clean_provider
-        and str(row.get("upstream_model") or "").strip()
-    }
-
-
-def _replacement_ids(
-    slot: Mapping[str, Any], discovered: Sequence[str], retired_upstreams: set[str] | None = None
-) -> list[str]:
-    """Return discovered upstream ids excluding the current and retired upstream models."""
-    current = str(slot.get("upstream_model") or "").strip()
-    blocked = retired_upstreams or set()
-    return [item for item in discovered if item != current and item not in blocked]
 
 
 def _proposal(
@@ -164,8 +148,7 @@ def _apply_pauses(
     errors: list[str] = []
     for shard, model_ids in sorted(by_shard.items(), key=lambda item: str(item[0])):
         document = _read_object(shard)
-        models = document.get("models")
-        if not isinstance(models, list):
+        if not isinstance(document.get("models"), list):
             errors.append(f"{shard.name}: models collection missing")
             continue
         updated = json.loads(json.dumps(document))
@@ -200,11 +183,38 @@ def _suggestions(
     except (OSError, TimeoutError, ValueError, RuntimeError):
         return []
     retired = (
-        _retired_upstreams_for_provider(workspace, str(slot.get("provider") or ""))
+        retired_upstreams_for_provider(workspace, str(slot.get("provider") or ""))
         if workspace is not None
         else set()
     )
-    return _replacement_ids(slot, discovered, retired)
+    return replacement_model_ids(slot, discovered, retired)
+
+
+_replacement_ids = replacement_model_ids
+_retired_upstreams_for_provider = retired_upstreams_for_provider
+
+
+def _build_proposals(  # noqa: PLR0913
+    counts: Mapping[str, Mapping[str, int]],
+    slots: Mapping[str, Mapping[str, Any]],
+    locations: Mapping[str, Path],
+    workspace: Path,
+    threshold: int,
+    *,
+    probe: bool,
+    probe_fn: ProbeFn | None,
+) -> list[dict[str, Any]]:
+    """Build pause proposals for non-paused slots breaching the repeat threshold."""
+    proposals: list[dict[str, Any]] = []
+    for model_id in sorted(counts):
+        slot = slots[model_id]
+        if str(slot.get("status") or "") == "paused":
+            continue
+        tally = counts[model_id]
+        if any(tally[name] >= threshold for name in CHRONIC_FAILURE_IDS):
+            sugg = _suggestions(slot, probe=probe, probe_fn=probe_fn, workspace=workspace)
+            proposals.append(_proposal(slot, tally, locations[model_id], workspace, sugg))
+    return proposals
 
 
 def maintain_model_slots(
@@ -222,27 +232,24 @@ def maintain_model_slots(
     feedback_path = req.routing_feedback_path or (workspace / "ledger" / "routing_feedback.json")
     schema_path = req.schema_path or (workspace / "catalogs" / "schemas" / "models.json")
     slots, locations = _load_slots(workspace)
-    counts = collect_failure_counts(
-        _read_object(quota_path), _read_object(feedback_path), set(slots)
+    window_s = (
+        default_maintain_recency_window_seconds()
+        if req.recency_window_seconds is None
+        else max(0.0, float(req.recency_window_seconds))
     )
-    proposals: list[dict[str, Any]] = []
+    counts, suppressed = evaluate_pause_eligibility(
+        _read_object(quota_path),
+        _read_object(feedback_path),
+        set(slots),
+        slots_by_id=slots,
+        eval_traces_path=req.eval_traces_path,
+        now=req.now,
+        recency_window_seconds=window_s,
+    )
     threshold = max(1, int(req.repeat_threshold))
-    for model_id in sorted(counts):
-        slot = slots[model_id]
-        if str(slot.get("status") or "") == "paused":
-            continue
-        tally = counts[model_id]
-        if not any(tally[name] >= threshold for name in CHRONIC_FAILURE_IDS):
-            continue
-        proposals.append(
-            _proposal(
-                slot,
-                tally,
-                locations[model_id],
-                workspace,
-                _suggestions(slot, probe=req.probe, probe_fn=probe_fn, workspace=workspace),
-            )
-        )
+    proposals = _build_proposals(
+        counts, slots, locations, workspace, threshold, probe=req.probe, probe_fn=probe_fn
+    )
     written: list[str] = []
     errors: list[str] = []
     if req.apply and proposals:
@@ -277,7 +284,9 @@ def maintain_model_slots(
         "dry_run": status != "applied",
         "catalogs_mutated": bool(written),
         "repeat_threshold": threshold,
+        "recency_window_seconds": window_s,
         "proposals": proposals,
+        "suppressed_proposals": suppressed,
         "provider_model_discovery": cloud_disc,
         "local_roster_hygiene": local_hygiene,
         "written_files": written,
