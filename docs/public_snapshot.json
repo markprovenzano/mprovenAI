@@ -15,24 +15,60 @@
     "gate_ratchet_total": 2,
     "golden_trajectories_passed": 5,
     "golden_trajectories_total": 5,
-    "unit_test_count": 590
+    "unit_test_count": 596
   },
-  "commit_sha": "8d73914",
-  "generated_at_utc": "2026-12-26T03:57:44Z",
-  "pr_number": 153,
-  "release_tag": null,
+  "commit_sha": "587ff50",
+  "generated_at_utc": "2026-12-26T06:19:34Z",
+  "pr_number": 155,
+  "release_tag": "v0.1.0",
   "schema_version": "1.0.0",
   "verified_eval_summary": {
     "api_spend_usd": 0.0,
-    "audit_verdict_compliance_rate": null,
+    "audit_verdict_compliance_rate": 0.8583,
     "catalogs_mutated": false,
-    "cloud_pass_rate": null,
-    "http_429_count": 0,
-    "local_pass_rate": null,
-    "median_latency_ms": null,
-    "top_skill_lift_highlights": [],
-    "verified_runs_total": 0,
+    "cloud_pass_rate": 0.7625,
+    "http_429_count": 46,
+    "local_pass_rate": 0.7784,
+    "median_latency_ms": 10146.0,
+    "top_skill_lift_highlights": [
+      {
+        "binding_status": "needs_skill_calibration",
+        "matched_pair_count": 5,
+        "skill_ids": [],
+        "skill_lift_delta": -0.3333,
+        "slot_id": "cloud_cohere_compat"
+      },
+      {
+        "binding_status": "needs_skill_calibration",
+        "matched_pair_count": 4,
+        "skill_ids": [],
+        "skill_lift_delta": 0.0,
+        "slot_id": "cloud_cohere_compat[command-r-08-2024]"
+      },
+      {
+        "binding_status": "needs_skill_calibration",
+        "matched_pair_count": 5,
+        "skill_ids": [],
+        "skill_lift_delta": 0.0,
+        "slot_id": "cloud_groq_fast"
+      },
+      {
+        "binding_status": "needs_skill_calibration",
+        "matched_pair_count": 4,
+        "skill_ids": [],
+        "skill_lift_delta": 0.0,
+        "slot_id": "cloud_nvidia_nim_default"
+      },
+      {
+        "binding_status": "needs_skill_calibration",
+        "matched_pair_count": 3,
+        "skill_ids": [],
+        "skill_lift_delta": 0.0,
+        "slot_id": "cloud_nvidia_nim_lightning"
+      }
+    ],
+    "verified_runs_total": 1366,
     "verifier_bias_findings": [],
-    "verifier_bias_status": "absent"
+    "verifier_bias_status": "calibrated"
   }
 }
