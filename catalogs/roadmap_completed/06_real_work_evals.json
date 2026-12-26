@@ -64,7 +64,7 @@
       "status": "completed",
       "branch_name": "feat/sys-001-pipeline-e2e-and-dynamic-admission",
       "pr_ref": "#158",
-      "merged_commit": null,
+      "merged_commit": "fd1e38b",
       "objective": "Verify the complete autonomous mprovenAI pipeline end to end — unified read-before-dispatch telemetry admission with hard cooldown gating, three-scope fault isolation, recency-scoped model-health pause eligibility, dynamic SLA and canonical-lineage routing, sandboxed surgical edits, claim verification, cross-provider AuditVerdict review, warehouse projection, and PR-boundary packaging — strictly driven from live telemetry and catalogs.",
       "deliverables": [
         "Unified read-before-dispatch TelemetryAdmissionController (adapters/quota_parts/admission.py, admission_policy.py, admission_types.py, rolling_window.py) combining live Ollama /api/ps residency, rate-limit headers, active leases, rolling P95/timeout outcomes, hard cooldown skips (remaining_s > 0 without burning trials), stale single-429 decay, and bounded single-flight re-probing backed by admission_policy in catalogs/resilience.json.",

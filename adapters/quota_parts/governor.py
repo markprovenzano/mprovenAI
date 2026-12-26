@@ -24,6 +24,7 @@ from adapters.quota_parts.pools import (
     header_reset_delay,
 )
 from adapters.quota_parts.rolling_window import (
+    empty_admission_state,
     ensure_governor_pair,
     inspect_and_decay_admission,
 )
@@ -72,6 +73,10 @@ class QuotaGovernor:
     def policy(self) -> AimdPolicy | None:
         """Return the catalog AIMD policy, or None when pacing is inactive."""
         return self._policy
+
+    def now(self) -> float:
+        """Return current governor clock epoch seconds."""
+        return float(self._clock())
 
     def acquire(  # noqa: PLR0913
         self,
@@ -207,12 +212,7 @@ class QuotaGovernor:
     ) -> dict[str, Any]:
         """Decay stale locks and return cooldown, quota_source, and headroom details."""
         if self._policy is None:
-            return {
-                "remaining_seconds": 0.0,
-                "cooling_key": "",
-                "scope": "",
-                "quota_source": "catalog_fallback",
-            }
+            return empty_admission_state()
         now = self._clock()
         with self._cv:
             b, p = self._buckets.get(bucket_key), self._pools.get(pool_key)
@@ -323,14 +323,16 @@ class QuotaGovernor:
         self, bucket: BucketState, pool: PoolState | None = None, extra_delay: float = 0.0
     ) -> float | None:
         now = self._clock()
+        pool_d = self._pools.delay(pool, now) if pool is not None else 0.0
+        can_p = pool is None or self._pools.can_reserve(pool)
         return reserve_or_delay_permit(
             bucket,
             pool,
             now=now,
             bucket_delay=bucket_budget_delay(bucket, now),
-            pool_delay=self._pools.delay(pool, now) if pool is not None else 0.0,
+            pool_delay=pool_d,
             extra_delay=extra_delay,
-            can_reserve_pool=pool is None or self._pools.can_reserve(pool),
+            can_reserve_pool=can_p,
             trickle_enabled=self._trickle_enabled,
         )
 

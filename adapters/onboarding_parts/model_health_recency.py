@@ -43,6 +43,20 @@ def default_maintain_recency_window_seconds() -> float:
     return float(load_admission_policy().maintain_recency_window_seconds)
 
 
+def default_maintain_min_recent_failures() -> int:
+    """Load catalog-declared ``maintain_min_recent_failures`` from ``resilience.json``."""
+    return max(1, int(load_admission_policy().maintain_min_recent_failures))
+
+
+def is_timeout_only_counts(counts: Mapping[str, int]) -> bool:
+    """Return True when chronic tallies contain solely transient ``provider_timeout`` counts."""
+    return (
+        int(counts.get("provider_timeout", 0)) > 0
+        and int(counts.get("billing_required", 0)) == 0
+        and int(counts.get("model_unavailable", 0)) == 0
+    )
+
+
 def nonneg_int(value: Any) -> int:
     """Return a non-negative integer, or zero when ``value`` is not a count."""
     if isinstance(value, bool) or not isinstance(value, int):
@@ -132,8 +146,18 @@ def is_variant_or_non_chat_row(
     )
 
 
-def has_healthy_pass_in_blob(blob: Mapping[str, Any]) -> bool:
-    """Return True when an outcome blob records at least one healthy passing run."""
+def has_healthy_pass_in_blob(
+    blob: Mapping[str, Any],
+    *,
+    now: float | None = None,
+    window_seconds: float | None = None,
+) -> bool:
+    """Return True when an outcome blob records at least one recent healthy passing run."""
+    raw_ok_ts = blob.get("last_success_at_utc")
+    if raw_ok_ts is not None and now is not None and window_seconds is not None:
+        ok_epoch = parse_timestamp_epoch(raw_ok_ts)
+        if ok_epoch is not None:
+            return (now - ok_epoch) <= max(0.0, float(window_seconds))
     if nonneg_int(blob.get("passed_runs")) > 0:
         return True
     samples = max(
@@ -223,14 +247,57 @@ def replacement_model_ids(
     return [item for item in discovered if item != current and item not in blocked]
 
 
+def partition_pause_eligibility(
+    totals: Mapping[str, dict[str, int]],
+    stale_totals: Mapping[str, dict[str, int]],
+    healthy_slots: set[str],
+) -> tuple[dict[str, dict[str, int]], list[dict[str, Any]]]:
+    """Partition tallied slot failures into eligible pause counts and suppressed records."""
+    eligible: dict[str, dict[str, int]] = {}
+    suppressed: list[dict[str, Any]] = []
+    for slot_id, counts in sorted(totals.items()):
+        if not any(counts.values()):
+            continue
+        if slot_id in healthy_slots:
+            suppressed.append(
+                {
+                    "model_id": slot_id,
+                    "reason": "recent_healthy_passes",
+                    "failure_counts": dict(counts),
+                }
+            )
+            continue
+        if is_timeout_only_counts(counts):
+            suppressed.append(
+                {
+                    "model_id": slot_id,
+                    "reason": "intermittent_timeout_isolated",
+                    "failure_counts": dict(counts),
+                }
+            )
+            continue
+        eligible[slot_id] = counts
+    for slot_id, scounts in sorted(stale_totals.items()):
+        if slot_id in totals or not any(scounts.values()):
+            continue
+        reason = (
+            "recent_healthy_passes" if slot_id in healthy_slots else "stale_evidence_outside_window"
+        )
+        suppressed.append({"model_id": slot_id, "reason": reason, "failure_counts": dict(scounts)})
+    return eligible, suppressed
+
+
 __all__ = [
+    "default_maintain_min_recent_failures",
     "default_maintain_recency_window_seconds",
     "has_healthy_pass_in_blob",
+    "is_timeout_only_counts",
     "is_variant_or_non_chat_row",
     "is_within_recency_window",
     "iter_recent_trace_outcomes",
     "nonneg_int",
     "parse_timestamp_epoch",
+    "partition_pause_eligibility",
     "read_json_object",
     "replacement_model_ids",
     "retired_upstreams_for_provider",

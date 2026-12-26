@@ -227,6 +227,8 @@ EMPTY_SUMMARY_BUCKET: dict[str, Any] = {
     "fault_class": None,
     "last_http_status": None,
     "last_error_reason": None,
+    "last_failure_at_utc": None,
+    "last_success_at_utc": None,
     "upstream_model": None,
 }
 
@@ -286,6 +288,8 @@ def build_slot_feedback_rows(
         "fault_class": raw_stats.get("fault_class"),
         "last_http_status": raw_stats.get("last_http_status"),
         "last_error_reason": raw_stats.get("last_error_reason"),
+        "last_failure_at_utc": raw_stats.get("last_failure_at_utc"),
+        "last_success_at_utc": raw_stats.get("last_success_at_utc"),
         "estimated_cost_usd": _f("estimated_cost_usd"),
         "on_pareto_frontier": bool(raw_stats.get("on_pareto_frontier")),
     }

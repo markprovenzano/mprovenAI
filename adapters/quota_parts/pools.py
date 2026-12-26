@@ -8,10 +8,13 @@ from dataclasses import dataclass, field
 from typing import Any
 
 from adapters.quota_parts.buckets import safe_bucket_token
+from adapters.quota_parts.cooldown_decay import effective_decayed_cooldown_seconds
 from adapters.quota_parts.headers import (
     adapted_success_concurrency,
     escalated_pressure_cooldown_seconds,
     header_reset_delay,
+    resolve_effective_quota_cap_scope,
+    updated_quota_cap_scope,
 )
 from adapters.quota_parts.headroom import (
     active_pool_rpm_cap,
@@ -171,8 +174,8 @@ class PoolCoordinator:
         pool.concurrency = max(policy.min_concurrency, int(decreased))
         pool.pressure_count += 1
         pool.consecutive_pressure += 1
-        if cap_scope := _opt_str(observation.get("quota_cap_scope")):
-            pool.quota_cap_scope = cap_scope
+        cap_scope = resolve_effective_quota_cap_scope(observation, now=now)
+        pool.quota_cap_scope = updated_quota_cap_scope(pool.quota_cap_scope, observation, now=now)
         delay = escalated_pressure_cooldown_seconds(
             header_reset_delay(observation, policy, now),
             default_cooldown_seconds=policy.default_cooldown_seconds,
@@ -255,7 +258,7 @@ class PoolCoordinator:
             expire_stale_headroom_fields(
                 pool, now, default_window_seconds=shortest_window_seconds(pool.windows)
             )
-            cool = round(max(0.0, pool.cooldown_until - now, pool.header_reset_until - now), 3)
+            cool = effective_decayed_cooldown_seconds(pool, now=now)
             rows.append(
                 {
                     "pool_key": key,

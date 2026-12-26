@@ -9,8 +9,10 @@ from datetime import UTC, datetime
 from email.utils import parsedate_to_datetime
 from typing import Any
 
+from adapters.quota_parts.admission_policy import load_admission_policy
 from adapters.quota_parts.policy import AimdPolicy, active_header_patterns
 from adapters.quota_parts.trickle import active_aimd_policy_or_default
+from mprovenAI.harness.runtime_policy import redact_sensitive_text
 
 _UNIX_TIMESTAMP_FLOOR = 1_000_000_000
 
@@ -52,6 +54,77 @@ def detect_quota_exhaustion_scope(body: str | None) -> str | None:
 
 def _opt_int_val(value: Any) -> int | None:
     return value if isinstance(value, int) and not isinstance(value, bool) else None
+
+
+def explicit_header_reset_seconds(observation: Mapping[str, Any], now: float) -> float | None:
+    """Return explicit finite reset seconds from provider headers, or None when absent."""
+    if str(observation.get("quota_source") or "") != "provider_header":
+        return None
+    retry_after = _opt_int_val(observation.get("retry_after_seconds"))
+    if retry_after is not None and retry_after >= 0:
+        return float(retry_after)
+    reset_val = _opt_int_val(observation.get("reset_value"))
+    if reset_val is not None and reset_val >= 0:
+        if reset_val >= _UNIX_TIMESTAMP_FLOOR:
+            return max(0.0, float(reset_val) - now)
+        return float(reset_val)
+    return None
+
+
+def is_short_window_provider_header(
+    observation: Mapping[str, Any],
+    *,
+    now: float,
+    daily_header_min_seconds: float | None = None,
+) -> bool:
+    """Return True when live provider headers report a finite reset below daily cap threshold."""
+    explicit = explicit_header_reset_seconds(observation, now)
+    if explicit is None:
+        return False
+    min_daily = (
+        float(load_admission_policy().daily_header_min_seconds)
+        if daily_header_min_seconds is None
+        else max(1.0, float(daily_header_min_seconds))
+    )
+    return explicit < min_daily
+
+
+def resolve_effective_quota_cap_scope(
+    observation: Mapping[str, Any],
+    body: str | None = None,
+    *,
+    now: float = 0.0,
+    daily_header_min_seconds: float | None = None,
+) -> str | None:
+    """Resolve ``quota_cap_scope``, keeping short provider reset headers out of daily lockouts."""
+    if is_short_window_provider_header(
+        observation, now=now, daily_header_min_seconds=daily_header_min_seconds
+    ):
+        return None
+    raw_scope = observation.get("quota_cap_scope")
+    if isinstance(raw_scope, str) and raw_scope.strip():
+        return raw_scope.strip()
+    return detect_quota_exhaustion_scope(body)
+
+
+def updated_quota_cap_scope(
+    existing: str | None,
+    observation: Mapping[str, Any],
+    *,
+    now: float,
+    daily_header_min_seconds: float | None = None,
+) -> str | None:
+    """Return next durable ``quota_cap_scope``, clearing daily cap on short provider headers."""
+    resolved = resolve_effective_quota_cap_scope(
+        observation, now=now, daily_header_min_seconds=daily_header_min_seconds
+    )
+    if resolved:
+        return resolved
+    if is_short_window_provider_header(
+        observation, now=now, daily_header_min_seconds=daily_header_min_seconds
+    ):
+        return None
+    return existing
 
 
 def header_reset_delay(observation: Mapping[str, Any], policy: AimdPolicy, now: float) -> float:
@@ -139,7 +212,18 @@ def capture_rate_limit_headers(
 
 def capture_live_rate_limit_headers(headers: Mapping[str, str] | None) -> dict[str, str]:
     """Capture rate-limit headers using the active catalog header-name patterns."""
-    return capture_rate_limit_headers(headers, active_header_patterns())
+    patterns = active_header_patterns() or active_aimd_policy_or_default().header_name_patterns
+    return capture_rate_limit_headers(headers, patterns)
+
+
+def sanitize_quota_response_headers(headers: Mapping[str, str] | None) -> dict[str, str]:
+    """Return redacted allowlisted quota headers, stripping blocked auth/cookie headers."""
+    captured = capture_live_rate_limit_headers(headers)
+    return {
+        name: redact_sensitive_text(value, redact_pii=True)
+        for name, value in captured.items()
+        if name.strip().lower() not in _BLOCKED_HEADER_NAMES
+    }
 
 
 def _classify_header(name: str) -> str:

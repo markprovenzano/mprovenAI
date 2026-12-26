@@ -134,6 +134,9 @@ def trajectory_to_run_record(record: Mapping[str, Any]) -> dict[str, Any]:
         "failure_reason": trajectory_failure_reason(
             status, agreement, fids, gate_passed and not verdict_valid
         ),
+        "timestamp_utc": (
+            str(record.get("timestamp_utc") or record.get("recorded_at_utc") or "").strip() or None
+        ),
         "reward_signal": _num_float(record.get("reward_signal")),
     }
     row["infra_fault"] = is_infra_fault_metric(row)
@@ -320,6 +323,8 @@ def extract_run_metric(job: Mapping[str, Any], report: Mapping[str, Any]) -> dic
         "last_error_reason": last_error_reason,
         "retry_after_seconds": retry_after,
         "quota_source": quota_source,
+        "timestamp_utc": str(traj.get("timestamp_utc") or report.get("timestamp_utc") or "").strip()
+        or None,
         "reward_signal": None if infra else float(traj.get("reward_signal", -1.0)),
         "estimated_cost_usd": _estimated_cost(drafter, metrics, traj),
     }

@@ -156,6 +156,7 @@ def _make_status_error(  # noqa: PLR0913
     guidance: str,
     retry_after_seconds: int | None = None,
     quota_source: str | None = None,
+    response_headers: Mapping[str, str] | None = None,
 ) -> AdapterTransportError:
     clean_detail = extract_http_error_detail(safe_detail)
     detail_text = (
@@ -172,16 +173,18 @@ def _make_status_error(  # noqa: PLR0913
         attempted_models=(model_id,) if model_id else (),
         plain_english_guidance=guidance,
         retry_after_seconds=retry_after_seconds,
+        response_headers=response_headers,
     )
 
 
-def _rate_limit_error(
+def _rate_limit_error(  # noqa: PLR0913
     status_code: int,
     *,
     model_id: str,
     safe_detail: str,
     retry_after_seconds: int | None,
     quota_source: str | None,
+    response_headers: Mapping[str, str] | None = None,
 ) -> AdapterTransportError:
     eff_retry, eff_source = _resolve_rate_limit_context(retry_after_seconds, quota_source)
     meta_bits = [
@@ -202,16 +205,18 @@ def _rate_limit_error(
         ),
         retry_after_seconds=eff_retry,
         quota_source=eff_source,
+        response_headers=response_headers,
     )
 
 
-def classify_http_status_error(
+def classify_http_status_error(  # noqa: PLR0913
     status_code: int,
     *,
     model_id: str,
     safe_detail: str,
     retry_after_seconds: int | None = None,
     quota_source: str | None = None,
+    response_headers: Mapping[str, str] | None = None,
 ) -> AdapterTransportError:
     """Map a non-2xx HTTP status into a structured, redacted ``AdapterTransportError``."""
     if status_code == HTTP_PAYMENT_REQUIRED:
@@ -226,6 +231,7 @@ def classify_http_status_error(
                 "Set status='paused' in catalogs/models/ or route traffic to an active "
                 "free-tier or local model slot."
             ),
+            response_headers=response_headers,
         )
     if status_code == HTTP_TOO_MANY_REQUESTS:
         return _rate_limit_error(
@@ -234,6 +240,7 @@ def classify_http_status_error(
             safe_detail=safe_detail,
             retry_after_seconds=retry_after_seconds,
             quota_source=quota_source,
+            response_headers=response_headers,
         )
     if status_code in {HTTP_TIMEOUT, HTTP_GATEWAY_TIMEOUT}:
         return _make_status_error(
@@ -248,6 +255,7 @@ def classify_http_status_error(
                 "increase timeout_seconds in catalogs/models.json."
             ),
             retry_after_seconds=retry_after_seconds,
+            response_headers=response_headers,
         )
     if status_code in {HTTP_UNAUTHORIZED, HTTP_FORBIDDEN}:
         guidance = (
@@ -269,6 +277,7 @@ def classify_http_status_error(
             safe_detail=safe_detail,
             retryable=False,
             guidance=guidance,
+            response_headers=response_headers,
         )
     if status_code in {HTTP_NOT_FOUND, HTTP_GONE}:
         return _make_status_error(
@@ -282,6 +291,7 @@ def classify_http_status_error(
                 f"(HTTP {status_code}). Move dead slots to catalogs/models_retired.json "
                 "or route traffic to an active healthy slot."
             ),
+            response_headers=response_headers,
         )
     is_server_err = status_code >= HTTP_SERVER_ERROR_MIN
     return _make_status_error(
@@ -296,4 +306,5 @@ def classify_http_status_error(
             "or route through an available fallback slot."
         ),
         retry_after_seconds=retry_after_seconds if is_server_err else None,
+        response_headers=response_headers,
     )

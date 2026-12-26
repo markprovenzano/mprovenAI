@@ -123,6 +123,7 @@ def _execute_http_check(
             http_resp.status_code,
             model_id=request.model_id,
             safe_detail=extract_http_error_detail(http_resp.body),
+            response_headers=http_resp.quota_headers or http_resp.headers,
         )
         return (
             "",

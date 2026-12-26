@@ -9,6 +9,7 @@ from dataclasses import dataclass
 from typing import Any
 
 from adapters.quota_parts.admission_policy import AdmissionPolicy, load_admission_policy
+from adapters.quota_parts.cooldown_decay import decay_pair_cooldowns
 from adapters.quota_parts.headroom import compute_cooldown_detail
 
 _MS_PER_SECOND = 1000.0
@@ -148,59 +149,31 @@ class RollingOutcomeWindow:
         }
 
 
-def _decay_one_cooldown_state(
-    state: Any,
-    *,
-    now: float,
-    max_single_429_seconds: float,
-    stale_header_grace_seconds: float,
-    daily_scope: str,
-) -> bool:
-    if state is None:
-        return False
-    changed = False
-    is_daily = str(getattr(state, "quota_cap_scope", "") or "") == daily_scope
-    streak = int(getattr(state, "consecutive_pressure", 0) or 0)
-    cool_until = _nonneg_float(getattr(state, "cooldown_until", 0.0))
-    if not is_daily and streak <= 1 and cool_until > now:
-        cap_until = now + max(1.0, float(max_single_429_seconds))
-        if cool_until > cap_until:
-            state.cooldown_until = cap_until
-            changed = True
-    reset_at = _nonneg_float(getattr(state, "headroom_reset_at", 0.0))
-    header_until = _nonneg_float(getattr(state, "header_reset_until", 0.0))
-    grace = max(0.0, float(stale_header_grace_seconds))
-    if reset_at > 0.0 and now >= reset_at + grace and header_until > now and streak == 0:
-        state.header_reset_until = 0.0
-        changed = True
-    return changed
-
-
 def decay_pair_stale_cooldowns(  # noqa: PLR0913
     bucket: Any,
     pool: Any,
     *,
     now: float,
-    max_single_429_seconds: float,
-    stale_header_grace_seconds: float,
-    daily_scope: str,
+    max_single_429_seconds: float | None = None,
+    multi_429_max_lockout_seconds: float | None = None,
+    daily_quota_reprobe_interval_seconds: float | None = None,
+    stale_header_grace_seconds: float | None = None,
+    daily_scope: str = "daily_quota_cap",
+    admission_policy: AdmissionPolicy | None = None,
 ) -> bool:
-    """Cap or expire stale single-429 and expired header cooldowns across bucket and pool."""
-    b_ch = _decay_one_cooldown_state(
+    """Cap or expire stale single/multi-429, daily, and expired header locks across bucket/pool."""
+    changed, _reprobe = decay_pair_cooldowns(
         bucket,
-        now=now,
-        max_single_429_seconds=max_single_429_seconds,
-        stale_header_grace_seconds=stale_header_grace_seconds,
-        daily_scope=daily_scope,
-    )
-    p_ch = _decay_one_cooldown_state(
         pool,
         now=now,
-        max_single_429_seconds=max_single_429_seconds,
+        policy=admission_policy,
+        single_429_max_lockout_seconds=max_single_429_seconds,
+        multi_429_max_lockout_seconds=multi_429_max_lockout_seconds,
+        daily_quota_reprobe_interval_seconds=daily_quota_reprobe_interval_seconds,
         stale_header_grace_seconds=stale_header_grace_seconds,
         daily_scope=daily_scope,
     )
-    return b_ch or p_ch
+    return changed
 
 
 def build_slot_inspection(  # noqa: PLR0913
@@ -252,16 +225,22 @@ def inspect_and_decay_admission(  # noqa: PLR0913
     pool_key: str | None,
     slot_fault_key_val: str,
     now: float,
-    max_single_429_seconds: float = 300.0,
-    stale_header_grace_seconds: float = 60.0,
+    max_single_429_seconds: float | None = None,
+    multi_429_max_lockout_seconds: float | None = None,
+    daily_quota_reprobe_interval_seconds: float | None = None,
+    stale_header_grace_seconds: float | None = None,
     daily_scope: str = "daily_quota_cap",
+    admission_policy: AdmissionPolicy | None = None,
 ) -> tuple[dict[str, Any], bool]:
-    """Decay stale single-429 / header locks and build the admission state dict."""
-    changed = decay_pair_stale_cooldowns(
+    """Decay stale 429/daily/header locks and build the admission state dict."""
+    changed, expired_pressure = decay_pair_cooldowns(
         bucket,
         pool,
         now=now,
-        max_single_429_seconds=max_single_429_seconds,
+        policy=admission_policy,
+        single_429_max_lockout_seconds=max_single_429_seconds,
+        multi_429_max_lockout_seconds=multi_429_max_lockout_seconds,
+        daily_quota_reprobe_interval_seconds=daily_quota_reprobe_interval_seconds,
         stale_header_grace_seconds=stale_header_grace_seconds,
         daily_scope=daily_scope,
     )
@@ -274,6 +253,8 @@ def inspect_and_decay_admission(  # noqa: PLR0913
         slot_fault_key_val=slot_fault_key_val,
         now=now,
     )
+    detail["reprobe_required"] = bool(expired_pressure and detail["remaining_seconds"] <= 0.0)
+    detail["reprobe_key"] = (pool_key or bucket_key) if detail["reprobe_required"] else ""
     return detail, changed
 
 
@@ -321,11 +302,22 @@ def ensure_governor_pair(  # noqa: PLR0913
     return bucket, pool
 
 
+def empty_admission_state() -> dict[str, Any]:
+    """Return neutral admission inspection payload when governor policy is inactive."""
+    return {
+        "remaining_seconds": 0.0,
+        "cooling_key": "",
+        "scope": "",
+        "quota_source": "catalog_fallback",
+    }
+
+
 __all__ = [
     "OutcomeSample",
     "RollingOutcomeWindow",
     "build_slot_inspection",
     "decay_pair_stale_cooldowns",
+    "empty_admission_state",
     "ensure_governor_pair",
     "inspect_and_decay_admission",
 ]

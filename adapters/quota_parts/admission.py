@@ -119,14 +119,15 @@ class TelemetryAdmissionController:
             ident["bucket_key"],
             slot_id=ident["slot_id"],
             pool_key=ident["pool_key"],
-            max_single_429_seconds=self._policy.single_429_max_lockout_seconds,
-            stale_header_grace_seconds=self._policy.stale_header_grace_seconds,
+            admission_policy=self._policy,
             daily_scope=DAILY_QUOTA_CAP_SCOPE,
         )
         rem = float(detail.get("remaining_seconds") or 0.0)
         ckey = str(detail.get("cooling_key") or "")
         if rem > 0.0 and ckey:
             self._leases.mark_reprobe_pending(ckey)
+        elif detail.get("reprobe_required") and detail.get("reprobe_key"):
+            self._leases.mark_reprobe_pending(str(detail["reprobe_key"]))
         return (
             rem,
             ckey,
@@ -265,6 +266,7 @@ class TelemetryAdmissionController:
         failure_reason: str | None = None,
         fault_class: str | None = None,
         error_detail: str | None = None,
+        fault_scope: str | None = None,
         dead_model: bool = False,
         rate_limited: bool = False,
         billing_required: bool = False,
@@ -287,6 +289,7 @@ class TelemetryAdmissionController:
                 failure_reason=failure_reason,
                 fault_class=fault_class,
                 error_detail=error_detail,
+                fault_scope=fault_scope,
                 dead_model=dead_model,
                 rate_limited=rate_limited,
                 billing_required=billing_required,

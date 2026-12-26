@@ -15,6 +15,7 @@ from mprovenAI.harness.runtime_policy import redact_payload_values
 from .admission_gate import collect_bucket_series
 from .canary_eval import summarize_skill_lift_telemetry
 from .failure_reasons import top_observed_error
+from .infra_faults import is_neutral_exclusion_metric
 from .metrics import attach_cold_load_overhead
 from .pareto import attach_finops_profile
 from .quarantine import EMPTY_SUMMARY_BUCKET, build_slot_feedback_rows, slot_quarantine_state
@@ -82,6 +83,49 @@ def _top_failure_reason(bucket_runs: Sequence[Mapping[str, Any]]) -> str | None:
     return sorted(reasons.items(), key=lambda p: (-p[1], p[0]))[0][0] if reasons else None
 
 
+def _run_timestamp_pair(run: Mapping[str, Any]) -> tuple[float, str] | None:
+    for key in ("timestamp_utc", "recorded_at_utc", "evaluated_at_utc", "last_evaluated_at"):
+        raw = run.get(key)
+        if isinstance(raw, str) and raw.strip():
+            text = raw.strip()
+            iso = f"{text[:-1]}+00:00" if text.endswith("Z") else text
+            try:
+                parsed = datetime.fromisoformat(iso)
+            except ValueError:
+                continue
+            if parsed.tzinfo is None:
+                parsed = parsed.replace(tzinfo=UTC)
+            return parsed.astimezone(UTC).timestamp(), text
+        if isinstance(raw, int | float) and not isinstance(raw, bool) and float(raw) > 0:
+            epoch = float(raw)
+            return epoch, datetime.fromtimestamp(epoch, tz=UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
+    return None
+
+
+def _slot_run_timestamps(bucket_runs: Sequence[Mapping[str, Any]]) -> tuple[str | None, str | None]:
+    last_fail: tuple[float, str] | None = None
+    last_ok: tuple[float, str] | None = None
+    for run in bucket_runs:
+        if run.get("fault_owner") == "checker" or run.get("checker_infra"):
+            continue
+        ts_pair = _run_timestamp_pair(run)
+        if ts_pair is None:
+            continue
+        passed = (
+            run.get("benchmark_passed") is not False
+            and str(run.get("status") or "").strip() == "ok"
+            and str(run.get("agreement_status") or "").strip() == "agreed"
+        )
+        if passed:
+            if last_ok is None or ts_pair[0] > last_ok[0]:
+                last_ok = ts_pair
+        elif not is_neutral_exclusion_metric(run) and (
+            last_fail is None or ts_pair[0] > last_fail[0]
+        ):
+            last_fail = ts_pair
+    return (last_fail[1] if last_fail else None), (last_ok[1] if last_ok else None)
+
+
 def _aggregate_bucket(bucket_runs: Sequence[Mapping[str, Any]]) -> dict[str, Any]:
     """Compute pass, verdict, latency, token, rate-limit, billing, and reward metrics."""
     count = len(bucket_runs)
@@ -94,6 +138,7 @@ def _aggregate_bucket(bucket_runs: Sequence[Mapping[str, Any]]) -> dict[str, Any
     cap_runs = s["capability_runs"]
     cap_pass = round(s["passed"] / cap_runs, 4) if cap_runs > 0 else None
     last_code, last_err = top_observed_error(bucket_runs)
+    last_fail_ts, last_ok_ts = _slot_run_timestamps(bucket_runs)
     passing_pos = s["steady_passing_latencies"] or s["cold_passing_latencies"]
     med_ms = round(float(statistics.median(passing_pos)), 1) if passing_pos else None
     cw = cold_warm_latency_summary(s["warm_latencies"], s["cold_latencies"])
@@ -125,6 +170,8 @@ def _aggregate_bucket(bucket_runs: Sequence[Mapping[str, Any]]) -> dict[str, Any
         "fault_class": _top_fault_class(bucket_runs),
         "last_http_status": last_code,
         "last_error_reason": last_err,
+        "last_failure_at_utc": last_fail_ts,
+        "last_success_at_utc": last_ok_ts,
         "upstream_model": _bucket_upstream_model(bucket_runs),
     }
 

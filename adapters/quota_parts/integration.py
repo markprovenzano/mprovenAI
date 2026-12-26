@@ -8,9 +8,10 @@ from contextlib import contextmanager
 from typing import TYPE_CHECKING, Any
 
 from adapters.contracts import AdapterTransportError, ModelInvocationRequest
+from adapters.quota_parts.admission_policy import is_single_model_rate_limit
 from adapters.quota_parts.buckets import derive_bucket_key, derive_pool_key, is_loopback_endpoint
 from adapters.quota_parts.governor import QuotaGovernor
-from adapters.quota_parts.headers import detect_quota_exhaustion_scope, parse_quota_headers
+from adapters.quota_parts.headers import parse_quota_headers, resolve_effective_quota_cap_scope
 from adapters.quota_parts.slot_faults import pressure_scope
 from adapters.quota_parts.trickle import resolve_sweep_cooldown_skip_seconds
 
@@ -59,16 +60,21 @@ class _ExchangeScope:
         scope = pressure_scope(status_code, failure_id)
         if scope is None:
             return self.observation
+        if scope == "shared" and is_single_model_rate_limit(detail):
+            scope = "slot"
         return self._record(headers, scope=scope, body=detail)
 
     def note_response(self, response: HttpTransportResponse) -> dict[str, Any] | None:
         """Record a completed HTTP response, including non-2xx quota responses."""
+        headers = response.headers or response.quota_headers
         if _HTTP_OK_MIN <= response.status_code <= _HTTP_OK_MAX:
-            return self._record(response.headers, scope="success")
+            return self._record(headers, scope="success")
         scope = pressure_scope(response.status_code, "model_unavailable")
         if scope is None:
             return self.observation
-        return self._record(response.headers, scope=scope, body=response.body)
+        if scope == "shared" and is_single_model_rate_limit(response.body):
+            scope = "slot"
+        return self._record(headers, scope=scope, body=response.body)
 
     def _record(
         self,
@@ -84,7 +90,9 @@ class _ExchangeScope:
         observation = parse_quota_headers(headers, patterns)
         observation["pressure"] = scope in {"shared", "slot"}
         observation["pressure_scope"] = scope
-        if scope == "shared" and (cap_scope := detect_quota_exhaustion_scope(body)):
+        if scope == "shared" and (
+            cap_scope := resolve_effective_quota_cap_scope(observation, body, now=governor.now())
+        ):
             observation["quota_cap_scope"] = cap_scope
         self.observation = self._store(governor, observation, scope)
         return self.observation
@@ -175,7 +183,9 @@ def execute_governed_http(
         try:
             response = call()
         except AdapterTransportError as exc:
-            observation = scope.note_failure(exc.failure_id, exc.status_code, {}, detail=str(exc))
+            observation = scope.note_failure(
+                exc.failure_id, exc.status_code, exc.response_headers, detail=str(exc)
+            )
             exc.quota_observation = observation
             _LATEST.set(observation)
             raise

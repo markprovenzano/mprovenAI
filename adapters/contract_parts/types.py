@@ -7,6 +7,8 @@ from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from typing import Any, Protocol, runtime_checkable
 
+from adapters.quota_parts.headers import sanitize_quota_response_headers
+
 from .namespace import live_contract
 
 SECRET_REF_SCHEME = "secret://"
@@ -34,6 +36,7 @@ class AdapterTransportError(RuntimeError):
         retry_after_seconds: int | None = None,
         attempt_records: Sequence[Mapping[str, Any]] = (),
         quota_observation: Mapping[str, Any] | None = None,
+        response_headers: Mapping[str, str] | None = None,
     ) -> None:
         super().__init__(message)
         self.failure_id = failure_id.strip() or "model_unavailable"
@@ -59,6 +62,7 @@ class AdapterTransportError(RuntimeError):
         self.quota_observation = (
             dict(quota_observation) if isinstance(quota_observation, Mapping) else None
         )
+        self.response_headers: dict[str, str] = sanitize_quota_response_headers(response_headers)
 
 
 class SecretValue:

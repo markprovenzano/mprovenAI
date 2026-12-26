@@ -22,7 +22,39 @@ _POOL_FAULT_CLASSES: frozenset[str] = frozenset({"SKIPPED_POOL_COOLING", "BILLIN
 _TIMEOUT_FAULT_CLASSES: frozenset[str] = frozenset({"SKIPPED_SLOT_TIMEOUT_COOLING"})
 _VARIANT_STATUS_CODES: frozenset[int] = frozenset({404, 410})
 _POOL_STATUS_CODES: frozenset[int] = frozenset({402, 429})
+_HTTP_TOO_MANY_REQUESTS = 429
 _VARIANT_CLIENT_CODES: frozenset[int] = frozenset({400, 422})
+_SINGLE_MODEL_429_MARKERS: tuple[str, ...] = (
+    "per-model rate limit",
+    "per model rate limit",
+    "model rate limit",
+    "model is temporarily rate-limited",
+    "model is currently rate-limited",
+    "model is currently rate limited",
+    "model is temporarily rate limited",
+    "upstream model rate limit",
+    "model capacity exceeded",
+    "this model is overloaded",
+    "model is overloaded",
+    "try another model",
+    "rate limit for this model",
+    "rate-limited for this model",
+)
+_SINGLE_MODEL_400_MARKERS: tuple[str, ...] = (
+    "does not support tools",
+    "tool calling is not supported",
+    "tools are not supported",
+    "not supported by this model",
+    "not supported for this model",
+    "unsupported modality",
+    "does not support vision",
+    "does not support images",
+    "does not support audio",
+    "does not support json_schema",
+    "does not support structured output",
+    "incompatible with this model",
+    "modality not supported",
+)
 
 
 @dataclass(frozen=True)
@@ -32,6 +64,9 @@ class AdmissionPolicy:
     hard_cooldown_gate: bool = True
     reprobe_max_in_flight: int = 1
     single_429_max_lockout_seconds: float = 300.0
+    multi_429_max_lockout_seconds: float = 900.0
+    daily_quota_reprobe_interval_seconds: float = 1800.0
+    daily_header_min_seconds: float = 3600.0
     stale_header_grace_seconds: float = 60.0
     rolling_window_size: int = 20
     timeout_rate_degrade_threshold: float = 0.35
@@ -88,6 +123,13 @@ def admission_policy_from_catalog(catalog: Mapping[str, Any] | None) -> Admissio
             single_429_max_lockout_seconds=_pos_float(
                 raw, "single_429_max_lockout_seconds", 300.0, floor=1.0
             ),
+            multi_429_max_lockout_seconds=_pos_float(
+                raw, "multi_429_max_lockout_seconds", 900.0, floor=1.0
+            ),
+            daily_quota_reprobe_interval_seconds=_pos_float(
+                raw, "daily_quota_reprobe_interval_seconds", 1800.0, floor=1.0
+            ),
+            daily_header_min_seconds=_pos_float(raw, "daily_header_min_seconds", 3600.0, floor=1.0),
             stale_header_grace_seconds=_pos_float(
                 raw, "stale_header_grace_seconds", 60.0, floor=0.0
             ),
@@ -137,18 +179,37 @@ def clear_admission_policy_cache() -> None:
     _AdmissionPolicyCache.ready = False
 
 
+def is_single_model_rate_limit(error_detail: str | None) -> bool:
+    """Return True when a 429 body explicitly indicates a single-model limit rather than a pool."""
+    if not isinstance(error_detail, str) or not error_detail.strip():
+        return False
+    lowered = error_detail.lower()
+    return any(marker in lowered for marker in _SINGLE_MODEL_429_MARKERS)
+
+
+def is_single_model_client_incompatibility(error_detail: str | None) -> bool:
+    """Return True when a 400/422 body signals single-model modality or tool incompatibility."""
+    if not isinstance(error_detail, str) or not error_detail.strip():
+        return False
+    lowered = error_detail.lower()
+    return any(marker in lowered for marker in _SINGLE_MODEL_400_MARKERS)
+
+
 def classify_fault_scope(  # noqa: PLR0913
     *,
     status_code: int | None = None,
     failure_reason: str | None = None,
     fault_class: str | None = None,
     error_detail: str | None = None,
+    fault_scope: str | None = None,
     dead_model: bool = False,
     rate_limited: bool = False,
     billing_required: bool = False,
     timed_out: bool = False,
 ) -> str | None:
     """Classify one fault into ``variant``, ``pool``, ``timeout``, or ``None``."""
+    if str(fault_scope or "").strip().lower() == "variant":
+        return "variant"
     fc = str(fault_class or "").strip().upper()
     reason = str(failure_reason or "").strip().lower()
     detail = str(error_detail or "").strip()
@@ -159,12 +220,20 @@ def classify_fault_scope(  # noqa: PLR0913
         )
 
         non_chat = is_non_chat_endpoint_error(detail)
+    single_model_429 = (
+        rate_limited or status_code == _HTTP_TOO_MANY_REQUESTS
+    ) and is_single_model_rate_limit(detail)
+    single_model_400 = (
+        status_code in _VARIANT_CLIENT_CODES or status_code is None
+    ) and is_single_model_client_incompatibility(detail)
     if (
         dead_model
         or fc in _VARIANT_FAULT_CLASSES
         or reason in {"skipped_by_modality", "access_gated", "skipped_variant_quarantined"}
         or status_code in _VARIANT_STATUS_CODES
         or non_chat
+        or single_model_429
+        or single_model_400
         or (status_code in _VARIANT_CLIENT_CODES and reason in {"http_400", "http_404", "http_422"})
     ):
         return "variant"
@@ -190,5 +259,7 @@ __all__ = [
     "admission_policy_from_catalog",
     "classify_fault_scope",
     "clear_admission_policy_cache",
+    "is_single_model_client_incompatibility",
+    "is_single_model_rate_limit",
     "load_admission_policy",
 ]
