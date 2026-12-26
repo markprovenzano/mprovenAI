@@ -551,6 +551,56 @@
         "rationale": "Completed on branch feat/rl-income-reach-reward-loop (PR #144); unlocks thin-local-ui-and-edge-bridge and bounded-branching-subloops next."
       },
       "notes": "Delivered live warehouse provider enrichment, reviewer-canary default trace persistence, declarative income-reach reward policies, two-tier bounded reward calibration, and offline --calibrate-rewards on branch feat/rl-income-reach-reward-loop (PR #144)."
+    },
+    {
+      "slice_id": "eval-adaptive-round-robin-and-dogfood-roster",
+      "epic": "eval-guardrails",
+      "title": "Dynamic Coverage-Gap Discovery, 6D Catalog Coverage, VRAM Checker Scoring, and Multi-Window Quota Pacing",
+      "status": "completed",
+      "branch_name": "feat/dynamic-data-driven-eval-routing-and-multiwindow-quota",
+      "pr_ref": "#151",
+      "merged_commit": "72127a6",
+      "objective": "Drive discovery allocation, six-dimension catalog coverage, VRAM-aware checker selection, and multi-window quota pacing dynamically from live runtime telemetry and empirical warehouse feedback while enforcing the expanded uncataloged policy cap gate.",
+      "deliverables": [
+        "Dynamic coverage-gap discovery allocation (--explore-split auto) interleaving zero-sample challengers and local tags at the front of pass 1 while benching proven strong items.",
+        "Six-dimension read-only catalog coverage across models, roles, skills, tools, input_formats, and output_formats with --include-formats case building and additive warehouse columns.",
+        "Unified data-driven VRAM-aware checker scoring using Ollama /api/ps residency and multi-window quota tracking with headroom-triggered trickle pacing and stale headroom expiry.",
+        "Affirmative dynamic_data_driven_decisions principle and expanded uncataloged_policy_cap_gate enforcement across adapters/."
+      ],
+      "dependencies": [
+        "eval-analytics-db-projection",
+        "rl-income-reach-reward-loop"
+      ],
+      "exit_criteria": [
+        "Discovery allocation, checker scoring, and quota pacing derive dynamically from live telemetry and catalogs with zero catalog mutation.",
+        "Local deterministic gates, full unittest coverage >= 80%, CI canary checks, golden trajectories, and pre-commit hooks pass."
+      ],
+      "catalog_impacts": [
+        "catalogs/principles.json",
+        "catalogs/schemas/models.json",
+        "catalogs/gates.json",
+        "catalogs/roadmap.json",
+        "catalogs/roadmap_completed.json"
+      ],
+      "adaptation_hooks": [
+        "Refine coverage-gap allocation, local budget slicing, and multi-window quota policies from subsequent live sweep scorecards."
+      ],
+      "live_models_active": true,
+      "target_model_slots": [
+        "local_gpu_default",
+        "cloud_groq_fast",
+        "cloud_nvidia_nim_default"
+      ],
+      "priority_signals": {
+        "compounding_leverage": 0.94,
+        "unblocks_count": 0.9,
+        "risk_reduction": 0.9,
+        "readiness": 0.9,
+        "effort_inverse": 0.84,
+        "priority_tier": "immediate",
+        "rationale": "Merged to main via PR #151 (commit 72127a6); archived so eval-executable-real-work-suites and sys-001-pipeline-e2e lead the forward engine roadmap."
+      },
+      "notes": "Merged to main via PR #151 (commit 72127a6) following PR #150 (d72d90e), PR #149 (c04799f), PR #148 (f3c0735), and PR #147 (87d1ab4)."
     }
   ]
 }

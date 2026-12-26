@@ -36,6 +36,17 @@
     "video": "image_video",
     "ocr": "image_video"
   },
+  "modality_eval_harnesses": {
+    "completions_fim": {"required_harness": "fim_completion_eval", "status": "planned"},
+    "ner_extraction": {"required_harness": "ner_extraction_eval", "status": "planned"},
+    "embeddings": {"required_harness": "embeddings_retrieval_eval", "status": "planned"},
+    "rerank": {"required_harness": "rerank_eval", "status": "planned"},
+    "audio_stt": {"required_harness": "audio_stt_eval", "status": "planned"},
+    "audio_tts": {"required_harness": "audio_tts_eval", "status": "planned"},
+    "image_video": {"required_harness": "multimodal_media_eval", "status": "planned"},
+    "moderation": {"required_harness": "moderation_safety_eval", "status": "planned"},
+    "batch_endpoint": {"required_harness": "batch_async_eval", "status": "planned"}
+  },
   "access_gate_error_patterns": [
     "requires terms acceptance", "accept the terms", "terms of service", "terms of use",
     "organization admin", "org admin", "access denied for model",

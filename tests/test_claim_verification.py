@@ -201,7 +201,11 @@ class RoadmapRankingTests(unittest.TestCase):
         self.assertIn(ranked[0]["priority_tier"], {"immediate", "near_term", "later"})
         self.assertEqual(ranked[0]["status"], "planned")
         self.assertIsInstance(selection["selected_slice"], Mapping)
-        self.assertIn("thin-local-ui-and-edge-bridge", ranked_ids)
+        all_ids = {
+            *ranked_ids,
+            *(item["slice_id"] for item in selection.get("deferred_slices", [])),
+        }
+        self.assertIn("thin-local-ui-and-edge-bridge", all_ids)
 
 
 if __name__ == "__main__":

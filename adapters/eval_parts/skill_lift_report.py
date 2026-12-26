@@ -5,6 +5,7 @@ from __future__ import annotations
 from collections.abc import Mapping, Sequence
 from typing import Any
 
+from adapters.eval_parts.skill_lift_flips import format_top_case_regressions_line
 from adapters.model_check_parts.reviewer_routing import (
     model_provider_identity,
     resolve_reviewer_policy,
@@ -261,6 +262,10 @@ def format_skill_lift_table_lines(summary: Mapping[str, Any]) -> list[str]:
         "-" * len(header),
         *(_format_binding_row(b, width) for b in rows),
     ]
+    if isinstance(lift, Mapping) and (
+        reg_line := format_top_case_regressions_line(lift.get("case_regression_summary"))
+    ):
+        lines.append(reg_line)
     if isinstance(lift, Mapping) and (div_line := _format_diversity_line(lift)):
         lines.append(div_line)
     return lines

@@ -27,6 +27,14 @@ CLI_BOOL_FLAGS: tuple[tuple[str, str], ...] = (
     ("--list-slots", "List catalog slots and labels."),
     ("--doctor", "Run redacted runtime discovery, secret diagnostics, and live usage snapshot."),
     ("--show-paused", "Show every paused slot with upstream model and reason in --doctor."),
+    (
+        "--show-watchlist",
+        "Show temporarily_unavailable outage watchlist entries and re-probe windows in --doctor.",
+    ),
+    (
+        "--show-deferred",
+        "Show deferred_modality holding pen models and required eval harnesses in --doctor.",
+    ),
     ("--refresh-models", "Refresh the 24h cloud provider /models discovery cache in --doctor."),
     ("--setup", "Run interactive catalog-driven guided setup for local runtimes and secrets."),
     ("--expect-json", "Request JSON object output."),

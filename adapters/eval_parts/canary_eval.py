@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections import Counter, defaultdict
+from collections import Counter
 from collections.abc import Mapping, Sequence
 from typing import Any
 
@@ -12,6 +12,13 @@ from adapters.eval_parts.canary_cases import (
     DEFAULT_CANARY_OUTPUT_FORMAT,
     DEFAULT_CANARY_ROLE_ID,
     build_reviewer_canary_cases,
+)
+from adapters.eval_parts.skill_lift_flips import (
+    aggregate_case_regressions,
+    build_pair_case_flips,
+    build_skill_lift_profile_row,
+    classify_pair_flip,
+    group_canary_runs,
 )
 from adapters.eval_parts.skill_lift_report import (
     MAX_ACCEPTABLE_FP_RATE,
@@ -242,31 +249,9 @@ def _compute_matched_pair_stats(
         ),
         "latency_delta_ms": lat_delta,
         "token_delta": tok_delta,
+        "_base_idx": base_idx,
+        "_assist_idx": assist_idx,
     }
-
-
-def _group_canary_runs(
-    canary_runs: Sequence[Mapping[str, Any]],
-) -> tuple[
-    dict[tuple[str, str, tuple[str, ...], str, str, str], list[Mapping[str, Any]]],
-    dict[tuple[str, str, str, str], dict[str, list[Mapping[str, Any]]]],
-]:
-    by_tuple: dict[tuple[str, str, tuple[str, ...], str, str, str], list[Mapping[str, Any]]] = (
-        defaultdict(list)
-    )
-    by_pair: dict[tuple[str, str, str, str], dict[str, list[Mapping[str, Any]]]] = defaultdict(
-        lambda: defaultdict(list)
-    )
-    for run in canary_runs:
-        slot = str(run.get("slot_id") or "unknown")
-        role = str(run.get("role_id") or DEFAULT_CANARY_ROLE_ID)
-        skills = tuple(str(s) for s in (run.get("skill_ids") or ()) if str(s).strip())
-        in_fmt = str(run.get("input_format_id") or DEFAULT_CANARY_INPUT_FORMAT)
-        out_fmt = str(run.get("output_format_id") or DEFAULT_CANARY_OUTPUT_FORMAT)
-        mode = str(run.get("canary_mode") or "baseline")
-        by_tuple[(slot, role, skills, in_fmt, out_fmt, mode)].append(run)
-        by_pair[(slot, role, in_fmt, out_fmt)][mode].append(run)
-    return by_tuple, by_pair
 
 
 def summarize_skill_lift_telemetry(
@@ -277,10 +262,21 @@ def summarize_skill_lift_telemetry(
     """Compute matched-pair per-(slot, role, skills, io_format) canary and skill-lift telemetry."""
     canary_runs = [r for r in runs if isinstance(r.get("canary_grade"), Mapping)]
     if not canary_runs:
-        return {"profiles": [], "recommended_skill_bindings": []}
-    by_tuple, by_pair = _group_canary_runs(canary_runs)
+        return {
+            "profiles": [],
+            "recommended_skill_bindings": [],
+            "case_flips": [],
+            "case_regression_summary": [],
+        }
+    by_tuple, by_pair = group_canary_runs(
+        canary_runs,
+        default_role_id=DEFAULT_CANARY_ROLE_ID,
+        default_input_format=DEFAULT_CANARY_INPUT_FORMAT,
+        default_output_format=DEFAULT_CANARY_OUTPUT_FORMAT,
+    )
     pair_summary_by_key: dict[tuple[str, str, str, str], dict[str, Any]] = {}
     bindings: list[dict[str, Any]] = []
+    case_flips: list[dict[str, Any]] = []
     for pair_key, mode_map in sorted(by_pair.items()):
         slot, role, _in_fmt, _out_fmt = pair_key
         pstats = _compute_matched_pair_stats(mode_map)
@@ -289,6 +285,16 @@ def summarize_skill_lift_telemetry(
             if mode_map.get("skill_assisted")
             else list(CANARY_SKILL_IDS)
         )
+        case_flips.extend(
+            build_pair_case_flips(
+                slot,
+                role,
+                assist_skills,
+                pstats["matched_case_ids"],
+                pstats["_base_idx"],
+                pstats["_assist_idx"],
+            )
+        )
         rec = build_skill_binding_rec(slot, role, pstats, assist_skills)
         pair_summary_by_key[pair_key] = {
             **pstats,
@@ -296,31 +302,18 @@ def summarize_skill_lift_telemetry(
             "binding_status": rec["binding_status"],
         }
         bindings.append(rec)
-    profiles = []
-    for (slot, role, skills, in_fmt, out_fmt, mode), items in sorted(by_tuple.items()):
-        ps = pair_summary_by_key.get((slot, role, in_fmt, out_fmt), {})
-        b_status = str(ps.get("binding_status") or "incomplete_pairs")
-        profiles.append(
-            {
-                "slot_id": slot,
-                "role_id": role,
-                "skill_ids": list(skills),
-                "input_format_id": in_fmt,
-                "output_format_id": out_fmt,
-                "canary_mode": mode,
-                "binding_status": b_status,
-                "recommended_with_skills": b_status == "recommended_with_skills",
-                "needs_skill_calibration": b_status == "needs_skill_calibration",
-                "matched_pair_count": int(ps.get("matched_pair_count") or 0),
-                "matched_case_ids": list(ps.get("matched_case_ids") or ()),
-                "incomplete_pair_rate": float(ps.get("incomplete_pair_rate") or 0.0),
-                "skill_lift_delta": float(ps.get("skill_lift_delta") or 0.0),
-                "latency_delta_ms": ps.get("latency_delta_ms"),
-                "token_delta": ps.get("token_delta"),
-                **_canary_rates(items),
-            }
+    profiles = [
+        build_skill_lift_profile_row(
+            key, _canary_rates(items), pair_summary_by_key.get((key[0], key[1], key[3], key[4]), {})
         )
-    result: dict[str, Any] = {"profiles": profiles, "recommended_skill_bindings": bindings}
+        for key, items in sorted(by_tuple.items())
+    ]
+    result: dict[str, Any] = {
+        "profiles": profiles,
+        "recommended_skill_bindings": bindings,
+        "case_flips": case_flips,
+        "case_regression_summary": aggregate_case_regressions(case_flips),
+    }
     if isinstance(panel_provider_diversity, Mapping):
         result["panel_provider_diversity"] = dict(panel_provider_diversity)
     return result
@@ -333,8 +326,11 @@ __all__ = [
     "DEFAULT_CANARY_ROLE_ID",
     "MAX_ACCEPTABLE_FP_RATE",
     "RELIABLE_CATCH_FLOOR",
+    "aggregate_case_regressions",
     "attach_reviewer_canary_grade",
+    "build_pair_case_flips",
     "build_reviewer_canary_cases",
+    "classify_pair_flip",
     "extract_base_case_id",
     "grade_reviewer_canary_response",
     "is_completed_canary_run",

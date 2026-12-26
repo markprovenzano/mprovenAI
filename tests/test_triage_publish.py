@@ -208,7 +208,7 @@ class PromptAndSplitTests(unittest.TestCase):
         repaired = repair_prompt({"skills": [_SKILL]}, ["Add the required skill_id."], schema)
         for prompt in (classify, drafted):
             self.assertIn("local_vllm_high_throughput", prompt)
-            self.assertIn("`cloud_nvidia_nim_ultra`", prompt)
+            self.assertIn("`cloud_zai_glm`", prompt)
         self.assertIn("Required fields", drafted)
         self.assertIn("Positive framing", repaired)
         self.assertIn("Add the required skill_id.", repaired)

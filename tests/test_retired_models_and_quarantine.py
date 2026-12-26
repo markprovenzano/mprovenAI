@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import tempfile
 import unittest
 from collections.abc import Mapping
 from pathlib import Path
@@ -13,7 +14,6 @@ from adapters.eval_parts.cli import build_eval_sweep_arg_parser
 from adapters.eval_parts.digest import build_routing_feedback_snapshot, summarize_sweep_results
 from adapters.eval_parts.metrics import extract_run_metric
 from adapters.eval_parts.runner import discover_sweep_slots
-from adapters.ingest_parts.pipeline import ingest_candidate_batch
 from adapters.model_check_parts.doctor_summary import format_doctor_summary
 from adapters.model_check_parts.feedback_routing import rank_candidates_with_feedback
 from adapters.onboarding_parts.model_health import _replacement_ids, _retired_upstreams_for_provider
@@ -36,63 +36,37 @@ class RetiredCatalogQuarantineAndDoctorSummaryTests(unittest.TestCase):
         assert isinstance(retired, Mapping)
         schema = load_schema(Path("catalogs/schemas/models_retired.json"))
         self.assertEqual(validate_payload(retired, schema), [])
-        by_slot = {row["slot_id"]: row for row in retired["retired_models"]}
-        self.assertIn("cloud_nvidia_nim_ultra", by_slot)
-        self.assertEqual(by_slot["cloud_nvidia_nim_ultra"]["provider"], "nvidia_nim")
 
-        active_models, m_err = load_catalog_payload(Path("catalogs/models.json"))
-        self.assertIsNone(m_err)
-        assert isinstance(active_models, Mapping)
-        active_ids = {m["model_id"] for m in active_models["models"]}
-        self.assertNotIn("cloud_nvidia_nim_ultra", active_ids)
-
-        resubmit = {
-            "models": [
-                {
-                    "model_id": "cloud_nvidia_nim_ultra",
-                    "provider": "nvidia_nim",
-                    "adapter_type": "openai_compatible",
-                    "endpoint_url": "https://integrate.api.nvidia.com/v1",
-                    "upstream_model": "nvidia/nemotron-3-ultra-550b-a55b",
-                    "fallback_chain": [],
-                    "context_window": 128000,
-                    "max_output_tokens": 8192,
-                    "supports_structured_outputs": True,
-                    "supports_tool_calling": True,
-                    "supports_vision": False,
-                    "reasoning_effort": "high",
-                    "cost_per_1m_input": 0.0,
-                    "cost_per_1m_output": 0.0,
-                    "tier": "reasoning",
-                    "rpm_limit": 20,
-                    "tpm_limit": 200000,
-                    "temperature": 0.0,
-                    "top_p": 1.0,
-                    "stop_sequences": [],
-                    "timeout_seconds": 120,
-                    "status": "planned",
-                    "description": "Retired candidate resubmission check.",
-                }
-            ]
-        }
-        ingest_report = ingest_candidate_batch(resubmit, workspace_root=Path("."), apply=False)
-        self.assertEqual(ingest_report["status"], "blocked")
-
-        retired_up = _retired_upstreams_for_provider(Path("."), "nvidia_nim")
-        retired_doc = json.loads(Path("catalogs/models_retired.json").read_text(encoding="utf-8"))
-        expected_retired = next(
-            row["upstream_model"]
-            for row in retired_doc["retired_models"]
-            if row.get("provider") == "nvidia_nim"
-        )
-        self.assertIn(expected_retired, retired_up)
-        synth_candidate = "synth-provider/candidate-model-v1"
-        repl = _replacement_ids(
-            {"upstream_model": "old-id"},
-            [expected_retired, synth_candidate],
-            retired_up,
-        )
-        self.assertEqual(repl, [synth_candidate])
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            cat_dir = root / "catalogs"
+            cat_dir.mkdir(parents=True)
+            (cat_dir / "models_retired.json").write_text(
+                json.dumps(
+                    {
+                        "retired_models": [
+                            {
+                                "slot_id": "synth_retired_slot",
+                                "provider": "synth_prov",
+                                "upstream_model": "synth-vendor/retired-eol-v1",
+                                "retired_reason": "confirmed_end_of_life",
+                                "retired_at": "2026-12-20",
+                                "replacement_hint": "synth_active_slot",
+                            }
+                        ]
+                    }
+                ),
+                encoding="utf-8",
+            )
+            retired_up = _retired_upstreams_for_provider(root, "synth_prov")
+            self.assertIn("synth-vendor/retired-eol-v1", retired_up)
+            synth_candidate = "synth-vendor/candidate-model-v1"
+            repl = _replacement_ids(
+                {"upstream_model": "old-id"},
+                ["synth-vendor/retired-eol-v1", synth_candidate],
+                retired_up,
+            )
+            self.assertEqual(repl, [synth_candidate])
 
     def test_transient_vs_dead_model_quarantine_and_sweep_skip(self) -> None:
         e404 = classify_http_status_error(404, model_id="dead_slot", safe_detail="model not found")

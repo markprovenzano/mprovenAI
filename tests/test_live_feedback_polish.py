@@ -317,11 +317,13 @@ class TestLiveFeedbackPolish(unittest.TestCase):
         thin_ui = " ".join(open_by_id["thin-local-ui-and-edge-bridge"]["deliverables"]).lower()
         for token in ("bitwarden", "os_keyring", "master password"):
             self.assertIn(token, thin_ui)
-        ranked = select_next_roadmap_slice(Path("."), include_in_progress=True)["ranked_slices"]
+        selection = select_next_roadmap_slice(Path("."), include_in_progress=True)
+        ranked = selection["ranked_slices"]
         ranked_ids = [s["slice_id"] for s in ranked]
         self.assertIn(ranked_ids[0], open_by_id)
         self.assertIn(ranked[0]["priority_tier"], {"immediate", "near_term", "later"})
-        self.assertIn("thin-local-ui-and-edge-bridge", ranked_ids)
+        all_ids = {*ranked_ids, *(s["slice_id"] for s in selection.get("deferred_slices", []))}
+        self.assertIn("thin-local-ui-and-edge-bridge", all_ids)
 
         checked = [
             Path(p)

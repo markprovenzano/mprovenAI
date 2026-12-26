@@ -14,6 +14,86 @@
   },
   "slices": [
     {
+      "slice_id": "eval-executable-real-work-suites",
+      "epic": "eval-guardrails",
+      "title": "Executable Real-Work Code-Patch, Tool-Grounding, and Strict Extraction Eval Suites",
+      "status": "planned",
+      "objective": "Measure real engineering capability with executable, deterministically graded code-patch, sandboxed tool-grounding, and strict structured-extraction suites running inside workspace-confined sandboxes with zero-token receipt grading.",
+      "deliverables": [
+        "Declarative real-work eval suite definitions in catalogs/eval_benchmarks.json covering multi-line surgical code patches verified by AST and unit tests, sandboxed tool-call receipt grounding, and strict schema-validated JSON extraction.",
+        "Deterministic sandboxed suite runner behind adapters/eval_parts/ executing candidate patches and tool receipts cleanly in isolated temporary workspaces with zero repository or catalog mutation.",
+        "Warehouse projection, scoreboard pass/latency/cost breakdown, and synthetic unit tests verifying deterministic grading across passing, failing, and receipt-violating candidates."
+      ],
+      "dependencies": [
+        "eval-adaptive-round-robin-and-dogfood-roster",
+        "golden-eval-benchmark-suite",
+        "sandboxed-tool-calling-and-claim-grounding"
+      ],
+      "exit_criteria": [
+        "Executable code-patch, tool-grounding, and strict extraction suites grade deterministically inside isolated sandboxes with zero catalog mutation.",
+        "Local deterministic gates, unit tests with >= 80% coverage, golden trajectories, and pre-commit checks pass."
+      ],
+      "catalog_impacts": [
+        "catalogs/eval_benchmarks.json",
+        "catalogs/schemas/eval_benchmarks.json",
+        "catalogs/roadmap.json"
+      ],
+      "adaptation_hooks": [
+        "Expand executable real-work cases from verified dogfood failures and trace regressions through PR review."
+      ],
+      "live_models_active": true,
+      "target_model_slots": ["local_gpu_default", "cloud_groq_fast", "cloud_nvidia_nim_default"],
+      "priority_signals": {
+        "compounding_leverage": 0.96,
+        "unblocks_count": 0.94,
+        "risk_reduction": 0.94,
+        "readiness": 0.92,
+        "effort_inverse": 0.88,
+        "priority_tier": "immediate",
+        "rationale": "Executable real-work suites ground model routing and skill-lift decisions in verified code-patch, tool-grounding, and extraction outcomes ahead of UI work."
+      }
+    },
+    {
+      "slice_id": "sys-001-pipeline-e2e",
+      "epic": "harness-evolution",
+      "title": "Dynamic Data-Driven End-to-End Pipeline Verification (SYS-001)",
+      "status": "planned",
+      "objective": "Verify the complete autonomous mprovenAI pipeline end to end — runtime discovery, dynamic Pareto and VRAM-aware slot selection, sandboxed tool-grounded drafting, cross-provider AuditVerdict review, deterministic gate verification, and PR-boundary packaging — strictly driven from live telemetry and catalogs.",
+      "deliverables": [
+        "Deterministic end-to-end pipeline harness exercising discovery, dynamic routing, sandboxed surgical edits, claim verification, cross-provider audit review, and redacted RL trajectory emission with zero hardcoded model or vendor assumptions.",
+        "Structured pipeline receipt and golden trajectory contract confirming atomic rollback on unverified claims, gate hits, or checker blocks.",
+        "Comprehensive synthetic and opt-in live smoke tests verifying end-to-end pipeline repeatability across local and cloud pools."
+      ],
+      "dependencies": [
+        "eval-adaptive-round-robin-and-dogfood-roster",
+        "autonomous-dogfood-builder-loop",
+        "eval-promote-via-pr-boundary"
+      ],
+      "exit_criteria": [
+        "Dynamic data-driven SYS-001 end-to-end pipeline passes deterministic replay, golden trajectory assertions, and rollback checks cleanly.",
+        "Local deterministic gates, unit tests with >= 80% coverage, and pre-commit checks pass."
+      ],
+      "catalog_impacts": [
+        "catalogs/golden_trajectories.json",
+        "catalogs/harnesses.json",
+        "catalogs/roadmap.json"
+      ],
+      "adaptation_hooks": [
+        "Use SYS-001 end-to-end verification as the readiness gate unlocking deferred local UI and branching sub-loop work."
+      ],
+      "live_models_active": true,
+      "target_model_slots": ["local_gpu_default", "cloud_groq_fast", "cloud_nvidia_nim_default"],
+      "priority_signals": {
+        "compounding_leverage": 0.92,
+        "unblocks_count": 0.9,
+        "risk_reduction": 0.92,
+        "readiness": 0.86,
+        "effort_inverse": 0.82,
+        "priority_tier": "immediate",
+        "rationale": "End-to-end dynamic pipeline verification validates the autonomous engine holistically before activating deferred frontend work."
+      }
+    },
+    {
       "slice_id": "storage-graduation-sqlite-postgres-duckdb",
       "epic": "storage-scale",
       "title": "Normalized Catalog Storage Evaluation Across SQLite, PostgreSQL, and DuckDB",
@@ -100,14 +180,19 @@
       "slice_id": "thin-local-ui-and-edge-bridge",
       "epic": "product-separation",
       "title": "Thin Zero-Docker Local UI and Pluggable Frontend Edge Bridge",
-      "status": "planned",
-      "objective": "Give non-technical users a thin, zero-Docker local web UI first (surfacing plain-English provider setup, interactive vault-item linking such as searching and linking an existing Bitwarden entry via non-secret local config outside Git, ready-endpoint provider slots by default with template-only slots hidden behind an optional advanced view, --doctor readiness, user-selected secret backend and model slots, and the live Prod harness drafter-checker loop), while keeping frontend selection dynamic and user-configurable through a dedicated frontend catalog and pluggable edge adapters behind adapters/ (supporting Open WebUI and future frontends). Slice A delivers the backend edge bridge. Slice B delivers the single-file browser UI. The unified CLI slice and NotebookLM catalog population lead this slice.",
+      "status": "deferred",
+      "objective": "Give non-technical users a thin, zero-Docker local web UI once core engine readiness triggers clear (surfacing plain-English provider setup, interactive vault-item linking such as searching and linking an existing Bitwarden entry via non-secret local config outside Git, ready-endpoint provider slots by default with template-only slots hidden behind an optional advanced view, --doctor readiness, user-selected secret backend and model slots, and the live Prod harness drafter-checker loop), while keeping frontend selection dynamic and user-configurable through a dedicated frontend catalog and pluggable edge adapters behind adapters/ (supporting Open WebUI and future frontends). Slice A delivers the backend edge bridge. Slice B delivers the single-file browser UI.",
       "deliverables": [
         "Slice A — Backend Edge Bridge: headless Ollama auto-recovery that detects stalled Ollama Desktop wrappers and starts ollama serve from --doctor and the edge bridge, plus one-click scoped Bitwarden-to-os_keyring API-key sync keeping LLM API keys available after reboot while the Bitwarden master password stays strictly outside os_keyring, plus catalogs/frontends.json with strict Draft 2020-12 schema catalogs/schemas/frontends.json registered in catalogs/meta.json.",
         "Slice B — Single-file vanilla static local browser UI consuming the Slice A JSON endpoints with zero Node, zero npm, and zero Docker, connecting non-technical users to plain-English provider setup, interactive vault-item linking (searching and linking existing Bitwarden entries via non-secret local configuration outside Git), ready-endpoint slots with template-only slots hidden by default, --doctor diagnostics, and the live Prod harness drafter-checker loop with edge-only secret:// resolution.",
         "Pluggable edge bridge contract so Open WebUI and future frontends remain dynamically user-selectable outside src/mprovenAI/ through the same Slice A JSON endpoints."
       ],
-      "dependencies": ["live-multimodel-drafter-checker-loop", "zero-prereq-onboarding-and-runtime-discovery"],
+      "dependencies": [
+        "live-multimodel-drafter-checker-loop",
+        "zero-prereq-onboarding-and-runtime-discovery",
+        "eval-executable-real-work-suites",
+        "sys-001-pipeline-e2e"
+      ],
       "exit_criteria": [
         "A non-technical session runs zero-Docker locally through the thin local UI edge with plain-English provider setup, interactive vault-item linking outside Git, ready-endpoint slots displayed first with template-only slots hidden by default, and dynamic switching to Open WebUI or another cataloged frontend adapter with redacted secret handling.",
         "Local deterministic gates, unit tests, coverage threshold, and pre-commit checks pass."
@@ -116,15 +201,36 @@
       "adaptation_hooks": [
         "Deliver Slice A first: backend edge bridge, headless Ollama auto-recovery, one-click scoped Bitwarden-to-os_keyring API-key sync with the master password strictly outside os_keyring, and the catalogs/frontends.json schema.",
         "Deliver Slice B once Slice A JSON endpoints are stable: one vanilla static local browser file with zero Node, zero npm, and zero Docker.",
-        "Follow the unified CLI, the ingestion contract, and NotebookLM catalog population so the browser UI lands on a hardened engine.",
+        "Keep deferred until engine readiness triggers (4-state model lifecycle, executable real-work eval suites, and dynamic data-driven sys-001-pipeline-e2e) pass verification.",
         "Add Open WebUI and future desktop, browser, or chat frontends declaratively through catalogs/frontends.json and the same Prod harness edge bridge contract."
       ],
       "live_models_active": true,
       "target_model_slots": ["local_gpu_default", "cloud_nvidia_nim_default", "cloud_groq_fast"],
+      "activation_triggers": [
+        {
+          "metric": "model_lifecycle_four_state_active",
+          "operator": ">=",
+          "threshold": 1,
+          "rationale": "Activate thin local UI once the 4-state model lifecycle (active/candidate, temporarily_unavailable watchlist, deferred_modality holding pen, retired) is verified."
+        },
+        {
+          "metric": "eval_executable_real_work_suites_verified",
+          "operator": ">=",
+          "threshold": 1,
+          "rationale": "Activate thin local UI once executable real-work code-patch, tool-grounding, and strict extraction eval suites pass deterministic verification."
+        },
+        {
+          "metric": "sys_001_pipeline_e2e_verified",
+          "operator": ">=",
+          "threshold": 1,
+          "rationale": "Activate thin local UI once dynamic data-driven sys-001-pipeline-e2e passes deterministic end-to-end verification."
+        }
+      ],
       "priority_signals": {
         "compounding_leverage": 0.78, "unblocks_count": 0.7, "risk_reduction": 0.72,
-        "readiness": 0.66, "effort_inverse": 0.6, "priority_tier": "near_term",
-        "rationale": "Thin UI Slice A (backend edge bridge) and Slice B (single-file vanilla UI) follow the unified CLI slice and NotebookLM catalog population. Open WebUI and future frontends stay catalog-selectable behind adapters/."
+        "readiness": 0.5, "effort_inverse": 0.6, "priority_tier": "deferred",
+        "rationale": "Explicitly deferred behind core engine readiness so executable real-work eval suites and dynamic data-driven sys-001-pipeline-e2e harden the engine ahead of frontend delivery.",
+        "deferral_trigger": "Activate once 4-state model lifecycle, eval-executable-real-work-suites, and dynamic data-driven sys-001-pipeline-e2e pass deterministic verification."
       }
     },
     {

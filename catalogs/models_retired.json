@@ -1,12 +1,3 @@
 {
-  "retired_models": [
-    {
-      "slot_id": "cloud_nvidia_nim_ultra",
-      "provider": "nvidia_nim",
-      "upstream_model": "nvidia/nemotron-3-ultra-550b-a55b",
-      "retired_reason": "deprecated_or_unavailable",
-      "retired_at": "2026-12-20",
-      "replacement_hint": "cloud_nvidia_nim_default"
-    }
-  ]
+  "retired_models": []
 }

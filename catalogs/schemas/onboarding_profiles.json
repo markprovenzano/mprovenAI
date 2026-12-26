@@ -22,6 +22,27 @@
         "minLength": 1
       }
     },
+    "modality_eval_harnesses": {
+      "type": "object",
+      "description": "Declarative mapping from each specialized non-chat modality to its required_harness name and activation status so deferred_modality models stay cleanly parked until that harness activates.",
+      "additionalProperties": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["required_harness", "status"],
+        "properties": {
+          "required_harness": {
+            "type": "string",
+            "minLength": 1,
+            "description": "Name of the eval harness required to unlock models of this modality."
+          },
+          "status": {
+            "type": "string",
+            "enum": ["active", "planned"],
+            "description": "Lifecycle status of the required modality eval harness."
+          }
+        }
+      }
+    },
     "access_gate_error_patterns": {
       "type": "array",
       "description": "Declarative vendor-agnostic error phrases classifying HTTP 400/403 terms-acceptance or organization access-gate responses as UPSTREAM_ACCESS_GATE.",

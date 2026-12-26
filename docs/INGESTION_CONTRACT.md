@@ -338,7 +338,3 @@ Keep raw credentials outside the batch and record only `secret://` logical refer
 - `local_openai_compatible_workstation`
 - `local_vllm_high_throughput`
 - `mod-muse-glimmer-15-30b`
-
-### models_retired (1)
-
-- `cloud_nvidia_nim_ultra`
