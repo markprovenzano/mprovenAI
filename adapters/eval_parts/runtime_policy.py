@@ -197,6 +197,26 @@ def attach_cold_load_overhead(runs: Sequence[Mapping[str, Any]]) -> None:
             run["cold_load_overhead_ms"] = max(0, lat - base)
 
 
+def record_bucket_latency_sample(
+    run: Mapping[str, Any],
+    run_passed: bool,
+    buckets: tuple[list[int], list[int], list[int], list[int]],
+) -> None:
+    """Append positive run latency into steady-passing, cold-passing, warm, and cold series."""
+    if (lat_val := _run_positive_latency(run)) is None:
+        return
+    steady_passing, cold_passing, warm_all, cold_all = buckets
+    load_state = str(run.get("local_load_state") or "").strip()
+    if load_state == "cold_load" or bool(run.get("local_cold_load")):
+        cold_all.append(lat_val)
+        if run_passed:
+            cold_passing.append(lat_val)
+    elif run_passed:
+        steady_passing.append(lat_val)
+    if load_state == "preloaded_warm":
+        warm_all.append(lat_val)
+
+
 def cold_warm_latency_summary(
     warm_latencies: Sequence[int], cold_latencies: Sequence[int]
 ) -> dict[str, Any]:
@@ -323,6 +343,7 @@ __all__ = [
     "load_eval_runtime_policy",
     "parse_json_mapping",
     "parse_step_case_fields",
+    "record_bucket_latency_sample",
     "resolve_job_local_load_state",
     "write_routing_feedback_json",
 ]

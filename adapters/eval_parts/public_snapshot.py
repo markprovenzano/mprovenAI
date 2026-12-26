@@ -2,10 +2,10 @@
 
 from __future__ import annotations
 
+import ast
 import json
 import os
 import subprocess
-import unittest
 from collections.abc import Mapping
 from datetime import UTC, datetime
 from pathlib import Path
@@ -81,15 +81,28 @@ def _compute_catalog_counts(
     return counts, active_gates, local_slots
 
 
+def _count_test_methods_in_file(path: Path) -> int:
+    try:
+        tree = ast.parse(path.read_text(encoding="utf-8"))
+    except (OSError, SyntaxError, UnicodeDecodeError):
+        return 0
+    total = 0
+    for node in ast.walk(tree):
+        if isinstance(node, ast.ClassDef):
+            total += sum(
+                1
+                for item in node.body
+                if isinstance(item, ast.FunctionDef | ast.AsyncFunctionDef)
+                and item.name.startswith("test_")
+            )
+    return total
+
+
 def _discover_unit_test_count(workspace_root: Path) -> int:
     tests_dir = workspace_root / "tests"
     if not tests_dir.is_dir():
         return 0
-    try:
-        suite = unittest.TestLoader().discover(str(tests_dir))
-        return int(suite.countTestCases())
-    except Exception:  # noqa: BLE001
-        return 0
+    return sum(_count_test_methods_in_file(path) for path in sorted(tests_dir.glob("test_*.py")))
 
 
 def _evaluate_ci_guardrails(

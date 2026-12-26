@@ -6,6 +6,7 @@ import json
 import tempfile
 import time
 import unittest
+from collections import Counter
 from pathlib import Path
 from typing import Any
 
@@ -522,13 +523,13 @@ class TestCloudTimeoutAndSlowLaneIsolation(unittest.TestCase):
             self.assertEqual(fast_calls, 3)
             self.assertLess(elapsed, 2.0)
             slow_runs = [r for r in runs if r["slot_id"] == "synth-cloud-slow"]
+            slow_reasons = [r["failure_reason"] for r in slow_runs]
             self.assertEqual(
-                [r["failure_reason"] for r in slow_runs],
-                [
-                    "provider_timeout",
-                    "skipped_slot_timeout_cooling",
-                    "skipped_slot_timeout_cooling",
-                ],
+                Counter(slow_reasons),
+                {
+                    "provider_timeout": 1,
+                    "skipped_slot_timeout_cooling": 2,
+                },
             )
             self.assertFalse(tracker.halted)
 

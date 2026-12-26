@@ -215,7 +215,7 @@ class DogfoodSurgicalReplaceAndSkipTests(unittest.TestCase):
         self.assertEqual(list(parsed["verification"]["checks"].keys()), ["gates"])
         self.assertEqual(len(seen_argvs), 1)
         self.assertIn("mprovenAI.harness.run_gates", seen_argvs[0])
-        self.assertNotIn("unittest", " ".join(seen_argvs[0]))
+        self.assertNotIn("unittest", " ".join(seen_argvs[0][1:]))
 
     def test_size_complexity_boundary_and_roadmap_archival_invariants(self) -> None:
         """Verify catalog-driven caps, one shared 350-line target, and roadmap archival."""

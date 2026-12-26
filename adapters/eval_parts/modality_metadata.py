@@ -171,15 +171,16 @@ def classify_modality_from_metadata(metadata: Mapping[str, Any] | None) -> str |
     )
     if not normalized:
         return None
-    for result in (
+    results = (
         _classify_endpoints(_str_list(normalized.get("endpoints"))),
         _classify_methods(_str_list(normalized.get("supported_generation_methods"))),
         _classify_io_modalities(normalized),
         _classify_type_or_capabilities(normalized),
-    ):
-        if result is not None:
+    )
+    for result in results:
+        if result is not None and result != "chat":
             return result
-    return None
+    return "chat" if "chat" in results else None
 
 
 __all__ = [

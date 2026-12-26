@@ -22,6 +22,19 @@ from .modality_lifecycle import (
 from .modality_metadata import classify_modality_from_metadata
 
 _SHORT_TOKEN_MAX_LEN = 3
+_SPECIALIZED_NON_CHAT_MODALITIES: frozenset[str] = frozenset(
+    {
+        "audio_tts",
+        "audio_stt",
+        "embeddings",
+        "rerank",
+        "image_video",
+        "moderation",
+        "completions_fim",
+        "ner_extraction",
+        "batch_endpoint",
+    }
+)
 
 _FALLBACK_NON_CHAT_PATTERNS: tuple[str, ...] = (
     "embed",
@@ -167,7 +180,8 @@ def classify_model_modality(  # noqa: PLR0913
     if not clean:
         return "invalid"
     _ = provider
-    if (from_meta := classify_modality_from_metadata(model_metadata)) is not None:
+    from_meta = classify_modality_from_metadata(model_metadata)
+    if from_meta in _SPECIALIZED_NON_CHAT_MODALITIES:
         return from_meta
     lowered = clean.lower()
     if patterns is not None and modality_patterns is None:
