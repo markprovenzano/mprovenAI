@@ -40,6 +40,7 @@ CLI_BOOL_FLAGS: tuple[tuple[str, str], ...] = (
         "Show deferred_modality holding pen models and required eval harnesses in --doctor.",
     ),
     ("--refresh-models", "Refresh the 24h cloud provider /models discovery cache in --doctor."),
+    ("--compute-cloud", "Render the read-only Compute Cloud Bench summary in --doctor."),
     ("--setup", "Run interactive catalog-driven guided setup for local runtimes and secrets."),
     ("--expect-json", "Request JSON object output."),
     ("--probe-first", "Run GET probe before chat."),

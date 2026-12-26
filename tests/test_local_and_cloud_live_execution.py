@@ -364,6 +364,13 @@ class TestCloudAndLocalLiveReadinessAndSecretRedaction(unittest.TestCase):
                 secrets_catalog=secrets_catalog,
                 secret_resolver=build_default_secret_resolver_registry(
                     secrets_catalog=secrets_catalog,
+                    bitwarden_resolver=BitwardenSecretResolver(
+                        command_runner=lambda _args: BitwardenCommandResult(1, "", "vault locked"),
+                        session_getter=lambda _k: None,
+                    ),
+                    os_keyring_resolver=OsKeyringSecretResolver(
+                        keyring_getter=lambda _svc, _acct: None
+                    ),
                     env_resolver=EnvSecretResolver(env_getter=lambda _k: None),
                 ),
                 output_schema=step_schema,

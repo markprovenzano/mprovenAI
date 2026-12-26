@@ -237,12 +237,13 @@ def _format_watchlist_probe_lines(redacted: Mapping[str, Any]) -> list[str]:
     ]
 
 
-def format_doctor_summary(
+def format_doctor_summary(  # noqa: PLR0913
     report: Mapping[str, Any],
     *,
     show_paused: bool = False,
     show_watchlist: bool = False,
     show_deferred: bool = False,
+    show_compute_cloud: bool = False,
     routing_feedback: Mapping[str, Any] | None = None,
 ) -> str:
     """Render a concise, secret/PII-redacted plain-English ``--doctor`` summary card."""
@@ -278,6 +279,13 @@ def format_doctor_summary(
         lines.append(f"Next steps: {next_steps[0]}")
     if saved := str(redacted.get("saved_output_path") or "").strip():
         lines.append(f"Saved report: {saved}")
+    if show_compute_cloud:
+        from adapters.quota_parts.compute_cloud import format_compute_cloud_bench  # noqa: PLC0415
+
+        bench = redacted.get("compute_cloud_bench")
+        if isinstance(bench, Mapping):
+            lines.append(format_compute_cloud_bench(bench))
+        lines.append("Catalogs mutated: False")
     lines.append("Run with --json for full redacted diagnostics and usage_snapshot.")
     return "\n".join(lines)
 

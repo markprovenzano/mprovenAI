@@ -130,40 +130,21 @@ def build_eval_sweep_arg_parser() -> argparse.ArgumentParser:
         default="dev",
         help="Benchmark split partition: dev (default), frozen held_out, or all.",
     )
+    parser.add_argument("--save-baseline", action="store_true", help="Save a redacted baseline.")
+    parser.add_argument("--trajectory-log", default=None, help="Redacted JSONL trajectory path.")
     parser.add_argument(
-        "--save-baseline",
-        action="store_true",
-        help="Record a redacted baseline under ledger/eval_baselines/ for later regression checks.",
+        "--no-trajectory-log", action="store_true", help="Skip default live trace persistence."
+    )
+    parser.add_argument("--feedback-out", default=None, help="Redacted routing_feedback JSON path.")
+    parser.add_argument("--digest-only", default=None, help="Offline JSONL trajectory digest path.")
+    parser.add_argument(
+        "--include-variants", action="store_true", help="Include eval_variant_ rows."
     )
     parser.add_argument(
-        "--trajectory-log",
-        default=None,
-        help="Append-only redacted JSONL path outside catalogs/ for rl_trajectory_record logs.",
+        "--probe-quarantined", action="store_true", help="Include quarantined slots."
     )
     parser.add_argument(
-        "--feedback-out",
-        default=None,
-        help="Optional redacted JSON output path outside catalogs/ for routing_feedback.",
-    )
-    parser.add_argument(
-        "--digest-only",
-        default=None,
-        help="Read an existing JSONL trajectory log offline with zero network calls.",
-    )
-    parser.add_argument(
-        "--include-variants",
-        action="store_true",
-        help="Include eval_variant_ trajectories in digest aggregation under distinct slot labels.",
-    )
-    parser.add_argument(
-        "--probe-quarantined",
-        action="store_true",
-        help="Include quarantined slots from routing_feedback.json in this sweep.",
-    )
-    parser.add_argument(
-        "--secret-backend",
-        default=None,
-        help="Preferred active secret backend adapter ID from catalogs/secrets.json.",
+        "--secret-backend", default=None, help="Preferred secret backend adapter ID."
     )
     budget_flags = (
         ("--max-iterations", int, "Hard cap on total eval sweep iterations."),
@@ -201,14 +182,24 @@ def _benchmark_feedback_target(explicit: str | None) -> str | None:
 
 
 def _benchmark_trace_target(
-    explicit: str | None, *, benchmarking: bool, reviewer_canaries: bool = False
+    explicit: str | None,
+    *,
+    benchmarking: bool = False,
+    reviewer_canaries: bool = False,
+    no_trajectory_log: bool = False,
 ) -> str | None:
-    """Default benchmark/canary sweeps to ``ledger/eval_traces.jsonl`` outside tests."""
-    if explicit or not (benchmarking or reviewer_canaries):
+    """Default live CLI eval sweeps to ``ledger/eval_traces.jsonl`` outside tests."""
+    del benchmarking, reviewer_canaries
+    if explicit:
         return explicit
-    if override := os.environ.get(EVAL_TRACE_PATH_ENV, "").strip():
+    if no_trajectory_log:
+        return None
+    override = os.environ.get(EVAL_TRACE_PATH_ENV, "").strip()
+    if override:
         return override
-    return None if "unittest" in sys.modules else str(DEFAULT_EVAL_TRACE_PATH)
+    if "unittest" in sys.modules:
+        return None
+    return str(DEFAULT_EVAL_TRACE_PATH)
 
 
 def _persist_feedback_if_requested(
@@ -314,6 +305,7 @@ def main(
         args.trajectory_log,
         benchmarking=benchmarking,
         reviewer_canaries=reviewer_canaries,
+        no_trajectory_log=bool(getattr(args, "no_trajectory_log", False)),
     )
     runner = sweep_runner or run_eval_sweep
     extra_kw = _extract_sweep_extra_kwargs(args)

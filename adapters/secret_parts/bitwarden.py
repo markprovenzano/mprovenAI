@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import hashlib
+import threading
 from collections.abc import Callable, Collection, Mapping, Sequence
 from dataclasses import dataclass
 from typing import Any
@@ -28,6 +30,33 @@ class BitwardenCommandResult:
 
 BitwardenCommandRunner = Callable[[Sequence[str]], BitwardenCommandResult]
 
+_CACHE_LOCK = threading.Lock()
+_SECRET_CACHE: dict[tuple[str, str, int], SecretValue] = {}
+
+
+def session_fingerprint(session_token: str | None) -> str:
+    """Return a non-secret SHA-256 digest of the Bitwarden session token."""
+    raw = (session_token or "").encode("utf-8")
+    return hashlib.sha256(raw).hexdigest()
+
+
+def clear_cache() -> None:
+    """Drop every in-process cached ``SecretValue`` so later resolves spawn a fresh CLI call."""
+    with _CACHE_LOCK:
+        _SECRET_CACHE.clear()
+
+
+def _cached_secret(item_name: str, fingerprint: str, runner_id: int) -> SecretValue | None:
+    with _CACHE_LOCK:
+        return _SECRET_CACHE.get((item_name, fingerprint, runner_id))
+
+
+def _store_cached_secret(
+    item_name: str, fingerprint: str, runner_id: int, value: SecretValue
+) -> None:
+    with _CACHE_LOCK:
+        _SECRET_CACHE[(item_name, fingerprint, runner_id)] = value
+
 
 def _run_bitwarden_cli(
     args: Sequence[str],
@@ -45,14 +74,18 @@ def _run_bitwarden_cli(
             stdout="",
             stderr=f"Bitwarden CLI executable {executable!r} not found on PATH",
         )
+    cli_args = [resolved, *args]
+    if "--nointeraction" not in cli_args:
+        cli_args.append("--nointeraction")
     try:
         proc = subprocess_mod.run(
-            [resolved, *args],
+            cli_args,
             capture_output=True,
             text=True,
             check=False,
             shell=False,
             timeout=max(1, int(timeout_seconds)),
+            stdin=subprocess_mod.DEVNULL,
         )
     except (OSError, subprocess_mod.TimeoutExpired) as exc:
         return BitwardenCommandResult(
@@ -233,6 +266,13 @@ class BitwardenSecretResolver:
                 f"secret resolver {self._adapter_id!r} excludes environment {environment!r}"
             )
         item_name = self.expected_item_name(parsed.raw_ref)
+        session_token = self._session_getter("BW_SESSION")
+        fingerprint = session_fingerprint(
+            session_token.strip() if isinstance(session_token, str) else None
+        )
+        runner_id = id(self._command_runner)
+        if cached := _cached_secret(item_name, fingerprint, runner_id):
+            return cached
         result = self._command_runner(["get", "item", item_name, *self._session_args()])
         if result.returncode == _CLI_NOT_FOUND_EXIT_CODE:
             raise OSError(f"Bitwarden CLI unavailable while resolving {parsed.raw_ref}")
@@ -252,4 +292,6 @@ class BitwardenSecretResolver:
                 f"Bitwarden item {item_name!r} contains no password, field, or note for "
                 f"{parsed.raw_ref}"
             )
-        return SecretValue(raw_secret, ref=parsed.raw_ref)
+        wrapped = SecretValue(raw_secret, ref=parsed.raw_ref)
+        _store_cached_secret(item_name, fingerprint, runner_id, wrapped)
+        return wrapped
