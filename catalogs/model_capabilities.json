@@ -221,6 +221,16 @@
       "schema_maturity": "provisional"
     },
     {
+      "model_id": "cloud_cloudflare_workers_ai",
+      "runtime_class": "cloud_openai_compatible",
+      "provider_family": "cloudflare_workers_ai",
+      "workflow_roles": ["drafter", "mismatch_checker", "code_reviewer", "routine_executor", "fallback_responder"],
+      "strengths": ["low_latency", "openai_compatible", "structured_json", "mismatch_detection"],
+      "speed_tier": "fast",
+      "cost_profile": "free_tier_or_low_cost",
+      "schema_maturity": "provisional"
+    },
+    {
       "model_id": "mod-muse-glimmer-15-30b",
       "runtime_class": "local_ollama",
       "provider_family": "ollama",

@@ -12,6 +12,7 @@ from typing import Any
 from adapters.contracts import SecretResolver
 from adapters.secrets import build_default_secret_resolver_registry
 from adapters.transport import GenericCatalogModelAdapter, HttpProbeCallable
+from adapters.transport_parts.endpoint_vars import rewrite_endpoint_secret_vars_backend
 from mprovenAI.harness.runtime_policy import redact_payload_values
 
 from .provider_cache import (
@@ -42,6 +43,30 @@ DEFAULT_SAMPLE_NEW_MODELS = 5
 DEFAULT_CLOUD_PROBE_TIMEOUT_SECONDS = 5  # safety-invariant: bounded cloud listing probe timeout
 
 
+def _extract_probe_models_and_meta(
+    result: Any,
+) -> tuple[list[str], dict[str, dict[str, Any]]]:
+    if not isinstance(result, Mapping):
+        return [], {}
+    raw_models = result.get("discovered_models")
+    models = (
+        list(dict.fromkeys(str(m).strip() for m in raw_models if str(m).strip()))
+        if isinstance(raw_models, list)
+        else []
+    )
+    raw_meta = result.get("discovered_model_metadata")
+    meta_map = (
+        {
+            str(k).strip(): dict(v)
+            for k, v in raw_meta.items()
+            if str(k).strip() and isinstance(v, Mapping) and v
+        }
+        if isinstance(raw_meta, Mapping)
+        else {}
+    )
+    return models, meta_map
+
+
 def _probe_cloud_provider(  # noqa: PLR0913
     adapter: GenericCatalogModelAdapter,
     slot: Mapping[str, Any],
@@ -54,30 +79,20 @@ def _probe_cloud_provider(  # noqa: PLR0913
     endpoint: str,
 ) -> dict[str, Any]:
     raw_ref = str(slot.get("secret_ref") or "").strip() or None
+    effective_slot = dict(slot)
+    if rewritten_vars := rewrite_endpoint_secret_vars_backend(
+        slot.get("endpoint_secret_vars"), backend
+    ):
+        effective_slot["endpoint_secret_vars"] = rewritten_vars
     result = adapter.probe_endpoint_reachability(
-        slot,
+        effective_slot,
         secret_resolver=secret_resolver,
         environment=environment,
         secret_ref_override=rewrite_secret_backend(raw_ref, backend),
         health_paths=slot_health_paths(slot),
         timeout_seconds=max(1, int(timeout_seconds)),
     )
-    raw_models = result.get("discovered_models") if isinstance(result, Mapping) else None
-    models = (
-        list(dict.fromkeys(str(m).strip() for m in raw_models if str(m).strip()))
-        if isinstance(raw_models, list)
-        else []
-    )
-    raw_meta = result.get("discovered_model_metadata") if isinstance(result, Mapping) else None
-    meta_map = (
-        {
-            str(k).strip(): dict(v)
-            for k, v in raw_meta.items()
-            if str(k).strip() and isinstance(v, Mapping) and v
-        }
-        if isinstance(raw_meta, Mapping)
-        else {}
-    )
+    models, meta_map = _extract_probe_models_and_meta(result)
     entry: dict[str, Any] = {
         "provider": str(slot.get("provider") or "").strip(),
         "endpoint_url": endpoint,

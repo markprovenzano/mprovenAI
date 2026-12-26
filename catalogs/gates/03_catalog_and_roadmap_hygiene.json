@@ -6,7 +6,6 @@
       "execution_phase": "pre_commit",
       "blocking": true,
       "target_scope": [
-        "PLAN.md",
         "GLOSSARY.md",
         "HANDOFF.md",
         "docs/architecture.md"

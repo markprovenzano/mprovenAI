@@ -7,17 +7,15 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
-from adapters.model_check_parts.model_lineage import (
-    is_local_runtime_host,
-    normalize_model_lineage,
-)
+from adapters.model_check_parts.model_lineage import normalize_model_lineage
 from adapters.onboarding_parts.local_roster_stats import (
+    collect_referenced_local_slots,
     load_feedback_local_stats,
     load_warehouse_local_stats,
     lookup_tag_stats,
+    matching_slot_refs,
     resolve_warehouse_path,
 )
-from adapters.onboarding_parts.slots import match_local_model_tag
 from adapters.transport import HttpProbeCallable
 from mprovenAI.harness.catalog_hygiene import load_catalog_payload
 
@@ -30,6 +28,7 @@ class LocalRosterHygienePolicy:
 
     min_samples_for_advisory: int = 3
     weak_pass_rate_ceiling: float = 0.65
+    high_pass_keep_floor: float = 0.85
     slow_warm_p50_ms_ceiling: int = 12000
     keep_top_n_fast_reliable: int = 2
 
@@ -62,103 +61,123 @@ def load_local_roster_hygiene_policy(
     return LocalRosterHygienePolicy(
         min_samples_for_advisory=_cfg_int(raw, "min_samples_for_advisory", 3, 1),
         weak_pass_rate_ceiling=_cfg_unit(raw, "weak_pass_rate_ceiling", 0.65),
+        high_pass_keep_floor=_cfg_unit(raw, "high_pass_keep_floor", 0.85),
         slow_warm_p50_ms_ceiling=_cfg_int(raw, "slow_warm_p50_ms_ceiling", 12000, 100),
         keep_top_n_fast_reliable=_cfg_int(raw, "keep_top_n_fast_reliable", 2, 1),
     )
 
 
-def _collect_referenced_local_slots(
-    models_catalog: Mapping[str, Any], onboarding_profiles: Mapping[str, Any]
-) -> dict[str, list[str]]:
-    refs: dict[str, list[str]] = {}
-    default_ups = {
-        str(p.get("entity_id") or "").strip(): str(p.get("default_upstream_model") or "").strip()
-        for p in (onboarding_profiles.get("profiles") or ())
-        if isinstance(p, Mapping)
-        and str(p.get("entity_catalog") or "") == "models.json"
-        and str(p.get("entity_id") or "").strip()
-        and str(p.get("default_upstream_model") or "").strip()
-    }
-    for entry in models_catalog.get("models") or ():
-        if not isinstance(entry, Mapping) or str(entry.get("status") or "").lower() == "paused":
-            continue
-        sid = str(entry.get("model_id") or "").strip()
-        if not sid or not is_local_runtime_host(
-            str(entry.get("provider") or ""),
-            slot_id=sid,
-            endpoint_url=str(entry.get("endpoint_url") or "") or None,
-        ):
-            continue
-        for raw_tag in (entry.get("upstream_model"), default_ups.get(sid)):
-            if isinstance(raw_tag, str) and raw_tag.strip():
-                bucket = refs.setdefault(raw_tag.strip().lower(), [])
-                if sid not in bucket:
-                    bucket.append(sid)
-    return refs
+def _num(val: Any) -> float | None:
+    if isinstance(val, int | float) and not isinstance(val, bool):
+        return float(val)
+    return None
 
 
-def _matching_slot_refs(tag: str, refs_by_tag: Mapping[str, list[str]]) -> list[str]:
-    slots: list[str] = []
-    lineage = normalize_model_lineage(tag)
-    for ref_tag, ref_slots in refs_by_tag.items():
-        if match_local_model_tag(tag, [ref_tag]) is not None or (
-            lineage and normalize_model_lineage(ref_tag) == lineage
-        ):
-            slots.extend(sid for sid in ref_slots if sid not in slots)
-    return sorted(slots)
+def _classify_sufficient_sample_tag(
+    refs: list[str], *, is_high: bool, is_weak: bool, is_slow: bool
+) -> tuple[list[str], bool, str, bool]:
+    if is_high:
+        if is_slow:
+            return ["high_accuracy_heavy"], False, "high_accuracy_heavy", False
+        return (
+            ([], False, "referenced", True)
+            if refs
+            else (["onboard_candidate"], False, "onboard_candidate", True)
+        )
+    if refs:
+        return (
+            (["weak_pass_rate"], True, "prune", False)
+            if is_weak
+            else ([], False, "referenced", False)
+        )
+    reasons = [
+        "unreferenced",
+        *(["weak_pass_rate"] if is_weak else []),
+        *(["slow_latency"] if is_slow else []),
+    ]
+    return reasons, True, "prune", (not is_weak and not is_slow)
+
+
+def _classify_chat_tag(  # noqa: PLR0913
+    refs: list[str],
+    *,
+    samples: int,
+    pass_rate: Any,
+    warm_ms: Any,
+    policy: LocalRosterHygienePolicy,
+) -> tuple[list[str], bool, str, bool]:
+    pr, lat = _num(pass_rate), _num(warm_ms)
+    is_high = pr is not None and pr >= policy.high_pass_keep_floor
+    if samples < policy.min_samples_for_advisory:
+        if refs:
+            return [], False, "referenced", False
+        if samples > 0 and is_high:
+            return ["onboard_candidate"], False, "onboard_candidate", False
+        return ["under_sampled"], False, "under_sampled", False
+    return _classify_sufficient_sample_tag(
+        refs,
+        is_high=is_high,
+        is_weak=pr is not None and pr < policy.weak_pass_rate_ceiling,
+        is_slow=lat is not None and lat > policy.slow_warm_p50_ms_ceiling,
+    )
 
 
 def _evaluate_tag_row(
-    tag: str, refs: list[str], stats: Mapping[str, Any], policy: LocalRosterHygienePolicy
+    tag: str,
+    refs: list[str],
+    stats: Mapping[str, Any],
+    policy: LocalRosterHygienePolicy,
+    *,
+    catalogs_dir: Path | None = None,
 ) -> dict[str, Any]:
     samples = int(stats.get("samples") or 0)
     pass_rate, warm_ms = stats.get("pass_rate"), stats.get("warm_p50_ms")
-    reasons: list[str] = ["unreferenced"] if not refs else []
-    has_enough = samples >= policy.min_samples_for_advisory
-    if (
-        has_enough
-        and isinstance(pass_rate, int | float)
-        and pass_rate < policy.weak_pass_rate_ceiling
-    ):
-        reasons.append("weak_pass_rate")
-    if (
-        has_enough
-        and isinstance(warm_ms, int | float)
-        and warm_ms > policy.slow_warm_p50_ms_ceiling
-    ):
-        reasons.append("slow_latency")
-    fast_reliable = (
-        has_enough
-        and isinstance(pass_rate, int | float)
-        and pass_rate >= policy.weak_pass_rate_ceiling
-        and (warm_ms is None or float(warm_ms) <= policy.slow_warm_p50_ms_ceiling)
-    )
+    from adapters.eval_parts.modality import classify_model_modality  # noqa: PLC0415
+
+    modality = classify_model_modality(tag, catalogs_dir=catalogs_dir)
+    if modality not in {"chat", "invalid"}:
+        reasons, prune, kind, fast_reliable = [f"utility:{modality}"], False, "utility", False
+    else:
+        reasons, prune, kind, fast_reliable = _classify_chat_tag(
+            refs, samples=samples, pass_rate=pass_rate, warm_ms=warm_ms, policy=policy
+        )
     return {
         "tag": tag,
         "canonical_lineage": normalize_model_lineage(tag),
+        "modality": modality,
         "referenced_by_slots": refs,
         "samples": samples,
         "pass_rate": pass_rate,
         "warm_p50_ms": warm_ms,
         "stats_source": str(stats.get("source") or "none"),
         "reasons": reasons,
-        "prune_candidate": bool(reasons),
+        "prune_candidate": prune,
+        "_advisory_kind": kind,
         "_fast_reliable": fast_reliable,
     }
 
 
-def _format_tag_advisory(row: dict[str, Any]) -> str:
+def _format_tag_advisory(row: dict[str, Any], kind: str) -> str:
     pr = f"{float(row['pass_rate']):.0%}" if row["pass_rate"] is not None else "n/a"
     lat = f"{float(row['warm_p50_ms']):.0f}ms" if row["warm_p50_ms"] is not None else "n/a"
+    metrics = f"[pass={pr}, n={row['samples']}, warm_p50={lat}]"
     if row["prune_candidate"]:
         why = ", ".join(row["reasons"])
         return (
-            f"Prune candidate ({why}): {row['tag']} [pass={pr}, n={row['samples']}, "
-            f"warm_p50={lat}] — run `ollama rm {row['tag']}` after human review."
+            f"Prune candidate ({why}): {row['tag']} {metrics} — "
+            f"run `ollama rm {row['tag']}` after human review."
         )
+    labels = {
+        "utility": f"Keep (utility: {row.get('modality', 'non_chat')})",
+        "onboard_candidate": "Onboard candidate (passing unreferenced)",
+        "under_sampled": "Keep (under-sampled)",
+        "high_accuracy_heavy": "Keep (high-accuracy heavy local tag)",
+    }
+    if prefix := labels.get(kind):
+        return f"{prefix}: {row['tag']} {metrics}."
     refs = row["referenced_by_slots"]
     ref_txt = f"referenced by {', '.join(refs)}" if refs else "top fast/reliable local tag"
-    return f"Keep ({ref_txt}): {row['tag']} [pass={pr}, n={row['samples']}, warm_p50={lat}]."
+    return f"Keep ({ref_txt}): {row['tag']} {metrics}."
 
 
 def _finalize_tag_advisories(
@@ -175,11 +194,13 @@ def _finalize_tag_advisories(
     protected = {r["tag"] for r in fast_rows[: policy.keep_top_n_fast_reliable]}
     out: list[dict[str, Any]] = []
     for raw in rows:
+        kind = str(raw.get("_advisory_kind") or "referenced")
         row = {k: v for k, v in raw.items() if not k.startswith("_")}
         if row["tag"] in protected and row["reasons"] == ["unreferenced"]:
             row["prune_candidate"] = False
             row["reasons"] = ["fast_reliable_unreferenced"]
-        row["advisory"] = _format_tag_advisory(row)
+            kind = "fast_reliable"
+        row["advisory"] = _format_tag_advisory(row, kind)
         out.append(row)
     return out
 
@@ -197,9 +218,7 @@ def _resolve_local_discovery(
 ) -> dict[str, Any]:
     if isinstance(local_discovery, Mapping):
         return dict(local_discovery)
-    from adapters.onboarding_parts.discovery import (  # noqa: PLC0415
-        discover_local_runtime_models,
-    )
+    from adapters.onboarding_parts.discovery import discover_local_runtime_models  # noqa: PLC0415
 
     return discover_local_runtime_models(
         cat_models, onboarding_profiles=cat_profiles, probe_transport=probe_transport
@@ -242,12 +261,12 @@ def inspect_local_ollama_roster_hygiene(  # noqa: PLR0913
     policy: LocalRosterHygienePolicy | None = None,
 ) -> dict[str, Any]:
     """Build a strictly read-only local Ollama roster hygiene advisory without mutating state."""
-    ws = Path(workspace_root)
-    cat_models = models_catalog or _load_optional_catalog(ws / "catalogs" / "models.json", "models")
+    ws, cat_dir = Path(workspace_root), Path(workspace_root) / "catalogs"
+    cat_models = models_catalog or _load_optional_catalog(cat_dir / "models.json", "models")
     cat_profiles = onboarding_profiles or _load_optional_catalog(
-        ws / "catalogs" / "onboarding_profiles.json", "profiles"
+        cat_dir / "onboarding_profiles.json", "profiles"
     )
-    pol = policy or load_local_roster_hygiene_policy(ws / "catalogs" / "eval_benchmarks.json")
+    pol = policy or load_local_roster_hygiene_policy(cat_dir / "eval_benchmarks.json")
     disc = _resolve_local_discovery(local_discovery, cat_models, cat_profiles, probe_transport)
     db_path = resolve_warehouse_path(ws, analytics_db_path)
     fb_path = (
@@ -256,11 +275,16 @@ def inspect_local_ollama_roster_hygiene(  # noqa: PLR0913
         else (ws / "ledger" / "routing_feedback.json")
     )
     wh_stats, fb_stats = load_warehouse_local_stats(db_path), load_feedback_local_stats(fb_path)
-    refs = _collect_referenced_local_slots(cat_models, cat_profiles)
+    refs = collect_referenced_local_slots(cat_models, cat_profiles, disc)
+    cat_root = cat_dir if cat_dir.is_dir() else None
     rows = _finalize_tag_advisories(
         [
             _evaluate_tag_row(
-                t, _matching_slot_refs(t, refs), lookup_tag_stats(t, wh_stats, fb_stats), pol
+                t,
+                matching_slot_refs(t, refs),
+                lookup_tag_stats(t, wh_stats, fb_stats),
+                pol,
+                catalogs_dir=cat_root,
             )
             for t in _discovered_tags_sorted(disc)
         ],

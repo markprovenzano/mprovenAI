@@ -22,7 +22,6 @@ from mprovenAI.harness.validate import validate_ledger_state, validate_step_deci
 
 SKIP_TERMS = {
     "GLOSSARY.md",
-    "PLAN.md",
     "README.md",
     "HANDOFF.md",
     "main",
@@ -101,7 +100,7 @@ def same_commit_source_of_truth_check(changed_files: list[str]) -> bool:
     """Return True (hit) when a new file lands without a source-of-truth update."""
     new_indicators = [f for f in changed_files if f.startswith("new:") or "/new_" in f]
     updates_sot = any(
-        f in {"PLAN.md", "GLOSSARY.md", "docs/architecture.md"} or f.startswith("catalogs/")
+        f in {"GLOSSARY.md", "docs/architecture.md"} or f.startswith("catalogs/")
         for f in changed_files
     )
     return bool(new_indicators) and not updates_sot

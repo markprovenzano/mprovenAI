@@ -9,7 +9,10 @@ from collections.abc import Mapping
 from pathlib import Path
 from typing import Any
 
-from adapters.model_check_parts.model_lineage import is_local_runtime_host
+from adapters.model_check_parts.model_lineage import (
+    is_local_runtime_host,
+    normalize_model_lineage,
+)
 from adapters.onboarding_parts.slots import match_local_model_tag
 
 ANALYTICS_DB_PATH_ENV = "MPROVEN_ANALYTICS_DB_PATH"
@@ -115,10 +118,69 @@ def lookup_tag_stats(
     return {"samples": 0, "pass_rate": None, "warm_p50_ms": None, "source": "none"}
 
 
+def _record_ref(refs: dict[str, list[str]], raw_tag: Any, slot_id: str) -> None:
+    if isinstance(raw_tag, str) and raw_tag.strip() and slot_id:
+        bucket = refs.setdefault(raw_tag.strip().lower(), [])
+        if slot_id not in bucket:
+            bucket.append(slot_id)
+
+
+def collect_referenced_local_slots(
+    models_catalog: Mapping[str, Any],
+    onboarding_profiles: Mapping[str, Any],
+    local_discovery: Mapping[str, Any] | None = None,
+) -> dict[str, list[str]]:
+    """Collect active local catalog and runtime-resolved slot references keyed by tag."""
+    refs: dict[str, list[str]] = {}
+    default_ups = {
+        str(p.get("entity_id") or "").strip(): str(p.get("default_upstream_model") or "").strip()
+        for p in (onboarding_profiles.get("profiles") or ())
+        if isinstance(p, Mapping)
+        and str(p.get("entity_catalog") or "") == "models.json"
+        and str(p.get("entity_id") or "").strip()
+        and str(p.get("default_upstream_model") or "").strip()
+    }
+    for entry in models_catalog.get("models") or ():
+        if not isinstance(entry, Mapping) or str(entry.get("status") or "").lower() == "paused":
+            continue
+        sid = str(entry.get("model_id") or "").strip()
+        if not sid or not is_local_runtime_host(
+            str(entry.get("provider") or ""),
+            slot_id=sid,
+            endpoint_url=str(entry.get("endpoint_url") or "") or None,
+        ):
+            continue
+        _record_ref(refs, entry.get("upstream_model"), sid)
+        _record_ref(refs, default_ups.get(sid), sid)
+    resolved = (
+        local_discovery.get("resolved_local_models")
+        if isinstance(local_discovery, Mapping)
+        else None
+    )
+    if isinstance(resolved, Mapping):
+        for sid, tag in resolved.items():
+            _record_ref(refs, tag, str(sid).strip())
+    return refs
+
+
+def matching_slot_refs(tag: str, refs_by_tag: Mapping[str, list[str]]) -> list[str]:
+    """Return sorted slot IDs referencing ``tag`` directly or by canonical model lineage."""
+    slots: list[str] = []
+    lineage = normalize_model_lineage(tag)
+    for ref_tag, ref_slots in refs_by_tag.items():
+        if match_local_model_tag(tag, [ref_tag]) is not None or (
+            lineage and normalize_model_lineage(ref_tag) == lineage
+        ):
+            slots.extend(sid for sid in ref_slots if sid not in slots)
+    return sorted(slots)
+
+
 __all__ = [
     "ANALYTICS_DB_PATH_ENV",
+    "collect_referenced_local_slots",
     "load_feedback_local_stats",
     "load_warehouse_local_stats",
     "lookup_tag_stats",
+    "matching_slot_refs",
     "resolve_warehouse_path",
 ]

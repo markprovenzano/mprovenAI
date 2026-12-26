@@ -341,7 +341,7 @@
             "scope_rules": [
               {
                 "rule_id": "docs_and_handoff",
-                "path_patterns": ["docs/*.md", "GLOSSARY.md", "HANDOFF.md", "README.md", "PLAN.md"],
+                "path_patterns": ["docs/*.md", "GLOSSARY.md", "HANDOFF.md", "README.md"],
                 "check_ids": ["negative_framing_detector", "stateful_drift_detector", "domain_term_check", "handoff_check"],
                 "test_patterns": [],
                 "escalate_to_profile": null
@@ -411,7 +411,7 @@
             "scope_rules": [
               {
                 "rule_id": "docs_edits",
-                "path_patterns": ["docs/*.md", "GLOSSARY.md", "HANDOFF.md", "README.md", "PLAN.md"],
+                "path_patterns": ["docs/*.md", "GLOSSARY.md", "HANDOFF.md", "README.md"],
                 "check_ids": ["negative_framing_detector", "stateful_drift_detector", "domain_term_check", "handoff_check"],
                 "test_patterns": [],
                 "escalate_to_profile": null

@@ -50,6 +50,61 @@ def _optional_limit(value: Any) -> int | None:
     return value
 
 
+def _resolve_endpoint_secret_vars(
+    model_entry: Mapping[str, Any],
+    *,
+    declared_backend: str | None,
+    override_backend: str | None,
+) -> dict[str, str] | None:
+    """Validate and optionally rewrite ``endpoint_secret_vars`` backend on override."""
+    raw_ep_vars = model_entry.get("endpoint_secret_vars")
+    if not isinstance(raw_ep_vars, Mapping):
+        return None
+    cleaned_vars: dict[str, str] = {}
+    for var_name, var_ref in raw_ep_vars.items():
+        clean_key = _optional_clean_str(var_name)
+        clean_ref = _optional_clean_str(var_ref)
+        if clean_key is None or clean_ref is None:
+            continue
+        parsed_var = live_contract("parse_secret_ref")(clean_ref)
+        should_rewrite = (
+            override_backend is not None
+            and declared_backend is not None
+            and parsed_var.adapter_id == declared_backend
+            and override_backend != parsed_var.adapter_id
+        )
+        cleaned_vars[clean_key] = (
+            f"secret://{override_backend}/{parsed_var.scope}/{parsed_var.key_name}"
+            if should_rewrite
+            else clean_ref
+        )
+    return cleaned_vars or None
+
+
+def _resolve_secret_and_endpoint_vars(
+    model_entry: Mapping[str, Any],
+    secret_ref_override: str | None,
+) -> tuple[str | None, dict[str, str] | None]:
+    """Validate ``secret_ref`` and ``endpoint_secret_vars`` applying optional backend overrides."""
+    declared_ref = _optional_clean_str(model_entry.get("secret_ref"))
+    explicit_ref = _optional_clean_str(secret_ref_override)
+    secret_ref = explicit_ref or declared_ref
+    override_backend: str | None = None
+    if secret_ref is not None:
+        parsed_eff = live_contract("parse_secret_ref")(secret_ref)
+        if explicit_ref is not None:
+            override_backend = parsed_eff.adapter_id
+    declared_backend = (
+        live_contract("parse_secret_ref")(declared_ref).adapter_id
+        if declared_ref is not None
+        else None
+    )
+    ep_vars = _resolve_endpoint_secret_vars(
+        model_entry, declared_backend=declared_backend, override_backend=override_backend
+    )
+    return secret_ref, ep_vars
+
+
 def build_model_request_from_catalog(  # noqa: PLR0913
     model_entry: Mapping[str, Any],
     projected_slice: Mapping[str, Any],
@@ -63,11 +118,9 @@ def build_model_request_from_catalog(  # noqa: PLR0913
     extra_headers: Mapping[str, str] | None = None,
 ) -> ModelInvocationRequest:
     """Construct a ``ModelInvocationRequest`` purely from a catalog slot and projected slice."""
-    secret_ref = _optional_clean_str(secret_ref_override) or _optional_clean_str(
-        model_entry.get("secret_ref")
+    secret_ref, endpoint_secret_vars = _resolve_secret_and_endpoint_vars(
+        model_entry, secret_ref_override
     )
-    if secret_ref is not None:
-        live_contract("parse_secret_ref")(secret_ref)
     raw_stops = model_entry.get("stop_sequences", [])
     stops = tuple(str(item) for item in raw_stops) if isinstance(raw_stops, list) else ()
     endpoint = _optional_clean_str(endpoint_url_override) or _optional_clean_str(
@@ -95,6 +148,7 @@ def build_model_request_from_catalog(  # noqa: PLR0913
         projected_prompt=prompt,
         output_schema=output_schema,
         endpoint_url=endpoint,
+        endpoint_secret_vars=endpoint_secret_vars,
         upstream_model=upstream,
         api_path=_optional_clean_str(model_entry.get("api_path")),
         auth_header=_optional_clean_str(model_entry.get("auth_header")),

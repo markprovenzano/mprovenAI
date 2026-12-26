@@ -10,6 +10,7 @@ from adapters.contracts import ModelInvocationRequest, SecretResolver
 from adapters.quota import run_governed_http
 from adapters.transport import GenericCatalogModelAdapter, HttpProbeCallable, HttpTransportCallable
 from adapters.transport_parts.constants import HTTP_PAYMENT_REQUIRED, HTTP_TOO_MANY_REQUESTS
+from adapters.transport_parts.endpoint_vars import scrub_resolved_secrets
 from adapters.transport_parts.parsing import _extract_reasoning_tokens, _strip_think_blocks
 from adapters.transport_parts.status import extract_http_error_detail
 
@@ -81,8 +82,11 @@ def _execute_http_check(
     transport_fn = (
         live_model_check("urllib_http_transport") if http_transport is None else http_transport
     )
+    resolved_url_secrets: tuple[Any, ...] = ()
     try:
-        url = adapter.build_request_url(request)
+        url, resolved_url_secrets = adapter.resolve_request_url(
+            request, secret_resolver=secret_resolver
+        )
         headers = adapter.build_request_headers(request, secret_resolver=secret_resolver)
         encoded = live_model_check("json").dumps(dict(payload), sort_keys=True).encode("utf-8")
         http_resp = run_governed_http(
@@ -93,8 +97,8 @@ def _execute_http_check(
         return (
             "",
             0,
-            str(exc),
-            exc.plain_english_guidance or str(exc),
+            scrub_resolved_secrets(str(exc), resolved_url_secrets),
+            scrub_resolved_secrets(exc.plain_english_guidance or str(exc), resolved_url_secrets),
             exc.status_code,
             exc.failure_id,
         )
@@ -108,7 +112,7 @@ def _execute_http_check(
         return (
             "",
             0,
-            str(exc),
+            scrub_resolved_secrets(str(exc), resolved_url_secrets),
             (
                 f"Model check failed for slot {request.model_id!r}. Verify endpoint_url, "
                 "user_agent/default_headers, and external secret:// setup in catalogs/secrets.json."
@@ -122,14 +126,16 @@ def _execute_http_check(
         err = live_model_check("classify_http_status_error")(
             http_resp.status_code,
             model_id=request.model_id,
-            safe_detail=extract_http_error_detail(http_resp.body),
+            safe_detail=scrub_resolved_secrets(
+                extract_http_error_detail(http_resp.body), resolved_url_secrets
+            ),
             response_headers=http_resp.quota_headers or http_resp.headers,
         )
         return (
             "",
             http_resp.latency_ms,
-            str(err),
-            err.plain_english_guidance,
+            scrub_resolved_secrets(str(err), resolved_url_secrets),
+            scrub_resolved_secrets(err.plain_english_guidance, resolved_url_secrets),
             err.status_code,
             err.failure_id,
         )

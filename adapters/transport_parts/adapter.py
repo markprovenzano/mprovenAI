@@ -5,7 +5,12 @@ from __future__ import annotations
 from collections.abc import Collection, Mapping, Sequence
 from typing import Any
 
-from adapters.contracts import ModelInvocationRequest, ModelInvocationResponse, SecretResolver
+from adapters.contracts import (
+    ModelInvocationRequest,
+    ModelInvocationResponse,
+    SecretResolver,
+    SecretValue,
+)
 
 from .constants import (
     DEFAULT_API_PATH,
@@ -13,13 +18,13 @@ from .constants import (
     DEFAULT_AUTH_SCHEME,
     DEFAULT_HEALTH_PATH,
     DEFAULT_HEALTH_PATHS,
-    DEFAULT_PROBE_TIMEOUT_SECONDS,
     DEFAULT_SYSTEM_INSTRUCTION,
     DEFAULT_USER_AGENT,
     OPENAI_COMPATIBLE_ADAPTER_TYPES,
     HttpProbeCallable,
     HttpTransportCallable,
 )
+from .endpoint_vars import check_endpoint_secret_vars_readiness, resolve_endpoint_url_template
 from .headers import _clean_header_token, _normalize_default_headers
 from .invoke_flow import build_request_headers as _build_request_headers
 from .invoke_flow import build_request_payload as _build_request_payload
@@ -164,73 +169,17 @@ class GenericCatalogModelAdapter:
             user_agent=user_agent,
         )
 
-    def probe_endpoint_reachability(  # noqa: PLR0913
-        self,
-        model_entry: Mapping[str, Any],
-        *,
-        secret_resolver: SecretResolver | None = None,
-        environment: str = "local",
-        endpoint_url_override: str | None = None,
-        secret_ref_override: str | None = None,
-        health_path: str | None = None,
-        health_paths: Sequence[str] | None = None,
-        extra_headers: Mapping[str, str] | None = None,
-        user_agent: str | None = None,
-        timeout_seconds: int = DEFAULT_PROBE_TIMEOUT_SECONDS,
-        probe_transport: HttpProbeCallable | None = None,
+    def probe_endpoint_reachability(
+        self, model_entry: Mapping[str, Any], **kwargs: Any
     ) -> dict[str, Any]:
         """Execute an opt-in redacted HTTP GET reachability probe for a local or cloud slot."""
-        return _probe_endpoint_reachability(
-            self,
-            model_entry,
-            secret_resolver=secret_resolver,
-            environment=environment,
-            endpoint_url_override=endpoint_url_override,
-            secret_ref_override=secret_ref_override,
-            health_path=health_path,
-            health_paths=health_paths,
-            extra_headers=extra_headers,
-            user_agent=user_agent,
-            timeout_seconds=timeout_seconds,
-            probe_transport=probe_transport,
-        )
+        return _probe_endpoint_reachability(self, model_entry, **kwargs)
 
-    def check_slot_onboarding_readiness(  # noqa: PLR0913
-        self,
-        model_entry: Mapping[str, Any],
-        *,
-        secret_resolver: SecretResolver | None = None,
-        secrets_catalog: Mapping[str, Any] | None = None,
-        environment: str = "local",
-        probe_secret: bool = False,
-        endpoint_url_override: str | None = None,
-        upstream_model_override: str | None = None,
-        secret_ref_override: str | None = None,
-        probe_endpoint: bool = False,
-        health_path: str | None = None,
-        health_paths: Sequence[str] | None = None,
-        extra_headers: Mapping[str, str] | None = None,
-        user_agent: str | None = None,
-        probe_transport: HttpProbeCallable | None = None,
+    def check_slot_onboarding_readiness(
+        self, model_entry: Mapping[str, Any], **kwargs: Any
     ) -> dict[str, Any]:
         """Return structured redacted onboarding diagnostics and setup guidance for one slot."""
-        return _check_slot_onboarding_readiness(
-            self,
-            model_entry,
-            secret_resolver=secret_resolver,
-            secrets_catalog=secrets_catalog,
-            environment=environment,
-            probe_secret=probe_secret,
-            endpoint_url_override=endpoint_url_override,
-            upstream_model_override=upstream_model_override,
-            secret_ref_override=secret_ref_override,
-            probe_endpoint=probe_endpoint,
-            health_path=health_path,
-            health_paths=health_paths,
-            extra_headers=extra_headers,
-            user_agent=user_agent,
-            probe_transport=probe_transport,
-        )
+        return _check_slot_onboarding_readiness(self, model_entry, **kwargs)
 
     @property
     def adapter_type(self) -> str:
@@ -292,15 +241,22 @@ class GenericCatalogModelAdapter:
             issues.append("valid http:// or https:// endpoint_url is required")
         issues.extend(
             self._check_secret_readiness(
-                model_entry.get("secret_ref"),
-                secret_resolver,
-                environment,
+                model_entry.get("secret_ref"), secret_resolver, environment
+            )
+        )
+        issues.extend(
+            check_endpoint_secret_vars_readiness(
+                endpoint_url,
+                model_entry.get("endpoint_secret_vars"),
+                secret_resolver=secret_resolver,
+                environment=environment,
+                check_secret_fn=self._check_secret_readiness,
             )
         )
         return issues
 
     def build_request_url(self, request: ModelInvocationRequest) -> str:
-        """Construct the validated outbound HTTP URL from catalog ``endpoint_url`` and path."""
+        """Construct the validated outbound HTTP URL template from catalog ``endpoint_url``."""
         if not live_transport("is_valid_http_endpoint")(request.endpoint_url):
             raise ValueError(
                 f"model slot {request.model_id!r} requires a valid http(s) endpoint_url"
@@ -311,6 +267,21 @@ class GenericCatalogModelAdapter:
             else self._default_api_path
         )
         return _join_endpoint_path(str(request.endpoint_url), api_path)
+
+    def resolve_request_url(
+        self,
+        request: ModelInvocationRequest,
+        *,
+        secret_resolver: SecretResolver | None = None,
+    ) -> tuple[str, tuple[SecretValue, ...]]:
+        """Build outbound URL, interpolating ``endpoint_secret_vars`` strictly at runtime."""
+        template_url = self.build_request_url(request)
+        return resolve_endpoint_url_template(
+            template_url,
+            request.endpoint_secret_vars,
+            secret_resolver=secret_resolver,
+            environment=request.environment,
+        )
 
     def build_request_headers(
         self,

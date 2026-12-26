@@ -16,6 +16,7 @@ from adapters.contracts import (
 )
 from adapters.transport import GenericCatalogModelAdapter, HttpTransportCallable
 from adapters.transport_parts.constants import HTTP_OK_MAX, HTTP_OK_MIN
+from adapters.transport_parts.endpoint_vars import scrub_resolved_secrets
 from adapters.transport_parts.status import extract_http_error_detail
 from adapters.transport_parts.urls import is_valid_http_endpoint
 
@@ -147,8 +148,11 @@ def _run_minimal_probe(
         live_model_check("urllib_http_transport") if http_transport is None else http_transport
     )
     payload = build_minimal_control_payload(request.effective_model_name)
+    resolved_url_secrets: tuple[Any, ...] = ()
     try:
-        url = adapter.build_request_url(request)
+        url, resolved_url_secrets = adapter.resolve_request_url(
+            request, secret_resolver=secret_resolver
+        )
         headers = adapter.build_request_headers(request, secret_resolver=secret_resolver)
         encoded = json.dumps(payload, sort_keys=True).encode("utf-8")
         timeout = max(1, min(int(request.timeout_seconds), CONTROL_PROBE_TIMEOUT_CAP))
@@ -158,14 +162,18 @@ def _run_minimal_probe(
         return {
             "passed": False,
             "status_code": code,
-            "detail": extract_http_error_detail(str(exc)),
+            "detail": scrub_resolved_secrets(
+                extract_http_error_detail(str(exc)), resolved_url_secrets
+            ),
             "model_id": request.model_id,
         }
     ok = HTTP_OK_MIN <= resp.status_code <= HTTP_OK_MAX
     return {
         "passed": ok,
         "status_code": resp.status_code,
-        "detail": "" if ok else extract_http_error_detail(resp.body),
+        "detail": ""
+        if ok
+        else scrub_resolved_secrets(extract_http_error_detail(resp.body), resolved_url_secrets),
         "model_id": request.model_id,
     }
 

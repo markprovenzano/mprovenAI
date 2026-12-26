@@ -31,6 +31,15 @@ from .constants import (
     HttpTransportCallable,
     HttpTransportResponse,
 )
+from .endpoint_vars import (
+    check_endpoint_secret_vars_readiness,
+    extract_endpoint_var_names,
+    normalize_endpoint_secret_vars,
+    resolve_endpoint_url_template,
+    rewrite_endpoint_secret_vars_backend,
+    scrub_resolved_secrets,
+    scrub_resolved_secrets_in_payload,
+)
 from .headers import merge_http_headers
 from .http_client import urllib_http_get_probe, urllib_http_transport
 from .parsing import _extract_content_and_usage, _redact_raw_excerpt, _strip_json_fence
@@ -70,10 +79,17 @@ __all__ = [
     "_extract_content_and_usage",
     "_redact_raw_excerpt",
     "_strip_json_fence",
+    "check_endpoint_secret_vars_readiness",
     "classify_http_status_error",
+    "extract_endpoint_var_names",
     "is_valid_http_endpoint",
     "merge_http_headers",
+    "normalize_endpoint_secret_vars",
+    "resolve_endpoint_url_template",
     "resolve_probe_paths",
+    "rewrite_endpoint_secret_vars_backend",
+    "scrub_resolved_secrets",
+    "scrub_resolved_secrets_in_payload",
     "urllib_http_get_probe",
     "urllib_http_transport",
 ]

@@ -109,7 +109,7 @@ $env:PYTHONPATH = "src"
 - `GLOSSARY.md` — authoritative repository domain language.
 - `HANDOFF.md` — compact cold-start handoff for fresh stateless sessions.
 - `AGENTS.md` — workspace rules and balanced skill-scoping contract.
-- `catalogs/roadmap.json` & GitHub Issues — modular roadmap source of truth (`PLAN.md` is retired).
+- `catalogs/roadmap.json` & GitHub Issues — modular roadmap source of truth.
 """
     target.write_text(content, encoding="utf-8")
 

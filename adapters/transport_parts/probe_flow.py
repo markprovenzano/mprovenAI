@@ -8,6 +8,10 @@ from typing import Any
 from adapters.contracts import AdapterTransportError, SecretResolver
 
 from .constants import DEFAULT_PROBE_TIMEOUT_SECONDS, HttpProbeCallable
+from .endpoint_vars import (
+    resolve_endpoint_url_template,
+    scrub_resolved_secrets_in_payload,
+)
 from .headers import _clean_header_token
 from .namespace import live_transport
 from .probe_results import _run_probe_candidates, _unreachable_probe_result
@@ -141,8 +145,15 @@ def probe_endpoint_reachability(  # noqa: PLR0913
         health_paths=health_paths,
         default_health_paths=adapter._default_health_paths,
     )
-    candidate_urls = _build_candidate_probe_urls(endpoint, candidate_paths)
+    display_urls = _build_candidate_probe_urls(endpoint, candidate_paths)
     try:
+        expanded_endpoint, resolved_url_secrets = resolve_endpoint_url_template(
+            endpoint,
+            effective_entry.get("endpoint_secret_vars"),
+            secret_resolver=secret_resolver,
+            environment=environment,
+        )
+        runtime_urls = _build_candidate_probe_urls(expanded_endpoint, candidate_paths)
         headers = adapter._build_probe_headers(
             effective_entry,
             secret_resolver=secret_resolver,
@@ -151,15 +162,17 @@ def probe_endpoint_reachability(  # noqa: PLR0913
             user_agent=user_agent,
         )
     except (AdapterTransportError, KeyError, PermissionError, ValueError, OSError) as exc:
-        return _unreachable_probe_result(model_id, candidate_urls[0], [], exc)
+        return _unreachable_probe_result(model_id, display_urls[0], [], exc)
     probe_fn = adapter._http_probe if probe_transport is None else probe_transport
-    return _run_probe_candidates(
+    result = _run_probe_candidates(
         model_id,
-        candidate_urls,
+        runtime_urls,
+        display_urls=display_urls,
         headers=headers,
         timeout_seconds=max(1, int(timeout_seconds)),
         probe_fn=probe_fn,
     )
+    return dict(scrub_resolved_secrets_in_payload(result, resolved_url_secrets))
 
 
 def check_slot_onboarding_readiness(  # noqa: PLR0913

@@ -82,10 +82,11 @@
     "local_roster_hygiene_policy": {
       "type": "object",
       "additionalProperties": false,
-      "description": "Declarative read-only advisory thresholds flagging slow, weak, or unreferenced local runtime tags for human pruning.",
+      "description": "Declarative read-only advisory thresholds flagging slow, weak, or unreferenced local runtime tags for human pruning while protecting utility, under-sampled, and high-accuracy tags.",
       "properties": {
         "min_samples_for_advisory": { "type": "integer", "minimum": 1 },
         "weak_pass_rate_ceiling": { "type": "number", "minimum": 0, "maximum": 1 },
+        "high_pass_keep_floor": { "type": "number", "minimum": 0, "maximum": 1 },
         "slow_warm_p50_ms_ceiling": { "type": "integer", "minimum": 100 },
         "keep_top_n_fast_reliable": { "type": "integer", "minimum": 1 }
       }

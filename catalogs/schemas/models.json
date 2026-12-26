@@ -62,6 +62,14 @@
             "minLength": 1,
             "description": "Explicit inference endpoint URL, or null when resolved by the provider or coordination layer."
           },
+          "endpoint_secret_vars": {
+            "type": "object",
+            "description": "Optional mapping of endpoint_url template variable names to opaque secret:// references resolved strictly at runtime via SecretResolverRegistry while keeping raw account or project IDs outside catalogs, logs, and caches.",
+            "additionalProperties": {
+              "type": "string",
+              "minLength": 1
+            }
+          },
           "upstream_model": {
             "type": ["string", "null"],
             "minLength": 1,
