@@ -345,6 +345,6 @@ def run_runtime_doctor(
             "next_steps": steps,
             "catalogs_mutated": False,
         },
-        kwargs,
+        {**kwargs, "models_catalog": models_catalog},
     )
     return dict(redact_payload_values(report, redact_pii=True))

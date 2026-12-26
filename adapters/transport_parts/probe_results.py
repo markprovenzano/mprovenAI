@@ -16,7 +16,11 @@ from .constants import (
     HttpProbeCallable,
     HttpTransportResponse,
 )
-from .parsing import _extract_discovered_model_ids, _redact_raw_excerpt
+from .parsing import (
+    _extract_discovered_model_ids,
+    _extract_discovered_model_metadata,
+    _redact_raw_excerpt,
+)
 from .status import _is_waf_or_user_agent_block
 
 
@@ -96,6 +100,7 @@ def _reachable_probe_result(
         "status_code": resp.status_code,
         "latency_ms": resp.latency_ms,
         "discovered_models": _extract_discovered_model_ids(resp.body),
+        "discovered_model_metadata": _extract_discovered_model_metadata(resp.body),
         "attempted_urls": list(attempted_urls),
         "fallback_used": fallback_used,
         "error": None,

@@ -164,3 +164,32 @@ def _extract_discovered_model_ids(raw_body: str) -> list[str]:
         if isinstance(ident, str) and ident.strip():
             discovered.append(ident.strip())
     return discovered
+
+
+def _extract_discovered_model_metadata(raw_body: str) -> dict[str, dict[str, Any]]:
+    """Extract compact per-model modality metadata from ``/models`` responses."""
+    from adapters.eval_parts.modality_metadata import (  # noqa: PLC0415
+        extract_compact_model_metadata,
+    )
+
+    try:
+        parsed = json.loads(raw_body)
+    except json.JSONDecodeError:
+        return {}
+    if not isinstance(parsed, Mapping):
+        return {}
+    items = parsed.get("data") if isinstance(parsed.get("data"), list) else parsed.get("models")
+    if not isinstance(items, list):
+        return {}
+    meta_map: dict[str, dict[str, Any]] = {}
+    for entry in items:
+        if not isinstance(entry, Mapping):
+            continue
+        ident = entry.get("id") or entry.get("name") or entry.get("model")
+        if (
+            isinstance(ident, str)
+            and ident.strip()
+            and (compact := extract_compact_model_metadata(entry))
+        ):
+            meta_map[ident.strip()] = compact
+    return meta_map

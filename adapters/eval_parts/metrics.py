@@ -5,6 +5,7 @@ from __future__ import annotations
 from collections.abc import Mapping
 from typing import Any
 
+from adapters.model_check_parts.fault_classification import is_non_chat_endpoint_error
 from adapters.model_check_parts.verdict import validate_audit_verdict
 
 from .failure_reasons import (
@@ -15,7 +16,11 @@ from .failure_reasons import (
     part_failure_id,
     trajectory_failure_reason,
 )
-from .infra_faults import extract_rate_limit_metadata, is_infra_fault_metric
+from .infra_faults import (
+    extract_rate_limit_metadata,
+    is_infra_fault_metric,
+    is_neutral_exclusion_metric,
+)
 from .quarantine import is_dead_model_error, is_transient_error
 from .runtime_policy import (
     attach_cold_load_overhead,
@@ -24,23 +29,10 @@ from .runtime_policy import (
 )
 
 VARIANT_STEP_PREFIX = "eval_variant_"
-_TRANSPORT_FAILURE_IDS = frozenset(
-    {
-        "rate_limit_exceeded",
-        "billing_required",
-        "model_unavailable",
-        "endpoint_unreachable",
-        "provider_timeout",
-    }
-)
 _CHECKER_INFRA_IDS = frozenset(
-    {
-        "model_unavailable",
-        "endpoint_unreachable",
-        "provider_timeout",
-        "rate_limit_exceeded",
-    }
+    {"model_unavailable", "endpoint_unreachable", "provider_timeout", "rate_limit_exceeded"}
 )
+_TRANSPORT_FAILURE_IDS = _CHECKER_INFRA_IDS | frozenset({"billing_required"})
 
 
 def _num_int(value: Any) -> int:
@@ -59,18 +51,16 @@ def _response_passed(run: Mapping[str, Any]) -> bool:
     return run.get("status") == "ok" and run.get("agreement_status") == "agreed"
 
 
-def _positive_latency(value: Any) -> int | None:
-    is_pos = isinstance(value, int | float) and not isinstance(value, bool) and int(value) > 0
-    return int(value) if is_pos else None
-
-
 def passing_latency_ms(run: Mapping[str, Any], *, include_cold_load: bool = False) -> int | None:
     """Return steady-state latency for one passing response, omitting cold-load runs by default."""
     if run.get("checker_infra") or not _response_passed(run):
         return None
     if not include_cold_load and bool(run.get("local_cold_load")):
         return None
-    return _positive_latency(run.get("latency_ms"))
+    val = run.get("latency_ms")
+    return (
+        int(val) if isinstance(val, int | float) and not isinstance(val, bool) and val > 0 else None
+    )
 
 
 def variant_step_name(step_name: str) -> str:
@@ -147,6 +137,8 @@ def trajectory_to_run_record(record: Mapping[str, Any]) -> dict[str, Any]:
         "reward_signal": _num_float(record.get("reward_signal")),
     }
     row["infra_fault"] = is_infra_fault_metric(row)
+    if is_neutral_exclusion_metric(row):
+        row["reward_signal"] = None
     return row
 
 
@@ -218,20 +210,7 @@ def is_billing_required_report(report: Mapping[str, Any]) -> bool:
     return _report_has_failure(report, "billing_required")
 
 
-def extract_failure_reason(
-    report: Mapping[str, Any],
-    *,
-    verdict_valid: bool,
-    rate_limited: bool,
-    billing_required: bool = False,
-) -> str | None:
-    """Extract the clearest compact root failure reason from a gate-loop run report."""
-    return classify_specific_failure_reason(
-        report,
-        verdict_valid=verdict_valid,
-        rate_limited=rate_limited,
-        billing_required=billing_required,
-    )
+extract_failure_reason = classify_specific_failure_reason
 
 
 def _estimated_cost(
@@ -242,6 +221,18 @@ def _estimated_cost(
         if isinstance(v, int | float) and not isinstance(v, bool):
             return max(0.0, float(v))
     return 0.0
+
+
+def _resolve_fault_class_and_reason(
+    drafter_err: Mapping[str, Any],
+    fault_attr: Mapping[str, Any],
+    failure_reason: str | None,
+    last_error_reason: str | None,
+) -> tuple[str | None, str | None]:
+    fc_raw = str(drafter_err.get("fault_class") or fault_attr.get("fault_class") or "").strip()
+    if not fc_raw and last_error_reason and is_non_chat_endpoint_error(last_error_reason):
+        return "SKIPPED_BY_MODALITY", "skipped_by_modality"
+    return (fc_raw or None), failure_reason
 
 
 def extract_run_metric(job: Mapping[str, Any], report: Mapping[str, Any]) -> dict[str, Any]:
@@ -287,7 +278,9 @@ def extract_run_metric(job: Mapping[str, Any], report: Mapping[str, Any]) -> dic
         _as_map(drafter.get("error")),
         _as_map(drafter.get("fault_attribution")),
     )
-    fc_raw = str(drafter_err.get("fault_class") or fault_attr.get("fault_class") or "").strip()
+    fc_val, failure_reason = _resolve_fault_class_and_reason(
+        drafter_err, fault_attr, failure_reason, last_error_reason
+    )
     up_raw = str(drafter.get("upstream_model") or job.get("upstream_model_override") or "").strip()
     metric: dict[str, Any] = {
         "pass_index": int(job["pass_index"]),
@@ -321,7 +314,7 @@ def extract_run_metric(job: Mapping[str, Any], report: Mapping[str, Any]) -> dic
         "transient_error": is_transient_error(drafter),
         "checker_infra": bool(infra),
         "failure_reason": failure_reason,
-        "fault_class": fc_raw or None,
+        "fault_class": fc_val,
         "fault_attribution": dict(fault_attr) if fault_attr else None,
         "last_http_status": last_http_status,
         "last_error_reason": last_error_reason,
@@ -331,6 +324,8 @@ def extract_run_metric(job: Mapping[str, Any], report: Mapping[str, Any]) -> dic
         "estimated_cost_usd": _estimated_cost(drafter, metrics, traj),
     }
     metric["infra_fault"] = is_infra_fault_metric(metric)
+    if is_neutral_exclusion_metric(metric):
+        metric["reward_signal"] = None
     return metric
 
 

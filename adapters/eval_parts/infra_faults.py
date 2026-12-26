@@ -5,6 +5,7 @@ from __future__ import annotations
 from collections.abc import Mapping, Sequence
 from typing import Any
 
+from adapters.model_check_parts.fault_classification import is_non_chat_endpoint_error
 from adapters.quota import (
     DEFAULT_SWEEP_COOLDOWN_SKIP_SECONDS,
     peek_slot_cooldown_detail,
@@ -17,6 +18,7 @@ INFRA_FAILURE_REASONS: frozenset[str] = frozenset(
         "rate_limit_exceeded",
         "skipped_pool_cooling",
         "skipped_slot_timeout_cooling",
+        "skipped_by_modality",
         "billing_required",
         "access_gated",
         "provider_timeout",
@@ -32,6 +34,7 @@ INFRA_FAULT_CLASSES: frozenset[str] = frozenset(
         "UPSTREAM_ACCESS_GATE",
         "UPSTREAM_PROVIDER_FAULT",
         "UPSTREAM_MODEL_DEPRECATED",
+        "SKIPPED_BY_MODALITY",
         "SKIPPED_POOL_COOLING",
         "SKIPPED_SLOT_TIMEOUT_COOLING",
         "SKIPPED_BUDGET_CAP",
@@ -39,6 +42,17 @@ INFRA_FAULT_CLASSES: frozenset[str] = frozenset(
         "INTERNAL_ROUTING",
         "INTERNAL_ADAPTER",
     }
+)
+NEUTRAL_REWARD_FAULT_CLASSES: frozenset[str] = frozenset(
+    {
+        "UPSTREAM_ACCESS_GATE",
+        "SKIPPED_BY_MODALITY",
+        "SKIPPED_POOL_COOLING",
+        "SKIPPED_SLOT_TIMEOUT_COOLING",
+    }
+)
+NEUTRAL_REWARD_FAILURE_REASONS: frozenset[str] = frozenset(
+    {"access_gated", "skipped_by_modality", "skipped_pool_cooling", "skipped_slot_timeout_cooling"}
 )
 _INFRA_BOOL_FLAGS: tuple[str, ...] = (
     "infra_fault",
@@ -50,33 +64,34 @@ _INFRA_BOOL_FLAGS: tuple[str, ...] = (
     "skipped_pool_cooling",
     "skipped_slot_timeout_cooling",
 )
-BUDGET_EXEMPT_FAILURE_REASONS: frozenset[str] = frozenset(
-    {
-        "rate_limit_exceeded",
-        "skipped_pool_cooling",
-        "skipped_slot_timeout_cooling",
-        "access_gated",
-        "provider_timeout",
-        "endpoint_unreachable",
-        "billing_required",
-    }
+BUDGET_EXEMPT_FAILURE_REASONS: frozenset[str] = NEUTRAL_REWARD_FAILURE_REASONS | frozenset(
+    {"rate_limit_exceeded", "provider_timeout", "endpoint_unreachable", "billing_required"}
 )
-BUDGET_EXEMPT_FAULT_CLASSES: frozenset[str] = frozenset(
-    {
-        "UPSTREAM_ACCESS_GATE",
-        "UPSTREAM_PROVIDER_FAULT",
-        "SKIPPED_POOL_COOLING",
-        "SKIPPED_SLOT_TIMEOUT_COOLING",
-    }
+BUDGET_EXEMPT_FAULT_CLASSES: frozenset[str] = NEUTRAL_REWARD_FAULT_CLASSES | frozenset(
+    {"UPSTREAM_PROVIDER_FAULT"}
 )
 _HTTP_CLIENT_ERROR_MIN = 400
+
+
+def is_neutral_exclusion_metric(run: Mapping[str, Any]) -> bool:
+    """Return True for access-gate, non-chat modality, or cooling skips excluded from reward."""
+    if bool(run.get("skipped_pool_cooling")) or bool(run.get("skipped_slot_timeout_cooling")):
+        return True
+    fc = str(run.get("fault_class") or "").strip().upper()
+    if fc in NEUTRAL_REWARD_FAULT_CLASSES:
+        return True
+    reason = str(run.get("failure_reason") or "").strip().lower()
+    if reason in NEUTRAL_REWARD_FAILURE_REASONS:
+        return True
+    err_detail = str(run.get("last_error_reason") or "").strip()
+    return bool(err_detail and is_non_chat_endpoint_error(err_detail))
 
 
 def is_infra_fault_metric(run: Mapping[str, Any]) -> bool:
     """Return True when ``run`` reflects an infra, transport, quota, or access-gate fault."""
     if run.get("fault_owner") == "checker" or bool(run.get("checker_infra")):
         return False
-    if any(bool(run.get(flag)) for flag in _INFRA_BOOL_FLAGS):
+    if is_neutral_exclusion_metric(run) or any(bool(run.get(flag)) for flag in _INFRA_BOOL_FLAGS):
         return True
     fc = str(run.get("fault_class") or "").strip().upper()
     if fc in INFRA_FAULT_CLASSES:
@@ -308,6 +323,8 @@ __all__ = [
     "BUDGET_EXEMPT_FAULT_CLASSES",
     "INFRA_FAILURE_REASONS",
     "INFRA_FAULT_CLASSES",
+    "NEUTRAL_REWARD_FAILURE_REASONS",
+    "NEUTRAL_REWARD_FAULT_CLASSES",
     "append_sweep_halt_trace",
     "build_skipped_cooling_metric",
     "build_timeout_metric",
@@ -318,4 +335,5 @@ __all__ = [
     "is_budget_exempt_infra_fault",
     "is_drafter_infra_fault",
     "is_infra_fault_metric",
+    "is_neutral_exclusion_metric",
 ]

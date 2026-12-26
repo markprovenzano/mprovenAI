@@ -14,7 +14,7 @@ from mprovenAI.harness.runtime_policy import redact_payload_values
 
 from .canary_eval import summarize_skill_lift_telemetry
 from .failure_reasons import top_observed_error
-from .infra_faults import is_infra_fault_metric
+from .infra_faults import is_infra_fault_metric, is_neutral_exclusion_metric
 from .metrics import attach_cold_load_overhead
 from .pareto import attach_finops_profile
 from .quarantine import EMPTY_SUMMARY_BUCKET, build_slot_feedback_rows, slot_quarantine_state
@@ -65,8 +65,7 @@ def _is_flagged_reason(run: Mapping[str, Any], flag: str) -> bool:
 def _collect_bucket_series(bucket_runs: Sequence[Mapping[str, Any]]) -> dict[str, Any]:
     passed = verdict_ok = rate_hits = billing_hits = dead_hits = transient_hits = 0
     checker_faults = infra_faults = cooling_skips = slot_timeout_skips = cap_runs = 0
-    latencies: list[int] = []
-    steady_latencies: list[int] = []
+    steady_passing_latencies: list[int] = []
     warm_latencies: list[int] = []
     cold_latencies: list[int] = []
     in_tok: list[int] = []
@@ -74,9 +73,11 @@ def _collect_bucket_series(bucket_runs: Sequence[Mapping[str, Any]]) -> dict[str
     rewards: list[float] = []
     for run in bucket_runs:
         is_checker = run.get("fault_owner") == "checker" or bool(run.get("checker_infra"))
+        is_neutral = (not is_checker) and is_neutral_exclusion_metric(run)
         is_infra = (not is_checker) and is_infra_fault_metric(run)
         checker_faults += int(is_checker)
         infra_faults += int(is_infra)
+        run_passed = False
         if not is_checker:
             rate_hits += int(bool(run.get("rate_limited", False)))
             billing_hits += int(_is_flagged_reason(run, "billing_required"))
@@ -86,18 +87,21 @@ def _collect_bucket_series(bucket_runs: Sequence[Mapping[str, Any]]) -> dict[str
             slot_timeout_skips += int(_is_flagged_reason(run, "skipped_slot_timeout_cooling"))
             if not is_infra:
                 cap_runs += 1
-                passed += int(_is_passed_run(run))
+                run_passed = _is_passed_run(run)
+                passed += int(run_passed)
                 verdict_ok += int(bool(run.get("verdict_valid", False)))
         lat_val = _safe_int(run.get("latency_ms"))
-        latencies.append(lat_val)
         load_state = str(run.get("local_load_state") or "").strip()
-        is_cold = load_state == "cold_load" or bool(run.get("local_cold_load"))
-        (cold_latencies if is_cold else steady_latencies).append(lat_val)
-        if load_state == "preloaded_warm":
-            warm_latencies.append(lat_val)
+        if lat_val > 0:
+            if load_state == "cold_load" or bool(run.get("local_cold_load")):
+                cold_latencies.append(lat_val)
+            elif run_passed:
+                steady_passing_latencies.append(lat_val)
+            if load_state == "preloaded_warm":
+                warm_latencies.append(lat_val)
         in_tok.append(_safe_int(run.get("input_tokens")))
         out_tok.append(_safe_int(run.get("output_tokens")))
-        if not run.get("checker_infra") and run.get("reward_signal") is not None:
+        if not run.get("checker_infra") and not is_neutral and run.get("reward_signal") is not None:
             rewards.append(_safe_float(run.get("reward_signal")))
     return {
         "passed": passed,
@@ -111,8 +115,7 @@ def _collect_bucket_series(bucket_runs: Sequence[Mapping[str, Any]]) -> dict[str
         "cooling_skips": cooling_skips,
         "slot_timeout_skips": slot_timeout_skips,
         "capability_runs": cap_runs,
-        "latencies": latencies,
-        "steady_latencies": steady_latencies,
+        "steady_passing_latencies": steady_passing_latencies,
         "warm_latencies": warm_latencies,
         "cold_latencies": cold_latencies,
         "in_tok": in_tok,
@@ -148,7 +151,8 @@ def _aggregate_bucket(bucket_runs: Sequence[Mapping[str, Any]]) -> dict[str, Any
     cap_runs = s["capability_runs"]
     cap_pass = round(s["passed"] / cap_runs, 4) if cap_runs > 0 else None
     last_code, last_err = top_observed_error(bucket_runs)
-    latency_series = s["steady_latencies"] or s["latencies"]
+    steady_pos = s["steady_passing_latencies"]
+    med_ms = round(float(statistics.median(steady_pos)), 1) if steady_pos else None
     cw = cold_warm_latency_summary(s["warm_latencies"], s["cold_latencies"])
     return {
         "runs": count,
@@ -162,7 +166,7 @@ def _aggregate_bucket(bucket_runs: Sequence[Mapping[str, Any]]) -> dict[str, Any
         "pass_rate": cap_pass if cap_pass is not None else 0.0,
         "capability_pass_rate": cap_pass,
         "verdict_compliance_rate": round(s["verdict_ok"] / cap_runs, 4) if cap_runs > 0 else 0.0,
-        "median_latency_ms": round(float(statistics.median(latency_series)), 1),
+        "median_latency_ms": med_ms,
         **cw,
         "avg_input_tokens": round(sum(s["in_tok"]) / count, 1),
         "avg_output_tokens": round(sum(s["out_tok"]) / count, 1),

@@ -601,6 +601,47 @@
         "rationale": "Merged to main via PR #151 (commit 72127a6); archived so eval-executable-real-work-suites and sys-001-pipeline-e2e lead the forward engine roadmap."
       },
       "notes": "Merged to main via PR #151 (commit 72127a6) following PR #150 (d72d90e), PR #149 (c04799f), PR #148 (f3c0735), and PR #147 (87d1ab4)."
+    },
+    {
+      "slice_id": "model-lifecycle-granular-skill-lift-and-roadmap-sync",
+      "epic": "eval-guardrails",
+      "title": "4-State Model Lifecycle, Granular Skill-Lift Flips, Sweep Fairness, and Engine-First Roadmap Sync",
+      "status": "completed",
+      "branch_name": "feat/model-lifecycle-granular-skill-lift-and-roadmap-sync",
+      "pr_ref": "#152",
+      "merged_commit": "8d73914",
+      "objective": "Separate active/candidate models from backed-off outage watchlists, deferred-modality holding pens, and retired tombstones while adding per-case skill-lift flips, cooling-pool skipping, 6D coverage guarantees, and engine-first roadmap alignment.",
+      "deliverables": [
+        "4-state model lifecycle separating active/candidate models from atomic ledger/model_watchlist.json outage tracking (6h -> 24h -> 72h backoff, 8-token probes), deferred_modality holding pen mapped to modality_eval_harnesses, and read-only doctor visibility.",
+        "Granular per-case skill-lift paired flip classifications (helped_catch_defect, helped_avoid_fp, hurt_false_positive, hurt_missed_defect, unchanged_pass, unchanged_fail) and top per-case regression summaries.",
+        "Post-PR #151 sweep fairness updates (cooling-pool skipping ahead of exploration sampling, guaranteed 6D coverage, strict even pass-1 local tag budget caps) and engine-first roadmap sync ranking eval-executable-real-work-suites #1 and sys-001-pipeline-e2e #2."
+      ],
+      "dependencies": ["eval-adaptive-round-robin-and-dogfood-roster"],
+      "exit_criteria": [
+        "4-state lifecycle, granular skill-lift flips, sweep fairness, and engine-first roadmap ordering pass deterministic gates, >= 80% coverage, golden trajectories, and pre-commit hooks."
+      ],
+      "catalog_impacts": [
+        "catalogs/resilience.json",
+        "catalogs/onboarding_profiles.json",
+        "catalogs/models_retired.json",
+        "catalogs/roadmap.json",
+        "catalogs/roadmap_completed.json"
+      ],
+      "adaptation_hooks": [
+        "Automate bounded due-watchlist recovery probing and metadata-first modality detection across live sweeps."
+      ],
+      "live_models_active": true,
+      "target_model_slots": ["local_gpu_default", "cloud_groq_fast", "cloud_nvidia_nim_default"],
+      "priority_signals": {
+        "compounding_leverage": 0.94,
+        "unblocks_count": 0.9,
+        "risk_reduction": 0.92,
+        "readiness": 0.9,
+        "effort_inverse": 0.86,
+        "priority_tier": "immediate",
+        "rationale": "Merged to main via PR #152 (commit 8d73914); archived while eval-executable-real-work-suites and sys-001-pipeline-e2e lead the forward roadmap."
+      },
+      "notes": "Merged to main via PR #152 (commit 8d73914)."
     }
   ]
 }

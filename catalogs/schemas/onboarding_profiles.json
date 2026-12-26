@@ -51,6 +51,14 @@
         "minLength": 1
       }
     },
+    "non_chat_endpoint_error_patterns": {
+      "type": "array",
+      "description": "Declarative vendor-agnostic runtime error phrases identifying non-chat endpoint mismatches so chat sweeps classify them as SKIPPED_BY_MODALITY with neutral reward and persist runtime exclusions.",
+      "items": {
+        "type": "string",
+        "minLength": 1
+      }
+    },
     "profiles": {
       "type": "array",
       "description": "Centralized per-entity onboarding profiles keyed by profile_id and referencing (entity_catalog, entity_id).",

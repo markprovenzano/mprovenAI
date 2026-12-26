@@ -284,6 +284,30 @@
       "schema_maturity": "stable",
       "status": "active",
       "description": "Enforces catalog normalization, centralized onboarding separation across domain catalogs and schemas, clean preset templates, and cross-catalog foreign-key referential integrity."
+    },
+    {
+      "check_id": "public_snapshot_schema_check",
+      "gate_type": "schema_validation",
+      "execution_phase": "pre_commit",
+      "blocking": true,
+      "target_scope": [
+        "docs/public_snapshot.json"
+      ],
+      "command_template": "python -m mprovenAI.harness.run_gates",
+      "on_fail_action": "block_commit",
+      "max_gate_retries": 0,
+      "rl_penalty_weight": -0.5,
+      "applies_to_harnesses": [
+        "all"
+      ],
+      "provenance": {
+        "origin": "core"
+      },
+      "schema_ref": "catalogs/schemas/public_snapshot.json",
+      "failure_id": "schema_extra_field",
+      "schema_maturity": "stable",
+      "status": "active",
+      "description": "Validates docs/public_snapshot.json against the strict Draft 2020-12 public snapshot export contract."
     }
   ]
 }

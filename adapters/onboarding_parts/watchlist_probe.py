@@ -20,12 +20,18 @@ from adapters.onboarding_parts.model_watchlist import (
     load_outage_watchlist_policy,
     record_watchlist_outage,
     resolve_model_watchlist_path,
-    save_model_watchlist,
     summarize_watchlist_state,
 )
 from adapters.onboarding_parts.provider_cache import (
     load_provider_models_cache,
+    provider_model_metadata_from_cache,
     resolve_provider_cache_path,
+)
+from adapters.onboarding_parts.watchlist_sync import (
+    cooling_providers_from_quota,
+    is_outage_run,
+    run_due_watchlist_probes,
+    sync_watchlist_from_runs,
 )
 from adapters.secrets import build_default_secret_resolver_registry
 from adapters.transport import (
@@ -36,10 +42,6 @@ from adapters.transport import (
 )
 from adapters.transport_parts.constants import HTTP_OK_MAX, HTTP_OK_MIN
 from adapters.transport_parts.status import extract_http_error_detail
-
-_INTERNAL_FAULT_CLASSES: frozenset[str] = frozenset(
-    {"INTERNAL_PARAM", "INTERNAL_ROUTING", "INTERNAL_ADAPTER"}
-)
 
 _PROBE_ERRORS = (
     AdapterTransportError,
@@ -109,6 +111,46 @@ def _execute_bounded_probe(  # noqa: PLR0913
     return False, resp.status_code, extract_http_error_detail(resp.body)
 
 
+def _probe_single_watchlist_entry(  # noqa: PLR0913
+    entry: Mapping[str, Any],
+    *,
+    state: dict[str, Any],
+    adapter: GenericCatalogModelAdapter,
+    slot: Mapping[str, Any],
+    resolver: SecretResolver,
+    transport: HttpTransportCallable,
+    pol: OutageWatchlistPolicy,
+    environment: str,
+    now: float | None,
+) -> tuple[dict[str, Any] | None, dict[str, Any] | None]:
+    prov = str(entry.get("provider") or "").strip()
+    up = str(entry.get("upstream_model") or "").strip()
+    ok, status_code, detail = _execute_bounded_probe(
+        adapter,
+        slot,
+        upstream_model=up,
+        secret_resolver=resolver,
+        http_transport=transport,
+        policy=pol,
+        environment=environment,
+    )
+    if ok:
+        return graduate_watchlist_model(state, provider=prov, upstream_model=up, now=now), None
+    updated = record_watchlist_outage(
+        state,
+        provider=prov,
+        upstream_model=up,
+        slot_id=str(slot.get("model_id") or ""),
+        status_code=status_code,
+        failure_reason=f"http_{status_code}" if status_code else "model_unavailable",
+        fault_class="UPSTREAM_PROVIDER_FAULT",
+        detail=detail,
+        now=now,
+        policy=pol,
+    )
+    return None, updated
+
+
 def probe_due_watchlist_models(  # noqa: PLR0913
     state: dict[str, Any],
     models_catalog: Mapping[str, Any] | Sequence[Mapping[str, Any]],
@@ -120,12 +162,13 @@ def probe_due_watchlist_models(  # noqa: PLR0913
     policy: OutageWatchlistPolicy | None = None,
     environment: str = "local",
     max_probes: int | None = None,
+    cooling_providers: Sequence[str] | set[str] | frozenset[str] | None = None,
 ) -> dict[str, Any]:
     """Run bounded 8-token health probes on due watchlist models and graduate recoveries."""
     pol = policy or load_outage_watchlist_policy()
     due = list_due_watchlist_entries(state, now=now)
-    if max_probes is not None and max_probes >= 0:
-        due = due[:max_probes]
+    cooling_set = {str(p).strip().lower() for p in (cooling_providers or ()) if str(p).strip()}
+    probe_cap = None if max_probes is None else max(0, int(max_probes))
     resolver = secret_resolver or build_default_secret_resolver_registry(
         secrets_catalog=secrets_catalog
     )
@@ -134,40 +177,39 @@ def probe_due_watchlist_models(  # noqa: PLR0913
     graduated: list[dict[str, Any]] = []
     still_unavailable: list[dict[str, Any]] = []
     skipped: list[dict[str, Any]] = []
+    probed = 0
     for entry in due:
-        prov = str(entry.get("provider") or "").strip()
-        up = str(entry.get("upstream_model") or "").strip()
+        if probe_cap is not None and probed >= probe_cap:
+            break
+        prov, up = (
+            str(entry.get("provider") or "").strip(),
+            str(entry.get("upstream_model") or "").strip(),
+        )
+        if prov.lower() in cooling_set:
+            skipped.append(
+                {"provider": prov, "upstream_model": up, "reason": "provider_pool_cooling"}
+            )
+            continue
         slot = _find_slot_for_entry(entry, models_catalog)
         if slot is None:
             skipped.append({"provider": prov, "upstream_model": up, "reason": "no_configured_slot"})
             continue
-        ok, status_code, detail = _execute_bounded_probe(
-            adapter,
-            slot,
-            upstream_model=up,
-            secret_resolver=resolver,
-            http_transport=transport,
-            policy=pol,
+        probed += 1
+        grad, updated = _probe_single_watchlist_entry(
+            entry,
+            state=state,
+            adapter=adapter,
+            slot=slot,
+            resolver=resolver,
+            transport=transport,
+            pol=pol,
             environment=environment,
+            now=now,
         )
-        if ok:
-            if grad := graduate_watchlist_model(state, provider=prov, upstream_model=up, now=now):
-                graduated.append(grad)
-        else:
-            updated = record_watchlist_outage(
-                state,
-                provider=prov,
-                upstream_model=up,
-                slot_id=str(slot.get("model_id") or ""),
-                status_code=status_code,
-                failure_reason=f"http_{status_code}" if status_code else "model_unavailable",
-                fault_class="UPSTREAM_PROVIDER_FAULT",
-                detail=detail,
-                now=now,
-                policy=pol,
-            )
-            if updated is not None:
-                still_unavailable.append(updated)
+        if grad is not None:
+            graduated.append(grad)
+        if updated is not None:
+            still_unavailable.append(updated)
     return {
         "probed_count": len(graduated) + len(still_unavailable),
         "graduated": graduated,
@@ -215,110 +257,39 @@ def collect_doctor_lifecycle_views(
     cache_path = resolve_provider_cache_path(
         opts.get("provider_cache_path"), workspace_root=root_path
     )
-    provider_models = _provider_models_from_cache(load_provider_models_cache(cache_path))
+    cache_doc = load_provider_models_cache(cache_path)
+    provider_models = _provider_models_from_cache(cache_doc)
+    provider_meta = provider_model_metadata_from_cache(cache_doc)
     deferred_summary = collect_deferred_modality_models(
         provider_models,
+        provider_model_metadata=provider_meta,
         active_harnesses=opts.get("active_modality_harnesses"),
         catalogs_dir=root_path / "catalogs",
     )
     return watchlist_summary, deferred_summary
 
 
-def is_outage_run(run: Mapping[str, Any], policy: OutageWatchlistPolicy | None = None) -> bool:
-    """Return True when a drafter run reflects an upstream outage for watchlist tracking."""
-    if run.get("fault_owner") == "checker" or run.get("checker_infra"):
-        return False
-    pol = policy or load_outage_watchlist_policy()
-    fc = str(run.get("fault_class") or "").strip().upper()
-    if fc in _INTERNAL_FAULT_CLASSES or fc in {"SKIPPED_POOL_COOLING", "UPSTREAM_ACCESS_GATE"}:
-        return False
-    reason = str(run.get("failure_reason") or "").strip().lower()
-    if reason in {"rate_limit_exceeded", "billing_required", "skipped_pool_cooling"}:
-        return False
-    code = run.get("last_http_status")
-    has_code = (
-        isinstance(code, int) and not isinstance(code, bool) and code in pol.outage_status_codes
-    )
-    return bool(
-        has_code
-        or bool(run.get("job_timed_out"))
-        or bool(run.get("dead_model"))
-        or reason in pol.outage_failure_reasons
-        or fc in pol.outage_fault_classes
-    )
-
-
-def _slot_maps(models_catalog: Any) -> tuple[dict[str, str], dict[str, str]]:
-    raw = (
-        models_catalog.get("models", [])
-        if isinstance(models_catalog, Mapping)
-        else (list(models_catalog) if isinstance(models_catalog, Sequence) else [])
-    )
-    prov_map: dict[str, str] = {}
-    up_map: dict[str, str] = {}
-    for entry in raw:
-        if isinstance(entry, Mapping) and (mid := str(entry.get("model_id") or "").strip()):
-            prov_map[mid] = str(entry.get("provider") or "").strip()
-            up_map[mid] = str(entry.get("upstream_model") or "").strip()
-    return prov_map, up_map
-
-
-def sync_watchlist_from_runs(  # noqa: PLR0913
-    runs: Sequence[Mapping[str, Any]],
-    *,
-    models_catalog: Any,
-    watchlist_path: Path | str | None = None,
-    workspace_root: Path | None = None,
-    now: float | None = None,
-    policy: OutageWatchlistPolicy | None = None,
-) -> dict[str, list[dict[str, Any]]]:
-    """Record runtime outages into ``model_watchlist.json`` and graduate recovered models."""
-    path = resolve_model_watchlist_path(watchlist_path, workspace_root=workspace_root)
-    if path is None:
-        return {"recorded": [], "graduated": []}
-    pol = policy or load_outage_watchlist_policy()
-    prov_map, up_map = _slot_maps(models_catalog)
-    state = load_model_watchlist(path)
-    recorded: list[dict[str, Any]] = []
-    graduated: list[dict[str, Any]] = []
-    for run in runs:
-        base_slot = str(run.get("base_slot_id") or run.get("slot_id") or "").strip()
-        prov = prov_map.get(base_slot, "")
-        up = str(
-            run.get("upstream_model_override")
-            or run.get("upstream_model")
-            or up_map.get(base_slot, "")
-        ).strip()
-        if not prov or not up:
-            continue
-        if is_outage_run(run, pol):
-            rec = record_watchlist_outage(
-                state,
-                provider=prov,
-                upstream_model=up,
-                slot_id=base_slot,
-                status_code=run.get("last_http_status"),
-                failure_reason=str(run.get("failure_reason") or ""),
-                fault_class=str(run.get("fault_class") or ""),
-                detail=str(run.get("last_error_reason") or ""),
-                now=now,
-                policy=pol,
-            )
-            if rec is not None:
-                recorded.append(rec)
-        elif str(run.get("status") or "") == "ok" and (
-            grad := graduate_watchlist_model(state, provider=prov, upstream_model=up, now=now)
-        ):
-            graduated.append(grad)
-    if recorded or graduated:
-        save_model_watchlist(path, state)
-    return {"recorded": recorded, "graduated": graduated}
-
-
 def attach_doctor_lifecycle_views(
     report: dict[str, Any], opts: Mapping[str, Any]
 ) -> dict[str, Any]:
-    """Attach read-only watchlist and deferred-modality views onto a doctor report."""
+    """Attach watchlist and deferred-modality views, probing due entries only when opted in."""
+    if bool(opts.get("probe_watchlist")) and opts.get("models_catalog") is not None:
+        clock = opts.get("clock")
+        now = float(clock()) if callable(clock) else None
+        probe_res = run_due_watchlist_probes(
+            opts["models_catalog"],
+            watchlist_path=opts.get("watchlist_path"),
+            workspace_root=Path(opts["workspace_root"]) if opts.get("workspace_root") else None,
+            secret_resolver=opts.get("secret_resolver"),
+            secrets_catalog=opts.get("secrets_catalog"),
+            http_transport=opts.get("http_transport"),
+            quota_state=opts.get("quota_state"),
+            quota_state_path=opts.get("quota_state_path"),
+            now=now,
+            environment=str(opts.get("environment") or "local"),
+        )
+        if probe_res is not None:
+            report["watchlist_probes"] = probe_res
     wl_view, deferred_view = collect_doctor_lifecycle_views(opts)
     report["model_watchlist"] = wl_view
     report["deferred_modality_models"] = deferred_view
@@ -328,7 +299,9 @@ def attach_doctor_lifecycle_views(
 __all__ = [
     "attach_doctor_lifecycle_views",
     "collect_doctor_lifecycle_views",
+    "cooling_providers_from_quota",
     "is_outage_run",
     "probe_due_watchlist_models",
+    "run_due_watchlist_probes",
     "sync_watchlist_from_runs",
 ]

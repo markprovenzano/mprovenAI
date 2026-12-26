@@ -4,25 +4,21 @@ from __future__ import annotations
 
 import threading
 from collections.abc import Mapping, Sequence
-from pathlib import Path
 from typing import Any
 
 from adapters.budget import CycleBudgetTracker
-from adapters.eval_parts.explore_state import (
-    clear_degraded_cooldown,
-    load_explore_state,
-    record_degraded_cooldown,
-    resolve_explore_state_path,
-    revoke_retired_clearance,
-    save_explore_state,
-)
 from adapters.eval_parts.infra_faults import append_sweep_halt_trace, build_timeout_metric
+from adapters.eval_parts.runtime_exclusions import sync_degraded_cooldowns_from_runs
 from adapters.eval_parts.runtime_policy import load_eval_runtime_policy
 from adapters.eval_parts.slow_lane import effective_job_timeout_seconds, invoke_with_job_timeout
-from adapters.model_check_parts.fault_classification import INTERNAL_FAULT_CLASSES
 
 SHORT_CIRCUIT_FAULT_CLASSES: frozenset[str] = frozenset(
-    {"UPSTREAM_PROVIDER_FAULT", "UPSTREAM_MODEL_DEPRECATED", "UPSTREAM_ACCESS_GATE"}
+    {
+        "UPSTREAM_PROVIDER_FAULT",
+        "UPSTREAM_MODEL_DEPRECATED",
+        "UPSTREAM_ACCESS_GATE",
+        "SKIPPED_BY_MODALITY",
+    }
 )
 RATE_LIMIT_SHORT_CIRCUIT_REASON = "rate_limit_short_circuit"
 TIMEOUT_SHORT_CIRCUIT_REASON = "timeout_short_circuit"
@@ -31,7 +27,6 @@ DEFAULT_VARIANT_RATE_LIMIT_THRESHOLD = int(_EVAL_RUNTIME_POLICY.variant_rate_lim
 DEFAULT_SLOT_RATE_LIMIT_THRESHOLD = int(_EVAL_RUNTIME_POLICY.slot_rate_limit_threshold)
 DEFAULT_VARIANT_TIMEOUT_THRESHOLD = int(_EVAL_RUNTIME_POLICY.variant_timeout_threshold)
 DEFAULT_SLOT_TIMEOUT_THRESHOLD = int(_EVAL_RUNTIME_POLICY.slot_timeout_threshold)
-_HTTP_NOT_FOUND = 404
 _HTTP_TOO_MANY_REQUESTS = 429
 
 
@@ -158,6 +153,8 @@ def _terminal_short_circuit_reason(metric: Mapping[str, Any]) -> str | None:
         return "BILLING_REQUIRED"
     if reason == "access_gated":
         return "UPSTREAM_ACCESS_GATE"
+    if reason == "skipped_by_modality":
+        return "SKIPPED_BY_MODALITY"
     return "UPSTREAM_MODEL_DEPRECATED" if metric.get("dead_model") else None
 
 
@@ -229,91 +226,6 @@ def enrich_trajectory_for_case(
         if isinstance(overhead, int) and not isinstance(overhead, bool) and overhead >= 0:
             enriched["cold_load_overhead_ms"] = overhead
     return enriched
-
-
-def _model_provider_maps(models_catalog: Any) -> tuple[dict[str, str], dict[str, str]]:
-    raw_models = (
-        models_catalog.get("models", [])
-        if isinstance(models_catalog, Mapping)
-        else (list(models_catalog) if isinstance(models_catalog, Sequence) else [])
-    )
-    prov_by_slot: dict[str, str] = {}
-    up_by_slot: dict[str, str] = {}
-    for entry in raw_models:
-        if isinstance(entry, Mapping) and (mid := str(entry.get("model_id") or "").strip()):
-            prov_by_slot[mid] = str(entry.get("provider") or "").strip()
-            up_by_slot[mid] = str(entry.get("upstream_model") or "").strip()
-    return prov_by_slot, up_by_slot
-
-
-def _sync_single_run_cooldown(
-    run: Mapping[str, Any],
-    state: dict[str, Any],
-    prov_by_slot: Mapping[str, str],
-    up_by_slot: Mapping[str, str],
-    now: float | None,
-) -> tuple[bool, dict[str, str] | None]:
-    if run.get("fault_owner") == "checker" or run.get("checker_infra"):
-        return False, None
-    base_slot = str(run.get("base_slot_id") or run.get("slot_id") or "").strip()
-    prov = prov_by_slot.get(base_slot, "")
-    up = str(
-        run.get("upstream_model_override")
-        or run.get("upstream_model")
-        or up_by_slot.get(base_slot, "")
-    ).strip()
-    if not prov or not up:
-        return False, None
-    fc = str(run.get("fault_class") or "").strip().upper()
-    reason_slug = str(run.get("failure_reason") or "").strip()
-    is_missing_404 = (
-        bool(run.get("dead_model"))
-        or reason_slug == "http_404"
-        or run.get("last_http_status") == _HTTP_NOT_FOUND
-    ) and fc not in INTERNAL_FAULT_CLASSES
-    if (
-        fc in {"UPSTREAM_PROVIDER_FAULT", "UPSTREAM_ACCESS_GATE", "UPSTREAM_MODEL_DEPRECATED"}
-        or is_missing_404
-    ):
-        eff_fc = fc or "UPSTREAM_MODEL_DEPRECATED"
-        reason = str(run.get("last_error_reason") or reason_slug or "")
-        revoked = revoke_retired_clearance(state, provider=prov, upstream_model=up)
-        recorded = record_degraded_cooldown(
-            state, provider=prov, upstream_model=up, reason=reason, fault_class=eff_fc, now=now
-        )
-        if recorded or revoked:
-            return True, {"provider": prov, "upstream_model": up, "fault_class": eff_fc}
-    elif str(run.get("status") or "") == "ok" and clear_degraded_cooldown(
-        state, provider=prov, upstream_model=up
-    ):
-        return True, None
-    return False, None
-
-
-def sync_degraded_cooldowns_from_runs(
-    runs: Sequence[Mapping[str, Any]],
-    *,
-    models_catalog: Any,
-    explore_state_path: Path | str | None = None,
-    workspace_root: Path | None = None,
-    now: float | None = None,
-) -> list[dict[str, str]]:
-    """Persist 24h degraded cooldowns for ``UPSTREAM_PROVIDER_FAULT`` and clear recovered ones."""
-    path = resolve_explore_state_path(explore_state_path, workspace_root=workspace_root)
-    if path is None:
-        return []
-    prov_by_slot, up_by_slot = _model_provider_maps(models_catalog)
-    state = load_explore_state(path)
-    changed = False
-    recorded: list[dict[str, str]] = []
-    for run in runs:
-        did_change, rec = _sync_single_run_cooldown(run, state, prov_by_slot, up_by_slot, now)
-        changed = changed or did_change
-        if rec is not None:
-            recorded.append(rec)
-    if changed:
-        save_explore_state(path, state)
-    return recorded
 
 
 def resolve_job_timeout_seconds(

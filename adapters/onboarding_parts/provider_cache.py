@@ -248,6 +248,28 @@ def build_provider_summary(  # noqa: PLR0913
     return row
 
 
+def provider_model_metadata_from_cache(
+    cache_doc: Mapping[str, Any],
+) -> dict[str, dict[str, dict[str, Any]]]:
+    """Extract cached per-model modality metadata grouped by provider and lowercase model ID."""
+    providers = cache_doc.get("providers")
+    if not isinstance(providers, Mapping):
+        return {}
+    grouped: dict[str, dict[str, dict[str, Any]]] = {}
+    for raw_key, entry in sorted(providers.items()):
+        if not isinstance(entry, Mapping) or not entry.get("reachable"):
+            continue
+        prov = str(entry.get("provider") or "").strip() or str(raw_key).split("|", 1)[0].strip()
+        raw_meta = entry.get("discovered_model_metadata")
+        if prov and isinstance(raw_meta, Mapping):
+            bucket = grouped.setdefault(prov, {})
+            for raw_id, meta in raw_meta.items():
+                mid = str(raw_id).strip().lower()
+                if mid and isinstance(meta, Mapping) and meta:
+                    bucket[mid] = dict(meta)
+    return grouped
+
+
 __all__ = [
     "DEFAULT_PARTIAL_LISTING_MAX_DROP_RATIO",
     "DEFAULT_PROVIDER_CACHE_TTL_SECONDS",
@@ -261,6 +283,7 @@ __all__ = [
     "lookup_cached_provider_entry",
     "norm_model_key",
     "provider_cache_key",
+    "provider_model_metadata_from_cache",
     "read_retired_by_provider",
     "resolve_provider_cache_path",
     "save_provider_models_cache",

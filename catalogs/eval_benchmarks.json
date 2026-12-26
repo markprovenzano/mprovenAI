@@ -23,7 +23,10 @@
     "variant_rate_limit_threshold": 1,
     "slot_rate_limit_threshold": 2,
     "variant_timeout_threshold": 1,
-    "slot_timeout_threshold": 2
+    "slot_timeout_threshold": 2,
+    "min_samples_for_pareto": 2,
+    "min_samples_for_fast_reliable": 2,
+    "max_infra_fault_rate_for_fast_reliable": 0.25
   },
   "coverage_targeting_policy": {
     "proven_min_samples": 6,

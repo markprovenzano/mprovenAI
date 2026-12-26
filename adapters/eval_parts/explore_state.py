@@ -17,6 +17,11 @@ from adapters.eval_parts.modality import (
     normalize_legacy_non_chat_patterns,
     normalize_modality_patterns,
 )
+from adapters.eval_parts.runtime_exclusions import (
+    active_runtime_exclusion_keys,
+    parse_runtime_exclusions,
+    record_runtime_exclusion,
+)
 from adapters.quota_parts.trickle import resolve_degraded_model_cooldown_seconds
 from mprovenAI.harness.runtime_policy import redact_payload_values
 
@@ -89,12 +94,13 @@ def _parse_cleared_retired(raw: Any) -> list[str]:
 
 
 def load_explore_state(path: Path | None) -> dict[str, Any]:
-    """Load persisted cursors, ``provider_cursor``, degraded cooldowns, and retired clearances."""
+    """Load persisted cursors, degraded cooldowns, runtime exclusions, and retired clearances."""
     empty: dict[str, Any] = {
         "version": 2,
         "cursors": {},
         "provider_cursor": 0,
         "degraded_cooldowns": {},
+        "runtime_exclusions": {},
         "cleared_retired_models": [],
     }
     if path is None or not path.is_file():
@@ -124,6 +130,7 @@ def load_explore_state(path: Path | None) -> dict[str, Any]:
         "cursors": cursors,
         "provider_cursor": provider_cursor,
         "degraded_cooldowns": _parse_degraded_map(parsed.get("degraded_cooldowns")),
+        "runtime_exclusions": parse_runtime_exclusions(parsed.get("runtime_exclusions")),
         "cleared_retired_models": _parse_cleared_retired(parsed.get("cleared_retired_models")),
     }
 
@@ -144,6 +151,7 @@ def save_explore_state(path: Path | None, state: Mapping[str, Any]) -> None:
             "cursors": dict(state.get("cursors") or {}),
             "provider_cursor": provider_cursor,
             "degraded_cooldowns": dict(state.get("degraded_cooldowns") or {}),
+            "runtime_exclusions": dict(state.get("runtime_exclusions") or {}),
             "cleared_retired_models": _parse_cleared_retired(
                 list(state.get("cleared_retired_models") or ())
             ),
@@ -301,6 +309,7 @@ __all__ = [
     "EXPLORE_ROTATION_STATE_ENV",
     "EXPLORE_STATE_ENV",
     "active_degraded_cooldown_keys",
+    "active_runtime_exclusion_keys",
     "clear_degraded_cooldown",
     "clear_retired_model_for_recovery",
     "cleared_retired_keys",
@@ -313,6 +322,7 @@ __all__ = [
     "normalize_modality_patterns",
     "parse_capacity_split",
     "record_degraded_cooldown",
+    "record_runtime_exclusion",
     "resolve_explore_state_path",
     "revoke_retired_clearance",
     "save_explore_state",

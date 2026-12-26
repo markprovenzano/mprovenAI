@@ -6,6 +6,7 @@ from collections.abc import Mapping, Sequence
 from pathlib import Path
 from typing import Any
 
+from adapters.model_check_parts.fault_classification import is_non_chat_endpoint_error
 from mprovenAI.harness.catalog_hygiene import load_catalog_payload
 
 INFRA_FAILURE_IDS: frozenset[str] = frozenset(
@@ -13,6 +14,8 @@ INFRA_FAILURE_IDS: frozenset[str] = frozenset(
         "rate_limit_exceeded",
         "skipped_pool_cooling",
         "skipped_slot_timeout_cooling",
+        "skipped_by_modality",
+        "access_gated",
         "provider_timeout",
         "endpoint_unreachable",
     }
@@ -21,8 +24,14 @@ INFRA_FAULT_CLASSES: frozenset[str] = frozenset(
     {
         "UPSTREAM_PROVIDER_FAULT",
         "UPSTREAM_ACCESS_GATE",
+        "SKIPPED_BY_MODALITY",
+        "SKIPPED_POOL_COOLING",
+        "SKIPPED_SLOT_TIMEOUT_COOLING",
         "upstream_provider_fault",
         "upstream_access_gate",
+        "skipped_by_modality",
+        "skipped_pool_cooling",
+        "skipped_slot_timeout_cooling",
     }
 )
 
@@ -67,9 +76,18 @@ def classify_infra_fault(record: Mapping[str, Any]) -> tuple[int, str]:
     for fault_id in sorted(INFRA_FAILURE_IDS):
         if fault_id in tokens:
             return 1, fault_id
-    for fault_class in ("UPSTREAM_PROVIDER_FAULT", "UPSTREAM_ACCESS_GATE"):
+    for fault_class in (
+        "UPSTREAM_PROVIDER_FAULT",
+        "UPSTREAM_ACCESS_GATE",
+        "SKIPPED_BY_MODALITY",
+        "SKIPPED_POOL_COOLING",
+        "SKIPPED_SLOT_TIMEOUT_COOLING",
+    ):
         if fault_class in tokens or fault_class.lower() in tokens:
             return 1, fault_class
+    err_msg = _text(record.get("last_error_reason") or _mapping(record.get("error")).get("detail"))
+    if err_msg and is_non_chat_endpoint_error(err_msg):
+        return 1, "SKIPPED_BY_MODALITY"
     return 0, ""
 
 

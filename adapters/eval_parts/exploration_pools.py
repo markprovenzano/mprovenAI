@@ -33,13 +33,7 @@ from adapters.onboarding_parts.provider_cache import norm_model_key, read_retire
 
 DEFAULT_EXPLORE_ROTATION_STATE_PATH = DEFAULT_EXPLORE_STATE_PATH
 EXPLORE_ROTATION_STATE_ENV = EXPLORE_STATE_ENV
-
-
-def resolve_rotation_state_path(
-    state_path: Path | str | None, workspace_root: Path | None = None
-) -> Path | None:
-    """Resolve the persistent exploration rotation and cooldown path outside ``catalogs/``."""
-    return resolve_explore_state_path(state_path, workspace_root=workspace_root)
+resolve_rotation_state_path = resolve_explore_state_path
 
 
 def load_rotation_cursors(path: Path | None) -> dict[str, int]:
@@ -91,24 +85,29 @@ def _collect_chat_eligible(  # noqa: PLR0913
     blocked: set[tuple[str, str]],
     active_patterns: tuple[str, ...],
     modality_patterns: Mapping[str, str],
+    model_metadata_map: Mapping[str, Mapping[str, Any]] | None = None,
     modality_harnesses: Mapping[str, Mapping[str, Any]] | None = None,
     active_harnesses: Sequence[str] | set[str] | frozenset[str] | None = None,
     skipped_by_modality: dict[str, list[str]] | None,
 ) -> list[str]:
-    prov_l = prov.strip().lower()
-    eligible: list[str] = []
+    prov_l, eligible = prov.strip().lower(), []
     for mid in discovered:
-        modality = classify_model_modality(
-            mid, prov, modality_patterns=modality_patterns, patterns=active_patterns
+        meta = (
+            model_metadata_map.get(mid.strip().lower()) or model_metadata_map.get(mid)
+            if isinstance(model_metadata_map, Mapping)
+            else None
         )
-        if modality != "chat" and (
-            modality == "invalid"
-            or is_modality_deferred(
-                modality,
-                modality_harnesses=modality_harnesses,
-                active_harnesses=active_harnesses,
-            )
-        ):
+        modality = classify_model_modality(
+            mid,
+            prov,
+            model_metadata=meta,
+            modality_patterns=modality_patterns,
+            patterns=active_patterns,
+        )
+        deferred = modality == "invalid" or is_modality_deferred(
+            modality, modality_harnesses=modality_harnesses, active_harnesses=active_harnesses
+        )
+        if modality != "chat" and deferred:
             if skipped_by_modality is not None:
                 skipped_by_modality.setdefault(modality, []).append(f"{prov}|{mid}")
             continue
@@ -127,6 +126,7 @@ def _filter_provider_candidates(  # noqa: PLR0913
     cleared_retired: set[tuple[str, str]],
     active_patterns: tuple[str, ...],
     modality_patterns: Mapping[str, str],
+    model_metadata_map: Mapping[str, Mapping[str, Any]] | None = None,
     modality_harnesses: Mapping[str, Mapping[str, Any]] | None = None,
     active_harnesses: Sequence[str] | set[str] | frozenset[str] | None = None,
     skipped_by_modality: dict[str, list[str]] | None,
@@ -138,6 +138,7 @@ def _filter_provider_candidates(  # noqa: PLR0913
         blocked=blocked,
         active_patterns=active_patterns,
         modality_patterns=modality_patterns,
+        model_metadata_map=model_metadata_map,
         modality_harnesses=modality_harnesses,
         active_harnesses=active_harnesses,
         skipped_by_modality=skipped_by_modality,
@@ -167,6 +168,7 @@ def build_provider_pools(  # noqa: PLR0913
     accounted_by_prov: Mapping[str, set[str]],
     retired_by_prov: Mapping[str, set[str]],
     *,
+    provider_model_metadata: Mapping[str, Mapping[str, Mapping[str, Any]]] | None = None,
     degraded_keys: set[tuple[str, str]] | None = None,
     cleared_retired_keys: set[tuple[str, str]] | None = None,
     non_chat_patterns: Sequence[str] | None = None,
@@ -179,8 +181,7 @@ def build_provider_pools(  # noqa: PLR0913
     """Build per-provider chat-capable explore and cleared-only recovery pools."""
     explore_pools: dict[str, list[str]] = {}
     recovery_pools: dict[str, list[str]] = {}
-    blocked = degraded_keys or set()
-    cleared = cleared_retired_keys or set()
+    blocked, cleared = degraded_keys or set(), cleared_retired_keys or set()
     active_patterns = (
         tuple(non_chat_patterns)
         if non_chat_patterns is not None
@@ -194,6 +195,7 @@ def build_provider_pools(  # noqa: PLR0913
     active_mod_harnesses = (
         modality_harnesses if modality_harnesses is not None else load_modality_eval_harnesses()
     )
+    meta_by_prov = provider_model_metadata if isinstance(provider_model_metadata, Mapping) else {}
     for prov in sorted(base_slot_by_prov):
         if not (discovered := cached_by_prov.get(prov, [])):
             continue
@@ -206,6 +208,7 @@ def build_provider_pools(  # noqa: PLR0913
             cleared_retired=cleared,
             active_patterns=active_patterns,
             modality_patterns=active_modalities,
+            model_metadata_map=meta_by_prov.get(prov),
             modality_harnesses=active_mod_harnesses,
             active_harnesses=active_harnesses,
             skipped_by_modality=skipped_by_modality,

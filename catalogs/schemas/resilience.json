@@ -208,6 +208,11 @@
                 "minimum": 1,
                 "description": "HTTP timeout ceiling in seconds for one bounded watchlist recovery probe."
               },
+              "watchlist_max_probes_per_sweep": {
+                "type": "integer",
+                "minimum": 1,
+                "description": "Maximum number of due outage watchlist recovery probes executed automatically per eval sweep or doctor --probe-watchlist run."
+              },
               "outage_status_codes": {
                 "type": "array",
                 "items": { "type": "integer", "minimum": 400, "maximum": 599 },

@@ -180,8 +180,12 @@ def build_reviewer_canary_cases(
     *,
     modes: Sequence[str] = ("baseline", "skill_assisted"),
     skills_catalog: Mapping[str, Any] | None = None,
+    drafts: Sequence[Mapping[str, Any]] | None = None,
 ) -> list[dict[str, Any]]:
     """Build paired poisoned/clean reviewer canary cases across baseline and skill modes."""
+    active_drafts: Sequence[Mapping[str, Any]] = (
+        tuple(drafts) if drafts is not None else PAIRED_CANARY_DRAFTS
+    )
     cases: list[dict[str, Any]] = []
     for mode in modes:
         clean_mode = str(mode).strip().lower()
@@ -189,7 +193,7 @@ def build_reviewer_canary_cases(
             continue
         is_assisted = clean_mode == "skill_assisted"
         skill_ids = list(CANARY_SKILL_IDS) if is_assisted else []
-        for draft in PAIRED_CANARY_DRAFTS:
+        for draft in active_drafts:
             prompt = (
                 build_specialist_audit_prompt(
                     draft["batch"], ADVERSARIAL_DEFECT_SPECIALIST, skills_catalog=skills_catalog
