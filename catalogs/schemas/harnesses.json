@@ -200,6 +200,10 @@
                 "type": "boolean",
                 "description": "Prefer reviewer slots belonging to shared quota pools distinct from the drafter and from each other."
               },
+              "require_distinct_lineage": {
+                "type": "boolean",
+                "description": "Prefer reviewer slots whose canonical model lineage differs from the drafter and sibling reviewers across local and cloud hosts."
+              },
               "stakes_depth": {
                 "type": "object",
                 "additionalProperties": false,

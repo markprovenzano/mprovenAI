@@ -26,7 +26,7 @@ from adapters.eval_parts.silent_drift import (
 from adapters.eval_parts.verifier_bias import calibrate_verifier_bias, load_verifier_bias_policy
 from adapters.eval_sweep import main as eval_sweep_main
 
-from mprovenAI.harness.catalog_hygiene import load_roadmap_slices
+from mprovenAI.harness.catalog_hygiene import load_catalog_payload, load_roadmap_slices
 from mprovenAI.harness.gates import negative_framing_detector
 from mprovenAI.harness.runtime_policy import select_next_roadmap_slice
 from mprovenAI.harness.validate import load_schema, validate_payload
@@ -56,8 +56,10 @@ class TestVerifierBiasCalibration(unittest.TestCase):
 
     def test_catalog_policies_validate_and_load(self) -> None:
         schema = load_schema(Path("catalogs/schemas/eval_benchmarks.json"))
-        raw = json.loads(Path("catalogs/eval_benchmarks.json").read_text(encoding="utf-8"))
-        self.assertEqual(validate_payload(raw, schema), [])
+        raw, err = load_catalog_payload(Path("catalogs/eval_benchmarks.json"))
+        self.assertIsNone(err)
+        self.assertIsNotNone(raw)
+        self.assertEqual(validate_payload(dict(raw or {}), schema), [])
         policy = load_verifier_bias_policy(raw)
         self.assertGreater(float(policy["max_rubber_stamp_rate"]), 0.0)
         tel_schema = load_schema(Path("catalogs/schemas/telemetry.json"))

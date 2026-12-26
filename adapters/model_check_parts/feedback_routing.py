@@ -8,6 +8,7 @@ from collections.abc import Collection, Mapping, Sequence
 from pathlib import Path
 from typing import Any
 
+from .model_lineage import is_same_model_lineage
 from .routing_signals import (
     cooled_slot_ids,
     feedback_is_fresh,
@@ -115,6 +116,32 @@ def resolve_feedback_for_run(  # noqa: PLR0913
     )
 
 
+def _select_distinct_checker(
+    drafter: str, ranked: Sequence[str], by_id: Mapping[str, Mapping[str, Any]]
+) -> str:
+    d_entry = by_id.get(drafter, {})
+    d_prov = str(d_entry.get("provider") or "").strip().lower()
+    d_up = str(d_entry.get("upstream_model") or "").strip() or None
+    others = [c for c in ranked if c != drafter]
+    if not others:
+        return drafter
+
+    def _diff_prov(cid: str) -> bool:
+        return bool(
+            d_prov and str(by_id.get(cid, {}).get("provider") or "").strip().lower() != d_prov
+        )
+
+    def _diff_lin(cid: str) -> bool:
+        return not is_same_model_lineage(
+            d_up, str(by_id.get(cid, {}).get("upstream_model") or "") or None
+        )
+
+    for pred in (lambda c: _diff_prov(c) and _diff_lin(c), _diff_lin, _diff_prov):
+        if match := next((c for c in others if pred(c)), ""):
+            return match
+    return others[0]
+
+
 def select_slots_with_feedback(  # noqa: PLR0913
     *,
     models_catalog: Mapping[str, Any] | Sequence[Mapping[str, Any]],
@@ -149,17 +176,7 @@ def select_slots_with_feedback(  # noqa: PLR0913
         return None
     d_pin, c_pin = (drafter_slot_id or "").strip(), (checker_slot_id or "").strip()
     drafter = d_pin or ranked[0]
-    d_prov = str(by_id.get(drafter, {}).get("provider") or "").strip().lower()
-    other = next(
-        (
-            c
-            for c in ranked
-            if c != drafter
-            and d_prov
-            and str(by_id.get(c, {}).get("provider") or "").strip().lower() != d_prov
-        ),
-        "",
-    ) or next((c for c in ranked if c != drafter), drafter)
+    other = _select_distinct_checker(drafter, ranked, by_id)
     checker = c_pin or (other if prefer_distinct_checker else ranked[0])
     meta = {
         "router_id": "empirical_feedback_router",

@@ -9,6 +9,10 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
+from adapters.onboarding_parts.local_roster_hygiene import (
+    format_local_roster_hygiene_lines,
+    inspect_local_ollama_roster_hygiene,
+)
 from adapters.onboarding_parts.model_health_signals import (
     CHRONIC_FAILURE_IDS,
     _read_object,
@@ -42,6 +46,7 @@ class ModelHealthRequest:
     repeat_threshold: int = DEFAULT_REPEAT_THRESHOLD
     refresh_models: bool = False
     provider_cache_path: Path | None = None
+    analytics_db_path: Path | None = None
 
 
 def _load_slots(workspace: Path) -> tuple[dict[str, dict[str, Any]], dict[str, Path]]:
@@ -207,6 +212,8 @@ def maintain_model_slots(
     *,
     probe_fn: ProbeFn | None = None,
     cloud_probe_transport: HttpProbeCallable | None = None,
+    local_discovery: Mapping[str, Any] | None = None,
+    local_probe_transport: HttpProbeCallable | None = None,
 ) -> dict[str, Any]:
     """Inspect ledgers and propose paused status for chronically failing slots."""
     req = request or ModelHealthRequest()
@@ -254,6 +261,17 @@ def maintain_model_slots(
             "cloud_probe_transport": cloud_probe_transport,
         },
     )
+    effective_local_disc = local_discovery
+    if effective_local_disc is None and local_probe_transport is None and not req.probe:
+        effective_local_disc = {"any_reachable": False, "discovered_models": []}
+    local_hygiene = inspect_local_ollama_roster_hygiene(
+        workspace,
+        models_catalog={"models": list(slots.values())},
+        local_discovery=effective_local_disc,
+        analytics_db_path=req.analytics_db_path,
+        routing_feedback_path=feedback_path,
+        probe_transport=local_probe_transport,
+    )
     report: dict[str, Any] = {
         "status": status,
         "dry_run": status != "applied",
@@ -261,6 +279,7 @@ def maintain_model_slots(
         "repeat_threshold": threshold,
         "proposals": proposals,
         "provider_model_discovery": cloud_disc,
+        "local_roster_hygiene": local_hygiene,
         "written_files": written,
         "errors": errors,
         "summary": _summary_sentence(status, proposals),
@@ -296,6 +315,7 @@ def format_model_health_summary(report: Mapping[str, Any]) -> str:
                 lines.append(f"  - {item.get('summary', item.get('model_id', 'slot'))}")
     if disc_line := format_provider_discovery_line(redacted.get("provider_model_discovery")):
         lines.append(disc_line)
+    lines.extend(format_local_roster_hygiene_lines(redacted.get("local_roster_hygiene")))
     errors = redacted.get("errors")
     if isinstance(errors, list) and errors:
         lines.append("Validation notes: " + "; ".join(str(item) for item in errors))

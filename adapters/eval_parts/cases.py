@@ -42,12 +42,10 @@ def load_required_catalog(
     return loaded
 
 
-def _load_mapping_catalog(
-    supplied: Mapping[str, Any] | None, default_path: Path
-) -> Mapping[str, Any]:
-    if isinstance(loaded := load_required_catalog(supplied, default_path), Mapping):
+def _load_mapping_catalog(supplied: Mapping[str, Any] | None, path: Path) -> Mapping[str, Any]:
+    if isinstance(loaded := load_required_catalog(supplied, path), Mapping):
         return loaded
-    raise ValueError(f"expected JSON object catalog at {default_path}")
+    raise ValueError(f"expected JSON object catalog at {path}")
 
 
 def interleave_dimension_buckets(
@@ -73,8 +71,9 @@ def interleave_dimension_buckets(
         overflow, coverage=coverage, targeting_mode=targeting_mode
     )
     cap = max(1, int(max_cases))
-    effective_cap = max(cap, len(guaranteed)) if guarantee_all_dimensions else cap
-    return [*guaranteed, *ranked_overflow][:effective_cap]
+    return [*guaranteed, *ranked_overflow][
+        : max(cap, len(guaranteed)) if guarantee_all_dimensions else cap
+    ]
 
 
 def build_role_and_skill_cases(  # noqa: PLR0913
@@ -182,10 +181,8 @@ def build_eval_cases(  # noqa: PLR0913
 def _checker_candidates(
     drafter_id: str, discovery: Mapping[str, Any], *, rotate: bool
 ) -> list[str]:
-    if rotate:
-        selected = [s for s in discovery.get("selected_slots", []) if s != drafter_id]
-        if selected:
-            return selected
+    if rotate and (selected := [s for s in discovery.get("selected_slots", []) if s != drafter_id]):
+        return selected
     return [s for s in discovery.get("all_ready_slots", []) if s != drafter_id]
 
 
@@ -219,6 +216,8 @@ def _pick_checker(  # noqa: PLR0913
         local_slot_ids=discovery.get("local_slots"),
         feedback=feedback,
         quota_state=quota_state,
+        require_distinct_provider=True,
+        require_distinct_lineage=True,
     )
     ordered = [str(r["slot_id"]) for r in ranked] or candidates
     return ordered[offset % len(ordered)]

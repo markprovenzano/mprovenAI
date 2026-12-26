@@ -230,6 +230,23 @@
               }
             }
           },
+          "runtime_exclusion_policy": {
+            "type": "object",
+            "description": "Declarative runtime exclusion patterns classifying non-chat or incompatible-API responses as neutral runtime exclusions with null reward and zero false retirement.",
+            "additionalProperties": false,
+            "required": ["non_chat_api_error_patterns"],
+            "properties": {
+              "non_chat_api_error_patterns": {
+                "type": "array",
+                "minItems": 1,
+                "items": { "type": "string", "minLength": 1 },
+                "description": "Case-insensitive error substrings identifying endpoints that require mandatory tools arrays or reject chat API compatibility."
+              },
+              "fault_class": { "type": "string", "minLength": 1 },
+              "failure_id": { "type": "string", "minLength": 1 },
+              "neutral_reward": { "type": "boolean" }
+            }
+          },
           "usage_update_policy": {
             "type": "object",
             "description": "Provisional policy controlling live usage_snapshot health and cooldown updates across retries and fallback attempts.",

@@ -14,46 +14,6 @@
   },
   "slices": [
     {
-      "slice_id": "eval-executable-real-work-suites",
-      "epic": "eval-guardrails",
-      "title": "Executable Real-Work Code-Patch, Tool-Grounding, and Strict Extraction Eval Suites",
-      "status": "planned",
-      "objective": "Measure real engineering capability with executable, deterministically graded code-patch, sandboxed tool-grounding, and strict structured-extraction suites running inside workspace-confined sandboxes with zero-token receipt grading.",
-      "deliverables": [
-        "Declarative real-work eval suite definitions in catalogs/eval_benchmarks.json covering multi-line surgical code patches verified by AST and unit tests, sandboxed tool-call receipt grounding, and strict schema-validated JSON extraction.",
-        "Deterministic sandboxed suite runner behind adapters/eval_parts/ executing candidate patches and tool receipts cleanly in isolated temporary workspaces with zero repository or catalog mutation.",
-        "Warehouse projection, scoreboard pass/latency/cost breakdown, and synthetic unit tests verifying deterministic grading across passing, failing, and receipt-violating candidates."
-      ],
-      "dependencies": [
-        "eval-adaptive-round-robin-and-dogfood-roster",
-        "golden-eval-benchmark-suite",
-        "sandboxed-tool-calling-and-claim-grounding"
-      ],
-      "exit_criteria": [
-        "Executable code-patch, tool-grounding, and strict extraction suites grade deterministically inside isolated sandboxes with zero catalog mutation.",
-        "Local deterministic gates, unit tests with >= 80% coverage, golden trajectories, and pre-commit checks pass."
-      ],
-      "catalog_impacts": [
-        "catalogs/eval_benchmarks.json",
-        "catalogs/schemas/eval_benchmarks.json",
-        "catalogs/roadmap.json"
-      ],
-      "adaptation_hooks": [
-        "Expand executable real-work cases from verified dogfood failures and trace regressions through PR review."
-      ],
-      "live_models_active": true,
-      "target_model_slots": ["local_gpu_default", "cloud_groq_fast", "cloud_nvidia_nim_default"],
-      "priority_signals": {
-        "compounding_leverage": 0.96,
-        "unblocks_count": 0.94,
-        "risk_reduction": 0.94,
-        "readiness": 0.92,
-        "effort_inverse": 0.88,
-        "priority_tier": "immediate",
-        "rationale": "Executable real-work suites ground model routing and skill-lift decisions in verified code-patch, tool-grounding, and extraction outcomes ahead of UI work."
-      }
-    },
-    {
       "slice_id": "sys-001-pipeline-e2e",
       "epic": "harness-evolution",
       "title": "Dynamic Data-Driven End-to-End Pipeline Verification (SYS-001)",

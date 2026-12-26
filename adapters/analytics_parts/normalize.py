@@ -8,6 +8,10 @@ from collections.abc import Mapping, Sequence
 from pathlib import Path
 from typing import Any
 
+from adapters.model_check_parts.model_lineage import (
+    derive_runtime_host,
+    normalize_model_lineage,
+)
 from mprovenAI.harness.catalog_hygiene import load_catalog_payload
 from mprovenAI.harness.runtime_policy import redact_payload_values, verify_telemetry_redaction
 
@@ -73,15 +77,13 @@ def resolve_split(record: Mapping[str, Any]) -> str:
 
 
 def _passed_flag(record: Mapping[str, Any]) -> int:
-    canary_score = canary_passed_flag(record)
-    if canary_score is not None:
+    if (canary_score := canary_passed_flag(record)) is not None:
         return canary_score
     if "passed" in record:
-        return 1 if bool(record.get("passed")) else 0
+        return int(bool(record.get("passed")))
     if "benchmark_passed" in record:
-        return 1 if bool(record.get("benchmark_passed")) else 0
-    status = _text(record.get("status"), default="")
-    return 1 if status in {"committed", "reviewed", "ok"} else 0
+        return int(bool(record.get("benchmark_passed")))
+    return int(_text(record.get("status"), default="") in {"committed", "reviewed", "ok"})
 
 
 def _verdict_status(record: Mapping[str, Any]) -> str:
@@ -94,9 +96,7 @@ def _verdict_status(record: Mapping[str, Any]) -> str:
 
 def _skill_ids(record: Mapping[str, Any]) -> list[str]:
     raw = record.get("skill_ids")
-    if not isinstance(raw, list):
-        return []
-    return [str(item).strip() for item in raw if str(item).strip()]
+    return [str(i).strip() for i in raw if str(i).strip()] if isinstance(raw, list) else []
 
 
 def _tool_calls(record: Mapping[str, Any]) -> list[dict[str, Any]]:
@@ -297,7 +297,9 @@ def normalize_event(
         "timestamp_utc": timestamp,
         "slot_id": slot_id,
         "provider": provider,
+        "runtime_host": derive_runtime_host(provider, slot_id=slot_id),
         "upstream_model": upstream,
+        "canonical_lineage": normalize_model_lineage(upstream),
         "provider_listing_hash": _text(
             redacted.get("provider_listing_hash"), default=sha256_text(listing_src)
         ),
@@ -331,7 +333,13 @@ def normalize_event(
         "tool_calls": _tool_calls(redacted),
         "reviewer_slot_id": reviewer_slot,
         "reviewer_provider": reviewer_provider,
+        "reviewer_runtime_host": (
+            derive_runtime_host(reviewer_provider, slot_id=reviewer_slot) if reviewer_slot else ""
+        ),
         "reviewer_upstream_model": reviewer_upstream,
+        "reviewer_canonical_lineage": (
+            normalize_model_lineage(reviewer_upstream) if reviewer_upstream else ""
+        ),
         "reviewer_provider_listing_hash": reviewer_listing_hash,
         "agreement_status": _text(checker.get("agreement_status"), default=""),
         "review_latency_ms": checker.get("checker_latency_ms"),

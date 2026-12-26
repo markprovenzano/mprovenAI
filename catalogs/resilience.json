@@ -258,6 +258,18 @@
         "outage_failure_reasons": ["model_unavailable", "provider_timeout", "endpoint_unreachable", "http_404", "http_502", "http_503", "http_504"],
         "outage_fault_classes": ["UPSTREAM_PROVIDER_FAULT", "UPSTREAM_MODEL_DEPRECATED"]
       },
+      "runtime_exclusion_policy": {
+        "non_chat_api_error_patterns": [
+          "requires a non-empty 'tools' array",
+          "is not compatible with this API",
+          "does not support chat",
+          "not a chat model",
+          "model does not support chat completions"
+        ],
+        "fault_class": "SKIPPED_BY_MODALITY",
+        "failure_id": "skipped_by_modality",
+        "neutral_reward": true
+      },
       "usage_update_policy": {
         "mode": "in_memory_retry",
         "rate_limit_cooldown_seconds": 30,

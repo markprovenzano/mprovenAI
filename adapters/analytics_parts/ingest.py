@@ -5,6 +5,11 @@ from __future__ import annotations
 from collections.abc import Mapping
 from typing import Any
 
+from adapters.model_check_parts.model_lineage import (
+    derive_runtime_host,
+    normalize_model_lineage,
+)
+
 from .backend import WarehouseConnection
 from .normalize import UNSPECIFIED, sha256_text
 
@@ -70,18 +75,28 @@ def upsert_model_scd2(conn: WarehouseConnection, event: Mapping[str, Any]) -> in
             (event["timestamp_utc"], int(current[0])),
         )
     model_sk = next_sk(conn, "dim_models")
+    canonical_lineage = str(
+        event.get("canonical_lineage") or normalize_model_lineage(str(event["upstream_model"]))
+    )
+    runtime_host = str(
+        event.get("runtime_host")
+        or derive_runtime_host(str(event["provider"]), slot_id=str(event["slot_id"]))
+    )
     conn.execute(
         """
         INSERT INTO dim_models (
-          model_sk, slot_id, provider, upstream_model, provider_listing_hash,
-          quantization, context_window, effective_from_utc, effective_to_utc, is_current
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, NULL, 1)
+          model_sk, slot_id, provider, upstream_model, canonical_lineage, runtime_host,
+          provider_listing_hash, quantization, context_window,
+          effective_from_utc, effective_to_utc, is_current
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, 1)
         """,
         (
             model_sk,
             event["slot_id"],
             event["provider"],
             event["upstream_model"],
+            canonical_lineage,
+            runtime_host,
             event["provider_listing_hash"],
             event["quantization"],
             event["context_window"],
@@ -183,7 +198,15 @@ def _insert_review(conn: WarehouseConnection, trial_sk: int, event: Mapping[str,
         reviewer_event = {
             "slot_id": reviewer_slot,
             "provider": reviewer_provider,
+            "runtime_host": str(
+                event.get("reviewer_runtime_host")
+                or derive_runtime_host(reviewer_provider, slot_id=reviewer_slot)
+            ),
             "upstream_model": reviewer_upstream,
+            "canonical_lineage": str(
+                event.get("reviewer_canonical_lineage")
+                or normalize_model_lineage(reviewer_upstream)
+            ),
             "provider_listing_hash": reviewer_listing_hash,
             "quantization": UNSPECIFIED,
             "context_window": 0,

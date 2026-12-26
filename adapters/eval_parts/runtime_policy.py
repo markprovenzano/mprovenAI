@@ -17,6 +17,7 @@ from adapters.model_check_parts.telemetry_log import (
     append_trajectory_jsonl,
     validate_and_redact_trajectory,
 )
+from mprovenAI.harness.catalog_hygiene import load_catalog_payload
 from mprovenAI.harness.runtime_policy import build_trajectory_record, redact_payload_values
 
 DEFAULT_EVAL_BENCHMARKS_PATH = Path("catalogs/eval_benchmarks.json")
@@ -40,6 +41,7 @@ class EvalRuntimePolicy:
     min_samples_for_pareto: int = 2
     min_samples_for_fast_reliable: int = 2
     max_infra_fault_rate_for_fast_reliable: float = 0.25
+    executable_grader_timeout_seconds: float = 10.0
 
 
 @dataclass(frozen=True)
@@ -54,18 +56,16 @@ class CoverageTargetingPolicy:
     weak_false_positive_floor: float = 0.15
 
 
-def _pos_int(raw: Mapping[str, Any], key: str, default: int) -> int:
+def _int_at_least(raw: Mapping[str, Any], key: str, default: int, floor: int = 1) -> int:
     val = raw.get(key)
-    return val if isinstance(val, int) and not isinstance(val, bool) and val >= 1 else default
+    return val if isinstance(val, int) and not isinstance(val, bool) and val >= floor else default
 
 
 def _pos_float(raw: Mapping[str, Any], key: str, default: float) -> float:
     val = raw.get(key)
-    return (
-        float(val)
-        if isinstance(val, int | float) and not isinstance(val, bool) and val > 0
-        else default
-    )
+    if isinstance(val, int | float) and not isinstance(val, bool) and float(val) > 0:
+        return float(val)
+    return default
 
 
 def _unit_float(raw: Mapping[str, Any], key: str, default: float) -> float:
@@ -76,16 +76,8 @@ def _unit_float(raw: Mapping[str, Any], key: str, default: float) -> float:
 
 
 def _load_benchmarks_doc(path: Path) -> Mapping[str, Any]:
-    try:
-        parsed = json.loads(path.read_text(encoding="utf-8"))
-    except (OSError, json.JSONDecodeError):
-        return {}
-    return parsed if isinstance(parsed, Mapping) else {}
-
-
-def _nonneg_int(raw: Mapping[str, Any], key: str, default: int) -> int:
-    val = raw.get(key)
-    return val if isinstance(val, int) and not isinstance(val, bool) and val >= 0 else default
+    loaded, err = load_catalog_payload(path)
+    return loaded if err is None and isinstance(loaded, Mapping) else {}
 
 
 def eval_runtime_policy_from_catalog(catalog: Mapping[str, Any] | None) -> EvalRuntimePolicy:
@@ -94,23 +86,28 @@ def eval_runtime_policy_from_catalog(catalog: Mapping[str, Any] | None) -> EvalR
     if not isinstance(raw, Mapping):
         return EvalRuntimePolicy()
     return EvalRuntimePolicy(
-        slow_lane_latency_p95_ms=_pos_int(raw, "slow_lane_latency_p95_ms", 2500),
+        slow_lane_latency_p95_ms=_int_at_least(raw, "slow_lane_latency_p95_ms", 2500),
         slow_lane_timeout_seconds=_pos_float(raw, "slow_lane_timeout_seconds", 90.0),
         local_cold_load_timeout_seconds=_pos_float(raw, "local_cold_load_timeout_seconds", 180.0),
-        local_cold_load_swap_fallback_ms=_nonneg_int(
-            raw, "local_cold_load_swap_fallback_ms", 25000
+        local_cold_load_swap_fallback_ms=_int_at_least(
+            raw, "local_cold_load_swap_fallback_ms", 25000, 0
         ),
-        local_untested_case_estimate_ms=_pos_int(raw, "local_untested_case_estimate_ms", 25000),
-        local_pass1_fair_unit_cap=_pos_int(raw, "local_pass1_fair_unit_cap", 5),
-        checker_infra_repeat_limit=_pos_int(raw, "checker_infra_repeat_limit", 2),
-        variant_rate_limit_threshold=_pos_int(raw, "variant_rate_limit_threshold", 1),
-        slot_rate_limit_threshold=_pos_int(raw, "slot_rate_limit_threshold", 2),
-        variant_timeout_threshold=_pos_int(raw, "variant_timeout_threshold", 1),
-        slot_timeout_threshold=_pos_int(raw, "slot_timeout_threshold", 2),
-        min_samples_for_pareto=_pos_int(raw, "min_samples_for_pareto", 2),
-        min_samples_for_fast_reliable=_pos_int(raw, "min_samples_for_fast_reliable", 2),
+        local_untested_case_estimate_ms=_int_at_least(
+            raw, "local_untested_case_estimate_ms", 25000
+        ),
+        local_pass1_fair_unit_cap=_int_at_least(raw, "local_pass1_fair_unit_cap", 5),
+        checker_infra_repeat_limit=_int_at_least(raw, "checker_infra_repeat_limit", 2),
+        variant_rate_limit_threshold=_int_at_least(raw, "variant_rate_limit_threshold", 1),
+        slot_rate_limit_threshold=_int_at_least(raw, "slot_rate_limit_threshold", 2),
+        variant_timeout_threshold=_int_at_least(raw, "variant_timeout_threshold", 1),
+        slot_timeout_threshold=_int_at_least(raw, "slot_timeout_threshold", 2),
+        min_samples_for_pareto=_int_at_least(raw, "min_samples_for_pareto", 2),
+        min_samples_for_fast_reliable=_int_at_least(raw, "min_samples_for_fast_reliable", 2),
         max_infra_fault_rate_for_fast_reliable=_unit_float(
             raw, "max_infra_fault_rate_for_fast_reliable", 0.25
+        ),
+        executable_grader_timeout_seconds=_pos_float(
+            raw, "executable_grader_timeout_seconds", 10.0
         ),
     )
 
@@ -123,10 +120,10 @@ def coverage_targeting_policy_from_catalog(
     if not isinstance(raw, Mapping):
         return CoverageTargetingPolicy()
     return CoverageTargetingPolicy(
-        proven_min_samples=_pos_int(raw, "proven_min_samples", 6),
+        proven_min_samples=_int_at_least(raw, "proven_min_samples", 6),
         proven_pass_rate_floor=_unit_float(raw, "proven_pass_rate_floor", 0.9),
-        maintenance_case_limit=_pos_int(raw, "maintenance_case_limit", 1),
-        under_sampled_threshold=_pos_int(raw, "under_sampled_threshold", 3),
+        maintenance_case_limit=_int_at_least(raw, "maintenance_case_limit", 1),
+        under_sampled_threshold=_int_at_least(raw, "under_sampled_threshold", 3),
         weak_rubber_stamp_floor=_unit_float(raw, "weak_rubber_stamp_floor", 0.15),
         weak_false_positive_floor=_unit_float(raw, "weak_false_positive_floor", 0.15),
     )
@@ -154,9 +151,11 @@ def load_coverage_targeting_policy(
 
 def _run_positive_latency(run: Mapping[str, Any]) -> int | None:
     lat = run.get("latency_ms")
-    if isinstance(lat, int | float) and not isinstance(lat, bool) and int(lat) > 0:
-        return int(lat)
-    return None
+    return (
+        int(lat)
+        if isinstance(lat, int | float) and not isinstance(lat, bool) and int(lat) > 0
+        else None
+    )
 
 
 def _run_is_warm_pass(run: Mapping[str, Any]) -> bool:
@@ -167,10 +166,9 @@ def _run_is_warm_pass(run: Mapping[str, Any]) -> bool:
         if "benchmark_passed" in run
         else (run.get("status") == "ok" and run.get("agreement_status") == "agreed")
     )
-    if not passed:
-        return False
-    return run.get("local_load_state") == "preloaded_warm" or (
-        run.get("local_cold_load") is False and run.get("local_load_state") is not None
+    return passed and (
+        run.get("local_load_state") == "preloaded_warm"
+        or (run.get("local_cold_load") is False and run.get("local_load_state") is not None)
     )
 
 
@@ -266,10 +264,8 @@ def extract_role_and_skill(case_id: str, payload: Mapping[str, Any]) -> tuple[st
 
 def parse_json_mapping(raw: Any) -> Mapping[str, Any]:
     """Decode a JSON string into a mapping, returning an empty mapping on malformed input."""
-    if not raw:
-        return {}
     try:
-        parsed = json.loads(str(raw))
+        parsed = json.loads(str(raw)) if raw else None
     except json.JSONDecodeError:
         return {}
     return parsed if isinstance(parsed, Mapping) else {}
@@ -303,9 +299,10 @@ def append_sweep_halt_trace(
         redact_pii=True,
     )
     record["budget_halt"] = halt
-    validated = validate_and_redact_trajectory(record)
     with log_lock:
-        append_trajectory_jsonl(log_path, validated, catalogs_dir=ctx.get("catalogs_dir"))
+        append_trajectory_jsonl(
+            log_path, validate_and_redact_trajectory(record), catalogs_dir=ctx.get("catalogs_dir")
+        )
 
 
 def write_routing_feedback_json(
@@ -324,10 +321,10 @@ def resolve_job_local_load_state(job: Mapping[str, Any]) -> tuple[str | None, bo
     raw_state = str(job.get("local_load_state") or "").strip()
     if raw_state in {"preloaded_warm", "cold_load"}:
         return raw_state, raw_state == "cold_load"
-    if job.get("local_cold_load") is not None:
-        is_cold = bool(job["local_cold_load"])
-        return ("cold_load" if is_cold else "preloaded_warm"), is_cold
-    return None, False
+    if job.get("local_cold_load") is None:
+        return None, False
+    is_cold = bool(job["local_cold_load"])
+    return ("cold_load" if is_cold else "preloaded_warm"), is_cold
 
 
 __all__ = [

@@ -119,7 +119,8 @@ def _evaluate_ci_guardrails(
         gt_total = int(gt.get("total_trajectories") or 0)
     eb_path = catalogs_dir / "eval_benchmarks.json"
     eb_schema = catalogs_dir / "schemas" / "eval_benchmarks.json"
-    if eb_path.is_file() and eb_schema.is_file() and gt_path.is_file() and gt_schema.is_file():
+    eb_present = eb_path.is_file() or eb_path.with_suffix("").is_dir()
+    if eb_present and eb_schema.is_file() and gt_path.is_file() and gt_schema.is_file():
         gr = evaluate_shadow_gate_rollout(
             split="all",
             benchmarks_path=eb_path,

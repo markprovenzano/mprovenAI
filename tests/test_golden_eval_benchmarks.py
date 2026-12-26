@@ -63,8 +63,10 @@ class BenchmarkCatalogTests(unittest.TestCase):
     def test_schema_cases_and_deterministic_grades(self) -> None:
         catalog = load_eval_benchmarks()
         schema = load_schema(Path("catalogs/schemas/eval_benchmarks.json"))
-        raw = json.loads(Path("catalogs/eval_benchmarks.json").read_text(encoding="utf-8"))
-        self.assertEqual(validate_payload(raw, schema), [])
+        raw, err = load_catalog_payload(Path("catalogs/eval_benchmarks.json"))
+        self.assertIsNone(err)
+        self.assertIsNotNone(raw)
+        self.assertEqual(validate_payload(dict(raw or {}), schema), [])
         self.assertEqual(
             {item["domain"] for item in catalog["suites"]},
             {
@@ -72,6 +74,9 @@ class BenchmarkCatalogTests(unittest.TestCase):
                 "claim_honesty",
                 "boundary_compliance",
                 "surgical_edit",
+                "executable_code_patch",
+                "tool_grounding",
+                "strict_extraction",
             },
         )
         blob = json.dumps(catalog).lower()

@@ -38,9 +38,9 @@
       "curation_policy": {
         "max_recommended_lines": 400,
         "max_recommended_entries": 40,
-        "split_strategy": "keep_unified",
+        "split_strategy": "split_by_domain_category",
         "overlap_watch_targets": ["telemetry.json", "output_formats.json"],
-        "split_plan_note": null
+        "split_plan_note": "Active domain-folder sharding under catalogs/eval_benchmarks/*.json (core golden benchmarks, Layer 2 executable real-work suites, and gate-ratchet canaries) loaded through the generic folder-capable catalog loader."
       },
       "entry_onboarding_requirements": {
         "require_schema_validation": true,

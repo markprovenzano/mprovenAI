@@ -1,0 +1,61 @@
+{
+  "completed_slices": [
+    {
+      "slice_id": "eval-executable-real-work-suites",
+      "epic": "eval-guardrails",
+      "title": "Executable Real-Work Code-Patch, Tool-Grounding, and Strict Extraction Eval Suites",
+      "status": "completed",
+      "branch_name": "feat/executable-real-work-suites-and-lineage-hygiene",
+      "pr_ref": "#157",
+      "merged_commit": null,
+      "objective": "Measure real engineering capability with executable, deterministically graded code-patch, sandboxed tool-grounding, and strict structured-extraction suites running inside isolated temporary workspaces with zero-token deterministic grading alongside clean-tool canary calibration, canonical model-lineage normalization, read-only local roster hygiene, and post-PR #155 live-run fixes.",
+      "deliverables": [
+        "Sharded catalogs/eval_benchmarks/ (01_core_benchmarks.json, 02_real_work_suites.json, 03_gate_ratchet_canaries.json) and backwards-compatible catalogs/schemas/eval_benchmarks.json adding executable_code_patch, tool_grounding, and strict_extraction suites plus declarative model_lineage_policy and local_roster_hygiene_policy.",
+        "Zero-token deterministic graders in adapters/eval_parts/real_work_graders.py wired into benchmarks.py and coverage-gap targeting with clean flow into eval_traces.jsonl, eval_warehouse.sqlite, and routing_feedback.json while keeping catalogs unmutated.",
+        "Clean-tool canary skill-lift calibration across catalogs/skills/02_scoped_skills.json, adapters/triage_parts/micro_reviewers.py, and adapters/eval_parts/canary_cases.py distinguishing compliant mutable and read-only tools from genuine safety contradictions.",
+        "Declarative canonical model-lineage normalization in adapters/model_check_parts/model_lineage.py separating lineage from runtime_host in eval_warehouse.sqlite, enforcing distinct provider and distinct canonical lineage in Drafter/Checker selection, and surfacing a strictly read-only local Ollama roster hygiene advisory in python -m adapters.cli maintain (adapters/onboarding_parts/local_roster_hygiene.py).",
+        "Live-run fixes isolating --scope local --explore-discovered strictly to local Ollama tags (adapters/eval_parts/exploration_local.py) and declaring non-chat/incompatible-API runtime exclusion patterns in catalogs/resilience.json with neutral reward_signal=None."
+      ],
+      "dependencies": [
+        "eval-adaptive-round-robin-and-dogfood-roster",
+        "golden-eval-benchmark-suite",
+        "sandboxed-tool-calling-and-claim-grounding"
+      ],
+      "exit_criteria": [
+        "Executable code-patch, tool-grounding, and strict extraction suites grade deterministically inside isolated sandboxes with zero catalog mutation.",
+        "Local deterministic gates, unit tests with >= 80% coverage, golden trajectories, and pre-commit checks pass."
+      ],
+      "catalog_impacts": [
+        "catalogs/eval_benchmarks.json",
+        "catalogs/schemas/eval_benchmarks.json",
+        "catalogs/resilience.json",
+        "catalogs/schemas/resilience.json",
+        "catalogs/harnesses.json",
+        "catalogs/schemas/harnesses.json",
+        "catalogs/skills.json",
+        "catalogs/meta.json",
+        "catalogs/roadmap.json",
+        "catalogs/roadmap_completed.json"
+      ],
+      "adaptation_hooks": [
+        "Expand executable real-work cases from verified dogfood failures and trace regressions through PR review."
+      ],
+      "live_models_active": true,
+      "target_model_slots": [
+        "local_gpu_default",
+        "cloud_groq_fast",
+        "cloud_nvidia_nim_default"
+      ],
+      "priority_signals": {
+        "compounding_leverage": 0.96,
+        "unblocks_count": 0.94,
+        "risk_reduction": 0.94,
+        "readiness": 0.92,
+        "effort_inverse": 0.88,
+        "priority_tier": "immediate",
+        "rationale": "Completed on branch feat/executable-real-work-suites-and-lineage-hygiene (PR #157); advances sys-001-pipeline-e2e to #1 while keeping thin-local-ui-and-edge-bridge deferred."
+      },
+      "notes": "Delivered Layer 2 executable real-work suites, clean-tool canary calibration, canonical model-lineage normalization, read-only local roster hygiene, local-only exploration scoping, and resilience runtime exclusion patterns in PR #157."
+    }
+  ]
+}

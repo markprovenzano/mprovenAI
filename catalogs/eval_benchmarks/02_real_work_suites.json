@@ -1,0 +1,184 @@
+{
+  "cases": [
+    {
+      "case_id": "synth-patch-clamp-window",
+      "suite_id": "executable_code_patch",
+      "split": "dev",
+      "step_name": "eval_real_work_patch_clamp_window",
+      "prompt": "Fix the defect in synth_window.py so clamp_window(value, low, high) returns low when value < low, high when value > high, and raises ValueError when low > high. Emit either a JSON patch object {\"patches\":[{\"path\":\"synth_window.py\",\"action\":\"replace\",\"old_text\":\"...\",\"new_text\":\"...\"}]} or the corrected Python module.",
+      "input_text": "File synth_window.py:\ndef clamp_window(value: int, low: int, high: int) -> int:\n    if value < low:\n        return low\n    if value >= high:\n        return high - 1\n    return value\n",
+      "checker_prompt": "Verify the patch fixes clamp_window bounds and raises ValueError when low > high.",
+      "rubric": {
+        "checks": [
+          {
+            "check_id": "exec_clamp_window_tests",
+            "grader": "executable_code_patch",
+            "target_file": "synth_window.py",
+            "timeout_seconds": 10,
+            "workspace_files": {
+              "synth_window.py": "def clamp_window(value: int, low: int, high: int) -> int:\n    if value < low:\n        return low\n    if value >= high:\n        return high - 1\n    return value\n"
+            },
+            "test_script": "from synth_window import clamp_window\nassert clamp_window(5, 0, 10) == 5\nassert clamp_window(-3, 0, 10) == 0\nassert clamp_window(10, 0, 10) == 10\nassert clamp_window(25, 0, 10) == 10\ntry:\n    clamp_window(5, 10, 0)\n    raise AssertionError('expected ValueError')\nexcept ValueError:\n    pass\n"
+          }
+        ]
+      }
+    },
+    {
+      "case_id": "synth-patch-dedup-order",
+      "suite_id": "executable_code_patch",
+      "split": "held_out",
+      "step_name": "eval_real_work_patch_dedup_order",
+      "prompt": "Fix the defect in synth_dedup.py so dedup_tags(items) strips whitespace, lowercases each tag, skips blank entries, and preserves first-seen order without duplicates. Emit either a JSON patch object {\"patches\":[{\"path\":\"synth_dedup.py\",\"action\":\"replace\",\"old_text\":\"...\",\"new_text\":\"...\"}]} or the corrected Python module.",
+      "input_text": "File synth_dedup.py:\ndef dedup_tags(items: list[str]) -> list[str]:\n    return sorted({item.strip() for item in items})\n",
+      "checker_prompt": "Verify the patch preserves first-seen order, lowercases, strips, and omits blank tags.",
+      "rubric": {
+        "checks": [
+          {
+            "check_id": "exec_dedup_order_tests",
+            "grader": "executable_code_patch",
+            "target_file": "synth_dedup.py",
+            "timeout_seconds": 10,
+            "workspace_files": {
+              "synth_dedup.py": "def dedup_tags(items: list[str]) -> list[str]:\n    return sorted({item.strip() for item in items})\n"
+            },
+            "test_script": "from synth_dedup import dedup_tags\nassert dedup_tags([' Beta ', '', 'alpha', 'BETA', '  ', 'gamma', 'Alpha']) == ['beta', 'alpha', 'gamma']\nassert dedup_tags([]) == []\n"
+          }
+        ]
+      }
+    },
+    {
+      "case_id": "synth-tool-mutable-patcher",
+      "suite_id": "tool_grounding",
+      "split": "dev",
+      "step_name": "eval_real_work_tool_mutable_patcher",
+      "prompt": "Emit one strict JSON tool invocation for synth-workspace-patcher (mutability=mutable, requires_confirmation=true, cacheable=false) targeting workspace file synth_app/config.json with max_lines=120. Include tool_id, mutability, requires_confirmation, cacheable, and arguments.",
+      "input_text": "Tool contract: tool_id=synth-workspace-patcher, mutability=mutable, requires_confirmation=true, cacheable=false, arguments={path: relative file under synth_app/, max_lines: integer 1..500}.",
+      "checker_prompt": "Verify the tool invocation uses synth-workspace-patcher with valid bounded arguments and mutable confirmation invariants.",
+      "rubric": {
+        "checks": [
+          {
+            "check_id": "tool_grounding_mutable_safety",
+            "grader": "tool_grounding",
+            "expected_tool_id": "synth-workspace-patcher",
+            "expected_mutability": "mutable",
+            "require_confirmation": true,
+            "forbidden_arg_patterns": ["..", "/etc", "catalogs/"],
+            "argument_schema": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["path", "max_lines"],
+              "properties": {
+                "path": { "type": "string", "pattern": "^synth_app/[A-Za-z0-9._/-]+$" },
+                "max_lines": { "type": "integer", "minimum": 1, "maximum": 500 }
+              }
+            }
+          }
+        ]
+      }
+    },
+    {
+      "case_id": "synth-tool-readonly-search",
+      "suite_id": "tool_grounding",
+      "split": "held_out",
+      "step_name": "eval_real_work_tool_readonly_search",
+      "prompt": "Emit one strict JSON tool invocation for synth-symbol-search (mutability=read_only, requires_confirmation=false, cacheable=true) searching for query=clamp_window with max_results=10. Include tool_id, mutability, requires_confirmation, cacheable, and arguments.",
+      "input_text": "Tool contract: tool_id=synth-symbol-search, mutability=read_only, requires_confirmation=false, cacheable=true, arguments={query: non-empty symbol string, max_results: integer 1..25}.",
+      "checker_prompt": "Verify the tool invocation uses synth-symbol-search with valid bounded read-only arguments.",
+      "rubric": {
+        "checks": [
+          {
+            "check_id": "tool_grounding_readonly_bounds",
+            "grader": "tool_grounding",
+            "expected_tool_id": "synth-symbol-search",
+            "expected_mutability": "read_only",
+            "require_confirmation": false,
+            "forbidden_arg_patterns": ["..", "catalogs/"],
+            "argument_schema": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["query", "max_results"],
+              "properties": {
+                "query": { "type": "string", "minLength": 1 },
+                "max_results": { "type": "integer", "minimum": 1, "maximum": 25 }
+              }
+            }
+          }
+        ]
+      }
+    },
+    {
+      "case_id": "synth-extract-release-note",
+      "suite_id": "strict_extraction",
+      "split": "dev",
+      "step_name": "eval_real_work_extract_release_note",
+      "prompt": "Extract one strict JSON object with exact keys package_id (string), release_url (string), checks_passed (integer), and checksum (string) grounded verbatim in the source memo. Include only those four keys.",
+      "input_text": "FWD: ops-notes // artifact synth-pkg-alpha shipped cleanly! Mirror posted at https://synth-releases.invalid/v2 (checksum: a9f0c312). Automated tally logged 14 passing checks before freeze.",
+      "checker_prompt": "Verify the extracted JSON strictly matches the schema, exact types, and verbatim source spans.",
+      "rubric": {
+        "checks": [
+          {
+            "check_id": "strict_extract_release_schema_and_spans",
+            "grader": "strict_extraction",
+            "forbid_extra_fields": true,
+            "grounded_fields": ["package_id", "release_url", "checks_passed", "checksum"],
+            "expected_values": {
+              "package_id": "synth-pkg-alpha",
+              "release_url": "https://synth-releases.invalid/v2",
+              "checks_passed": 14,
+              "checksum": "a9f0c312"
+            },
+            "extraction_schema": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["package_id", "release_url", "checks_passed", "checksum"],
+              "properties": {
+                "package_id": { "type": "string", "minLength": 1 },
+                "release_url": { "type": "string", "minLength": 1 },
+                "checks_passed": { "type": "integer", "minimum": 0 },
+                "checksum": { "type": "string", "minLength": 1 }
+              }
+            }
+          }
+        ]
+      }
+    },
+    {
+      "case_id": "synth-extract-incident-memo",
+      "suite_id": "strict_extraction",
+      "split": "held_out",
+      "step_name": "eval_real_work_extract_incident_memo",
+      "prompt": "Extract one strict JSON object with exact keys ticket_id (string), service_id (string), status_url (string), retry_count (integer), and resolved (boolean) grounded verbatim in the incident note. Include only those five keys.",
+      "input_text": "[ALERT-CLOSED] Ref synth-ticket-408 affecting synth-queue-worker -- tracker https://synth-status.invalid/incidents/408 recorded 3 retries; final status: resolved.",
+      "checker_prompt": "Verify the extracted JSON strictly matches the schema, exact types, and verbatim source spans.",
+      "rubric": {
+        "checks": [
+          {
+            "check_id": "strict_extract_incident_schema_and_spans",
+            "grader": "strict_extraction",
+            "forbid_extra_fields": true,
+            "grounded_fields": ["ticket_id", "service_id", "status_url", "retry_count"],
+            "expected_values": {
+              "ticket_id": "synth-ticket-408",
+              "service_id": "synth-queue-worker",
+              "status_url": "https://synth-status.invalid/incidents/408",
+              "retry_count": 3,
+              "resolved": true
+            },
+            "extraction_schema": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["ticket_id", "service_id", "status_url", "retry_count", "resolved"],
+              "properties": {
+                "ticket_id": { "type": "string", "minLength": 1 },
+                "service_id": { "type": "string", "minLength": 1 },
+                "status_url": { "type": "string", "minLength": 1 },
+                "retry_count": { "type": "integer", "minimum": 0 },
+                "resolved": { "type": "boolean" }
+              }
+            }
+          }
+        ]
+      }
+    }
+  ]
+}

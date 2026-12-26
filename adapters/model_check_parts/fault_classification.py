@@ -65,6 +65,8 @@ _FALLBACK_ACCESS_GATE_PATTERNS: tuple[str, ...] = (
 
 
 _FALLBACK_NON_CHAT_ENDPOINT_PATTERNS: tuple[str, ...] = (
+    "requires a non-empty 'tools' array",
+    "is not compatible with this api",
     "does not support chat",
     "not a chat model",
     "audio/speech",
@@ -103,11 +105,39 @@ def load_access_gate_error_patterns(catalogs_dir: Path | None = None) -> tuple[s
     )
 
 
+def _extract_resilience_patterns(payload: Any) -> list[str]:
+    entries = payload.get("resilience") if isinstance(payload, Mapping) else None
+    if not isinstance(entries, list):
+        return []
+    found: list[str] = []
+    for entry in entries:
+        pol = entry.get("runtime_exclusion_policy") if isinstance(entry, Mapping) else None
+        raw = pol.get("non_chat_api_error_patterns") if isinstance(pol, Mapping) else None
+        if isinstance(raw, list):
+            found.extend(str(item).strip().lower() for item in raw if str(item).strip())
+    return found
+
+
+def _load_resilience_exclusion_patterns(catalogs_dir: Path | None = None) -> tuple[str, ...]:
+    candidates = [
+        *([catalogs_dir / "resilience.json"] if catalogs_dir is not None else []),
+        Path("catalogs/resilience.json"),
+    ]
+    for path in candidates:
+        if not path.is_file():
+            continue
+        payload, err = load_catalog_payload(path)
+        if err is None and (found := _extract_resilience_patterns(payload)):
+            return tuple(dict.fromkeys(found))
+    return ()
+
+
 def load_non_chat_endpoint_error_patterns(catalogs_dir: Path | None = None) -> tuple[str, ...]:
-    """Load declarative ``non_chat_endpoint_error_patterns`` from ``onboarding_profiles.json``."""
-    return _load_profile_pattern_list(
-        "non_chat_endpoint_error_patterns", _FALLBACK_NON_CHAT_ENDPOINT_PATTERNS, catalogs_dir
-    )
+    """Load declarative runtime exclusion patterns from ``resilience.json`` and profiles."""
+    res_pats = _load_resilience_exclusion_patterns(catalogs_dir)
+    prof_pats = _load_profile_pattern_list("non_chat_endpoint_error_patterns", (), catalogs_dir)
+    merged = tuple(dict.fromkeys((*res_pats, *prof_pats)))
+    return merged or _FALLBACK_NON_CHAT_ENDPOINT_PATTERNS
 
 
 def is_access_gate_error(
