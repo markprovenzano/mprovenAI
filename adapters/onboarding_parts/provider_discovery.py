@@ -15,6 +15,7 @@ from adapters.transport import GenericCatalogModelAdapter, HttpProbeCallable
 from adapters.transport_parts.endpoint_vars import rewrite_endpoint_secret_vars_backend
 from mprovenAI.harness.runtime_policy import redact_payload_values
 
+from .discovery_url_probe import probe_models_discovery_url
 from .provider_cache import (
     DEFAULT_PROVIDER_CACHE_TTL_SECONDS,
     DEFAULT_PROVIDER_MODELS_CACHE_PATH,
@@ -77,6 +78,7 @@ def _probe_cloud_provider(  # noqa: PLR0913
     timeout_seconds: int,
     now_epoch: float,
     endpoint: str,
+    probe_transport: HttpProbeCallable | None = None,
 ) -> dict[str, Any]:
     raw_ref = str(slot.get("secret_ref") or "").strip() or None
     effective_slot = dict(slot)
@@ -84,7 +86,15 @@ def _probe_cloud_provider(  # noqa: PLR0913
         slot.get("endpoint_secret_vars"), backend
     ):
         effective_slot["endpoint_secret_vars"] = rewritten_vars
-    result = adapter.probe_endpoint_reachability(
+    discovery_probe = probe_models_discovery_url(
+        adapter,
+        effective_slot,
+        secret_resolver=secret_resolver,
+        environment=environment,
+        timeout_seconds=timeout_seconds,
+        probe_transport=probe_transport,
+    )
+    result = discovery_probe or adapter.probe_endpoint_reachability(
         effective_slot,
         secret_resolver=secret_resolver,
         environment=environment,
@@ -139,6 +149,7 @@ def _resolve_provider_entry(
         timeout_seconds=ctx["timeout_seconds"],
         now_epoch=ctx["now_epoch"],
         endpoint=ep,
+        probe_transport=ctx.get("probe_transport"),
     )
     if isinstance(existing, Mapping) and is_partial_listing_drop(existing, fresh):
         prev_n = len(existing.get("discovered_models") or ())
@@ -232,6 +243,7 @@ def discover_cloud_provider_models(  # noqa: PLR0913
         "catalog_backends": active_backend_ids(secrets_catalog),
         "timeout_seconds": timeout_seconds,
         "environment": environment,
+        "probe_transport": probe_transport,
     }
     rows: list[dict[str, Any]] = []
     cache_hits, probed_live, mutated = 0, 0, False

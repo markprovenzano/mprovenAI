@@ -71,4 +71,4 @@ show_missing = true
 min_confidence = 80
 
 [tool.deptry]
-known_first_party = ["mprovenAI", "adapters"]
+known_first_party = ["mprovenAI", "adapters", "scripts"]

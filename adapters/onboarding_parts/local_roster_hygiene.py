@@ -77,13 +77,11 @@ def _classify_sufficient_sample_tag(
     refs: list[str], *, is_high: bool, is_weak: bool, is_slow: bool
 ) -> tuple[list[str], bool, str, bool]:
     if is_high:
+        if not refs:
+            return ["onboard_candidate"], False, "onboard_candidate", (not is_slow)
         if is_slow:
             return ["high_accuracy_heavy"], False, "high_accuracy_heavy", False
-        return (
-            ([], False, "referenced", True)
-            if refs
-            else (["onboard_candidate"], False, "onboard_candidate", True)
-        )
+        return [], False, "referenced", True
     if refs:
         return (
             (["weak_pass_rate"], True, "prune", False)

@@ -70,6 +70,11 @@
               "minLength": 1
             }
           },
+          "models_discovery_url": {
+            "type": ["string", "null"],
+            "minLength": 1,
+            "description": "Optional absolute models-listing URL probed for discovery when a provider lists models on a path distinct from endpoint_url plus health_paths. Supports endpoint_secret_vars runtime interpolation while cache keys and logs stay on the unexpanded template URL."
+          },
           "upstream_model": {
             "type": ["string", "null"],
             "minLength": 1,

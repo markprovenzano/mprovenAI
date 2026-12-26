@@ -255,6 +255,26 @@
       "speed_tier": "deliberate",
       "cost_profile": "zero_local",
       "schema_maturity": "provisional"
+    },
+    {
+      "model_id": "local_gpu_devstral_24b",
+      "runtime_class": "local_ollama",
+      "provider_family": "ollama",
+      "workflow_roles": ["drafter", "routine_executor", "code_reviewer", "fallback_responder"],
+      "strengths": ["private_local", "structured_json", "code_generation", "compact_handoff"],
+      "speed_tier": "balanced",
+      "cost_profile": "zero_local",
+      "schema_maturity": "provisional"
+    },
+    {
+      "model_id": "local_gpu_gpt_oss_20b",
+      "runtime_class": "local_ollama",
+      "provider_family": "ollama",
+      "workflow_roles": ["drafter", "routine_executor", "code_reviewer", "fallback_responder"],
+      "strengths": ["private_local", "structured_json", "code_generation", "compact_handoff"],
+      "speed_tier": "balanced",
+      "cost_profile": "zero_local",
+      "schema_maturity": "provisional"
     }
   ]
 }

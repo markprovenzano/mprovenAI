@@ -253,6 +253,16 @@ class GenericCatalogModelAdapter:
                 check_secret_fn=self._check_secret_readiness,
             )
         )
+        if discovery_url := model_entry.get("models_discovery_url"):
+            issues.extend(
+                check_endpoint_secret_vars_readiness(
+                    discovery_url,
+                    model_entry.get("endpoint_secret_vars"),
+                    secret_resolver=secret_resolver,
+                    environment=environment,
+                    check_secret_fn=self._check_secret_readiness,
+                )
+            )
         return issues
 
     def build_request_url(self, request: ModelInvocationRequest) -> str:

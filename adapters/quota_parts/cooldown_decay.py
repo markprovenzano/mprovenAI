@@ -72,9 +72,16 @@ def _resolve_decay_bounds(  # noqa: PLR0913
     )
 
 
+def _honors_provider_header_wait(state: Any) -> bool:
+    """Return True when live provider headers supplied the authoritative reset window."""
+    return str(getattr(state, "quota_source", "") or "") == "provider_header"
+
+
 def _cap_active_cooldown(state: Any, *, now: float, cap_s: float) -> tuple[float, bool]:
     cool_until = _nonneg_float(getattr(state, "cooldown_until", 0.0))
     if cool_until <= now:
+        return cool_until, False
+    if _honors_provider_header_wait(state):
         return cool_until, False
     cap_until = now + cap_s
     if cool_until > cap_until:
@@ -117,6 +124,8 @@ def _cap_active_header_reset(  # noqa: PLR0913
 ) -> tuple[float, bool]:
     header_until = _nonneg_float(getattr(state, "header_reset_until", 0.0))
     if header_until <= now:
+        return header_until, False
+    if _honors_provider_header_wait(state):
         return header_until, False
     cap_s = _header_lockout_cap_seconds(
         header_until=header_until,
@@ -183,7 +192,7 @@ def decay_one_cooldown_state(  # noqa: PLR0913
     daily_header_min_seconds: float | None = None,
     daily_scope: str = "daily_quota_cap",
 ) -> tuple[bool, bool]:
-    """Decay bounded cooldowns, clear stale headers, and reset expired pressure streaks.
+    """Honor live provider-header waits, decay headerless lockouts, and clear stale headers.
 
     Returns ``(changed, expired_pressure)``.
     """
@@ -288,31 +297,38 @@ def effective_decayed_cooldown_seconds(
     is_daily = str(getattr(state, "quota_cap_scope", "") or "") == daily_scope
     streak = int(getattr(state, "consecutive_pressure", 0) or 0)
     cool_until = _nonneg_float(getattr(state, "cooldown_until", 0.0))
+    honor_header = _honors_provider_header_wait(state)
     eff_cool = 0.0
     if cool_until > now:
-        cap_s = _resolve_lockout_cap_seconds(
-            is_daily=is_daily,
-            streak=streak,
-            single_429_max_lockout_seconds=single_cap,
-            multi_429_max_lockout_seconds=multi_cap,
-            daily_quota_reprobe_interval_seconds=daily_cap,
-        )
-        eff_cool = min(cool_until, now + cap_s) - now
+        if honor_header:
+            eff_cool = cool_until - now
+        else:
+            cap_s = _resolve_lockout_cap_seconds(
+                is_daily=is_daily,
+                streak=streak,
+                single_429_max_lockout_seconds=single_cap,
+                multi_429_max_lockout_seconds=multi_cap,
+                daily_quota_reprobe_interval_seconds=daily_cap,
+            )
+            eff_cool = min(cool_until, now + cap_s) - now
     header_until = _nonneg_float(getattr(state, "header_reset_until", 0.0))
     reset_at = _nonneg_float(getattr(state, "headroom_reset_at", 0.0))
     eff_header = 0.0
     if header_until > now and not (reset_at > 0.0 and now >= reset_at + grace):
-        header_cap_s = _header_lockout_cap_seconds(
-            header_until=header_until,
-            now=now,
-            is_daily=is_daily,
-            streak=streak,
-            single_cap=single_cap,
-            multi_cap=multi_cap,
-            daily_cap=daily_cap,
-            daily_header_min_seconds=daily_hdr_min,
-        )
-        eff_header = min(header_until, now + header_cap_s) - now
+        if honor_header:
+            eff_header = header_until - now
+        else:
+            header_cap_s = _header_lockout_cap_seconds(
+                header_until=header_until,
+                now=now,
+                is_daily=is_daily,
+                streak=streak,
+                single_cap=single_cap,
+                multi_cap=multi_cap,
+                daily_cap=daily_cap,
+                daily_header_min_seconds=daily_hdr_min,
+            )
+            eff_header = min(header_until, now + header_cap_s) - now
     return round(max(0.0, eff_cool, eff_header), 3)
 
 

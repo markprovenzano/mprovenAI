@@ -145,24 +145,49 @@ def _parse_retry_after_seconds(headers: Mapping[str, str] | None) -> int | None:
     return None
 
 
+_UUID_ID_RE = re.compile(
+    r"^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$"
+)
+
+
+def _discovered_listing_items(parsed: Mapping[str, Any]) -> list[Any]:
+    for key in ("data", "models", "result"):
+        items = parsed.get(key)
+        if isinstance(items, list):
+            return items
+    return []
+
+
+def _looks_like_model_slug(value: str) -> bool:
+    cleaned = value.strip()
+    return bool(cleaned) and (cleaned.startswith("@") or "/" in cleaned or ":" in cleaned)
+
+
+def _discovered_model_id(entry: Mapping[str, Any]) -> str | None:
+    ident = entry.get("id")
+    name = entry.get("name")
+    ident_txt = ident.strip() if isinstance(ident, str) else ""
+    name_txt = name.strip() if isinstance(name, str) else ""
+    if ident_txt and _UUID_ID_RE.match(ident_txt) and _looks_like_model_slug(name_txt):
+        return name_txt
+    fallback = ident_txt or name_txt or str(entry.get("model") or "").strip()
+    return fallback or None
+
+
 def _extract_discovered_model_ids(raw_body: str) -> list[str]:
-    """Extract discovered model IDs from OpenAI ``/models`` or Ollama ``/tags`` responses."""
+    """Extract discovered model IDs from ``/models``, ``/tags``, or ``result`` listings."""
     try:
         parsed = json.loads(raw_body)
     except json.JSONDecodeError:
         return []
     if not isinstance(parsed, Mapping):
         return []
-    items = parsed.get("data") if isinstance(parsed.get("data"), list) else parsed.get("models")
-    if not isinstance(items, list):
-        return []
     discovered: list[str] = []
-    for entry in items:
+    for entry in _discovered_listing_items(parsed):
         if not isinstance(entry, Mapping):
             continue
-        ident = entry.get("id") or entry.get("name") or entry.get("model")
-        if isinstance(ident, str) and ident.strip():
-            discovered.append(ident.strip())
+        if ident := _discovered_model_id(entry):
+            discovered.append(ident)
     return discovered
 
 
@@ -178,18 +203,11 @@ def _extract_discovered_model_metadata(raw_body: str) -> dict[str, dict[str, Any
         return {}
     if not isinstance(parsed, Mapping):
         return {}
-    items = parsed.get("data") if isinstance(parsed.get("data"), list) else parsed.get("models")
-    if not isinstance(items, list):
-        return {}
     meta_map: dict[str, dict[str, Any]] = {}
-    for entry in items:
+    for entry in _discovered_listing_items(parsed):
         if not isinstance(entry, Mapping):
             continue
-        ident = entry.get("id") or entry.get("name") or entry.get("model")
-        if (
-            isinstance(ident, str)
-            and ident.strip()
-            and (compact := extract_compact_model_metadata(entry))
-        ):
-            meta_map[ident.strip()] = compact
+        ident = _discovered_model_id(entry)
+        if ident and (compact := extract_compact_model_metadata(entry)):
+            meta_map[ident] = compact
     return meta_map

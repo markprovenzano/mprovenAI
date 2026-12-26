@@ -44,10 +44,16 @@ jobs:
           Path("/tmp/prior_snapshot.json").write_text(json.dumps(prior), encoding="utf-8")
           PY
           SHORT_SHA="$(git rev-parse --short HEAD)"
-          python -m adapters.eval_sweep \
-            --export-public-snapshot \
-            --preserve-eval-summary-if-empty \
+          PR_NUM="$(git log -1 --pretty=%s | sed -n 's/.*(#\([0-9][0-9]*\)).*/\1/p')"
+          EXPORT_ARGS=(
+            --export-public-snapshot
+            --preserve-eval-summary-if-empty
             --commit-sha "${SHORT_SHA}"
+          )
+          if [ -n "${PR_NUM}" ]; then
+            EXPORT_ARGS+=(--pr-number "${PR_NUM}")
+          fi
+          python -m adapters.eval_sweep "${EXPORT_ARGS[@]}"
           python - <<'PY'
           import json
           import os
@@ -81,3 +87,16 @@ jobs:
               --title "chore: refresh sanitized docs/public_snapshot.json" \
               --body "Automated sanitized public snapshot refresh preserving verified eval summary."
           fi
+      - name: Notify portfolio repository when dispatch token is configured
+        env:
+          PORTFOLIO_DISPATCH_TOKEN: ${{ secrets.PORTFOLIO_DISPATCH_TOKEN }}
+        run: |
+          if [ -z "${PORTFOLIO_DISPATCH_TOKEN}" ]; then
+            echo "Portfolio dispatch token is absent; skipping repository_dispatch."
+            exit 0
+          fi
+          curl -fsS -X POST \
+            -H "Accept: application/vnd.github+json" \
+            -H "Authorization: Bearer ${PORTFOLIO_DISPATCH_TOKEN}" \
+            https://api.github.com/repos/markprovenzano/markprovenzano/dispatches \
+            -d '{"event_type":"mprovenai-snapshot-updated"}'
