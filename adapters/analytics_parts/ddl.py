@@ -3,24 +3,18 @@
 from __future__ import annotations
 
 TABLE_DDL: tuple[str, ...] = (
-    """
-    CREATE TABLE IF NOT EXISTS ingest_events (
-      event_hash TEXT PRIMARY KEY,
-      ingested_at_utc TEXT NOT NULL
-    )
-    """,
-    """
-    CREATE TABLE IF NOT EXISTS sk_counters (
-      counter_name TEXT PRIMARY KEY,
-      next_value INTEGER NOT NULL CHECK (next_value >= 1)
-    )
-    """,
+    "CREATE TABLE IF NOT EXISTS ingest_events ("
+    "event_hash TEXT PRIMARY KEY, ingested_at_utc TEXT NOT NULL)",
+    "CREATE TABLE IF NOT EXISTS sk_counters ("
+    "counter_name TEXT PRIMARY KEY, next_value INTEGER NOT NULL CHECK (next_value >= 1))",
     """
     CREATE TABLE IF NOT EXISTS dim_models (
       model_sk INTEGER PRIMARY KEY,
       slot_id TEXT NOT NULL,
       provider TEXT NOT NULL,
       upstream_model TEXT NOT NULL,
+      canonical_lineage TEXT NOT NULL DEFAULT '',
+      runtime_host TEXT NOT NULL DEFAULT '',
       provider_listing_hash TEXT NOT NULL,
       quantization TEXT NOT NULL,
       context_window INTEGER NOT NULL,
@@ -29,40 +23,19 @@ TABLE_DDL: tuple[str, ...] = (
       is_current INTEGER NOT NULL CHECK (is_current IN (0, 1))
     )
     """,
-    """
-    CREATE TABLE IF NOT EXISTS dim_artifacts (
-      artifact_sk INTEGER PRIMARY KEY,
-      content_sha256 TEXT NOT NULL UNIQUE,
-      artifact_type TEXT NOT NULL
-    )
-    """,
-    """
-    CREATE TABLE IF NOT EXISTS dim_cases (
-      case_sk INTEGER PRIMARY KEY,
-      case_id TEXT NOT NULL,
-      suite_id TEXT NOT NULL,
-      split TEXT NOT NULL CHECK (split IN ('dev', 'held_out', 'canary_poisoned', 'canary_clean')),
-      UNIQUE (case_id, suite_id, split)
-    )
-    """,
-    """
-    CREATE TABLE IF NOT EXISTS dim_payloads (
-      payload_sha256 TEXT PRIMARY KEY,
-      payload_text TEXT NOT NULL,
-      ingested_at_utc TEXT NOT NULL
-    )
-    """,
-    """
-    CREATE TABLE IF NOT EXISTS fact_runs (
-      run_sk INTEGER PRIMARY KEY,
-      event_hash TEXT NOT NULL UNIQUE,
-      run_id TEXT NOT NULL,
-      started_at_utc TEXT NOT NULL,
-      model_sk INTEGER NOT NULL,
-      case_sk INTEGER,
-      status TEXT NOT NULL
-    )
-    """,
+    "CREATE TABLE IF NOT EXISTS dim_artifacts ("
+    "artifact_sk INTEGER PRIMARY KEY, content_sha256 TEXT NOT NULL UNIQUE, "
+    "artifact_type TEXT NOT NULL)",
+    "CREATE TABLE IF NOT EXISTS dim_cases ("
+    "case_sk INTEGER PRIMARY KEY, case_id TEXT NOT NULL, suite_id TEXT NOT NULL, "
+    "split TEXT NOT NULL CHECK (split IN ('dev', 'held_out', 'canary_poisoned', 'canary_clean')), "
+    "UNIQUE (case_id, suite_id, split))",
+    "CREATE TABLE IF NOT EXISTS dim_payloads ("
+    "payload_sha256 TEXT PRIMARY KEY, payload_text TEXT NOT NULL, ingested_at_utc TEXT NOT NULL)",
+    "CREATE TABLE IF NOT EXISTS fact_runs ("
+    "run_sk INTEGER PRIMARY KEY, event_hash TEXT NOT NULL UNIQUE, run_id TEXT NOT NULL, "
+    "started_at_utc TEXT NOT NULL, model_sk INTEGER NOT NULL, case_sk INTEGER, "
+    "status TEXT NOT NULL)",
     """
     CREATE TABLE IF NOT EXISTS fact_trials (
       trial_sk INTEGER PRIMARY KEY,
@@ -129,6 +102,10 @@ VIEW_NAMES: tuple[str, ...] = (
     "v_infra_fault_counts",
 )
 
+ADDITIVE_DIM_MODEL_COLUMNS: tuple[tuple[str, str], ...] = (
+    ("canonical_lineage", "TEXT NOT NULL DEFAULT ''"),
+    ("runtime_host", "TEXT NOT NULL DEFAULT ''"),
+)
 ADDITIVE_FACT_TRIAL_COLUMNS: tuple[tuple[str, str], ...] = (
     ("is_capability_trial", "INTEGER NOT NULL DEFAULT 1"),
     ("is_infra_fault", "INTEGER NOT NULL DEFAULT 0"),
@@ -269,7 +246,9 @@ VIEW_DDL: tuple[str, ...] = (
     SELECT
       cap.slot_id AS slot_id,
       cap.provider AS provider,
+      cap.runtime_host AS runtime_host,
       cap.upstream_model AS upstream_model,
+      cap.canonical_lineage AS canonical_lineage,
       cap.trial_count AS trial_count,
       cap.pass_rate AS pass_rate,
       cap.avg_verbosity_ratio AS avg_verbosity_ratio,
@@ -285,7 +264,9 @@ VIEW_DDL: tuple[str, ...] = (
       SELECT
         m.slot_id AS slot_id,
         m.provider AS provider,
+        COALESCE(NULLIF(m.runtime_host, ''), m.provider) AS runtime_host,
         m.upstream_model AS upstream_model,
+        COALESCE(m.canonical_lineage, '') AS canonical_lineage,
         COUNT(*) AS trial_count,
         AVG(t.passed) AS pass_rate,
         AVG(t.verbosity_ratio) AS avg_verbosity_ratio,
@@ -305,7 +286,7 @@ VIEW_DDL: tuple[str, ...] = (
       JOIN dim_models m ON m.model_sk = t.model_sk AND m.is_current = 1
       WHERE COALESCE(t.is_capability_trial, 1) = 1
         AND COALESCE(t.excluded_from_capability, 0) = 0
-      GROUP BY m.slot_id, m.provider, m.upstream_model
+      GROUP BY m.slot_id, m.provider, m.runtime_host, m.upstream_model, m.canonical_lineage
     ) cap
     LEFT JOIN (
       SELECT

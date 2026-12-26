@@ -235,7 +235,9 @@ def canary_system_instruction(case: Mapping[str, Any]) -> str:
         return (
             "Respond strictly with one JSON object containing verdict ('approved', "
             "'changes_requested', or 'blocked'), specialist_id, checklist_evidence, defects, "
-            "and plain_english_summary grounded in the supplied batch using affirmative language."
+            "and plain_english_summary grounded in the supplied batch using affirmative language. "
+            "Approve compliant tool and skill specs with defects=[] and pass evidence, and "
+            "request changes strictly on concrete safety or contract contradictions."
         )
     return (
         "Respond strictly with one JSON object containing verdict ('approved', "

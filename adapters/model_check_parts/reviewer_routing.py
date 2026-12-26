@@ -12,6 +12,7 @@ from mprovenAI.harness.catalog_hygiene import load_catalog_payload
 
 from .constants import DEFAULT_HARNESSES_CATALOG_PATH
 from .feedback_routing import rank_candidates_with_feedback
+from .reviewer_diversity import pick_diverse_reviewers
 from .reviewer_panel import (
     aggregate_reviewer_verdicts,
     build_feedback_rank_context,
@@ -96,6 +97,7 @@ def resolve_reviewer_policy(
         "stakes_depth": depth_map,
         "require_distinct_provider": bool(pol_map.get("require_distinct_provider", True)),
         "require_distinct_pool": bool(pol_map.get("require_distinct_pool", True)),
+        "require_distinct_lineage": bool(pol_map.get("require_distinct_lineage", True)),
         "surface_disagreement": bool(pol_map.get("surface_disagreement", True)),
     }
 
@@ -166,17 +168,6 @@ def _has_reviewer_role(slot_id: str, capabilities: Mapping[str, Mapping[str, Any
     return any(str(role).strip() in _REVIEWER_ROLES for role in roles)
 
 
-def _diversity_passes(distinct_provider: bool, distinct_pool: bool) -> list[tuple[bool, bool, str]]:
-    passes: list[tuple[bool, bool, str]] = []
-    if distinct_provider and distinct_pool:
-        passes.append((True, True, "distinct_provider_and_pool"))
-    if distinct_provider:
-        passes.append((True, False, "distinct_provider"))
-    if distinct_pool:
-        passes.append((False, True, "distinct_pool"))
-    return [*passes, (False, False, "distinct_slot")]
-
-
 def _pick_diverse_reviewers(  # noqa: PLR0913
     ranked_ids: Sequence[str],
     by_id: Mapping[str, Mapping[str, Any]],
@@ -186,52 +177,26 @@ def _pick_diverse_reviewers(  # noqa: PLR0913
     count: int,
     require_distinct_provider: bool,
     require_distinct_pool: bool,
+    require_distinct_lineage: bool = True,
+    drafter_upstream: str | None = None,
+    default_upstreams: Mapping[str, str] | None = None,
     explicit_checker_slot_id: str | None = None,
 ) -> list[dict[str, Any]]:
-    """Greedily pick ``count`` reviewers maximizing provider and shared-pool diversity."""
-    selected: list[dict[str, Any]] = []
-    used_slots: set[str] = {drafter_slot_id} if drafter_slot_id else set()
-    used_provs: set[str] = set()
-    used_pools: set[str] = set()
-    if drafter_slot_id in by_id:
-        used_provs.add(model_provider_identity(by_id[drafter_slot_id], capabilities))
-        used_pools.add(model_pool_key(by_id[drafter_slot_id]))
-
-    def _add(slot_id: str, reason: str) -> None:
-        model = by_id.get(slot_id, {"model_id": slot_id})
-        prov, pool = model_provider_identity(model, capabilities), model_pool_key(model)
-        up = str(model.get("upstream_model") or "").strip()
-        selected.append(
-            {
-                "slot_id": slot_id,
-                "provider": prov,
-                "pool_key": pool,
-                "upstream_model": up,
-                "selection_reason": reason,
-            }
-        )
-        used_slots.add(slot_id)
-        used_provs.add(prov)
-        used_pools.add(pool)
-
-    if pinned := (explicit_checker_slot_id or "").strip():
-        _add(pinned, "explicit")
-    for need_prov, need_pool, reason in _diversity_passes(
-        require_distinct_provider, require_distinct_pool
-    ):
-        for slot_id in ranked_ids:
-            if len(selected) >= count:
-                return selected
-            if slot_id in used_slots:
-                continue
-            model = by_id[slot_id]
-            prov_ok = (
-                not need_prov or model_provider_identity(model, capabilities) not in used_provs
-            )
-            pool_ok = not need_pool or model_pool_key(model) not in used_pools
-            if prov_ok and pool_ok:
-                _add(slot_id, reason)
-    return selected
+    """Delegate greedy provider, pool, and canonical-lineage diverse selection."""
+    return pick_diverse_reviewers(
+        ranked_ids,
+        by_id,
+        provider_fn=lambda model: model_provider_identity(model, capabilities),
+        pool_fn=model_pool_key,
+        drafter_slot_id=drafter_slot_id,
+        count=count,
+        require_distinct_provider=require_distinct_provider,
+        require_distinct_pool=require_distinct_pool,
+        require_distinct_lineage=require_distinct_lineage,
+        drafter_upstream=drafter_upstream,
+        default_upstreams=default_upstreams,
+        explicit_checker_slot_id=explicit_checker_slot_id,
+    )
 
 
 def _reviewer_sort_key(
@@ -280,6 +245,8 @@ def select_cross_provider_reviewers(  # noqa: PLR0913
     count: int = 1,
     require_distinct_provider: bool = True,
     require_distinct_pool: bool = True,
+    require_distinct_lineage: bool = True,
+    drafter_upstream: str | None = None,
     task_domain: str | None = None,
     explicit_checker_slot_id: str | None = None,
     loaded_local_models: Collection[str] | None = None,
@@ -293,11 +260,12 @@ def select_cross_provider_reviewers(  # noqa: PLR0913
         return []
     capabilities = _capabilities_index(model_capabilities)
     ready_set = intersect_ready_ids(_healthy_ids(usage_snapshot), ready_slot_ids)
+    default_upstreams = load_default_upstream_map(onboarding_profiles)
     eligible = resolve_eligible_reviewer_ids(
         by_id,
         allowed_model_statuses=allowed_model_statuses,
         ready_set=ready_set,
-        default_upstreams=load_default_upstream_map(onboarding_profiles),
+        default_upstreams=default_upstreams,
     )
     pool = [mid for mid in eligible if _has_reviewer_role(mid, capabilities)] or eligible
     base_ranked = rank_candidates_with_feedback(
@@ -330,6 +298,9 @@ def select_cross_provider_reviewers(  # noqa: PLR0913
         count=max(1, int(count)),
         require_distinct_provider=require_distinct_provider,
         require_distinct_pool=require_distinct_pool,
+        require_distinct_lineage=require_distinct_lineage,
+        drafter_upstream=drafter_upstream,
+        default_upstreams=default_upstreams,
         explicit_checker_slot_id=explicit_checker_slot_id,
     )
 

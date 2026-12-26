@@ -757,9 +757,7 @@ class TestWorkstream5CanaryBoundaryAndRoadmap(unittest.TestCase):
         selection = select_next_roadmap_slice(Path("."))
         self.assertEqual(selection["errors"], [])
         ranked_ids = [item["slice_id"] for item in selection["ranked_slices"]]
-        self.assertEqual(
-            ranked_ids[:2], ["eval-executable-real-work-suites", "sys-001-pipeline-e2e"]
-        )
+        self.assertEqual(ranked_ids[0], "sys-001-pipeline-e2e")
         deferred_ids = {item["slice_id"] for item in selection["deferred_slices"]}
         self.assertIn("thin-local-ui-and-edge-bridge", deferred_ids)
 

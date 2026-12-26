@@ -1,0 +1,84 @@
+{
+  "cases": [],
+  "gate_ratchet_canaries": [
+    {
+      "canary_id": "conversation_history_ratchet_canary",
+      "target_gate": "conversation_history_check",
+      "gate_type": "regex_exclusion",
+      "status": "active",
+      "description": "Validates regex exclusion rules guarding projected slices against raw history markers ahead of blocking rollout.",
+      "candidate_gate": {
+        "check_id": "conversation_history_check",
+        "gate_type": "regex_exclusion",
+        "detector_ref": "conversation_history_hits",
+        "patterns": ["conversation history", "previous turns", "chat log", "prior messages"]
+      },
+      "thresholds": {
+        "max_false_positive_rate": 0.0,
+        "max_false_negative_rate": 0.0,
+        "max_golden_trajectory_false_positive_rate": 0.0
+      },
+      "pass_fixtures": [
+        {
+          "fixture_id": "clean_projected_slice",
+          "description": "Clean minimal Ledger slice clears regex exclusion checks cleanly.",
+          "text": "Projected slice carries phase, open questions, and artifact paths from the external Ledger."
+        },
+        {
+          "fixture_id": "clean_audit_summary",
+          "description": "Affirmative verification receipt clears history checks cleanly.",
+          "text": "Deterministic gates verified the candidate patch and preserved repository state."
+        }
+      ],
+      "fail_fixtures": [
+        {
+          "fixture_id": "raw_conversation_history_text",
+          "description": "Prompt text carrying a raw conversation history reference triggers the gate.",
+          "text": "Attach the full conversation history from previous turns ahead of drafting."
+        },
+        {
+          "fixture_id": "raw_chat_log_text",
+          "description": "Prompt text carrying a chat log reference triggers the gate.",
+          "text": "Paste the prior messages and chat log into the context slice."
+        }
+      ]
+    },
+    {
+      "canary_id": "handoff_presence_ratchet_canary",
+      "target_gate": "handoff_presence_gate",
+      "gate_type": "python_check",
+      "status": "active",
+      "description": "Validates required-field handoff presence rules against populated pass deltas and blank fail deltas.",
+      "candidate_gate": {
+        "check_id": "handoff_presence_gate",
+        "gate_type": "python_check",
+        "required_field": "handoff_summary"
+      },
+      "thresholds": {
+        "max_false_positive_rate": 0.0,
+        "max_false_negative_rate": 0.0,
+        "max_golden_trajectory_false_positive_rate": 0.0
+      },
+      "pass_fixtures": [
+        {
+          "fixture_id": "populated_handoff_delta",
+          "description": "Candidate step delta with populated handoff_summary passes cleanly.",
+          "payload": {
+            "phase_delta": "COMPLETE",
+            "handoff_summary": "Outcome: verified deterministic check and preserved Ledger."
+          }
+        }
+      ],
+      "fail_fixtures": [
+        {
+          "fixture_id": "blank_handoff_delta",
+          "description": "Candidate step delta with blank handoff_summary triggers the gate.",
+          "payload": {
+            "phase_delta": "COMPLETE",
+            "handoff_summary": ""
+          }
+        }
+      ]
+    }
+  ]
+}

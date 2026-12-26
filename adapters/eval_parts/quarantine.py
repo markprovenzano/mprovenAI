@@ -5,6 +5,8 @@ from __future__ import annotations
 from collections.abc import Mapping, Sequence
 from typing import Any
 
+from adapters.model_check_parts.fault_classification import is_non_chat_endpoint_error
+
 DEAD_MODEL_STATUS_CODES: frozenset[int] = frozenset({404, 410})
 TRANSIENT_STATUS_CODES: frozenset[int] = frozenset({408, 429, 500, 502, 503, 504})
 _HTTP_SERVER_ERROR_MIN = 500
@@ -114,6 +116,7 @@ def is_dead_model_error(part: Any) -> bool:
         or is_unreachable_error(part)
         or fid in _INTERNAL_FAILURE_IDS
         or _fault_class_from_part(part, err) in _NON_DEAD_FAULT_CLASSES
+        or is_non_chat_endpoint_error(_error_detail(err))
     ):
         return False
     code = err.get("status_code")

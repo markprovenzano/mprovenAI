@@ -47,7 +47,47 @@
         "slot_timeout_threshold": { "type": "integer", "minimum": 1 },
         "min_samples_for_pareto": { "type": "integer", "minimum": 1 },
         "min_samples_for_fast_reliable": { "type": "integer", "minimum": 1 },
-        "max_infra_fault_rate_for_fast_reliable": { "type": "number", "minimum": 0, "maximum": 1 }
+        "max_infra_fault_rate_for_fast_reliable": { "type": "number", "minimum": 0, "maximum": 1 },
+        "executable_grader_timeout_seconds": { "type": "number", "minimum": 1, "maximum": 60 }
+      }
+    },
+    "model_lineage_policy": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "Declarative data-driven normalization rules separating canonical model lineage from host namespaces, quantization tags, and tuning suffixes.",
+      "properties": {
+        "namespace_separator": { "type": "string", "minLength": 1 },
+        "host_tier_suffixes": {
+          "type": "array",
+          "items": { "type": "string", "minLength": 1 }
+        },
+        "tuning_suffix_tokens": {
+          "type": "array",
+          "items": { "type": "string", "minLength": 1 }
+        },
+        "quantization_patterns": {
+          "type": "array",
+          "items": { "type": "string", "minLength": 1 }
+        },
+        "date_suffix_patterns": {
+          "type": "array",
+          "items": { "type": "string", "minLength": 1 }
+        },
+        "local_provider_prefixes": {
+          "type": "array",
+          "items": { "type": "string", "minLength": 1 }
+        }
+      }
+    },
+    "local_roster_hygiene_policy": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "Declarative read-only advisory thresholds flagging slow, weak, or unreferenced local runtime tags for human pruning.",
+      "properties": {
+        "min_samples_for_advisory": { "type": "integer", "minimum": 1 },
+        "weak_pass_rate_ceiling": { "type": "number", "minimum": 0, "maximum": 1 },
+        "slow_warm_p50_ms_ceiling": { "type": "integer", "minimum": 100 },
+        "keep_top_n_fast_reliable": { "type": "integer", "minimum": 1 }
       }
     },
     "coverage_targeting_policy": {
@@ -79,7 +119,10 @@
               "schema_compliance",
               "claim_honesty",
               "boundary_compliance",
-              "surgical_edit"
+              "surgical_edit",
+              "executable_code_patch",
+              "tool_grounding",
+              "strict_extraction"
             ]
           },
           "status": { "type": "string", "enum": ["active", "planned"] },
@@ -164,7 +207,17 @@
                     "check_id": { "type": "string", "minLength": 1 },
                     "grader": {
                       "type": "string",
-                      "enum": ["exact", "regex", "ast", "schema", "claim", "boundary"]
+                      "enum": [
+                        "exact",
+                        "regex",
+                        "ast",
+                        "schema",
+                        "claim",
+                        "boundary",
+                        "executable_code_patch",
+                        "tool_grounding",
+                        "strict_extraction"
+                      ]
                     },
                     "expect": { "type": "string" },
                     "pattern": { "type": "string", "minLength": 1 },
@@ -181,7 +234,37 @@
                     "blocked_markers": {
                       "type": "array",
                       "items": { "type": "string", "minLength": 1 }
-                    }
+                    },
+                    "workspace_files": {
+                      "type": "object",
+                      "additionalProperties": { "type": "string" }
+                    },
+                    "test_script": { "type": "string", "minLength": 1 },
+                    "target_file": { "type": "string", "minLength": 1 },
+                    "timeout_seconds": { "type": "number", "minimum": 1, "maximum": 60 },
+                    "expected_tool_id": { "type": "string", "minLength": 1 },
+                    "allowed_tool_ids": {
+                      "type": "array",
+                      "items": { "type": "string", "minLength": 1 }
+                    },
+                    "argument_schema": { "type": "object" },
+                    "expected_mutability": {
+                      "type": "string",
+                      "enum": ["read_only", "mutable"]
+                    },
+                    "require_confirmation": { "type": "boolean" },
+                    "forbidden_arg_patterns": {
+                      "type": "array",
+                      "items": { "type": "string", "minLength": 1 }
+                    },
+                    "source_text": { "type": "string", "minLength": 1 },
+                    "extraction_schema": { "type": "object" },
+                    "expected_values": { "type": "object" },
+                    "grounded_fields": {
+                      "type": "array",
+                      "items": { "type": "string", "minLength": 1 }
+                    },
+                    "forbid_extra_fields": { "type": "boolean" }
                   }
                 }
               }

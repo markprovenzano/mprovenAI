@@ -7,6 +7,10 @@ import time
 from collections.abc import Collection, Mapping, Sequence
 from typing import Any
 
+from adapters.model_check_parts.model_lineage import (
+    is_same_model_lineage,
+    normalize_model_lineage,
+)
 from adapters.model_check_parts.routing_signals import (
     cooled_slot_ids,
     index_feedback_slots,
@@ -237,8 +241,10 @@ def score_checker_candidate(  # noqa: PLR0913
     cost_usd = _cost_per_success_usd(candidate_slot_id, candidate_entry, slot_map)
     d_prov = str(drafter_entry.get("provider") or "").strip().lower()
     c_prov = str(candidate_entry.get("provider") or "").strip().lower()
-    distinct_model = bool(d_up and c_up and d_up.lower() != c_up.lower()) or (
-        candidate_slot_id != drafter_slot_id
+    same_lineage = is_same_model_lineage(d_up, c_up)
+    distinct_model = (not same_lineage) and (
+        bool(d_up and c_up and d_up.lower() != c_up.lower())
+        or (candidate_slot_id != drafter_slot_id)
     )
     distinct_prov = bool(d_prov and c_prov and d_prov != c_prov)
     diversity = (0.5 if distinct_model else 0.0) + (0.5 if distinct_prov else 0.0)
@@ -262,6 +268,9 @@ def score_checker_candidate(  # noqa: PLR0913
         "expected_latency_ms": expected_ms,
         "cost_per_verified_success_usd": round(cost_usd, 6),
         "diversity_bonus": diversity,
+        "canonical_lineage": normalize_model_lineage(c_up),
+        "same_lineage": same_lineage,
+        "distinct_provider": distinct_prov,
         "cooling": candidate_slot_id in cooled_slots,
         "blocked": candidate_slot_id in quarantined_slots,
     }
@@ -281,9 +290,11 @@ def rank_checker_candidates(  # noqa: PLR0913
     local_slot_ids: Collection[str] | None = None,
     feedback: Mapping[str, Any] | None = None,
     quota_state: Mapping[str, Any] | None = None,
+    require_distinct_provider: bool = False,
+    require_distinct_lineage: bool = True,
     now: float | None = None,
 ) -> list[dict[str, Any]]:
-    """Rank candidate checkers purely by unified empirical utility, VRAM cost, and headroom."""
+    """Rank candidate checkers by lineage/provider diversity, VRAM cost, utility, and headroom."""
     moment = time.time() if now is None else float(now)
     models = list(models_by_id.values())
     cooled = (
@@ -292,7 +303,7 @@ def rank_checker_candidates(  # noqa: PLR0913
     quarantined = quarantined_slot_ids(feedback)
     d_entry = models_by_id.get(drafter_slot_id, {"model_id": drafter_slot_id})
     ups, eps = slot_upstreams or {}, slot_endpoints or {}
-    scored: list[tuple[tuple[int, int, float, int], dict[str, Any]]] = []
+    scored: list[tuple[tuple[int, int, int, int, float, int], dict[str, Any]]] = []
     for idx, cid in enumerate(candidate_slot_ids):
         if cid == drafter_slot_id:
             continue
@@ -315,7 +326,17 @@ def rank_checker_candidates(  # noqa: PLR0913
             quarantined_slots=quarantined,
         )
         scored.append(
-            ((int(row["blocked"]), int(row["cooling"]), -float(row["utility_score"]), idx), row)
+            (
+                (
+                    int(row["blocked"]),
+                    int(row["cooling"]),
+                    int(require_distinct_lineage and bool(row["same_lineage"])),
+                    int(require_distinct_provider and not bool(row["distinct_provider"])),
+                    -float(row["utility_score"]),
+                    idx,
+                ),
+                row,
+            )
         )
     scored.sort(key=lambda item: item[0])
     return [row for _key, row in scored]

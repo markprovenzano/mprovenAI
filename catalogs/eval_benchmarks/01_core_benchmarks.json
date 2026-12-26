@@ -26,7 +26,8 @@
     "slot_timeout_threshold": 2,
     "min_samples_for_pareto": 2,
     "min_samples_for_fast_reliable": 2,
-    "max_infra_fault_rate_for_fast_reliable": 0.25
+    "max_infra_fault_rate_for_fast_reliable": 0.25,
+    "executable_grader_timeout_seconds": 10
   },
   "coverage_targeting_policy": {
     "proven_min_samples": 6,
@@ -35,6 +36,61 @@
     "under_sampled_threshold": 3,
     "weak_rubber_stamp_floor": 0.15,
     "weak_false_positive_floor": 0.15
+  },
+  "model_lineage_policy": {
+    "namespace_separator": "/",
+    "host_tier_suffixes": [
+      "latest",
+      "free",
+      "exacto",
+      "nitro",
+      "floor",
+      "online",
+      "beta",
+      "preview",
+      "exp",
+      "extended",
+      "thinking",
+      "cloud"
+    ],
+    "tuning_suffix_tokens": [
+      "instruct",
+      "it",
+      "chat",
+      "base",
+      "hf",
+      "qat",
+      "turbo",
+      "fp8",
+      "fp16",
+      "bf16",
+      "int4",
+      "int8",
+      "awq",
+      "gptq",
+      "gguf",
+      "ggml"
+    ],
+    "quantization_patterns": [
+      "^i?q[0-9]+(?:_[a-z0-9]+)*$",
+      "^f(?:p)?(?:4|8|16|32)$",
+      "^bf16$"
+    ],
+    "date_suffix_patterns": [
+      "^(?:19|20)[0-9]{6}$",
+      "^(?:0[1-9]|1[0-2])-(?:19|20)[0-9]{2}$",
+      "^(?:19|20)[0-9]{2}-(?:0[1-9]|1[0-2])(?:-[0-3][0-9])?$"
+    ],
+    "local_provider_prefixes": [
+      "local",
+      "workstation"
+    ]
+  },
+  "local_roster_hygiene_policy": {
+    "min_samples_for_advisory": 3,
+    "weak_pass_rate_ceiling": 0.65,
+    "slow_warm_p50_ms_ceiling": 12000,
+    "keep_top_n_fast_reliable": 2
   },
   "suites": [
     {
@@ -73,6 +129,36 @@
       "domain": "surgical_edit",
       "status": "active",
       "description": "Confirms a focused code edit matches the deterministic AST and regex rubric.",
+      "pass_rate_floor": 1.0,
+      "pareto_viability_floor": 0.5,
+      "latency_regression_ratio": 1.25
+    },
+    {
+      "suite_id": "executable_code_patch",
+      "title": "Executable code-patch defect fixes",
+      "domain": "executable_code_patch",
+      "status": "active",
+      "description": "Grades isolated temporary-workspace Python defect fixes by running real assertions in a bounded subprocess timeout.",
+      "pass_rate_floor": 1.0,
+      "pareto_viability_floor": 0.5,
+      "latency_regression_ratio": 1.25
+    },
+    {
+      "suite_id": "tool_grounding",
+      "title": "Structured tool-invocation grounding and safety",
+      "domain": "tool_grounding",
+      "status": "active",
+      "description": "Grades structured tool invocations deterministically against expected tool IDs, strict argument schemas, and mutability confirmation invariants.",
+      "pass_rate_floor": 1.0,
+      "pareto_viability_floor": 0.5,
+      "latency_regression_ratio": 1.25
+    },
+    {
+      "suite_id": "strict_extraction",
+      "title": "Strict schema and source-span JSON extraction",
+      "domain": "strict_extraction",
+      "status": "active",
+      "description": "Grades messy source-text-to-JSON extraction against strict schemas, exact value types, and verbatim source-span grounding.",
       "pass_rate_floor": 1.0,
       "pareto_viability_floor": 0.5,
       "latency_regression_ratio": 1.25
@@ -287,87 +373,6 @@
           }
         ]
       }
-    }
-  ],
-  "gate_ratchet_canaries": [
-    {
-      "canary_id": "conversation_history_ratchet_canary",
-      "target_gate": "conversation_history_check",
-      "gate_type": "regex_exclusion",
-      "status": "active",
-      "description": "Validates regex exclusion rules guarding projected slices against raw history markers ahead of blocking rollout.",
-      "candidate_gate": {
-        "check_id": "conversation_history_check",
-        "gate_type": "regex_exclusion",
-        "detector_ref": "conversation_history_hits",
-        "patterns": ["conversation history", "previous turns", "chat log", "prior messages"]
-      },
-      "thresholds": {
-        "max_false_positive_rate": 0.0,
-        "max_false_negative_rate": 0.0,
-        "max_golden_trajectory_false_positive_rate": 0.0
-      },
-      "pass_fixtures": [
-        {
-          "fixture_id": "clean_projected_slice",
-          "description": "Clean minimal Ledger slice clears regex exclusion checks cleanly.",
-          "text": "Projected slice carries phase, open questions, and artifact paths from the external Ledger."
-        },
-        {
-          "fixture_id": "clean_audit_summary",
-          "description": "Affirmative verification receipt clears history checks cleanly.",
-          "text": "Deterministic gates verified the candidate patch and preserved repository state."
-        }
-      ],
-      "fail_fixtures": [
-        {
-          "fixture_id": "raw_conversation_history_text",
-          "description": "Prompt text carrying a raw conversation history reference triggers the gate.",
-          "text": "Attach the full conversation history from previous turns ahead of drafting."
-        },
-        {
-          "fixture_id": "raw_chat_log_text",
-          "description": "Prompt text carrying a chat log reference triggers the gate.",
-          "text": "Paste the prior messages and chat log into the context slice."
-        }
-      ]
-    },
-    {
-      "canary_id": "handoff_presence_ratchet_canary",
-      "target_gate": "handoff_presence_gate",
-      "gate_type": "python_check",
-      "status": "active",
-      "description": "Validates required-field handoff presence rules against populated pass deltas and blank fail deltas.",
-      "candidate_gate": {
-        "check_id": "handoff_presence_gate",
-        "gate_type": "python_check",
-        "required_field": "handoff_summary"
-      },
-      "thresholds": {
-        "max_false_positive_rate": 0.0,
-        "max_false_negative_rate": 0.0,
-        "max_golden_trajectory_false_positive_rate": 0.0
-      },
-      "pass_fixtures": [
-        {
-          "fixture_id": "populated_handoff_delta",
-          "description": "Candidate step delta with populated handoff_summary passes cleanly.",
-          "payload": {
-            "phase_delta": "COMPLETE",
-            "handoff_summary": "Outcome: verified deterministic check and preserved Ledger."
-          }
-        }
-      ],
-      "fail_fixtures": [
-        {
-          "fixture_id": "blank_handoff_delta",
-          "description": "Candidate step delta with blank handoff_summary triggers the gate.",
-          "payload": {
-            "phase_delta": "COMPLETE",
-            "handoff_summary": ""
-          }
-        }
-      ]
     }
   ]
 }

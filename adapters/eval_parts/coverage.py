@@ -75,6 +75,8 @@ class CoverageSnapshot:
     tool_counts: dict[str, int] = field(default_factory=dict)
     input_format_counts: dict[str, int] = field(default_factory=dict)
     output_format_counts: dict[str, int] = field(default_factory=dict)
+    suite_counts: dict[str, int] = field(default_factory=dict)
+    case_counts: dict[str, int] = field(default_factory=dict)
     dimension_stats: dict[tuple[str, str], CellCoverage] = field(default_factory=dict)
     cell_stats: dict[tuple[str, str, str, str], CellCoverage] = field(default_factory=dict)
     slot_stats: dict[str, CellCoverage] = field(default_factory=dict)
@@ -114,6 +116,14 @@ class CoverageSnapshot:
         if cell is None or cell.samples <= 0:
             return False
         return bool(cell.needs_calibration or cell.pass_rate < pol.proven_pass_rate_floor)
+
+    def suite_sample_count(self, suite_id: str) -> int:
+        """Return completed capability sample count for one benchmark ``suite_id``."""
+        return int(self.suite_counts.get(suite_id.strip(), 0)) if suite_id.strip() else 0
+
+    def case_sample_count(self, case_id: str) -> int:
+        """Return completed capability sample count for one benchmark ``case_id``."""
+        return int(self.case_counts.get(case_id.strip(), 0)) if case_id.strip() else 0
 
     def local_tag_sample_counts(self) -> dict[Any, int]:
         """Return combined ``(slot_id, tag)`` and ``tag`` counts for local tag ordering."""

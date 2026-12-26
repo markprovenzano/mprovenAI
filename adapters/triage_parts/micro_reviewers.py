@@ -50,14 +50,20 @@ ADVERSARIAL_DEFECT_SPECIALIST: dict[str, Any] = {
     "skill_ids": ("adversarial-challenge", "surface-disagreement"),
     "include_planned_skills": True,
     "checklist_ids": (
-        "contradiction_scan",
-        "schema_completeness",
-        "defect_hunt_evidence",
+        "mutability_safety_invariants",
+        "naming_and_category_accuracy",
+        "concrete_contract_fields",
     ),
     "focus": (
-        "Actively hunt for subtle schema gaps, safety contradictions, naming drift, "
-        "ungrounded claims, and contract defects across the candidate batch. Record explicit "
-        "per-check verification evidence or concrete defects for every check."
+        "Verify safety mutability invariants, clean entity identifiers, accurate categories, "
+        "and concrete contract fields strictly from the supplied batch. Compliant mutable tools "
+        "set requires_confirmation=true and cacheable=false (with reversible=false valid for "
+        "direct disk writes). Compliant read_only tools set reversible=true, "
+        "requires_confirmation=false, cacheable=true, and mcp_server=null for cli or "
+        "python_library adapters. Flag genuine contradictions (mutable with cacheable=true or "
+        "requires_confirmation=false, redundant entity prefixes like tool-/skill-, mismatched "
+        "category, or placeholder ellipsis exit_condition) and approve compliant drafts cleanly "
+        "with empty defects."
     ),
 }
 
@@ -116,8 +122,12 @@ def build_specialist_audit_prompt(
         '"entry_id":"...","evidence":"concrete observation"}],'
         '"defects":[{"entry_id":"...","check_id":"...","detail":"concrete fix needed"}],'
         '"plain_english_summary":"one sentence"}\n'
+        "Treat minimal planned drafts as complete when every supplied field satisfies the "
+        "checklist invariants; return verdict='approved' with defects=[] whenever all checks "
+        "pass, and reserve changes_requested or blocked strictly for concrete contradictions "
+        "present in the supplied batch.\n"
         "Approval requires completed checklist_evidence confirming every check passed with zero "
-        "defects; bare approval without evidence is rejected.\n"
+        "defects; bare approval requires explicit checklist_evidence.\n"
         f"Batch:\n{rendered_batch}\n"
     )
 
@@ -168,6 +178,27 @@ def _normalize_evidence_items(raw: Any) -> tuple[list[dict[str, str]], list[str]
     return items, failed_notes, failing_ids
 
 
+_EMPTY_DEFECT_MARKERS: frozenset[str] = frozenset(
+    {
+        "none",
+        "n/a",
+        "na",
+        "no defects",
+        "no defect",
+        "zero defects",
+        "none found",
+        "no issues",
+        "no issues found",
+        "pass",
+        "passed",
+    }
+)
+
+
+def _is_empty_defect_placeholder(text: str) -> bool:
+    return text.strip().rstrip(".").lower() in _EMPTY_DEFECT_MARKERS
+
+
 def _normalize_defects(raw: Any, specialist_id: str) -> tuple[list[str], list[str]]:
     """Extract structured defect descriptions and affected entry IDs."""
     if not isinstance(raw, Sequence) or isinstance(raw, str | bytes):
@@ -176,11 +207,13 @@ def _normalize_defects(raw: Any, specialist_id: str) -> tuple[list[str], list[st
     entry_ids: list[str] = []
     for item in raw:
         if isinstance(item, str) and item.strip():
-            findings.append(f"[{specialist_id}] {item.strip()}")
+            cleaned = item.strip()
+            if not _is_empty_defect_placeholder(cleaned):
+                findings.append(f"[{specialist_id}] {cleaned}")
         elif isinstance(item, Mapping):
             detail = str(item.get("detail") or item.get("message") or item.get("issue") or "")
             detail = detail.strip()
-            if not detail:
+            if not detail or _is_empty_defect_placeholder(detail):
                 continue
             eid = str(item.get("entry_id") or "").strip()
             cid = str(item.get("check_id") or specialist_id).strip()

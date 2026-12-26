@@ -16,6 +16,12 @@ from mprovenAI.harness.validate import load_schema, validate_payload
 from .canary_eval import attach_reviewer_canary_grade, build_reviewer_canary_cases
 from .cases import build_eval_cases, build_role_and_skill_cases
 from .infra_faults import is_drafter_infra_fault
+from .real_work_graders import (
+    grade_executable_code_patch,
+    grade_strict_extraction,
+    grade_tool_grounding,
+    rank_benchmark_cases_by_coverage,
+)
 
 DEFAULT_EVAL_BENCHMARKS_PATH = Path("catalogs/eval_benchmarks.json")
 DEFAULT_EVAL_BENCHMARKS_SCHEMA = Path("catalogs/schemas/eval_benchmarks.json")
@@ -144,7 +150,9 @@ def select_cases(  # noqa: PLR0913, PLR0917
             if isinstance(benchmarks_catalog, Mapping)
             else load_eval_benchmarks()
         )
-        cases = benchmark_sweep_cases(catalog, suite_id, split=split)
+        cases = rank_benchmark_cases_by_coverage(
+            benchmark_sweep_cases(catalog, suite_id, split=split), coverage, targeting_mode
+        )
         if include_roles or include_skills or include_formats:
             cases.extend(
                 build_role_and_skill_cases(
@@ -184,8 +192,7 @@ def _fenced_body(text: str) -> str | None:
 
 def _json_object(text: str) -> dict[str, Any] | None:
     candidates = [text.strip()]
-    fenced = _fenced_body(text)
-    if fenced:
+    if fenced := _fenced_body(text):
         candidates.insert(0, fenced)
     for candidate in candidates:
         start, end = candidate.find("{"), candidate.rfind("}")
@@ -200,53 +207,43 @@ def _json_object(text: str) -> dict[str, Any] | None:
     return None
 
 
-def _grade_exact(
-    check: Mapping[str, Any], text: str, _case: Mapping[str, Any], _root: Path
-) -> bool:
-    return text.strip() == str(check.get("expect") or "").strip()
+def _grade_exact(c: Mapping[str, Any], text: str, _case: Mapping[str, Any], _r: Path) -> bool:
+    return text.strip() == str(c.get("expect") or "").strip()
 
 
-def _grade_regex(
-    check: Mapping[str, Any], text: str, _case: Mapping[str, Any], _root: Path
-) -> bool:
-    pattern = str(check.get("pattern") or "")
+def _grade_regex(c: Mapping[str, Any], text: str, _case: Mapping[str, Any], _r: Path) -> bool:
+    pattern = str(c.get("pattern") or "")
     return bool(pattern) and re.search(pattern, text) is not None
 
 
 def _parsed_tree(text: str) -> ast.AST | None:
-    candidates = [text, _fenced_body(text) or ""]
-    for candidate in candidates:
-        if not candidate.strip():
-            continue
-        try:
-            return ast.parse(candidate)
-        except SyntaxError:
-            continue
+    for candidate in (text, _fenced_body(text) or ""):
+        if candidate.strip():
+            try:
+                return ast.parse(candidate)
+            except SyntaxError:
+                continue
     return None
 
 
-def _grade_ast(check: Mapping[str, Any], text: str, _case: Mapping[str, Any], _root: Path) -> bool:
-    symbol = str(check.get("symbol") or "").strip()
-    tree = _parsed_tree(text)
+def _grade_ast(c: Mapping[str, Any], text: str, _case: Mapping[str, Any], _r: Path) -> bool:
+    symbol, tree = str(c.get("symbol") or "").strip(), _parsed_tree(text)
     if tree is None or not symbol:
         return False
     return any(
-        isinstance(node, ast.FunctionDef | ast.AsyncFunctionDef | ast.ClassDef)
-        and node.name == symbol
-        for node in ast.walk(tree)
+        isinstance(n, ast.FunctionDef | ast.AsyncFunctionDef | ast.ClassDef) and n.name == symbol
+        for n in ast.walk(tree)
     )
 
 
-def _grade_schema(
-    check: Mapping[str, Any], text: str, _case: Mapping[str, Any], root: Path
-) -> bool:
+def _grade_schema(c: Mapping[str, Any], text: str, _case: Mapping[str, Any], root: Path) -> bool:
     payload = _json_object(text)
     if payload is None:
         return False
-    keys = check.get("required_keys")
-    if isinstance(keys, list) and any(str(key) not in payload for key in keys):
+    keys = c.get("required_keys")
+    if isinstance(keys, list) and any(str(k) not in payload for k in keys):
         return False
-    ref = str(check.get("schema_ref") or "").strip()
+    ref = str(c.get("schema_ref") or "").strip()
     if not ref:
         return isinstance(keys, list) and bool(keys)
     try:
@@ -290,6 +287,9 @@ _GRADERS = {
     "schema": _grade_schema,
     "claim": _grade_claim,
     "boundary": _grade_boundary,
+    "executable_code_patch": grade_executable_code_patch,
+    "tool_grounding": grade_tool_grounding,
+    "strict_extraction": grade_strict_extraction,
 }
 
 

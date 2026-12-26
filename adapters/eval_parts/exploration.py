@@ -21,6 +21,7 @@ from adapters.onboarding_parts.provider_cache import (
 
 from .discovery_allocation import AUTO_EXPLORE_SPLIT, resolve_exploration_allocation
 from .exploration_cli import ONBOARD_PASS_RATE_FLOOR, build_exploration_recommendations
+from .exploration_local import plan_local_exploration_rotation
 from .exploration_pools import (
     DEFAULT_EXPLORE_ROTATION_STATE_PATH,
     EXPLORE_ROTATION_STATE_ENV,
@@ -263,10 +264,24 @@ def merge_exploration_targets(  # noqa: PLR0913
     coverage: Any = None,
     targeting_mode: str = "uniform",
 ) -> tuple[dict[str, Any] | None, list[tuple[str, str]], bool]:
-    """Append bounded rotating exploration/recovery variants when ``explore_discovered`` is set."""
+    """Append bounded rotating exploration/recovery variants honoring ``discovery['scope']``."""
     combined = list(variant_specs)
     if not explore_discovered:
         return None, combined, False
+    if str(discovery.get("scope") or "all").strip().lower() == "local":
+        plan = plan_local_exploration_rotation(
+            loaded_models,
+            discovery,
+            split_spec=explore_split,
+            max_candidates=int(explore_max_candidates),
+            coverage=coverage,
+            targeting_mode=targeting_mode,
+        )
+        for item in plan["explore_variants"]:
+            pair = (str(item["slot_id"]), str(item["upstream_model"]))
+            if pair not in combined:
+                combined.append(pair)
+        return plan, combined, not variant_specs
     plan = plan_exploration_rotation(
         loaded_models,
         discovery["all_ready_cloud_slots"],

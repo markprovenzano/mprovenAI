@@ -63,10 +63,10 @@
       "description": "Flag conflicts, missing prerequisites, or suspected errors across gates, models, or inputs explicitly.",
       "file_path": null,
       "is_core": false,
-      "purpose": "Flag conflicts, missing prerequisites, or suspected errors across gates, models, or inputs explicitly rather than silently assuming resolution.",
+      "purpose": "Flag concrete conflicts, missing prerequisites, or safety contradictions across gates, models, or inputs explicitly while approving compliant inputs cleanly.",
       "context_requirements": [
-        "When a conflict or missing prerequisite is detected, report it explicitly.",
-        "Prefer a blocked status or structured disagreement flag over an assumed correction."
+        "Report explicit disagreement whenever a concrete safety contradiction or missing required prerequisite is present.",
+        "Approve compliant entries cleanly whenever all declared invariants pass."
       ],
       "exit_condition": "Conflicts and missing prerequisites are surfaced explicitly in the output for deterministic or human review.",
       "applies_to_harnesses": [
@@ -163,10 +163,11 @@
       "description": "Challenge candidate outputs with targeted edge-case checks ahead of commit under the disagreeable harness pattern.",
       "file_path": null,
       "is_core": false,
-      "purpose": "Inspect candidate microstep outputs independently for edge cases, schema gaps, and unsupported claims ahead of commit.",
+      "purpose": "Inspect candidate microstep outputs independently for concrete safety contradictions, naming or category mismatches, and ungrounded claims ahead of commit while approving compliant specifications cleanly.",
       "context_requirements": [
         "Read only the projected slice and candidate output payload.",
-        "Emit explicit disagreement flags whenever assumptions or prerequisites conflict."
+        "Flag concrete contradictions such as mutable tools with cacheable=true or requires_confirmation=false, redundant entity prefixes, category mismatches, or placeholder exit conditions.",
+        "Approve compliant mutable tools (requires_confirmation=true, cacheable=false, regardless of reversible) and compliant read_only tools (reversible=true, requires_confirmation=false, cacheable=true, mcp_server=null for cli or python_library) cleanly with zero defects."
       ],
       "exit_condition": "The review approves the candidate or records structured disagreement findings for deterministic review.",
       "applies_to_harnesses": [

@@ -115,7 +115,8 @@ def query_analytics_trial_rows(conn: Any) -> list[tuple[Any, ...]]:
     with_formats = (
         "SELECT m.slot_id, m.upstream_model, COALESCE(c.case_id, ''), t.passed, "
         "COALESCE(b.skill_id, ''), COALESCE(p.payload_text, ''), "
-        "COALESCE(t.input_format_id, ''), COALESCE(t.output_format_id, '') FROM fact_trials t "
+        "COALESCE(t.input_format_id, ''), COALESCE(t.output_format_id, ''), "
+        "COALESCE(c.suite_id, '') FROM fact_trials t "
         "JOIN dim_models m ON m.model_sk = t.model_sk "
         "LEFT JOIN dim_cases c ON c.case_sk = t.case_sk "
         "LEFT JOIN bridge_trial_skills b ON b.trial_sk = t.trial_sk "
@@ -128,7 +129,8 @@ def query_analytics_trial_rows(conn: Any) -> list[tuple[Any, ...]]:
     except Exception:  # noqa: BLE001
         legacy = (
             "SELECT m.slot_id, m.upstream_model, COALESCE(c.case_id, ''), t.passed, "
-            "COALESCE(b.skill_id, ''), COALESCE(p.payload_text, ''), '', '' FROM fact_trials t "
+            "COALESCE(b.skill_id, ''), COALESCE(p.payload_text, ''), '', '', "
+            "COALESCE(c.suite_id, '') FROM fact_trials t "
             "JOIN dim_models m ON m.model_sk = t.model_sk "
             "LEFT JOIN dim_cases c ON c.case_sk = t.case_sk "
             "LEFT JOIN bridge_trial_skills b ON b.trial_sk = t.trial_sk "
@@ -241,7 +243,13 @@ def ingest_trace_into_snapshot(
     vp: Mapping[str, Any] = raw_vp if isinstance(raw_vp, Mapping) else {}
     sid = str(rec.get("selected_model_id") or rec.get("slot_id") or "").strip()
     up = str(vp.get("upstream_model") or rec.get("upstream_model") or "").strip()
-    dims = extract_all_dimensions(str(vp.get("case_id") or rec.get("case_id") or ""), rec)
+    cid = str(vp.get("case_id") or rec.get("case_id") or "").strip()
+    suite_id = str(vp.get("suite_id") or rec.get("suite_id") or "").strip()
+    if suite_id:
+        snap.suite_counts[suite_id] = snap.suite_counts.get(suite_id, 0) + 1
+    if cid:
+        snap.case_counts[cid] = snap.case_counts.get(cid, 0) + 1
+    dims = extract_all_dimensions(cid, rec)
     canary_ok = canary_passed_fn(rec)
     passed = (
         canary_ok
@@ -272,9 +280,14 @@ def ingest_analytics_rows_into_snapshot(
     snap: Any, conn: Any, *, parse_json_fn: Any, record_fn: Any
 ) -> None:
     """Populate ``snap`` from warehouse capability trials and tool-call rows."""
-    for sid, up, cid, passed, b_skill, raw_payload, in_fmt, out_fmt in query_analytics_trial_rows(
-        conn
-    ):
+    _base_cols = 8
+    for row in query_analytics_trial_rows(conn):
+        sid, up, cid, passed, b_skill, raw_payload, in_fmt, out_fmt = row[:_base_cols]
+        suite_id = str(row[_base_cols] or "").strip() if len(row) > _base_cols else ""
+        if suite_id:
+            snap.suite_counts[suite_id] = snap.suite_counts.get(suite_id, 0) + 1
+        if clean_cid := str(cid or "").strip():
+            snap.case_counts[clean_cid] = snap.case_counts.get(clean_cid, 0) + 1
         payload = parse_json_fn(raw_payload)
         dims = extract_all_dimensions(
             str(cid or ""),

@@ -53,6 +53,14 @@ def is_outage_run(run: Mapping[str, Any], policy: OutageWatchlistPolicy | None =
     reason = str(run.get("failure_reason") or "").strip().lower()
     if reason in _EXEMPT_FAILURE_REASONS:
         return False
+    err_detail = str(run.get("last_error_reason") or "").strip()
+    if err_detail:
+        from adapters.model_check_parts.fault_classification import (  # noqa: PLC0415
+            is_non_chat_endpoint_error,
+        )
+
+        if is_non_chat_endpoint_error(err_detail):
+            return False
     code = run.get("last_http_status")
     has_code = (
         isinstance(code, int) and not isinstance(code, bool) and code in pol.outage_status_codes
