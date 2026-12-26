@@ -2,7 +2,7 @@
   "catalog_counts": {
     "gates": 54,
     "input_formats": 5,
-    "models": 23,
+    "models": 24,
     "output_formats": 7,
     "roles": 10,
     "skills": 23,
@@ -13,13 +13,13 @@
     "deterministic_gate_count": 43,
     "gate_ratchet_promotable": 2,
     "gate_ratchet_total": 2,
-    "golden_trajectories_passed": 5,
-    "golden_trajectories_total": 5,
-    "unit_test_count": 596
+    "golden_trajectories_passed": 7,
+    "golden_trajectories_total": 7,
+    "unit_test_count": 625
   },
-  "commit_sha": "587ff50",
-  "generated_at_utc": "2026-12-26T06:19:34Z",
-  "pr_number": 155,
+  "commit_sha": "2163583",
+  "generated_at_utc": "2026-12-26T20:02:33Z",
+  "pr_number": null,
   "release_tag": "v0.1.0",
   "schema_version": "1.0.0",
   "verified_eval_summary": {
