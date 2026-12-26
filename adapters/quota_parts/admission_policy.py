@@ -1,0 +1,194 @@
+"""Catalog admission policy loader and three-scope fault classifier."""
+
+from __future__ import annotations
+
+import json
+from collections.abc import Mapping
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Any
+
+from adapters.quota_parts.policy import DEFAULT_RESILIENCE_CATALOG_PATH
+
+_VARIANT_FAULT_CLASSES: frozenset[str] = frozenset(
+    {
+        "UPSTREAM_MODEL_DEPRECATED",
+        "SKIPPED_BY_MODALITY",
+        "UPSTREAM_ACCESS_GATE",
+        "SKIPPED_VARIANT_QUARANTINED",
+    }
+)
+_POOL_FAULT_CLASSES: frozenset[str] = frozenset({"SKIPPED_POOL_COOLING", "BILLING_REQUIRED"})
+_TIMEOUT_FAULT_CLASSES: frozenset[str] = frozenset({"SKIPPED_SLOT_TIMEOUT_COOLING"})
+_VARIANT_STATUS_CODES: frozenset[int] = frozenset({404, 410})
+_POOL_STATUS_CODES: frozenset[int] = frozenset({402, 429})
+_VARIANT_CLIENT_CODES: frozenset[int] = frozenset({400, 422})
+
+
+@dataclass(frozen=True)
+class AdmissionPolicy:
+    """Catalog-driven telemetry admission, re-probe decay, and rolling timeout bounds."""
+
+    hard_cooldown_gate: bool = True
+    reprobe_max_in_flight: int = 1
+    single_429_max_lockout_seconds: float = 300.0
+    stale_header_grace_seconds: float = 60.0
+    rolling_window_size: int = 20
+    timeout_rate_degrade_threshold: float = 0.35
+    p95_timeout_headroom_multiplier: float = 1.5
+    min_adaptive_timeout_seconds: float = 15.0
+    max_adaptive_timeout_seconds: float = 180.0
+    variant_quarantine_ttl_seconds: float = 86400.0
+    maintain_recency_window_seconds: float = 86400.0
+    maintain_min_recent_failures: int = 2
+
+
+class _AdmissionPolicyCache:
+    """In-process cache for the active resilience ``admission_policy`` block."""
+
+    policy: AdmissionPolicy | None = None
+    ready: bool = False
+
+
+def _pos_float(raw: Mapping[str, Any], key: str, default: float, *, floor: float = 0.0) -> float:
+    val = raw.get(key)
+    if isinstance(val, int | float) and not isinstance(val, bool) and float(val) >= floor:
+        return float(val)
+    return default
+
+
+def _pos_int(raw: Mapping[str, Any], key: str, default: int, *, floor: int = 1) -> int:
+    val = raw.get(key)
+    if isinstance(val, int) and not isinstance(val, bool) and val >= floor:
+        return val
+    return default
+
+
+def _unit_float(raw: Mapping[str, Any], key: str, default: float) -> float:
+    val = raw.get(key)
+    if isinstance(val, int | float) and not isinstance(val, bool) and 0.0 <= float(val) <= 1.0:
+        return float(val)
+    return default
+
+
+def admission_policy_from_catalog(catalog: Mapping[str, Any] | None) -> AdmissionPolicy:
+    """Parse ``admission_policy`` from a loaded ``catalogs/resilience.json`` mapping."""
+    entries = catalog.get("resilience") if isinstance(catalog, Mapping) else None
+    if not isinstance(entries, list):
+        return AdmissionPolicy()
+    for entry in entries:
+        if not isinstance(entry, Mapping) or str(entry.get("status") or "") != "active":
+            continue
+        raw = entry.get("admission_policy")
+        if not isinstance(raw, Mapping):
+            continue
+        return AdmissionPolicy(
+            hard_cooldown_gate=bool(raw.get("hard_cooldown_gate", True)),
+            reprobe_max_in_flight=_pos_int(raw, "reprobe_max_in_flight", 1),
+            single_429_max_lockout_seconds=_pos_float(
+                raw, "single_429_max_lockout_seconds", 300.0, floor=1.0
+            ),
+            stale_header_grace_seconds=_pos_float(
+                raw, "stale_header_grace_seconds", 60.0, floor=0.0
+            ),
+            rolling_window_size=_pos_int(raw, "rolling_window_size", 20),
+            timeout_rate_degrade_threshold=_unit_float(raw, "timeout_rate_degrade_threshold", 0.35),
+            p95_timeout_headroom_multiplier=_pos_float(
+                raw, "p95_timeout_headroom_multiplier", 1.5, floor=1.0
+            ),
+            min_adaptive_timeout_seconds=_pos_float(
+                raw, "min_adaptive_timeout_seconds", 15.0, floor=1.0
+            ),
+            max_adaptive_timeout_seconds=_pos_float(
+                raw, "max_adaptive_timeout_seconds", 180.0, floor=1.0
+            ),
+            variant_quarantine_ttl_seconds=_pos_float(
+                raw, "variant_quarantine_ttl_seconds", 86400.0, floor=1.0
+            ),
+            maintain_recency_window_seconds=_pos_float(
+                raw, "maintain_recency_window_seconds", 86400.0, floor=60.0
+            ),
+            maintain_min_recent_failures=_pos_int(raw, "maintain_min_recent_failures", 2),
+        )
+    return AdmissionPolicy()
+
+
+def load_admission_policy(
+    path: Path = DEFAULT_RESILIENCE_CATALOG_PATH, *, use_cache: bool = True
+) -> AdmissionPolicy:
+    """Load the active catalog ``AdmissionPolicy`` with in-process caching."""
+    if use_cache and _AdmissionPolicyCache.ready and path == DEFAULT_RESILIENCE_CATALOG_PATH:
+        return _AdmissionPolicyCache.policy or AdmissionPolicy()
+    parsed: Any = None
+    try:
+        parsed = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError):
+        parsed = None
+    policy = admission_policy_from_catalog(parsed if isinstance(parsed, Mapping) else None)
+    if use_cache and path == DEFAULT_RESILIENCE_CATALOG_PATH:
+        _AdmissionPolicyCache.policy = policy
+        _AdmissionPolicyCache.ready = True
+    return policy
+
+
+def clear_admission_policy_cache() -> None:
+    """Clear the cached catalog ``AdmissionPolicy``."""
+    _AdmissionPolicyCache.policy = None
+    _AdmissionPolicyCache.ready = False
+
+
+def classify_fault_scope(  # noqa: PLR0913
+    *,
+    status_code: int | None = None,
+    failure_reason: str | None = None,
+    fault_class: str | None = None,
+    error_detail: str | None = None,
+    dead_model: bool = False,
+    rate_limited: bool = False,
+    billing_required: bool = False,
+    timed_out: bool = False,
+) -> str | None:
+    """Classify one fault into ``variant``, ``pool``, ``timeout``, or ``None``."""
+    fc = str(fault_class or "").strip().upper()
+    reason = str(failure_reason or "").strip().lower()
+    detail = str(error_detail or "").strip()
+    non_chat = False
+    if detail:
+        from adapters.model_check_parts.fault_classification import (  # noqa: PLC0415
+            is_non_chat_endpoint_error,
+        )
+
+        non_chat = is_non_chat_endpoint_error(detail)
+    if (
+        dead_model
+        or fc in _VARIANT_FAULT_CLASSES
+        or reason in {"skipped_by_modality", "access_gated", "skipped_variant_quarantined"}
+        or status_code in _VARIANT_STATUS_CODES
+        or non_chat
+        or (status_code in _VARIANT_CLIENT_CODES and reason in {"http_400", "http_404", "http_422"})
+    ):
+        return "variant"
+    if (
+        rate_limited
+        or billing_required
+        or fc in _POOL_FAULT_CLASSES
+        or status_code in _POOL_STATUS_CODES
+        or reason in {"rate_limit_exceeded", "billing_required", "skipped_pool_cooling"}
+    ):
+        return "pool"
+    if (
+        timed_out
+        or fc in _TIMEOUT_FAULT_CLASSES
+        or reason in {"provider_timeout", "skipped_slot_timeout_cooling"}
+    ):
+        return "timeout"
+    return None
+
+
+__all__ = [
+    "AdmissionPolicy",
+    "admission_policy_from_catalog",
+    "classify_fault_scope",
+    "clear_admission_policy_cache",
+    "load_admission_policy",
+]

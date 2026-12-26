@@ -9,10 +9,16 @@ from dataclasses import replace
 from typing import Any
 
 from adapters.budget import CycleBudgetConfig, CycleBudgetTracker, resolve_cycle_budget
-from adapters.model_check_parts.loop_fallback import _apply_secret_backend_override
-from adapters.model_check_parts.telemetry_log import append_trajectory_jsonl
+from adapters.quota_parts.admission import TelemetryAdmissionController
 
 from . import benchmarks as _benchmarks
+from .admission_gate import (
+    build_sweep_role_overrides,
+    evaluate_job_admission,
+    record_completed_trajectory,
+    record_job_admission_outcome,
+    resolve_sweep_admission_controller,
+)
 from .canary_runner import (
     PER_JOB_HALT_CONDITIONS,
     accepts_kwarg,
@@ -22,13 +28,11 @@ from .canary_runner import (
     job_uses_local_slot,
     rollup_job_budget,
 )
-from .exploration import clamped_explore_max_tokens
-from .infra_faults import check_job_pool_cooldown
+from .infra_faults import find_catalog_slot_entry
 from .job_guards import (
     SlotFaultShortCircuit,
     append_sweep_halt_trace,
     build_timeout_metric,
-    enrich_trajectory_for_case,
     invoke_with_job_timeout,
     resolve_job_timeout_seconds,
 )
@@ -54,39 +58,6 @@ def _prepared_job(job: Mapping[str, Any], health: CheckerHealth, ctx: Mapping[st
         updated, health.excluded(), ctx.get("discovery") or {}
     )
     return updated
-
-
-def _build_role_overrides(
-    active: Mapping[str, Any], slot_id: str, checker_id: str, ctx: Mapping[str, Any]
-) -> tuple[Mapping[str, Any] | None, Mapping[str, Any] | None]:
-    ovr_args = (ctx["models_catalog"], ctx["preferred_secret_backend"], ctx["backends"])
-    local_models = ctx.get("resolved_local_models") or {}
-    local_endpoints = ctx.get("resolved_local_endpoints") or {}
-    upstream_ovr = active.get("upstream_model_override") or local_models.get(slot_id)
-    base_d: dict[str, Any] = {
-        k: str(v)
-        for k, v in (
-            ("upstream_model", upstream_ovr),
-            ("endpoint_url", local_endpoints.get(slot_id)),
-        )
-        if v
-    }
-    explore_pairs = ctx.get("explore_variant_pairs") or set()
-    raw_variant = str(active.get("upstream_model_override") or "").strip()
-    if raw_variant and (slot_id, raw_variant) in explore_pairs:
-        base_d["max_output_tokens"] = clamped_explore_max_tokens(slot_id, ctx["models_catalog"])
-    base_c = {
-        k: str(v)
-        for k, v in (
-            ("upstream_model", local_models.get(checker_id)),
-            ("endpoint_url", local_endpoints.get(checker_id)),
-        )
-        if v
-    }
-    return (
-        _apply_secret_backend_override(slot_id, base_d or None, *ovr_args),
-        _apply_secret_backend_override(checker_id, base_c or None, *ovr_args),
-    )
 
 
 def _invoke_job_report(  # noqa: PLR0913
@@ -126,12 +97,45 @@ def _invoke_job_report(  # noqa: PLR0913
     return invoke_with_job_timeout(call, timeout_seconds=timeout_seconds)
 
 
+def _invoke_with_optional_lease(  # noqa: PLR0913
+    active: Mapping[str, Any],
+    slot_id: str,
+    checker_id: str,
+    ctx: Mapping[str, Any],
+    *,
+    d_ovr: Mapping[str, Any] | None,
+    c_ovr: Mapping[str, Any] | None,
+    job_tracker: CycleBudgetTracker | None,
+    local_lock: threading.Lock,
+    timeout_seconds: float | None,
+    admission: TelemetryAdmissionController,
+    decision: Any,
+) -> tuple[dict[str, Any] | None, bool, int]:
+    slot_entry = find_catalog_slot_entry(ctx.get("models_catalog"), slot_id)
+    call = lambda: _invoke_job_report(  # noqa: E731
+        active,
+        slot_id,
+        checker_id,
+        ctx,
+        d_ovr=d_ovr,
+        c_ovr=c_ovr,
+        job_tracker=job_tracker,
+        local_lock=local_lock,
+        timeout_seconds=timeout_seconds,
+    )
+    if slot_entry is None:
+        return call()
+    with admission.lease(slot_entry, decision=decision):
+        return call()
+
+
 def _execute_job_inner(  # noqa: PLR0913
     job: Mapping[str, Any],
     *,
     ctx: Mapping[str, Any],
     health: CheckerHealth,
     short_circuit: SlotFaultShortCircuit,
+    admission: TelemetryAdmissionController,
     local_lock: threading.Lock,
     log_lock: threading.Lock,
     pending_canaries: list[tuple[Mapping[str, Any], Mapping[str, Any], Mapping[str, Any]]],
@@ -145,16 +149,11 @@ def _execute_job_inner(  # noqa: PLR0913
         return None
     active = _prepared_job(job, health, ctx)
     slot_id, checker_id = str(active["slot_id"]), str(active["checker_slot_id"])
-    explore_pairs = ctx.get("explore_variant_pairs") or set()
-    raw_variant = str(active.get("upstream_model_override") or "").strip()
-    is_explore = bool(raw_variant and (slot_id, raw_variant) in explore_pairs)
+    raw_var = str(active.get("upstream_model_override") or "").strip()
+    is_explore = bool(raw_var and (slot_id, raw_var) in (ctx.get("explore_variant_pairs") or set()))
     active["is_exploration_variant"] = is_explore
-    d_ovr, c_ovr = _build_role_overrides(active, slot_id, checker_id, ctx)
+    d_ovr, c_ovr = build_sweep_role_overrides(active, slot_id, checker_id, ctx)
     resolve_live_local_load_state(active, slot_id, d_ovr, ctx)
-    if (cooling_metric := check_job_pool_cooldown(active, slot_id, d_ovr, ctx)) is not None:
-        cooling_metric = _benchmarks.attach_benchmark_grade(cooling_metric, active, {})
-        rollup_job_budget(tracker, None, cooling_metric)
-        return cooling_metric
     timeout_s = resolve_job_timeout_seconds(
         ctx,
         tracker,
@@ -162,13 +161,22 @@ def _execute_job_inner(  # noqa: PLR0913
         is_cold_load=bool(active.get("local_cold_load")),
         role_overrides=d_ovr,
     )
+    decision, skip_metric = evaluate_job_admission(
+        active, slot_id, d_ovr, ctx, controller=admission, base_timeout_seconds=timeout_s
+    )
+    if skip_metric is not None:
+        skip_metric = _benchmarks.attach_benchmark_grade(skip_metric, active, {})
+        rollup_job_budget(tracker, None, skip_metric)
+        return skip_metric
+    if decision is not None and decision.recommended_timeout_seconds is not None:
+        timeout_s = decision.recommended_timeout_seconds
     if timeout_s is not None and timeout_s <= 0.0:
         if tracker is not None:
             tracker.check_before_call()
             tracker.note_skipped_item()
         return None
     job_tracker = build_job_budget_tracker(tracker)
-    report, timed_out, elapsed_ms = _invoke_job_report(
+    report, timed_out, elapsed_ms = _invoke_with_optional_lease(
         active,
         slot_id,
         checker_id,
@@ -178,16 +186,19 @@ def _execute_job_inner(  # noqa: PLR0913
         job_tracker=job_tracker,
         local_lock=local_lock,
         timeout_seconds=timeout_s,
+        admission=admission,
+        decision=decision,
     )
     if timed_out or report is None:
         metric = build_timeout_metric(active, elapsed_ms)
         record_slot_timeout_cooldown(slot_id, d_ovr, ctx)
+        record_job_admission_outcome(active, slot_id, d_ovr, ctx, metric, controller=admission)
         rollup_job_budget(tracker, job_tracker, metric)
         short_circuit.maybe_trip_from_metric(active, metric)
         return metric
-    metric = extract_run_metric(active, report)
-    metric["is_exploration_variant"] = is_explore
-    metric = _benchmarks.attach_benchmark_grade(metric, active, report)
+    metric = _benchmarks.attach_benchmark_grade(
+        {**extract_run_metric(active, report), "is_exploration_variant": is_explore}, active, report
+    )
     case = active["case"]
     attach_run_version_provenance(
         metric,
@@ -196,19 +207,10 @@ def _execute_job_inner(  # noqa: PLR0913
         scope=str((ctx.get("discovery") or {}).get("scope") or "all"),
         slot_upstreams=ctx.get("slot_upstream_models"),
     )
-    traj = report.get("rl_trajectory_record")
-    if ctx["trajectory_log_path"] is not None and isinstance(traj, Mapping):
-        if case.get("kind") == "reviewer_canary":
-            with log_lock:
-                pending_canaries.append((traj, case, metric))
-        else:
-            enriched_traj = enrich_trajectory_for_case(
-                traj, case, metric, panel_provider_diversity=ctx.get("panel_provider_diversity")
-            )
-            with log_lock:
-                append_trajectory_jsonl(
-                    ctx["trajectory_log_path"], enriched_traj, catalogs_dir=ctx.get("catalogs_dir")
-                )
+    record_completed_trajectory(
+        report, case, metric, ctx=ctx, log_lock=log_lock, pending_canaries=pending_canaries
+    )
+    record_job_admission_outcome(active, slot_id, d_ovr, ctx, metric, controller=admission)
     rollup_job_budget(tracker, job_tracker, metric)
     short_circuit.maybe_trip_from_metric(active, metric)
     if ctx.get("rotate_checker") and metric.get("checker_infra"):
@@ -225,8 +227,10 @@ def _execute_job(  # noqa: PLR0913
     local_lock: threading.Lock,
     log_lock: threading.Lock,
     pending_canaries: list[tuple[Mapping[str, Any], Mapping[str, Any], Mapping[str, Any]]],
+    admission: TelemetryAdmissionController | None = None,
     slow_lane: SlowLaneGate | None = None,
 ) -> dict[str, Any] | None:
+    ctrl = admission if admission is not None else resolve_sweep_admission_controller(ctx)
     gate = slow_lane.job_lock(job) if slow_lane is not None else None
     if gate is not None:
         with gate:
@@ -235,6 +239,7 @@ def _execute_job(  # noqa: PLR0913
                 ctx=ctx,
                 health=health,
                 short_circuit=short_circuit,
+                admission=ctrl,
                 local_lock=local_lock,
                 log_lock=log_lock,
                 pending_canaries=pending_canaries,
@@ -244,6 +249,7 @@ def _execute_job(  # noqa: PLR0913
         ctx=ctx,
         health=health,
         short_circuit=short_circuit,
+        admission=ctrl,
         local_lock=local_lock,
         log_lock=log_lock,
         pending_canaries=pending_canaries,
@@ -291,10 +297,12 @@ def run_scheduled_jobs(
         sample_counts=ctx.get("local_tag_sample_counts"),
     )
     constrained_pools = apply_constrained_discovery_pool_caps(jobs, ctx)
+    admission = resolve_sweep_admission_controller(ctx)
     exec_kw: dict[str, Any] = {
         "ctx": ctx,
         "health": health,
         "short_circuit": short_circuit,
+        "admission": admission,
         "local_lock": local_lock,
         "log_lock": log_lock,
         "pending_canaries": pending_canaries,

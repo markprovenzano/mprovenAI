@@ -7,7 +7,7 @@
       "status": "completed",
       "branch_name": "feat/executable-real-work-suites-and-lineage-hygiene",
       "pr_ref": "#157",
-      "merged_commit": null,
+      "merged_commit": "bcfbf39",
       "objective": "Measure real engineering capability with executable, deterministically graded code-patch, sandboxed tool-grounding, and strict structured-extraction suites running inside isolated temporary workspaces with zero-token deterministic grading alongside clean-tool canary calibration, canonical model-lineage normalization, read-only local roster hygiene, and post-PR #155 live-run fixes.",
       "deliverables": [
         "Sharded catalogs/eval_benchmarks/ (01_core_benchmarks.json, 02_real_work_suites.json, 03_gate_ratchet_canaries.json) and backwards-compatible catalogs/schemas/eval_benchmarks.json adding executable_code_patch, tool_grounding, and strict_extraction suites plus declarative model_lineage_policy and local_roster_hygiene_policy.",
@@ -56,6 +56,61 @@
         "rationale": "Completed on branch feat/executable-real-work-suites-and-lineage-hygiene (PR #157); advances sys-001-pipeline-e2e to #1 while keeping thin-local-ui-and-edge-bridge deferred."
       },
       "notes": "Delivered Layer 2 executable real-work suites, clean-tool canary calibration, canonical model-lineage normalization, read-only local roster hygiene, local-only exploration scoping, and resilience runtime exclusion patterns in PR #157."
+    },
+    {
+      "slice_id": "sys-001-pipeline-e2e",
+      "epic": "harness-evolution",
+      "title": "Dynamic Data-Driven End-to-End Pipeline Verification (SYS-001)",
+      "status": "completed",
+      "branch_name": "feat/sys-001-pipeline-e2e-and-dynamic-admission",
+      "pr_ref": "#158",
+      "merged_commit": null,
+      "objective": "Verify the complete autonomous mprovenAI pipeline end to end — unified read-before-dispatch telemetry admission with hard cooldown gating, three-scope fault isolation, recency-scoped model-health pause eligibility, dynamic SLA and canonical-lineage routing, sandboxed surgical edits, claim verification, cross-provider AuditVerdict review, warehouse projection, and PR-boundary packaging — strictly driven from live telemetry and catalogs.",
+      "deliverables": [
+        "Unified read-before-dispatch TelemetryAdmissionController (adapters/quota_parts/admission.py, admission_policy.py, admission_types.py, rolling_window.py) combining live Ollama /api/ps residency, rate-limit headers, active leases, rolling P95/timeout outcomes, hard cooldown skips (remaining_s > 0 without burning trials), stale single-429 decay, and bounded single-flight re-probing backed by admission_policy in catalogs/resilience.json.",
+        "Three-scope fault isolation separating variant-scoped 404/400/non-chat exclusions (quarantining only (provider, upstream_model) while keeping sibling models eligible), pool/key/window 429/billing pacing preserving quota_source provenance, and rolling latency/timeout adaptation keeping reward_signal=None on excluded/skipped runs.",
+        "Recency-scoped maintain pause eligibility (adapters/onboarding_parts/model_health.py, model_health_signals.py, model_health_recency.py) requiring recent window evidence and absence of recent healthy passes while excluding variant-scoped 400/404s and non-chat exclusions.",
+        "Strictly dynamic data-driven SYS-001 end-to-end pipeline (adapters/pipeline.py, adapters/pipeline_parts/routing.py, receipt.py, runner.py) executing ingest -> gate -> route_admit -> execute_grade -> warehouse_feedback -> output with task_class_sla_policy in catalogs/harnesses.json, require_distinct_lineage, empirical warehouse/skill-lift signals, golden trajectory contracts in catalogs/golden_trajectories.json, atomic rollback on blocks, and catalogs_mutated=False.",
+        "Synthetic regression tests in tests/test_sys001_pipeline_e2e_and_dynamic_admission.py covering 429 zero-dispatch and recovery, variant isolation, maintain recency, rolling timeout adaptation, and SYS-001 end-to-end verification."
+      ],
+      "dependencies": [
+        "eval-adaptive-round-robin-and-dogfood-roster",
+        "autonomous-dogfood-builder-loop",
+        "eval-promote-via-pr-boundary"
+      ],
+      "exit_criteria": [
+        "Dynamic data-driven SYS-001 end-to-end pipeline passes deterministic replay, golden trajectory assertions, and rollback checks cleanly with catalogs_mutated=False.",
+        "Local deterministic gates, unit tests with >= 80% coverage, CI canary overrides, import isolation, and pre-commit checks pass."
+      ],
+      "catalog_impacts": [
+        "catalogs/resilience.json",
+        "catalogs/schemas/resilience.json",
+        "catalogs/harnesses.json",
+        "catalogs/schemas/harnesses.json",
+        "catalogs/golden_trajectories.json",
+        "catalogs/roadmap.json",
+        "catalogs/roadmap_completed.json"
+      ],
+      "adaptation_hooks": [
+        "Keep thin-local-ui-and-edge-bridge deferred behind its three activation_triggers until explicit human activation review.",
+        "Feed live SYS-001 telemetry receipts into warehouse calibration and bounded branching sub-loop orchestration."
+      ],
+      "live_models_active": true,
+      "target_model_slots": [
+        "local_gpu_default",
+        "cloud_groq_fast",
+        "cloud_nvidia_nim_default"
+      ],
+      "priority_signals": {
+        "compounding_leverage": 0.92,
+        "unblocks_count": 0.9,
+        "risk_reduction": 0.92,
+        "readiness": 0.86,
+        "effort_inverse": 0.82,
+        "priority_tier": "immediate",
+        "rationale": "Completed on branch feat/sys-001-pipeline-e2e-and-dynamic-admission (PR #158) while keeping thin-local-ui-and-edge-bridge deferred behind its three activation_triggers."
+      },
+      "notes": "Delivered dynamic telemetry admission, hard cooldown gating, three-scope fault isolation, recency-scoped maintain pause eligibility, and strictly dynamic SYS-001 end-to-end pipeline verification in PR #158."
     }
   ]
 }

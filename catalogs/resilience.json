@@ -270,6 +270,20 @@
         "failure_id": "skipped_by_modality",
         "neutral_reward": true
       },
+      "admission_policy": {
+        "hard_cooldown_gate": true,
+        "reprobe_max_in_flight": 1,
+        "single_429_max_lockout_seconds": 300,
+        "stale_header_grace_seconds": 60,
+        "rolling_window_size": 20,
+        "timeout_rate_degrade_threshold": 0.35,
+        "p95_timeout_headroom_multiplier": 1.5,
+        "min_adaptive_timeout_seconds": 15.0,
+        "max_adaptive_timeout_seconds": 180.0,
+        "variant_quarantine_ttl_seconds": 86400,
+        "maintain_recency_window_seconds": 86400,
+        "maintain_min_recent_failures": 2
+      },
       "usage_update_policy": {
         "mode": "in_memory_retry",
         "rate_limit_cooldown_seconds": 30,

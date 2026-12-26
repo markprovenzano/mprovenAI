@@ -247,6 +247,25 @@
               "neutral_reward": { "type": "boolean" }
             }
           },
+          "admission_policy": {
+            "type": "object",
+            "description": "Declarative telemetry-driven pre-dispatch admission, bounded re-probing, rolling timeout adaptation, variant isolation, and recency-scoped maintenance bounds.",
+            "additionalProperties": false,
+            "properties": {
+              "hard_cooldown_gate": { "type": "boolean" },
+              "reprobe_max_in_flight": { "type": "integer", "minimum": 1 },
+              "single_429_max_lockout_seconds": { "type": "number", "minimum": 1 },
+              "stale_header_grace_seconds": { "type": "number", "minimum": 0 },
+              "rolling_window_size": { "type": "integer", "minimum": 1 },
+              "timeout_rate_degrade_threshold": { "type": "number", "minimum": 0, "maximum": 1 },
+              "p95_timeout_headroom_multiplier": { "type": "number", "minimum": 1 },
+              "min_adaptive_timeout_seconds": { "type": "number", "minimum": 1 },
+              "max_adaptive_timeout_seconds": { "type": "number", "minimum": 1 },
+              "variant_quarantine_ttl_seconds": { "type": "number", "minimum": 1 },
+              "maintain_recency_window_seconds": { "type": "number", "minimum": 60 },
+              "maintain_min_recent_failures": { "type": "integer", "minimum": 1 }
+            }
+          },
           "usage_update_policy": {
             "type": "object",
             "description": "Provisional policy controlling live usage_snapshot health and cooldown updates across retries and fallback attempts.",

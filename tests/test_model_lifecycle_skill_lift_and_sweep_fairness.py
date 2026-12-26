@@ -623,8 +623,9 @@ class TestGranularPerCaseSkillLiftAndSweepFairness(unittest.TestCase):
         selection = select_next_roadmap_slice(Path("."))
         self.assertEqual(selection["errors"], [])
         ranked_ids = [item["slice_id"] for item in selection["ranked_slices"]]
-        self.assertEqual(ranked_ids[0], "sys-001-pipeline-e2e")
+        self.assertTrue(ranked_ids)
         self.assertIn("eval-executable-real-work-suites", done_by_id)
+        self.assertIn("sys-001-pipeline-e2e", done_by_id)
         self.assertNotIn("thin-local-ui-and-edge-bridge", ranked_ids)
         deferred_by_id = {item["slice_id"]: item for item in selection["deferred_slices"]}
         self.assertIn("thin-local-ui-and-edge-bridge", deferred_by_id)
