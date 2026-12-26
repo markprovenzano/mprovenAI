@@ -31,6 +31,13 @@ _OUTPUT_MODALITIES: tuple[tuple[tuple[str, ...], str], ...] = (
     (("image", "video"), "image_video"),
     (("embeddings", "embedding"), "embeddings"),
 )
+_TASK_NAME_MODALITIES: dict[str, str] = {
+    "text generation": "chat",
+    "text embeddings": "embeddings",
+    "automatic speech recognition": "audio_stt",
+    "text-to-image": "image_video",
+    "translation": "chat",
+}
 _TYPE_MODALITIES: tuple[tuple[tuple[str, ...], str], ...] = (
     (("tts", "text-to-speech", "text_to_speech", "audio_tts", "speech"), "audio_tts"),
     (("stt", "speech-to-text", "audio_stt", "transcribe", "transcription", "asr"), "audio_stt"),
@@ -72,6 +79,15 @@ def _match_token_table(
     return None
 
 
+def _entry_task_name(entry: Mapping[str, Any]) -> str:
+    task = entry.get("task")
+    if isinstance(task, Mapping):
+        return str(task.get("name") or "").strip()
+    if isinstance(task, str):
+        return task.strip()
+    return ""
+
+
 def extract_compact_model_metadata(entry: Mapping[str, Any]) -> dict[str, Any]:
     """Extract compact vendor-agnostic modality fields from one ``/models`` item."""
     arch = entry.get("architecture")
@@ -93,6 +109,9 @@ def extract_compact_model_metadata(entry: Mapping[str, Any]) -> dict[str, Any]:
     raw_type = str(entry.get("type") or entry.get("model_type") or "").strip().lower()
     if raw_type and raw_type not in _GENERIC_TYPES:
         meta["type"] = raw_type
+    if task_name := _entry_task_name(entry):
+        meta["task_name"] = task_name.lower()
+        meta.setdefault("type", task_name.lower())
     if (caps := _compact_capabilities(entry.get("capabilities"))) is not None:
         meta["capabilities"] = caps
     return meta
@@ -166,11 +185,16 @@ def classify_modality_from_metadata(metadata: Mapping[str, Any] | None) -> str |
         return None
     normalized = (
         extract_compact_model_metadata(metadata)
-        if "architecture" in metadata or "supportedGenerationMethods" in metadata
+        if "architecture" in metadata
+        or "supportedGenerationMethods" in metadata
+        or "task" in metadata
         else metadata
     )
     if not normalized:
         return None
+    task_name = str(normalized.get("task_name") or "").strip().lower()
+    if task_mod := _TASK_NAME_MODALITIES.get(task_name):
+        return task_mod
     results = (
         _classify_endpoints(_str_list(normalized.get("endpoints"))),
         _classify_methods(_str_list(normalized.get("supported_generation_methods"))),

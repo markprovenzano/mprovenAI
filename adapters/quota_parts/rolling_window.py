@@ -161,7 +161,7 @@ def decay_pair_stale_cooldowns(  # noqa: PLR0913
     daily_scope: str = "daily_quota_cap",
     admission_policy: AdmissionPolicy | None = None,
 ) -> bool:
-    """Cap or expire stale single/multi-429, daily, and expired header locks across bucket/pool."""
+    """Honor live provider-header waits and decay headerless 429/daily locks across bucket/pool."""
     changed, _reprobe = decay_pair_cooldowns(
         bucket,
         pool,
@@ -232,7 +232,7 @@ def inspect_and_decay_admission(  # noqa: PLR0913
     daily_scope: str = "daily_quota_cap",
     admission_policy: AdmissionPolicy | None = None,
 ) -> tuple[dict[str, Any], bool]:
-    """Decay stale 429/daily/header locks and build the admission state dict."""
+    """Honor live provider-header waits, decay headerless locks, and build admission state."""
     changed, expired_pressure = decay_pair_cooldowns(
         bucket,
         pool,

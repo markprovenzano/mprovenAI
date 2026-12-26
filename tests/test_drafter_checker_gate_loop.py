@@ -124,7 +124,8 @@ class TestDynamicAttributeRoutingWithoutStaticAllowlists(unittest.TestCase):
             "status": "active",
             "description": "Synthetic future model onboarded strictly in memory.",
         }
-        augmented_models = [*models, synthetic_new]
+        planned_existing = [{**m, "status": "planned"} for m in models]
+        augmented_models = [*planned_existing, synthetic_new]
 
         # 1. With all existing slots planned, active-only routing selects the brand-new slot.
         active_decision = select_route(
@@ -174,7 +175,7 @@ class TestDynamicAttributeRoutingWithoutStaticAllowlists(unittest.TestCase):
             "fallback_chain": [],
         }
         multi_active = select_route(
-            models=[*models, synthetic_new, second_new],
+            models=[*planned_existing, synthetic_new, second_new],
             router=det_router,
             goal={"complexity": "standard", "delegation_tier": "standard_balanced"},
             allowed_model_statuses=("active",),

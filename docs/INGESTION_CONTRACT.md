@@ -313,7 +313,7 @@ Keep raw credentials outside the batch and record only `secret://` logical refer
 - `workspace-text-search`
 - `xenon`
 
-### models (24)
+### models (26)
 
 - `cloud_cloudflare_workers_ai`
 - `cloud_cohere_compat`
@@ -335,6 +335,8 @@ Keep raw credentials outside the batch and record only `secret://` logical refer
 - `coordination_routed_default`
 - `local_cpu_fast`
 - `local_gpu_default`
+- `local_gpu_devstral_24b`
+- `local_gpu_gpt_oss_20b`
 - `local_gpu_reasoning`
 - `local_openai_compatible_workstation`
 - `local_vllm_high_throughput`

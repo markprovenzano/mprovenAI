@@ -176,11 +176,9 @@ class TestEndpointSecretVarsAndZeroLeak(unittest.TestCase):
 
 
 class TestPersistedHeaderResetDecay(unittest.TestCase):
-    """Verify persisted multi-hour header_reset_until caps cleanly to reprobe interval."""
+    """Verify provider_header waits stay exact and headerless lockouts decay cleanly."""
 
-    def test_persisted_43933s_header_reset_decays_in_status_and_admission_single_flight(
-        self,
-    ) -> None:
+    def test_persisted_43933s_provider_header_wait_is_honored_verbatim(self) -> None:
         now_box = [1_700_000_000.0]
         slot = {
             "model_id": "synth_fast_cloud",
@@ -243,24 +241,28 @@ class TestPersistedHeaderResetDecay(unittest.TestCase):
                 reprobe_max_in_flight=1,
             )
 
-            # 1. QuotaGovernor.status() renders <= 1800s non-destructively (not 43933s)
             status = gov.status()
-            self.assertLessEqual(status["buckets"][0]["cooldown_seconds"], 1800.0)
-            self.assertLessEqual(status["pools"][0]["cooldown_seconds"], 1800.0)
+            self.assertGreaterEqual(status["buckets"][0]["cooldown_seconds"], 43_000.0)
+            self.assertGreaterEqual(status["pools"][0]["cooldown_seconds"], 43_000.0)
 
-            # 2. TelemetryAdmissionController.admit() caps persisted header_reset_until to <= 1800s
             ctrl = TelemetryAdmissionController(
                 governor=gov, policy=adm_policy, clock=lambda: now_box[0]
             )
             dec_cooling = ctrl.admit(slot)
             self.assertFalse(dec_cooling.admitted)
             self.assertEqual(dec_cooling.reason, "pool_cooling")
-            self.assertLessEqual(dec_cooling.remaining_seconds, 1800.0)
+            self.assertGreaterEqual(dec_cooling.remaining_seconds, 43_000.0)
             reloaded = json.loads(state_path.read_text(encoding="utf-8"))
-            self.assertLessEqual(reloaded["pools"][pkey]["header_reset_until"], now_box[0] + 1800.0)
+            self.assertGreaterEqual(
+                reloaded["pools"][pkey]["header_reset_until"], now_box[0] + 43_000.0
+            )
 
-            # 3. After 1801s, single-flight re-probe admits 1 caller and blocks a 2nd caller
             now_box[0] += 1801.0
+            still_cooling = ctrl.admit(slot)
+            self.assertFalse(still_cooling.admitted)
+            self.assertGreaterEqual(still_cooling.remaining_seconds, 42_000.0)
+
+            now_box[0] += 42_200.0
             first = ctrl.admit(slot)
             self.assertTrue(first.admitted)
             self.assertTrue(first.is_reprobe)
@@ -268,6 +270,82 @@ class TestPersistedHeaderResetDecay(unittest.TestCase):
                 second = ctrl.admit(slot)
                 self.assertFalse(second.admitted)
                 self.assertEqual(second.reason, "reprobe_in_flight")
+
+    def test_headerless_catalog_fallback_multi_hour_lockout_decays_to_reprobe_interval(
+        self,
+    ) -> None:
+        now_box = [1_700_100_000.0]
+        slot = {
+            "model_id": "synth_fast_cloud",
+            "provider": "synth_fast",
+            "endpoint_url": "https://synth-fast.invalid/v1",
+            "secret_ref": "secret://local_env/workspace/synth_fast_key",
+            "upstream_model": "synth-fast-120b",
+            "privacy_tier": "cloud_zero_retention",
+        }
+        bkey = derive_bucket_key(
+            provider="synth_fast",
+            endpoint_url=slot["endpoint_url"],
+            secret_ref=slot["secret_ref"],
+            quota_bucket_key=None,
+        )
+        pkey = derive_pool_key(
+            provider="synth_fast",
+            endpoint_url=slot["endpoint_url"],
+            secret_ref=slot["secret_ref"],
+            quota_pool_key=None,
+        )
+        persisted = {
+            "version": 1,
+            "buckets": {
+                bkey: {
+                    "concurrency": 1,
+                    "cooldown_until": now_box[0] + 43_933.0,
+                    "header_reset_until": 0.0,
+                    "quota_source": "catalog_fallback",
+                    "consecutive_pressure": 3,
+                    "quota_cap_scope": "daily_quota_cap",
+                }
+            },
+            "pools": {
+                pkey: {
+                    "concurrency": 1,
+                    "cooldown_until": now_box[0] + 43_933.0,
+                    "header_reset_until": 0.0,
+                    "quota_source": "catalog_fallback",
+                    "consecutive_pressure": 3,
+                    "quota_cap_scope": "daily_quota_cap",
+                }
+            },
+            "slot_cooldowns": {},
+        }
+        with tempfile.TemporaryDirectory() as tmp:
+            state_path = Path(tmp) / "quota_state.json"
+            state_path.write_text(json.dumps(persisted), encoding="utf-8")
+            gov = QuotaGovernor(
+                load_active_aimd_policy(), state_path=state_path, clock=lambda: now_box[0]
+            )
+            adm_policy = AdmissionPolicy(
+                single_429_max_lockout_seconds=300.0,
+                multi_429_max_lockout_seconds=900.0,
+                daily_quota_reprobe_interval_seconds=1800.0,
+                daily_header_min_seconds=3600.0,
+                reprobe_max_in_flight=1,
+            )
+            status = gov.status()
+            self.assertLessEqual(status["pools"][0]["cooldown_seconds"], 1800.0)
+            ctrl = TelemetryAdmissionController(
+                governor=gov, policy=adm_policy, clock=lambda: now_box[0]
+            )
+            blocked = ctrl.admit(slot)
+            self.assertFalse(blocked.admitted)
+            self.assertLessEqual(blocked.remaining_seconds, 1800.0)
+            now_box[0] += 1801.0
+            first = ctrl.admit(slot)
+            self.assertTrue(first.admitted and first.is_reprobe)
+            with ctrl.lease(slot, decision=first):
+                second = ctrl.admit(slot)
+                self.assertEqual((second.admitted, second.reason), (False, "reprobe_in_flight"))
 
 
 class TestLocalRosterHygieneProtections(unittest.TestCase):
@@ -303,6 +381,12 @@ class TestLocalRosterHygieneProtections(unittest.TestCase):
                     "pass_rate": 0.92,
                     "warm_p50_ms": 24000,
                 },
+                "local_synth_e": {
+                    "upstream_model": "synth-heavy-referenced:32b",
+                    "sample_count": 5,
+                    "pass_rate": 0.93,
+                    "warm_p50_ms": 25000,
+                },
                 "local_synth_c": {
                     "upstream_model": "synth-runtime-ref:24b",
                     "sample_count": 4,
@@ -324,10 +408,14 @@ class TestLocalRosterHygieneProtections(unittest.TestCase):
                 "synth-zero-sample:8b",
                 "synth-passing-new:20b",
                 "synth-heavy-accurate:32b",
+                "synth-heavy-referenced:32b",
                 "synth-runtime-ref:24b",
                 "synth-weak-slow:70b",
             ],
-            "resolved_local_models": {"synth_local_default": "synth-runtime-ref:24b"},
+            "resolved_local_models": {
+                "synth_local_default": "synth-runtime-ref:24b",
+                "synth_local_heavy": "synth-heavy-referenced:32b",
+            },
         }
         with tempfile.TemporaryDirectory() as tmp:
             fb_path = Path(tmp) / "routing_feedback.json"
@@ -357,7 +445,13 @@ class TestLocalRosterHygieneProtections(unittest.TestCase):
         )
         self.assertFalse(by_tag["synth-heavy-accurate:32b"]["prune_candidate"])
         self.assertIn(
-            "Keep (high-accuracy heavy local tag)", by_tag["synth-heavy-accurate:32b"]["advisory"]
+            "Onboard candidate (passing unreferenced)",
+            by_tag["synth-heavy-accurate:32b"]["advisory"],
+        )
+        self.assertFalse(by_tag["synth-heavy-referenced:32b"]["prune_candidate"])
+        self.assertIn(
+            "Keep (high-accuracy heavy local tag)",
+            by_tag["synth-heavy-referenced:32b"]["advisory"],
         )
         self.assertFalse(by_tag["synth-runtime-ref:24b"]["prune_candidate"])
         self.assertEqual(report["prune_candidates"], ["synth-weak-slow:70b"])

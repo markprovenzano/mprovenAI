@@ -600,6 +600,7 @@
       "endpoint_secret_vars": {
         "account_id": "secret://bitwarden/workspace/cloudflare_account_id"
       },
+      "models_discovery_url": "https://api.cloudflare.com/client/v4/accounts/{account_id}/ai/models/search",
       "upstream_model": "@cf/meta/llama-3.3-70b-instruct-fp8-fast",
       "api_path": "/chat/completions",
       "health_paths": ["/models"],

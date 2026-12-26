@@ -385,7 +385,7 @@
                 "rule_id": "catalog_harnesses_and_topologies",
                 "path_patterns": ["catalogs/harnesses.json", "catalogs/loop_topologies.json"],
                 "check_ids": ["harness_topology_parity_check"],
-                "test_patterns": ["test_milestone5_slice_5_8.py"],
+                "test_patterns": ["test_catalog_hygiene_topology_and_onboarding.py"],
                 "escalate_to_profile": null
               },
               {

@@ -126,7 +126,10 @@ def resolve_secret_for_slot(
     """Resolve an active secret backend for ``secret_ref`` and ``endpoint_secret_vars``."""
     raw_ref = str(slot.get("secret_ref") or "").strip() or None
     ep = str(slot.get("endpoint_url") or "").strip()
-    placeholders = extract_endpoint_var_names(ep)
+    discovery_url = str(slot.get("models_discovery_url") or "").strip()
+    placeholders = tuple(
+        dict.fromkeys((*extract_endpoint_var_names(ep), *extract_endpoint_var_names(discovery_url)))
+    )
     ep_vars = normalize_endpoint_secret_vars(slot.get("endpoint_secret_vars"))
     if any(name not in ep_vars for name in placeholders):
         return False, None

@@ -207,6 +207,30 @@ class TestBoundedCooldownDecayAndSingleModelIsolation(unittest.TestCase):
             rec = adm.admit(slot)
             self.assertEqual((rec.admitted, rec.is_reprobe), (True, False))
 
+            header_wait = {
+                **entry,
+                "cooldown_until": clock.now + 43_933.0,
+                "header_reset_until": clock.now + 43_933.0,
+                "headroom_reset_at": clock.now + 43_933.0,
+                "quota_source": "provider_header",
+                "quota_cap_scope": DAILY_QUOTA_CAP_SCOPE,
+                "consecutive_pressure": 2,
+            }
+            _write_state(sp, bkey, pkey, header_wait)
+            gov_h = _gov(sp, clock)
+            self.assertGreaterEqual(gov_h.status()["pools"][0]["cooldown_seconds"], 43_000.0)
+            blocked_h = TelemetryAdmissionController(governor=gov_h, policy=pol, clock=clock).admit(
+                slot
+            )
+            self.assertFalse(blocked_h.admitted)
+            self.assertGreaterEqual(blocked_h.remaining_seconds, 43_000.0)
+            clock.now += 1801.0
+            still_h = TelemetryAdmissionController(governor=gov_h, policy=pol, clock=clock).admit(
+                slot
+            )
+            self.assertFalse(still_h.admitted)
+            self.assertGreaterEqual(still_h.remaining_seconds, 42_000.0)
+
             multi = {
                 **entry,
                 "cooldown_until": clock.now + 7200.0,

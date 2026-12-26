@@ -215,7 +215,21 @@ class TestDynamicAdmissionAndRecovery(unittest.TestCase):
             admission = TelemetryAdmissionController(governor=gov, policy=policy, clock=clock)
             dec = admission.admit(slot)
             self.assertFalse(dec.admitted)
-            self.assertLessEqual(dec.remaining_seconds, 120.0)
+            self.assertGreaterEqual(dec.remaining_seconds, 7100.0)
+            clock.now += 7201.0
+            self.assertTrue(admission.admit(slot).admitted)
+
+            gov.record_pressure(
+                bkey,
+                {"quota_source": "catalog_fallback", "retry_after_seconds": 7200},
+                rpm_limit=30,
+                tpm_limit=100000,
+                slot_id=slot["model_id"],
+                pool_key=pkey,
+            )
+            decayed = admission.admit(slot)
+            self.assertFalse(decayed.admitted)
+            self.assertLessEqual(decayed.remaining_seconds, 120.0)
             clock.now += 121.0
             self.assertTrue(admission.admit(slot).admitted)
 
