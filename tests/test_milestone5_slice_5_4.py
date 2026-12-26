@@ -688,15 +688,35 @@ class TestCatalogDrivenRoutingAndQuotaSelection(unittest.TestCase):
         self.assertIsNone(tied["selected_model_id"])
         self.assertEqual(tied["selected_target"], "synthetic_fallback")
 
-        # Live catalogs/models.json has planned entries only: active-only mode falls back safely.
+        # Planned-only catalogs stay gated in active-only mode and fall back safely.
+        planned_only_router = _synthetic_router("planned_gate_router")
+        planned_model = _synthetic_model("planned_only_slot", status="planned")
+        gated_decision = select_route(
+            models=[planned_model],
+            router=planned_only_router,
+            goal={"complexity": "standard", "task_priority": "normal"},
+            allowed_model_statuses=("active",),
+        )
+        self.assertIsNone(gated_decision["selected_model_id"])
+        self.assertEqual(gated_decision["selected_target"], "synthetic_fallback")
+
+        # Live catalogs/models.json routes cleanly in active-only mode (active slot or fallback).
         live_decision, live_err = route_from_catalogs(
             goal={"complexity": "standard", "task_priority": "normal"},
             allowed_model_statuses=("active",),
         )
         self.assertIsNone(live_err)
         assert live_decision is not None
-        self.assertIsNone(live_decision["selected_model_id"])
-        self.assertEqual(live_decision["selected_target"], "init_handler")
+        live_models, live_models_err = load_models_catalog()
+        self.assertEqual(live_models_err, [])
+        active_live_ids = {
+            str(m["model_id"]) for m in live_models if str(m.get("status")) == "active"
+        }
+        if active_live_ids:
+            self.assertIn(live_decision["selected_model_id"], active_live_ids)
+        else:
+            self.assertIsNone(live_decision["selected_model_id"])
+            self.assertEqual(live_decision["selected_target"], "init_handler")
 
         # Planning simulation across live catalogs selects deterministic rule slots cleanly.
         sim_decision, sim_err = route_from_catalogs(
@@ -797,13 +817,17 @@ class TestShadowEvaluationAndTrajectoryIntegration(unittest.TestCase):
                 telemetry_callback=lambda ev: telemetry_events.append(dict(ev)),
             )
 
+        active_live_ids = {str(m["model_id"]) for m in models if str(m.get("status")) == "active"}
         self.assertEqual(loop_res["status"], "completed")
         self.assertGreaterEqual(len(telemetry_events), 1)
         for event in telemetry_events:
             self.assertEqual(validate_payload(event, traj_schema), [])
             self.assertEqual(event["input_format_id"], "minimal_ledger_slice")
             self.assertEqual(event["roadblock_persistence_mode"], "ledger_embedded")
-            self.assertIsNone(event["selected_model_id"])
+            if active_live_ids:
+                self.assertIn(event["selected_model_id"], active_live_ids)
+            else:
+                self.assertIsNone(event["selected_model_id"])
             self.assertIsInstance(event.get("shadow_evaluation"), dict)
             self.assertEqual(
                 event["shadow_evaluation"]["shadow_router_id"],

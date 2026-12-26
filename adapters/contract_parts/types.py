@@ -57,7 +57,7 @@ class AdapterTransportError(RuntimeError):
             else None
         )
         self.attempt_records = tuple(
-            dict(rec) for rec in attempt_records if isinstance(rec, Mapping)
+            dict(record) for record in attempt_records if isinstance(record, Mapping)
         )
         self.quota_observation = (
             dict(quota_observation) if isinstance(quota_observation, Mapping) else None
@@ -167,6 +167,7 @@ class ModelInvocationRequest:
     projected_prompt: str
     output_schema: Mapping[str, Any] | None = None
     endpoint_url: str | None = None
+    endpoint_secret_vars: Mapping[str, str] | None = None
     upstream_model: str | None = None
     api_path: str | None = None
     auth_header: str | None = None

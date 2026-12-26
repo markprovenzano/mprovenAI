@@ -148,21 +148,27 @@ def _run_probe_candidates(  # noqa: PLR0913
     headers: Mapping[str, str],
     timeout_seconds: int,
     probe_fn: HttpProbeCallable,
+    display_urls: Sequence[str] | None = None,
 ) -> dict[str, Any]:
     """Probe ordered candidate URLs, falling back on 404/405 while halting on real errors."""
+    shown_urls = (
+        list(display_urls)
+        if display_urls is not None and len(display_urls) == len(candidate_urls)
+        else list(candidate_urls)
+    )
     attempted_urls: list[str] = []
     last_resp: HttpTransportResponse | None = None
-    last_url = candidate_urls[0]
-    for probe_url in candidate_urls:
-        attempted_urls.append(probe_url)
-        last_url = probe_url
+    last_url = shown_urls[0]
+    for probe_url, shown_url in zip(candidate_urls, shown_urls, strict=True):
+        attempted_urls.append(shown_url)
+        last_url = shown_url
         try:
             resp = probe_fn(probe_url, headers, timeout_seconds)
         except (AdapterTransportError, KeyError, PermissionError, ValueError, OSError) as exc:
-            return _unreachable_probe_result(model_id, probe_url, attempted_urls, exc)
+            return _unreachable_probe_result(model_id, shown_url, attempted_urls, exc)
         last_resp = resp
         if HTTP_OK_MIN <= resp.status_code <= HTTP_OK_MAX:
-            return _reachable_probe_result(model_id, probe_url, attempted_urls, resp)
+            return _reachable_probe_result(model_id, shown_url, attempted_urls, resp)
         if resp.status_code not in PROBE_FALLBACK_STATUS_CODES:
             break
     assert last_resp is not None

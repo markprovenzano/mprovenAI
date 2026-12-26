@@ -6,7 +6,6 @@
       "execution_phase": "pre_call",
       "blocking": true,
       "target_scope": [
-        "PLAN.md",
         "GLOSSARY.md",
         "HANDOFF.md",
         "README.md",
@@ -61,7 +60,6 @@
       "execution_phase": "pre_call",
       "blocking": true,
       "target_scope": [
-        "PLAN.md",
         "GLOSSARY.md",
         "HANDOFF.md",
         "README.md",

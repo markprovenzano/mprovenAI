@@ -96,6 +96,26 @@ def find_fallback_chain_issues(models: Sequence[Mapping[str, Any]]) -> list[str]
     return errors
 
 
+def _validate_one_secret_ref(
+    model_id: str,
+    label: str,
+    secret_ref: Any,
+    *,
+    is_active: bool,
+    adapters: Mapping[str, Mapping[str, Any]],
+) -> list[str]:
+    """Validate one ``secret://`` URI against format rules and ``catalogs/secrets.json``."""
+    adapter_id, ref_error = validate_secret_ref(secret_ref)
+    if ref_error is not None or adapter_id is None:
+        return [f"{model_id}: {label} {ref_error}"]
+    entry = adapters.get(adapter_id)
+    if entry is None:
+        return [f"{model_id}: {label} adapter {adapter_id!r} absent from catalogs/secrets.json"]
+    if is_active and entry.get("status") != "active":
+        return [f"{model_id}: active {label} references non-active secret adapter {adapter_id!r}"]
+    return []
+
+
 def _check_model_secret_ref(
     model_id: str,
     model: Mapping[str, Any],
@@ -104,23 +124,23 @@ def _check_model_secret_ref(
     privacy_tier: str,
     secret_adapters_by_id: Mapping[str, Mapping[str, Any]],
 ) -> list[str]:
-    """Verify ``secret_ref`` format, catalog membership, and active-slot readiness."""
-    secret_ref = model.get("secret_ref")
-    if secret_ref is None:
+    """Verify ``secret_ref`` and ``endpoint_secret_vars`` format, catalog membership, and status."""
+    errors: list[str] = []
+    refs: list[tuple[str, Any]] = []
+    if (secret_ref := model.get("secret_ref")) is None:
         if is_active and privacy_tier != "local_only":
-            return [f"{model_id}: active non-local slot requires a secret:// reference"]
-        return []
-
-    adapter_id, ref_error = validate_secret_ref(secret_ref)
-    if ref_error is not None or adapter_id is None:
-        return [f"{model_id}: {ref_error}"]
-
-    adapter_entry = secret_adapters_by_id.get(adapter_id)
-    if adapter_entry is None:
-        return [f"{model_id}: secret_ref adapter {adapter_id!r} absent from catalogs/secrets.json"]
-    if is_active and adapter_entry.get("status") != "active":
-        return [f"{model_id}: active slot references non-active secret adapter {adapter_id!r}"]
-    return []
+            errors.append(f"{model_id}: active non-local slot requires a secret:// reference")
+    else:
+        refs.append(("secret_ref", secret_ref))
+    if isinstance(raw_vars := model.get("endpoint_secret_vars"), Mapping):
+        refs.extend((f"endpoint_secret_vars[{k!r}]", v) for k, v in sorted(raw_vars.items()))
+    for label, ref in refs:
+        errors.extend(
+            _validate_one_secret_ref(
+                model_id, label, ref, is_active=is_active, adapters=secret_adapters_by_id
+            )
+        )
+    return errors
 
 
 def _check_model_window_and_endpoint(

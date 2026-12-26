@@ -89,7 +89,7 @@ export PYTHONPATH=src
 - `GLOSSARY.md` — authoritative repository domain language enforced by `domain_term_check`.
 - `HANDOFF.md` — compact cold-start handoff for fresh stateless sessions enforced by `handoff_check`.
 - `AGENTS.md` — workspace invariants and balanced skill-scoping guidance for human and AI contributors.
-- `catalogs/roadmap.json`, `catalogs/roadmap_completed.json`, & GitHub Issues — lean forward roadmap and archived milestone history (`PLAN.md` is retired to a concise pointer).
+- `catalogs/roadmap.json`, `catalogs/roadmap_completed.json`, & GitHub Issues — lean forward roadmap and archived milestone history.
 - `tests/` — domain-organized unit, replay, schema, routing, boundary, adapter, and redaction tests. Algorithms use synthetic fixtures; live catalogs are checked through structural invariants.
 
 ## Known Issues

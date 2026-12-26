@@ -9,6 +9,7 @@ from typing import Any
 
 from adapters.contracts import EnvSecretResolver, SecretResolver, parse_secret_ref
 from adapters.transport import HttpProbeCallable, is_valid_http_endpoint
+from adapters.transport_parts.endpoint_vars import probe_endpoint_secret_vars
 from mprovenAI.harness.runtime_policy import redact_payload_values
 
 from .discovery_helpers import (
@@ -196,6 +197,9 @@ def _evaluate_slot(
             ok, backend = (
                 (True, None) if sref is None else _probe_cloud_secret(sref, bool(explicit), ctx)
             )
+            if ok:
+                ok, var_b = probe_endpoint_secret_vars(ep, entry, _probe_cloud_secret, ctx)
+                backend = backend or var_b
             reason = "ready" if ok else "secret unset"
     return {
         "model_id": mid,
@@ -221,18 +225,13 @@ def _assemble_snapshot(
         if isinstance(qp.get("monthly_budget_usd"), int | float):
             period = max(period, float(qp["monthly_budget_usd"]))
         rpm, tpm, dtok = e.get("rpm_limit"), e.get("tpm_limit"), qp.get("daily_token_limit")
+        pos = lambda v: v if isinstance(v, int) and not isinstance(v, bool) and v > 0 else None  # noqa: E731
         readings.append(
             {
                 "model_id": str(d["model_id"]),
-                "remaining_rpm": rpm
-                if isinstance(rpm, int) and not isinstance(rpm, bool) and rpm > 0
-                else None,
-                "remaining_tpm": tpm
-                if isinstance(tpm, int) and not isinstance(tpm, bool) and tpm > 0
-                else None,
-                "remaining_daily_tokens": dtok
-                if isinstance(dtok, int) and not isinstance(dtok, bool) and dtok > 0
-                else None,
+                "remaining_rpm": pos(rpm),
+                "remaining_tpm": pos(tpm),
+                "remaining_daily_tokens": pos(dtok),
                 "cooldown_until_utc": None,
                 "health_status": str(d["health_status"]),
             }

@@ -4,7 +4,7 @@ description: Workspace rules for mprovenAI — loads authoritative source-of-tru
 
 # mprovenAI Workspace Rules
 
-Read `docs/architecture.md`, `GLOSSARY.md`, `HANDOFF.md`, `catalogs/roadmap.json`, `catalogs/roadmap_completed.json`, `catalogs/loop_topologies.json`, `catalogs/harnesses.json`, `catalogs/gates.json`, `catalogs/secrets.json`, `catalogs/principles.json`, and `PLAN.md` (concise pointer to `catalogs/` and GitHub Issues) first on every new conversation as the authoritative source of truth on disk.
+Read `docs/architecture.md`, `GLOSSARY.md`, `HANDOFF.md`, `catalogs/roadmap.json`, `catalogs/roadmap_completed.json`, `catalogs/loop_topologies.json`, `catalogs/harnesses.json`, `catalogs/gates.json`, `catalogs/secrets.json`, and `catalogs/principles.json` first on every new conversation as the authoritative source of truth on disk.
 
 ## Mission
 

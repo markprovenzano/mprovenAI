@@ -1,0 +1,83 @@
+name: Sync public snapshot
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "src/**"
+      - "adapters/**"
+      - "catalogs/**"
+      - "tests/**"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  pull-requests: write
+
+jobs:
+  sync-public-snapshot:
+    runs-on: ubuntu-latest
+    env:
+      PYTHONUTF8: "1"
+      PYTHONPATH: src
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.11"
+      - name: Install package metadata
+        run: |
+          python -m pip install --upgrade pip
+          pip install --no-deps -e .
+          if [ -f requirements.txt ]; then pip install -r requirements.txt; fi
+      - name: Refresh sanitized public snapshot preserving verified eval summary
+        id: refresh
+        run: |
+          python - <<'PY'
+          import json
+          from pathlib import Path
+
+          path = Path("docs/public_snapshot.json")
+          prior = json.loads(path.read_text(encoding="utf-8")) if path.is_file() else {}
+          Path("/tmp/prior_snapshot.json").write_text(json.dumps(prior), encoding="utf-8")
+          PY
+          SHORT_SHA="$(git rev-parse --short HEAD)"
+          python -m adapters.eval_sweep \
+            --export-public-snapshot \
+            --preserve-eval-summary-if-empty \
+            --commit-sha "${SHORT_SHA}"
+          python - <<'PY'
+          import json
+          import os
+          from pathlib import Path
+
+          prior = json.loads(Path("/tmp/prior_snapshot.json").read_text(encoding="utf-8"))
+          current = json.loads(Path("docs/public_snapshot.json").read_text(encoding="utf-8"))
+          keys = ("catalog_counts", "ci_surface", "verified_eval_summary")
+          changed = any(prior.get(k) != current.get(k) for k in keys)
+          with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as fh:
+              fh.write(f"changed={'true' if changed else 'false'}\n")
+          PY
+      - name: Open or update pull request when public snapshot changed
+        if: steps.refresh.outputs.changed == 'true'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          BRANCH="chore/sync-public-snapshot"
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git checkout -B "${BRANCH}"
+          git add docs/public_snapshot.json
+          git commit -m "chore: refresh sanitized docs/public_snapshot.json"
+          git push --force-with-lease origin "${BRANCH}"
+          if gh pr list --head "${BRANCH}" --state open --json number --jq '.[0].number' | grep -q '[0-9]'; then
+            echo "Updated existing sync-public-snapshot pull request."
+          else
+            gh pr create \
+              --base main \
+              --head "${BRANCH}" \
+              --title "chore: refresh sanitized docs/public_snapshot.json" \
+              --body "Automated sanitized public snapshot refresh preserving verified eval summary."
+          fi

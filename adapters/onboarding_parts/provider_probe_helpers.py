@@ -8,6 +8,10 @@ from typing import Any
 
 from adapters.contracts import SecretResolver, parse_secret_ref
 from adapters.transport import is_valid_http_endpoint
+from adapters.transport_parts.endpoint_vars import (
+    extract_endpoint_var_names,
+    normalize_endpoint_secret_vars,
+)
 
 from .provider_cache import norm_model_key, read_retired_by_provider
 from .slots import _slot_default_upstream_model, is_paused_slot
@@ -88,19 +92,13 @@ def active_backend_ids(secrets_catalog: Mapping[str, Any] | None) -> list[str]:
     return [str(a["id"]).strip() for a in ordered if str(a.get("id") or "").strip()]
 
 
-def resolve_secret_for_slot(
-    slot: Mapping[str, Any],
-    resolver: SecretResolver | None,
+def _resolve_one_ref(
+    raw_ref: str,
+    resolver: SecretResolver,
     backend: str | None,
     environment: str,
     catalog_backends: Sequence[str],
 ) -> tuple[bool, str | None]:
-    """Resolve an active secret backend for one cloud provider slot."""
-    raw_ref = str(slot.get("secret_ref") or "").strip() or None
-    if raw_ref is None:
-        return True, None
-    if resolver is None:
-        return False, None
     try:
         parsed = parse_secret_ref(raw_ref)
     except ValueError:
@@ -116,6 +114,41 @@ def resolve_secret_for_slot(
         except (KeyError, PermissionError, ValueError, RuntimeError, OSError):
             continue
     return False, None
+
+
+def resolve_secret_for_slot(
+    slot: Mapping[str, Any],
+    resolver: SecretResolver | None,
+    backend: str | None,
+    environment: str,
+    catalog_backends: Sequence[str],
+) -> tuple[bool, str | None]:
+    """Resolve an active secret backend for ``secret_ref`` and ``endpoint_secret_vars``."""
+    raw_ref = str(slot.get("secret_ref") or "").strip() or None
+    ep = str(slot.get("endpoint_url") or "").strip()
+    placeholders = extract_endpoint_var_names(ep)
+    ep_vars = normalize_endpoint_secret_vars(slot.get("endpoint_secret_vars"))
+    if any(name not in ep_vars for name in placeholders):
+        return False, None
+    if raw_ref is None and not ep_vars:
+        return True, None
+    if resolver is None:
+        return False, None
+    chosen_backend = backend
+    if raw_ref is not None:
+        ok, chosen_backend = _resolve_one_ref(
+            raw_ref, resolver, chosen_backend, environment, catalog_backends
+        )
+        if not ok:
+            return False, None
+    for var_ref in ep_vars.values():
+        ok, var_backend = _resolve_one_ref(
+            var_ref, resolver, chosen_backend, environment, catalog_backends
+        )
+        if not ok:
+            return False, None
+        chosen_backend = chosen_backend or var_backend
+    return True, chosen_backend
 
 
 def slot_health_paths(slot: Mapping[str, Any]) -> tuple[str, ...]:

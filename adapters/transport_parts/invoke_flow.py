@@ -15,6 +15,7 @@ from adapters.contracts import (
 from adapters.quota import latest_quota_observation, record_exchange_tokens, run_governed_http
 
 from .constants import HTTP_OK_MAX, HTTP_OK_MIN
+from .endpoint_vars import resolve_endpoint_url_template, scrub_resolved_secrets
 from .namespace import live_transport
 from .parsing import (
     _estimate_response_cost,
@@ -106,6 +107,47 @@ def parse_response_body(raw_body: str) -> tuple[dict[str, Any], int, int, str]:
     return delta, in_tokens, out_tokens, excerpt
 
 
+def _resolve_invoke_url(
+    adapter: Any,
+    request: ModelInvocationRequest,
+    secret_resolver: SecretResolver | None,
+) -> tuple[str, tuple[Any, ...]]:
+    resolve_fn = getattr(adapter, "resolve_request_url", None)
+    if callable(resolve_fn):
+        resolved = resolve_fn(request, secret_resolver=secret_resolver)
+        return str(resolved[0]), tuple(resolved[1])
+    return resolve_endpoint_url_template(
+        adapter.build_request_url(request),
+        request.endpoint_secret_vars,
+        secret_resolver=secret_resolver,
+        environment=request.environment,
+    )
+
+
+def _collect_request_scrub_secrets(
+    adapter: Any,
+    request: ModelInvocationRequest,
+    headers: Mapping[str, str],
+    resolved_url_secrets: tuple[Any, ...],
+) -> list[Any]:
+    scrub_secrets: list[Any] = list(resolved_url_secrets)
+    if request.secret_ref is None:
+        return scrub_secrets
+    auth_hdr = str(request.auth_header or getattr(adapter, "_default_auth_header", "Authorization"))
+    raw_hdr = str(headers.get(auth_hdr) or "").strip()
+    if not raw_hdr:
+        return scrub_secrets
+    scheme = (
+        request.auth_scheme
+        if request.auth_scheme is not None
+        else str(getattr(adapter, "_default_auth_scheme", "Bearer"))
+    )
+    tok = raw_hdr[len(scheme) :].strip() if scheme and raw_hdr.startswith(scheme) else raw_hdr
+    if tok:
+        scrub_secrets.append(tok)
+    return scrub_secrets
+
+
 def invoke(
     adapter: Any,
     request: ModelInvocationRequest,
@@ -118,8 +160,9 @@ def invoke(
             f"request adapter_type {request.adapter_type!r} outside supported "
             f"{sorted(adapter._supported_adapter_types)}"
         )
-    url = adapter.build_request_url(request)
+    url, resolved_url_secrets = _resolve_invoke_url(adapter, request, secret_resolver)
     headers = adapter.build_request_headers(request, secret_resolver=secret_resolver)
+    scrub_secrets = _collect_request_scrub_secrets(adapter, request, headers, resolved_url_secrets)
     payload = adapter.build_request_payload(request)
     encoded = json.dumps(payload, sort_keys=True).encode("utf-8")
 
@@ -130,17 +173,19 @@ def invoke(
         )
     except AdapterTransportError as exc:
         observation = exc.quota_observation or latest_quota_observation()
-        if exc.model_id:
+        clean_msg = scrub_resolved_secrets(str(exc), scrub_secrets)
+        clean_guidance = scrub_resolved_secrets(exc.plain_english_guidance, scrub_secrets)
+        if exc.model_id and clean_msg == str(exc) and clean_guidance == exc.plain_english_guidance:
             exc.quota_observation = observation
             raise
         raise AdapterTransportError(
-            str(exc),
+            clean_msg,
             failure_id=exc.failure_id,
-            model_id=request.model_id,
+            model_id=exc.model_id or request.model_id,
             retryable=exc.retryable,
             status_code=exc.status_code,
-            attempted_models=(request.model_id,),
-            plain_english_guidance=exc.plain_english_guidance,
+            attempted_models=exc.attempted_models or (request.model_id,),
+            plain_english_guidance=clean_guidance,
             retry_after_seconds=exc.retry_after_seconds,
             quota_observation=observation,
             response_headers=exc.response_headers,
@@ -159,7 +204,7 @@ def invoke(
             quota_observation=latest_quota_observation(),
         ) from exc
     except (ConnectionError, OSError) as exc:
-        safe_detail = _redact_raw_excerpt(str(exc))
+        safe_detail = scrub_resolved_secrets(_redact_raw_excerpt(str(exc)), scrub_secrets)
         raise AdapterTransportError(
             f"model slot {request.model_id!r} unreachable: {safe_detail}",
             failure_id="endpoint_unreachable",
@@ -174,7 +219,9 @@ def invoke(
             quota_observation=latest_quota_observation(),
         ) from exc
     if not (HTTP_OK_MIN <= http_resp.status_code <= HTTP_OK_MAX):
-        safe_detail = extract_http_error_detail(http_resp.body)
+        safe_detail = scrub_resolved_secrets(
+            extract_http_error_detail(http_resp.body), scrub_secrets
+        )
         obs = latest_quota_observation()
         retry_after = _parse_retry_after_seconds(http_resp.headers)
         if retry_after is None and isinstance(obs, Mapping):
@@ -204,6 +251,6 @@ def invoke(
         output_tokens=out_tokens,
         latency_ms=http_resp.latency_ms,
         estimated_cost_usd=_estimate_response_cost(request, in_tokens, out_tokens),
-        raw_text_redacted=excerpt,
+        raw_text_redacted=scrub_resolved_secrets(excerpt, scrub_secrets),
         quota_observation=latest_quota_observation(),
     )

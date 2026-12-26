@@ -89,6 +89,7 @@
   "local_roster_hygiene_policy": {
     "min_samples_for_advisory": 3,
     "weak_pass_rate_ceiling": 0.65,
+    "high_pass_keep_floor": 0.85,
     "slow_warm_p50_ms_ceiling": 12000,
     "keep_top_n_fast_reliable": 2
   },

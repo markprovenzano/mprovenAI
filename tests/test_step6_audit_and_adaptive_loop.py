@@ -273,7 +273,7 @@ class TestActivatedSecurityQualityAndGovernanceChecks(unittest.TestCase):
 
 
 class TestSrcLayoutCatalogCompletenessAndPlanRetirement(unittest.TestCase):
-    """Verify src/ layout cleanup, complete catalog schema coverage, and PLAN.md retirement."""
+    """Verify src/ layout cleanup, complete catalog schema coverage, and retired pointer removal."""
 
     def test_legacy_root_directories_removed_and_all_catalogs_schema_validated(self) -> None:
         """Root harness/, projection/, and ledger/schema.json are migrated and all catalogs pass."""
@@ -308,13 +308,11 @@ class TestSrcLayoutCatalogCompletenessAndPlanRetirement(unittest.TestCase):
         self.assertTrue(expected_catalogs.issubset(actual_catalogs))
         self.assertFalse(check_catalog_integrity())
 
-    def test_plan_md_is_concise_pointer_and_reflection_reads_catalogs(self) -> None:
-        """PLAN.md is a concise pointer and reflect_readme summarizes live catalog counts."""
-        plan_text = Path("PLAN.md").read_text(encoding="utf-8")
-        self.assertLessEqual(len(plan_text.splitlines()), 25)
-        self.assertIn("docs/architecture.md", plan_text)
-        self.assertIn("catalogs/", plan_text)
-        self.assertIn("GitHub Issues", plan_text)
+    def test_retired_plan_pointer_removed_and_reflection_reads_catalogs(self) -> None:
+        """Retired root pointer is removed and reflect_readme summarizes live catalog counts."""
+        self.assertFalse(Path("PLAN.md").exists())
+        self.assertTrue(Path("docs/architecture.md").is_file())
+        self.assertTrue(Path("catalogs/roadmap.json").is_file())
 
         self.assertFalse(
             same_commit_source_of_truth_check(["new:src/mprovenAI/x.py", "docs/architecture.md"])

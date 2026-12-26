@@ -362,6 +362,19 @@
       "status": "active"
     },
     {
+      "profile_id": "models:cloud_cloudflare_workers_ai",
+      "entity_catalog": "models.json",
+      "entity_id": "cloud_cloudflare_workers_ai",
+      "entity_kind": "model",
+      "deployment_mode": "cloud_direct",
+      "requires_api_key": true,
+      "endpoint_template": "https://api.cloudflare.com/client/v4/accounts/{account_id}/ai/v1",
+      "default_upstream_model": "@cf/meta/llama-3.3-70b-instruct-fp8-fast",
+      "local_runtime_hint": null,
+      "schema_maturity": "provisional",
+      "status": "active"
+    },
+    {
       "profile_id": "secrets:bitwarden",
       "entity_catalog": "secrets.json",
       "entity_id": "bitwarden",

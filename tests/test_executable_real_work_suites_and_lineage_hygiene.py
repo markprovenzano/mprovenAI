@@ -689,7 +689,8 @@ class TestLineageNormalizationAndLocalRosterHygiene(unittest.TestCase):
             self.assertFalse(hygiene["catalogs_mutated"])
             self.assertIn("synth-alpha3.8:27b-q4_k_m", hygiene["keep_tags"])
             self.assertIn("synth-bloated-slow:70b", hygiene["prune_candidates"])
-            self.assertIn("synth-orphan:latest", hygiene["prune_candidates"])
+            self.assertIn("synth-orphan:latest", hygiene["keep_tags"])
+            self.assertNotIn("synth-orphan:latest", hygiene["prune_candidates"])
             rendered = "\n".join(format_local_roster_hygiene_lines(hygiene))
             self.assertIn("Local Ollama roster hygiene (read-only)", rendered)
             maint = maintain_model_slots(
