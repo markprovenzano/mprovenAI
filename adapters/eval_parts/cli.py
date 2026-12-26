@@ -30,6 +30,7 @@ from .exploration import DEFAULT_EXPLORE_MAX_CANDIDATES, DEFAULT_EXPLORE_SPLIT
 from .exploration_pools import add_eval_exploration_args, extract_eval_explore_kwargs
 from .gate_ratchet_rollout import add_gate_ratchet_args, handle_gate_ratchet_cli
 from .golden_trajectories import add_golden_trajectory_args, handle_golden_trajectory_cli
+from .public_snapshot import add_public_snapshot_args, handle_public_snapshot_cli
 from .runner import DEFAULT_MAX_CONCURRENCY, VALID_SWEEP_SCOPES, run_eval_sweep
 from .silent_drift import sync_benchmark_baseline_and_silent_drift
 from .trace_regression import add_trace_regression_args, handle_trace_regression_cli
@@ -186,6 +187,7 @@ def build_eval_sweep_arg_parser() -> argparse.ArgumentParser:
     add_verifier_bias_args(parser)
     add_analytics_projection_args(parser)
     add_reward_calibration_args(parser)
+    add_public_snapshot_args(parser)
     parser.add_argument("--json", action="store_true", dest="json_output", help="Emit JSON report.")
     return parser
 
@@ -300,6 +302,8 @@ def main(
         return handle_analytics_projection_cli(args, catalogs_dir=catalogs_dir)
     if getattr(args, "calibrate_rewards", False):
         return handle_reward_calibration_cli(args, catalogs_dir=catalogs_dir)
+    if getattr(args, "export_public_snapshot", False):
+        return handle_public_snapshot_cli(args, catalogs_dir=catalogs_dir)
     offline_rc = _dispatch_offline_cli_modes(args, catalogs_dir=catalogs_dir)
     if offline_rc is not None:
         return offline_rc

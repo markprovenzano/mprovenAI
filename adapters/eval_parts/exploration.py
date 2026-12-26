@@ -15,6 +15,7 @@ from adapters.onboarding_parts.model_watchlist import (
 )
 from adapters.onboarding_parts.provider_cache import (
     load_provider_models_cache,
+    provider_model_metadata_from_cache,
     resolve_provider_cache_path,
 )
 
@@ -39,6 +40,7 @@ from .exploration_pools import (
 from .explore_state import (
     DEFAULT_EXPLORE_MAX_OUTPUT_TOKENS,
     active_degraded_cooldown_keys,
+    active_runtime_exclusion_keys,
     cleared_retired_keys,
     extract_exploration_variant_pairs,
     load_explore_state,
@@ -138,14 +140,21 @@ def plan_exploration_rotation(  # noqa: PLR0913
     )
     base_slot_by_prov, skipped_cooling = _partition_open_providers(ready_cloud_slots, by_id, cooled)
     cache_path = resolve_provider_cache_path(provider_cache_path, workspace_root=root)
-    cached_by_prov = provider_models_from_cache(load_provider_models_cache(cache_path))
+    cache_doc = load_provider_models_cache(cache_path)
+    cached_by_prov = provider_models_from_cache(cache_doc)
+    cached_meta_by_prov = provider_model_metadata_from_cache(cache_doc)
     state_path = resolve_rotation_state_path(explore_state_path, workspace_root=root)
     explore_state = load_explore_state(state_path)
     wl_path = resolve_model_watchlist_path(watchlist_path, workspace_root=root)
     watchlist_blocked = active_watchlist_keys(
         load_model_watchlist(wl_path), now=moment, exclude_due=True
     )
-    degraded_keys = active_degraded_cooldown_keys(explore_state, now=moment) | watchlist_blocked
+    runtime_excluded = active_runtime_exclusion_keys(explore_state)
+    degraded_keys = (
+        active_degraded_cooldown_keys(explore_state, now=moment)
+        | watchlist_blocked
+        | runtime_excluded
+    )
     cleared_retired = cleared_retired_keys(explore_state, cleared_retired_models)
     skipped_by_modality: dict[str, list[str]] = {}
     skipped_retired: list[str] = []
@@ -154,6 +163,7 @@ def plan_exploration_rotation(  # noqa: PLR0913
         cached_by_prov,
         accounted_by_prov,
         retired_by_prov,
+        provider_model_metadata=cached_meta_by_prov,
         degraded_keys=degraded_keys,
         cleared_retired_keys=cleared_retired,
         non_chat_patterns=load_non_chat_model_patterns(root / "catalogs"),

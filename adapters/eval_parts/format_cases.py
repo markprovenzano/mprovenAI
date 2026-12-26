@@ -2,19 +2,42 @@
 
 from __future__ import annotations
 
-from collections.abc import Mapping, Sequence
+from collections.abc import Mapping
 from pathlib import Path
 from typing import Any
 
 from adapters.model_check_parts.skill_injection import format_skill_contract_block
 from mprovenAI.harness.catalog_hygiene import load_catalog_payload
 
-from .coverage import CoverageSnapshot
-from .runtime_policy import CoverageTargetingPolicy, load_coverage_targeting_policy
+from .dimension_ranking import rank_catalog_cases_by_coverage, rank_dimension_buckets
 
 DEFAULT_INPUT_FORMATS_CATALOG_PATH = Path("catalogs/input_formats.json")
 DEFAULT_OUTPUT_FORMATS_CATALOG_PATH = Path("catalogs/output_formats.json")
 DEFAULT_TOOLS_CATALOG_PATH = Path("catalogs/tools.json")
+
+
+def _base_case(  # noqa: PLR0913
+    case_id: str,
+    kind: str,
+    step_name: str,
+    *,
+    prompt: str,
+    input_text: str,
+    checker_prompt: str,
+    **extra: Any,
+) -> dict[str, Any]:
+    return {
+        "case_id": case_id,
+        "kind": kind,
+        "role_id": None,
+        "skill_id": None,
+        "delegation_tier": None,
+        "step_name": step_name,
+        "prompt": prompt,
+        "input_text": input_text,
+        "checker_prompt": checker_prompt,
+        **extra,
+    }
 
 
 def build_role_cases(roles_catalog: Mapping[str, Any]) -> list[dict[str, Any]]:
@@ -30,27 +53,26 @@ def build_role_cases(roles_catalog: Mapping[str, Any]) -> list[dict[str, Any]]:
         protocol = str(entry.get("thinking_protocol") or "structured_handoff").strip()
         tier = str(entry.get("delegation_tier") or "").strip() or None
         cases.append(
-            {
-                "case_id": f"role:{role_id}",
-                "kind": "role",
-                "role_id": role_id,
-                "skill_id": None,
-                "delegation_tier": tier,
-                "step_name": f"eval_role_{role_id}",
-                "prompt": (
+            _base_case(
+                f"role:{role_id}",
+                "role",
+                f"eval_role_{role_id}",
+                role_id=role_id,
+                delegation_tier=tier,
+                prompt=(
                     f"Act as cataloged role {role_name} ({role_id}) using {protocol}. "
                     "Emit one compact JSON object with keys summary, checks, and next_action "
                     "grounded strictly in the input."
                 ),
-                "input_text": (
+                input_text=(
                     f"Role focus: {desc} Target artifact: deterministic slice requiring concise "
                     "affirmative output."
                 ),
-                "checker_prompt": (
+                checker_prompt=(
                     f"Verify the draft fulfills role {role_id} ({protocol}) with accurate, "
                     "affirmative JSON fields grounded in the input."
                 ),
-            }
+            )
         )
     return cases
 
@@ -97,21 +119,20 @@ def build_skill_cases(skills_catalog: Mapping[str, Any]) -> list[dict[str, Any]]
         contract_block = format_skill_contract_block(entry)
         input_text = contract_block or f"Skill purpose: {purpose} Exit condition: {exit_cond}"
         cases.append(
-            {
-                "case_id": f"skill:{skill_id}",
-                "kind": "skill",
-                "role_id": None,
-                "skill_id": skill_id,
-                "delegation_tier": tier,
-                "step_name": f"eval_skill_{skill_id.replace('-', '_')}",
-                "expect_step_decision": expect_decision,
-                "prompt": prompt,
-                "input_text": input_text,
-                "checker_prompt": (
+            _base_case(
+                f"skill:{skill_id}",
+                "skill",
+                f"eval_skill_{skill_id.replace('-', '_')}",
+                skill_id=skill_id,
+                delegation_tier=tier,
+                expect_step_decision=expect_decision,
+                prompt=prompt,
+                input_text=input_text,
+                checker_prompt=(
                     f"Verify the draft satisfies skill {skill_id} contract and exit condition "
                     "accurately and return a strict AuditVerdict JSON object."
                 ),
-            }
+            )
         )
     return cases
 
@@ -143,27 +164,24 @@ def build_input_format_cases(
         fields = ", ".join(str(f) for f in (entry.get("allowed_ledger_fields") or ())) or "phase"
         serial = str(entry.get("serialization") or "json").strip()
         cases.append(
-            {
-                "case_id": f"input_format:{fmt_id}",
-                "kind": "input_format",
-                "role_id": None,
-                "skill_id": None,
-                "tool_id": None,
-                "input_format_id": fmt_id,
-                "output_format_id": "compact_ledger_delta",
-                "delegation_tier": None,
-                "step_name": f"eval_input_format_{fmt_id}",
-                "prompt": (
+            _base_case(
+                f"input_format:{fmt_id}",
+                "input_format",
+                f"eval_input_format_{fmt_id}",
+                tool_id=None,
+                input_format_id=fmt_id,
+                output_format_id="compact_ledger_delta",
+                prompt=(
                     f"Consume input projection format {fmt_id} ({serial}) carrying fields "
                     f"[{fields}] and emit one compact JSON handoff object with keys summary, "
                     "status, and next_action strictly within the projected slice."
                 ),
-                "input_text": f"Input format {fmt_id}: {desc} Allowed fields: {fields}.",
-                "checker_prompt": (
+                input_text=f"Input format {fmt_id}: {desc} Allowed fields: {fields}.",
+                checker_prompt=(
                     f"Verify the draft honors input format {fmt_id} boundaries and emits "
                     "compact affirmative JSON fields grounded in the slice."
                 ),
-            }
+            )
         )
     return cases
 
@@ -186,26 +204,23 @@ def build_output_format_cases(
         recipient = str(entry.get("recipient_type") or "machine").strip()
         fmt_type = str(entry.get("format_type") or "json_delta").strip()
         cases.append(
-            {
-                "case_id": f"output_format:{fmt_id}",
-                "kind": "output_format",
-                "role_id": None,
-                "skill_id": None,
-                "tool_id": None,
-                "input_format_id": "minimal_ledger_slice",
-                "output_format_id": fmt_id,
-                "delegation_tier": None,
-                "step_name": f"eval_output_format_{fmt_id}",
-                "prompt": (
+            _base_case(
+                f"output_format:{fmt_id}",
+                "output_format",
+                f"eval_output_format_{fmt_id}",
+                tool_id=None,
+                input_format_id="minimal_ledger_slice",
+                output_format_id=fmt_id,
+                prompt=(
                     f"Emit one strict JSON object conforming to output format {fmt_id} "
                     f"({fmt_type} for {recipient}) with compact affirmative fields and no prose."
                 ),
-                "input_text": f"Output format {fmt_id}: {desc}",
-                "checker_prompt": (
+                input_text=f"Output format {fmt_id}: {desc}",
+                checker_prompt=(
                     f"Verify the draft complies cleanly with output format {fmt_id} "
                     f"({fmt_type}) for recipient {recipient}."
                 ),
-            }
+            )
         )
     return cases
 
@@ -228,68 +243,27 @@ def build_tool_cases(
         category = str(entry.get("category") or "general").strip()
         mutability = str(entry.get("mutability") or "read_only").strip()
         cases.append(
-            {
-                "case_id": f"tool:{tool_id}",
-                "kind": "tool",
-                "role_id": None,
-                "skill_id": None,
-                "tool_id": tool_id,
-                "input_format_id": "minimal_ledger_slice",
-                "output_format_id": "compact_ledger_delta",
-                "delegation_tier": str(entry.get("delegation_tier") or "").strip() or None,
-                "step_name": f"eval_tool_{tool_id.replace('-', '_')}",
-                "prompt": (
+            _base_case(
+                f"tool:{tool_id}",
+                "tool",
+                f"eval_tool_{tool_id.replace('-', '_')}",
+                tool_id=tool_id,
+                input_format_id="minimal_ledger_slice",
+                output_format_id="compact_ledger_delta",
+                delegation_tier=str(entry.get("delegation_tier") or "").strip() or None,
+                prompt=(
                     f"Plan one safe invocation of cataloged tool {tool_id} ({category}, "
                     f"{mutability}). Emit one compact JSON object with keys tool_id, arguments, "
                     "and expected_check grounded strictly in the tool contract."
                 ),
-                "input_text": f"Tool {tool_id} ({category}, {mutability}): {desc}",
-                "checker_prompt": (
+                input_text=f"Tool {tool_id} ({category}, {mutability}): {desc}",
+                checker_prompt=(
                     f"Verify the draft proposes a valid, safe invocation of tool {tool_id} "
                     "matching its catalog contract."
                 ),
-            }
+            )
         )
     return cases
-
-
-def _case_dimension_and_id(case: Mapping[str, Any]) -> tuple[str, str]:
-    kind = str(case.get("kind") or "").strip()
-    if kind == "role" and (rid := str(case.get("role_id") or "").strip()):
-        return "roles", rid
-    if kind == "skill" and (sid := str(case.get("skill_id") or "").strip()):
-        return "skills", sid
-    if kind == "tool" and (tid := str(case.get("tool_id") or "").strip()):
-        return "tools", tid
-    if kind == "input_format" and (fid := str(case.get("input_format_id") or "").strip()):
-        return "input_formats", fid
-    if kind == "output_format" and (fid := str(case.get("output_format_id") or "").strip()):
-        return "output_formats", fid
-    return "other", str(case.get("case_id") or "").strip()
-
-
-def rank_catalog_cases_by_coverage(
-    cases: Sequence[Mapping[str, Any]],
-    *,
-    coverage: CoverageSnapshot | None,
-    targeting_mode: str = "uniform",
-    policy: CoverageTargetingPolicy | None = None,
-) -> list[dict[str, Any]]:
-    """Order dimension cases least-sampled-first in coverage mode, benching heavy items."""
-    items = [dict(c) for c in cases]
-    if targeting_mode != "coverage" or coverage is None or not coverage.has_history:
-        return items
-    pol = policy or load_coverage_targeting_policy()
-    scored: list[tuple[tuple[int, int, int, int], dict[str, Any]]] = []
-    for idx, case in enumerate(items):
-        dim, item_id = _case_dimension_and_id(case)
-        samples = coverage.dimension_sample_count(dim, item_id) if dim != "other" else 0
-        weak = coverage.dimension_needs_calibration(dim, item_id, pol) if dim != "other" else False
-        benched = int(samples >= pol.proven_min_samples and not weak)
-        # Least-sampled first (0-sample at front); break ties by weakness then original order.
-        scored.append(((benched, samples, 0 if weak else 1, idx), case))
-    scored.sort(key=lambda pair: pair[0])
-    return [case for _key, case in scored]
 
 
 def collect_dimension_buckets(  # noqa: PLR0913
@@ -308,25 +282,18 @@ def collect_dimension_buckets(  # noqa: PLR0913
     targeting_mode: str,
     load_mapping_fn: Any,
 ) -> list[list[dict[str, Any]]]:
-    """Build and coverage-rank per-dimension case buckets for role/skill/format sweeps."""
-    raw_groups: list[list[dict[str, Any]]] = []
+    """Build and dynamically deficit-rank per-dimension case buckets."""
+    by_dim: dict[str, list[dict[str, Any]]] = {}
     if include_roles:
-        raw_groups.append(build_role_cases(load_mapping_fn(roles_catalog, roles_catalog_path)))
+        by_dim["roles"] = build_role_cases(load_mapping_fn(roles_catalog, roles_catalog_path))
     if include_skills:
-        raw_groups.append(build_skill_cases(load_mapping_fn(skills_catalog, skills_catalog_path)))
+        by_dim["skills"] = build_skill_cases(load_mapping_fn(skills_catalog, skills_catalog_path))
     if include_formats:
-        raw_groups.extend(
-            [
-                build_tool_cases(tools_catalog),
-                build_input_format_cases(input_formats_catalog),
-                build_output_format_cases(output_formats_catalog),
-            ]
-        )
-    return [
-        rank_catalog_cases_by_coverage(group, coverage=coverage, targeting_mode=targeting_mode)
-        for group in raw_groups
-        if group
-    ]
+        by_dim["input_formats"] = build_input_format_cases(input_formats_catalog)
+        by_dim["output_formats"] = build_output_format_cases(output_formats_catalog)
+        by_dim["tools"] = build_tool_cases(tools_catalog)
+    ordered_raw = [by_dim[dim] for dim in sorted(by_dim) if by_dim[dim]]
+    return rank_dimension_buckets(ordered_raw, coverage=coverage, targeting_mode=targeting_mode)
 
 
 __all__ = [
@@ -340,4 +307,5 @@ __all__ = [
     "build_tool_cases",
     "collect_dimension_buckets",
     "rank_catalog_cases_by_coverage",
+    "rank_dimension_buckets",
 ]

@@ -78,6 +78,7 @@ _NON_DEAD_FAULT_CLASSES: frozenset[str] = frozenset(
         "INTERNAL_PARAM",
         "INTERNAL_ROUTING",
         "INTERNAL_ADAPTER",
+        "SKIPPED_BY_MODALITY",
         "SKIPPED_POOL_COOLING",
         "SKIPPED_SLOT_TIMEOUT_COOLING",
         "SKIPPED_BUDGET_CAP",
@@ -86,7 +87,13 @@ _NON_DEAD_FAULT_CLASSES: frozenset[str] = frozenset(
     }
 )
 _INTERNAL_FAILURE_IDS: frozenset[str] = frozenset(
-    {"internal_param_error", "internal_routing_error", "internal_adapter_error", "access_gated"}
+    {
+        "internal_param_error",
+        "internal_routing_error",
+        "internal_adapter_error",
+        "access_gated",
+        "skipped_by_modality",
+    }
 )
 
 

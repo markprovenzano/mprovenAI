@@ -1,0 +1,38 @@
+{
+  "catalog_counts": {
+    "gates": 54,
+    "input_formats": 5,
+    "models": 23,
+    "output_formats": 7,
+    "roles": 10,
+    "skills": 23,
+    "tools": 34
+  },
+  "ci_surface": {
+    "coverage_pct": 88.0,
+    "deterministic_gate_count": 43,
+    "gate_ratchet_promotable": 2,
+    "gate_ratchet_total": 2,
+    "golden_trajectories_passed": 5,
+    "golden_trajectories_total": 5,
+    "unit_test_count": 590
+  },
+  "commit_sha": "8d73914",
+  "generated_at_utc": "2026-12-26T03:57:44Z",
+  "pr_number": 153,
+  "release_tag": null,
+  "schema_version": "1.0.0",
+  "verified_eval_summary": {
+    "api_spend_usd": 0.0,
+    "audit_verdict_compliance_rate": null,
+    "catalogs_mutated": false,
+    "cloud_pass_rate": null,
+    "http_429_count": 0,
+    "local_pass_rate": null,
+    "median_latency_ms": null,
+    "top_skill_lift_highlights": [],
+    "verified_runs_total": 0,
+    "verifier_bias_findings": [],
+    "verifier_bias_status": "absent"
+  }
+}

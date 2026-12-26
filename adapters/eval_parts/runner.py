@@ -23,6 +23,7 @@ from adapters.transport import HttpProbeCallable, HttpTransportCallable
 from . import benchmarks as _benchmarks
 from . import exploration as _exp
 from . import jobs as _jobs
+from . import report_finalize as _fin
 from . import variants as _variants
 from .cases import (
     DEFAULT_MAX_CASES,
@@ -35,12 +36,6 @@ from .cases import (
 from .coverage import CoverageSnapshot
 from .local_schedule import append_discovered_local_variants
 from .metrics import RATE_LIMIT_STATUS_CODE
-from .report_finalize import (
-    assemble_discovery_from_doctor as _assemble_discovery_from_doctor,
-)
-from .report_finalize import attach_sweep_runtime_ctx as _attach_sweep_runtime_ctx
-from .report_finalize import build_targeted_sweep_jobs as _build_targeted_sweep_jobs
-from .report_finalize import finalize_sweep_report as _finalize_sweep_report
 from .skill_lift_report import compute_panel_provider_diversity
 from .targeting import prepare_targeted_sweep_plan
 from .version_provenance import compute_dataset_revision
@@ -107,7 +102,7 @@ def discover_sweep_slots(  # noqa: PLR0913
             probe_transport=probe_transport,
         )
     )
-    return _assemble_discovery_from_doctor(
+    return _fin.assemble_discovery_from_doctor(
         clean_scope=clean_scope,
         doctor=doctor,
         loaded_models=loaded_models,
@@ -169,6 +164,7 @@ def run_eval_sweep(  # noqa: PLR0913
     cleared_retired_models: Sequence[str] | None = None,
     quota_state: Mapping[str, Any] | None = None,
     quota_state_path: Path | None = None,
+    watchlist_path: Path | str | None = None,
     include_reviewer_canaries: bool = False,
     job_timeout_seconds: float | None = None,
     targeting: str | None = None,
@@ -258,7 +254,7 @@ def run_eval_sweep(  # noqa: PLR0913
     )
     rem_s = active_tracker.remaining_wall_clock_seconds()
     exp_pairs = _exp.extract_exploration_variant_pairs(exp_plan)
-    jobs, targeting_meta = _build_targeted_sweep_jobs(
+    jobs, targeting_meta = _fin.build_targeted_sweep_jobs(
         discovery=discovery,
         cases=cases,
         passes=int(passes),
@@ -305,15 +301,17 @@ def run_eval_sweep(  # noqa: PLR0913
         explore_variant_pairs=exp_pairs,
         job_timeout_seconds=job_timeout_seconds,
     )
-    _attach_sweep_runtime_ctx(
+    _fin.attach_sweep_runtime_ctx(
         ctx,
         quota_state=quota_state,
+        quota_state_path=quota_state_path,
+        watchlist_path=watchlist_path,
         exp_plan=exp_plan,
         local_counts=local_counts,
         targeting_meta=targeting_meta,
     )
     runs = _jobs.run_scheduled_jobs(jobs, ctx=ctx, max_concurrency=int(max_concurrency))
-    return _finalize_sweep_report(
+    return _fin.finalize_sweep_report(
         runs=runs,
         ctx=ctx,
         discovery=discovery,

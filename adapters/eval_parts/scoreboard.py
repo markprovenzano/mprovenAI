@@ -17,6 +17,7 @@ from .failure_reasons import (
     format_slot_with_model,
 )
 from .pareto import disagreement_lines, format_pareto_line
+from .runtime_policy import EvalRuntimePolicy, load_eval_runtime_policy
 from .silent_drift import format_silent_drift_lines
 from .skill_lift_report import format_skill_lift_table_lines
 from .targeting import format_targeting_and_vram_lines
@@ -41,21 +42,37 @@ def _num_int(value: Any) -> int:
     )
 
 
+def _pos_float_or_none(value: Any) -> float | None:
+    if isinstance(value, int | float) and not isinstance(value, bool) and float(value) > 0.0:
+        return float(value)
+    return None
+
+
 def _promotion_finding(
     slot_id: str,
     stats: Mapping[str, Any],
     *,
     evaluable: int,
     blocked_signal: bool,
+    policy: EvalRuntimePolicy | None = None,
 ) -> str | None:
-    pass_rate = _num_float(stats.get("pass_rate"))
-    verdict_rate = _num_float(stats.get("verdict_compliance_rate"))
-    med_ms = _num_float(stats.get("median_latency_ms"))
+    pol = policy or load_eval_runtime_policy()
+    pass_rate, verdict_rate = (
+        _num_float(stats.get("pass_rate")),
+        _num_float(stats.get("verdict_compliance_rate")),
+    )
+    med_ms = _pos_float_or_none(stats.get("median_latency_ms"))
+    total_runs = max(evaluable, _num_int(stats.get("runs")))
+    infra_rate = (
+        (_num_int(stats.get("infra_fault_runs")) / float(total_runs)) if total_runs else 0.0
+    )
     if (
-        evaluable <= 0
+        evaluable < pol.min_samples_for_fast_reliable
         or blocked_signal
+        or med_ms is None
         or pass_rate < RELIABLE_PASS_RATE
         or verdict_rate < VERDICT_COMPLIANCE_FLOOR
+        or infra_rate > pol.max_infra_fault_rate_for_fast_reliable
     ):
         return None
     tag = "[FAST+RELIABLE]" if med_ms <= FAST_LATENCY_MS else "[PROMOTE_CANDIDATE]"
@@ -139,11 +156,12 @@ def _pad_recommendations(deduped: list[str], by_slot: Mapping[str, Any]) -> list
         ),
     )
     top_id, top_stats = ordered[0]
+    top_med = _pos_float_or_none(top_stats.get("median_latency_ms"))
+    med_label = f"{top_med:.0f}ms median" if top_med is not None else "pending positive latency"
     extras = [
         f"[PROMOTE_CANDIDATE] {top_id}: leads current sweep at "
-        f"{_num_float(top_stats.get('pass_rate')):.0%} pass and "
-        f"{_num_float(top_stats.get('median_latency_ms')):.0f}ms median.",
-        "[FAST+RELIABLE] Increase --passes (for example --passes 3) and add "
+        f"{_num_float(top_stats.get('pass_rate')):.0%} pass and {med_label}.",
+        "[EXPAND_SAMPLES] Increase --passes (for example --passes 3) and add "
         "--rotate-checker to widen empirical confidence before promoting slots.",
         "[PROMOTE_CANDIDATE] Export --feedback-out outside catalogs/ to feed observed "
         "pass rates and usage totals into future auto-probe routing.",
@@ -202,10 +220,12 @@ def _render_slot_table(by_slot: Mapping[str, Any]) -> list[str]:
             if cap_runs > 0
             else f"{'-':>5}"
         )
+        med_val = _pos_float_or_none(stats.get("median_latency_ms"))
+        med_cell = f"{med_val:>6.0f}" if med_val is not None else f"{'-':>6}"
         issue = format_scoreboard_issue(stats)
         rows.append(
             f"{label:<{width}}  {f'n={cap_runs}':>4}  {pass_cell}  {verd_cell}  "
-            f"{_num_float(stats.get('median_latency_ms')):>6.0f}  "
+            f"{med_cell}  "
             f"{_num_float(stats.get('avg_output_tokens')):>6.0f}  "
             f"{infra_runs:>5}  {_num_int(stats.get('rate_limit_hits')):>3}  "
             f"{_num_float(stats.get('avg_reward')):>+6.2f}  {issue}"

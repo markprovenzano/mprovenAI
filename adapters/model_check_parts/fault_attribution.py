@@ -25,6 +25,7 @@ from .fault_classification import (
     FAULT_INTERNAL_PARAM,
     FAULT_INTERNAL_ROUTING,
     FAULT_SKIPPED_BUDGET,
+    FAULT_SKIPPED_BY_MODALITY,
     FAULT_SKIPPED_COOLING,
     FAULT_UPSTREAM_ACCESS_GATE,
     FAULT_UPSTREAM_DEPRECATED,
@@ -32,6 +33,7 @@ from .fault_classification import (
     INTERNAL_FAULT_CLASSES,
     classify_from_probes,
     is_access_gate_error,
+    is_non_chat_endpoint_error,
 )
 from .namespace import live_model_check
 from .routing_signals import cooled_slot_ids
@@ -223,6 +225,20 @@ def attribute_http_fault(  # noqa: PLR0913
 ) -> dict[str, Any]:
     """Run bounded control and sibling probes on 400/404/422 to classify root fault cause."""
     safe_detail = extract_http_error_detail(raw_error_detail)
+    if status_code in {400, 404, 422} and is_non_chat_endpoint_error(safe_detail):
+        msg = (
+            f"Model does not support chat completions (HTTP {status_code}); excluded from "
+            f"future chat sweeps as SKIPPED_BY_MODALITY. Detail: {safe_detail}"
+        )
+        return {
+            "fault_class": FAULT_SKIPPED_BY_MODALITY,
+            "failure_id": "skipped_by_modality",
+            "safe_detail": safe_detail,
+            "probes_run": 0,
+            "control_probe": None,
+            "sibling_probe": None,
+            "guidance": msg,
+        }
     if status_code in {400, 403} and is_access_gate_error(safe_detail):
         msg = (
             f"Provider requires terms acceptance or org access for this model (HTTP {status_code});"
@@ -292,6 +308,7 @@ __all__ = [
     "FAULT_INTERNAL_PARAM",
     "FAULT_INTERNAL_ROUTING",
     "FAULT_SKIPPED_BUDGET",
+    "FAULT_SKIPPED_BY_MODALITY",
     "FAULT_SKIPPED_COOLING",
     "FAULT_UPSTREAM_ACCESS_GATE",
     "FAULT_UPSTREAM_DEPRECATED",

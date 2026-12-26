@@ -37,6 +37,9 @@ class EvalRuntimePolicy:
     slot_rate_limit_threshold: int = 2
     variant_timeout_threshold: int = 1
     slot_timeout_threshold: int = 2
+    min_samples_for_pareto: int = 2
+    min_samples_for_fast_reliable: int = 2
+    max_infra_fault_rate_for_fast_reliable: float = 0.25
 
 
 @dataclass(frozen=True)
@@ -104,6 +107,11 @@ def eval_runtime_policy_from_catalog(catalog: Mapping[str, Any] | None) -> EvalR
         slot_rate_limit_threshold=_pos_int(raw, "slot_rate_limit_threshold", 2),
         variant_timeout_threshold=_pos_int(raw, "variant_timeout_threshold", 1),
         slot_timeout_threshold=_pos_int(raw, "slot_timeout_threshold", 2),
+        min_samples_for_pareto=_pos_int(raw, "min_samples_for_pareto", 2),
+        min_samples_for_fast_reliable=_pos_int(raw, "min_samples_for_fast_reliable", 2),
+        max_infra_fault_rate_for_fast_reliable=_unit_float(
+            raw, "max_infra_fault_rate_for_fast_reliable", 0.25
+        ),
     )
 
 

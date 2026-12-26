@@ -32,6 +32,10 @@ CLI_BOOL_FLAGS: tuple[tuple[str, str], ...] = (
         "Show temporarily_unavailable outage watchlist entries and re-probe windows in --doctor.",
     ),
     (
+        "--probe-watchlist",
+        "Probe due temporarily_unavailable outage watchlist models on demand in --doctor.",
+    ),
+    (
         "--show-deferred",
         "Show deferred_modality holding pen models and required eval harnesses in --doctor.",
     ),

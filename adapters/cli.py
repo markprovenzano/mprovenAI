@@ -64,6 +64,7 @@ def _add_doctor(verbs: Any) -> None:
     parser.add_argument("--secret-backend", default=None, metavar="ADAPTER_ID")
     parser.add_argument("--show-paused", action="store_true")
     parser.add_argument("--show-watchlist", action="store_true")
+    parser.add_argument("--probe-watchlist", action="store_true")
     parser.add_argument("--show-deferred", action="store_true")
     parser.add_argument("--refresh-models", action="store_true")
     _add_no_prompt(parser)
@@ -119,6 +120,8 @@ def doctor_argv(args: argparse.Namespace) -> list[str]:
         argv.append("--show-paused")
     if getattr(args, "show_watchlist", False):
         argv.append("--show-watchlist")
+    if getattr(args, "probe_watchlist", False):
+        argv.append("--probe-watchlist")
     if getattr(args, "show_deferred", False):
         argv.append("--show-deferred")
     if getattr(args, "refresh_models", False):

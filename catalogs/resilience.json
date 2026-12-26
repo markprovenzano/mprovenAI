@@ -253,6 +253,7 @@
         "backoff_schedule_seconds": [21600, 86400, 259200],
         "probe_max_tokens": 8,
         "probe_timeout_seconds": 15,
+        "watchlist_max_probes_per_sweep": 3,
         "outage_status_codes": [404, 502, 503, 504],
         "outage_failure_reasons": ["model_unavailable", "provider_timeout", "endpoint_unreachable", "http_404", "http_502", "http_503", "http_504"],
         "outage_fault_classes": ["UPSTREAM_PROVIDER_FAULT", "UPSTREAM_MODEL_DEPRECATED"]

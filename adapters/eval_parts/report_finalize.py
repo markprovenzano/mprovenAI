@@ -7,7 +7,7 @@ from pathlib import Path
 from typing import Any
 
 from adapters.budget import CycleBudgetTracker
-from adapters.onboarding_parts.watchlist_probe import sync_watchlist_from_runs
+from adapters.onboarding_parts.watchlist_sync import sync_and_probe_sweep_watchlist
 from adapters.quota import attach_quota_status
 from mprovenAI.harness.runtime_policy import redact_payload_values
 
@@ -128,11 +128,15 @@ def finalize_sweep_report(  # noqa: PLR0913
     cooldowns = sync_degraded_cooldowns_from_runs(
         runs, models_catalog=loaded_models, explore_state_path=explore_state_path
     )
-    watchlist_sync = sync_watchlist_from_runs(runs, models_catalog=loaded_models)
+    watchlist_sync, watchlist_probes = sync_and_probe_sweep_watchlist(
+        runs, loaded_models=loaded_models, ctx=ctx, discovery=discovery
+    )
     summary = _variants.attach_slot_upstream_models(
         summarize_sweep_results(runs, panel_provider_diversity=panel_div),
         discovery.get("slot_upstream_models") or {},
     )
+    if watchlist_probes is not None:
+        summary["watchlist_probes"] = watchlist_probes
     explore_recs = _exp.build_exploration_recommendations(runs, exp_plan)
     all_recs = list(dict.fromkeys([*explore_recs, *derive_actionable_recommendations(summary)]))
     bench_sum = (
@@ -177,6 +181,8 @@ def finalize_sweep_report(  # noqa: PLR0913
     )
     if watchlist_sync["recorded"] or watchlist_sync["graduated"]:
         report["model_watchlist_updates"] = watchlist_sync
+    if watchlist_probes is not None:
+        report["watchlist_probes"] = watchlist_probes
     attach_quota_status(report)
     return dict(redact_payload_values(report, redact_pii=True))
 
@@ -299,17 +305,23 @@ def build_targeted_sweep_jobs(  # noqa: PLR0913
     )
 
 
-def attach_sweep_runtime_ctx(
+def attach_sweep_runtime_ctx(  # noqa: PLR0913
     ctx: dict[str, Any],
     *,
     quota_state: Mapping[str, Any] | None,
     exp_plan: Mapping[str, Any] | None,
     local_counts: Mapping[Any, int] | None,
     targeting_meta: Mapping[str, Any],
+    quota_state_path: Path | None = None,
+    watchlist_path: Path | str | None = None,
 ) -> dict[str, Any]:
-    """Attach optional quota, constrained-pool, local-count, and targeting context fields."""
+    """Attach optional quota, constrained-pool, watchlist, and targeting context fields."""
     if quota_state is not None:
         ctx["quota_state"] = quota_state
+    if quota_state_path is not None:
+        ctx["quota_state_path"] = quota_state_path
+    if watchlist_path is not None:
+        ctx["watchlist_path"] = watchlist_path
     if exp_plan and exp_plan.get("constrained_pool_keys"):
         ctx["constrained_pool_keys"] = exp_plan["constrained_pool_keys"]
     if local_counts is not None:

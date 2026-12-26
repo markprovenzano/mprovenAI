@@ -18,6 +18,7 @@
     "music": "audio_tts",
     "sound": "audio_tts",
     "realtime": "audio_tts",
+    "orpheus": "audio_tts",
     "whisper": "audio_stt",
     "stt": "audio_stt",
     "transcribe": "audio_stt",
@@ -52,6 +53,16 @@
     "organization admin", "org admin", "access denied for model",
     "not authorized to access this model", "model access required", "request access",
     "accept terms", "license agreement"
+  ],
+  "non_chat_endpoint_error_patterns": [
+    "does not support chat",
+    "not a chat model",
+    "audio/speech",
+    "only supports embeddings",
+    "only supports audio",
+    "use the embeddings endpoint",
+    "use the audio/transcriptions endpoint",
+    "model does not support chat completions"
   ],
   "profiles": [
     {

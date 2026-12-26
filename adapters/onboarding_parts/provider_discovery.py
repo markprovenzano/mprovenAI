@@ -9,9 +9,9 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
-from adapters.contracts import SecretResolver, parse_secret_ref
+from adapters.contracts import SecretResolver
 from adapters.secrets import build_default_secret_resolver_registry
-from adapters.transport import GenericCatalogModelAdapter, HttpProbeCallable, is_valid_http_endpoint
+from adapters.transport import GenericCatalogModelAdapter, HttpProbeCallable
 from mprovenAI.harness.runtime_policy import redact_payload_values
 
 from .provider_cache import (
@@ -24,125 +24,22 @@ from .provider_cache import (
     is_partial_listing_drop,
     load_provider_models_cache,
     lookup_cached_provider_entry,
-    norm_model_key,
     provider_cache_key,
-    read_retired_by_provider,
     resolve_provider_cache_path,
     save_provider_models_cache,
 )
-from .slots import _normalize_model_entries, _slot_default_upstream_model, is_paused_slot
+from .provider_probe_helpers import (
+    active_backend_ids,
+    collect_accounted_and_retired,
+    resolve_secret_for_slot,
+    rewrite_secret_backend,
+    select_active_cloud_providers,
+    slot_health_paths,
+)
+from .slots import _normalize_model_entries
 
 DEFAULT_SAMPLE_NEW_MODELS = 5
 DEFAULT_CLOUD_PROBE_TIMEOUT_SECONDS = 5  # safety-invariant: bounded cloud listing probe timeout
-
-
-def _collect_accounted_and_retired(
-    entries: Sequence[Mapping[str, Any]],
-    profiles_map: Mapping[tuple[str, str], Mapping[str, Any]] | None,
-    retired_path: Path,
-) -> tuple[dict[str, set[str]], dict[str, set[str]]]:
-    retired = read_retired_by_provider(retired_path)
-    accounted: dict[str, set[str]] = {p: set(ids) for p, ids in retired.items()}
-    for entry in entries:
-        prov = str(entry.get("provider") or "").strip()
-        up = _slot_default_upstream_model(entry, profiles_map) if prov else None
-        if prov and up:
-            accounted.setdefault(prov, set()).add(norm_model_key(up))
-    return accounted, retired
-
-
-def _rewrite_secret_backend(secret_ref: str | None, backend: str | None) -> str | None:
-    if not secret_ref or not backend:
-        return secret_ref
-    try:
-        parsed = parse_secret_ref(secret_ref)
-    except ValueError:
-        return secret_ref
-    return f"secret://{backend}/{parsed.scope}/{parsed.key_name}"
-
-
-def _diag_backend_if_healthy(
-    mid: str, diag_by_id: Mapping[str, Mapping[str, Any]]
-) -> tuple[bool, str | None]:
-    if not diag_by_id:
-        return True, None
-    diag = diag_by_id.get(mid)
-    if not diag or diag.get("health_status") != "healthy":
-        return False, None
-    raw_b = diag.get("resolved_secret_backend")
-    return True, (str(raw_b).strip() if isinstance(raw_b, str) and raw_b.strip() else None)
-
-
-def _select_active_cloud_providers(
-    entries: Sequence[Mapping[str, Any]],
-    slot_diagnostics: Sequence[Mapping[str, Any]] | None,
-) -> list[tuple[str, str, Mapping[str, Any], str | None]]:
-    diag_by_id = {
-        mid: item
-        for item in (slot_diagnostics or ())
-        if isinstance(item, Mapping) and (mid := str(item.get("model_id") or "").strip())
-    }
-    selected: dict[tuple[str, str], tuple[str, str, Mapping[str, Any], str | None]] = {}
-    for entry in entries:
-        if is_paused_slot(entry) or str(entry.get("privacy_tier") or "").strip() == "local_only":
-            continue
-        prov = str(entry.get("provider") or "").strip()
-        ep = str(entry.get("endpoint_url") or "").strip().rstrip("/")
-        if not prov or not is_valid_http_endpoint(ep):
-            continue
-        ok, backend = _diag_backend_if_healthy(str(entry.get("model_id") or "").strip(), diag_by_id)
-        if ok and (prov, ep) not in selected:
-            selected[(prov, ep)] = (prov, ep, entry, backend)
-    return [selected[k] for k in sorted(selected)]
-
-
-def _active_backend_ids(secrets_catalog: Mapping[str, Any] | None) -> list[str]:
-    raw = secrets_catalog.get("adapters") if isinstance(secrets_catalog, Mapping) else None
-    if not isinstance(raw, list):
-        return []
-    ordered = sorted(
-        (a for a in raw if isinstance(a, Mapping) and a.get("status") == "active"),
-        key=lambda a: int(a.get("preference_rank") or 99),
-    )
-    return [str(a["id"]).strip() for a in ordered if str(a.get("id") or "").strip()]
-
-
-def _resolve_secret_for_slot(
-    slot: Mapping[str, Any],
-    resolver: SecretResolver | None,
-    backend: str | None,
-    environment: str,
-    catalog_backends: Sequence[str],
-) -> tuple[bool, str | None]:
-    raw_ref = str(slot.get("secret_ref") or "").strip() or None
-    if raw_ref is None:
-        return True, None
-    if resolver is None:
-        return False, None
-    try:
-        parsed = parse_secret_ref(raw_ref)
-    except ValueError:
-        return False, None
-    cands = [backend] if backend else [parsed.adapter_id, *catalog_backends]
-    for cand in dict.fromkeys(cands):
-        ref = _rewrite_secret_backend(raw_ref, cand)
-        if not ref:
-            continue
-        try:
-            resolver.resolve(ref, environment=environment)
-            return True, cand
-        except (KeyError, PermissionError, ValueError, RuntimeError, OSError):
-            continue
-    return False, None
-
-
-def _slot_health_paths(slot: Mapping[str, Any]) -> tuple[str, ...]:
-    raw = slot.get("health_paths")
-    if isinstance(raw, Sequence) and not isinstance(raw, str | bytes):
-        paths = tuple(str(p).strip() for p in raw if isinstance(p, str) and p.strip())
-        if paths:
-            return paths
-    return ("/models", "/v1/models")
 
 
 def _probe_cloud_provider(  # noqa: PLR0913
@@ -161,8 +58,8 @@ def _probe_cloud_provider(  # noqa: PLR0913
         slot,
         secret_resolver=secret_resolver,
         environment=environment,
-        secret_ref_override=_rewrite_secret_backend(raw_ref, backend),
-        health_paths=_slot_health_paths(slot),
+        secret_ref_override=rewrite_secret_backend(raw_ref, backend),
+        health_paths=slot_health_paths(slot),
         timeout_seconds=max(1, int(timeout_seconds)),
     )
     raw_models = result.get("discovered_models") if isinstance(result, Mapping) else None
@@ -171,7 +68,17 @@ def _probe_cloud_provider(  # noqa: PLR0913
         if isinstance(raw_models, list)
         else []
     )
-    return {
+    raw_meta = result.get("discovered_model_metadata") if isinstance(result, Mapping) else None
+    meta_map = (
+        {
+            str(k).strip(): dict(v)
+            for k, v in raw_meta.items()
+            if str(k).strip() and isinstance(v, Mapping) and v
+        }
+        if isinstance(raw_meta, Mapping)
+        else {}
+    )
+    entry: dict[str, Any] = {
         "provider": str(slot.get("provider") or "").strip(),
         "endpoint_url": endpoint,
         "fetched_at_utc": datetime.fromtimestamp(now_epoch, tz=UTC).strftime("%Y-%m-%dT%H:%M:%SZ"),
@@ -181,6 +88,9 @@ def _probe_cloud_provider(  # noqa: PLR0913
         "discovered_models": models,
         "error": result.get("error"),
     }
+    if meta_map:
+        entry["discovered_model_metadata"] = meta_map
+    return entry
 
 
 def _resolve_provider_entry(
@@ -200,7 +110,7 @@ def _resolve_provider_entry(
         )
     ):
         return existing, "cache", False, None, False
-    ready, eff_b = _resolve_secret_for_slot(
+    ready, eff_b = resolve_secret_for_slot(
         slot, ctx["resolver"], backend, ctx["environment"], ctx["catalog_backends"]
     )
     if not ready:
@@ -290,7 +200,7 @@ def discover_cloud_provider_models(  # noqa: PLR0913
         else (root / "catalogs" / "models_retired.json")
     )
     entries = _normalize_model_entries(models_catalog)
-    accounted_map, retired_map = _collect_accounted_and_retired(
+    accounted_map, retired_map = collect_accounted_and_retired(
         entries, onboarding_profiles_map, retired
     )
     cache_doc = load_provider_models_cache(resolved_cache)
@@ -304,13 +214,13 @@ def discover_cloud_provider_models(  # noqa: PLR0913
         "adapter": GenericCatalogModelAdapter.for_catalog_models(
             models_catalog, http_probe=probe_transport
         ),
-        "catalog_backends": _active_backend_ids(secrets_catalog),
+        "catalog_backends": active_backend_ids(secrets_catalog),
         "timeout_seconds": timeout_seconds,
         "environment": environment,
     }
     rows: list[dict[str, Any]] = []
     cache_hits, probed_live, mutated = 0, 0, False
-    for target in _select_active_cloud_providers(entries, slot_diagnostics):
+    for target in select_active_cloud_providers(entries, slot_diagnostics):
         resolved = _resolve_provider_entry(target, cached_providers, probe_ctx)
         if resolved is None:
             continue

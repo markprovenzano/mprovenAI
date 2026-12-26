@@ -15,6 +15,7 @@ FAULT_INTERNAL_ADAPTER = "INTERNAL_ADAPTER"
 FAULT_UPSTREAM_DEPRECATED = "UPSTREAM_MODEL_DEPRECATED"
 FAULT_UPSTREAM_PROVIDER = "UPSTREAM_PROVIDER_FAULT"
 FAULT_UPSTREAM_ACCESS_GATE = "UPSTREAM_ACCESS_GATE"
+FAULT_SKIPPED_BY_MODALITY = "SKIPPED_BY_MODALITY"
 FAULT_SKIPPED_COOLING = "SKIPPED_POOL_COOLING"
 FAULT_SKIPPED_BUDGET = "SKIPPED_BUDGET_CAP"
 
@@ -26,6 +27,7 @@ FAULT_FAILURE_IDS: dict[str, str] = {
     FAULT_INTERNAL_ROUTING: "internal_routing_error",
     FAULT_INTERNAL_ADAPTER: "internal_adapter_error",
     FAULT_UPSTREAM_ACCESS_GATE: "access_gated",
+    FAULT_SKIPPED_BY_MODALITY: "skipped_by_modality",
 }
 _MISSING_MARKERS: tuple[str, ...] = (
     "not found",
@@ -62,8 +64,21 @@ _FALLBACK_ACCESS_GATE_PATTERNS: tuple[str, ...] = (
 )
 
 
-def load_access_gate_error_patterns(catalogs_dir: Path | None = None) -> tuple[str, ...]:
-    """Load declarative ``access_gate_error_patterns`` from ``onboarding_profiles.json``."""
+_FALLBACK_NON_CHAT_ENDPOINT_PATTERNS: tuple[str, ...] = (
+    "does not support chat",
+    "not a chat model",
+    "audio/speech",
+    "only supports embeddings",
+    "only supports audio",
+    "use the embeddings endpoint",
+    "use the audio/transcriptions endpoint",
+    "model does not support chat completions",
+)
+
+
+def _load_profile_pattern_list(
+    key: str, fallback: tuple[str, ...], catalogs_dir: Path | None = None
+) -> tuple[str, ...]:
     candidates: list[Path] = []
     if catalogs_dir is not None:
         candidates.append(catalogs_dir / "onboarding_profiles.json")
@@ -73,12 +88,26 @@ def load_access_gate_error_patterns(catalogs_dir: Path | None = None) -> tuple[s
             continue
         payload, err = load_catalog_payload(path)
         if err is None and isinstance(payload, Mapping):
-            raw = payload.get("access_gate_error_patterns")
+            raw = payload.get(key)
             if isinstance(raw, list) and raw:
                 cleaned = tuple(str(item).strip().lower() for item in raw if str(item).strip())
                 if cleaned:
                     return cleaned
-    return _FALLBACK_ACCESS_GATE_PATTERNS
+    return fallback
+
+
+def load_access_gate_error_patterns(catalogs_dir: Path | None = None) -> tuple[str, ...]:
+    """Load declarative ``access_gate_error_patterns`` from ``onboarding_profiles.json``."""
+    return _load_profile_pattern_list(
+        "access_gate_error_patterns", _FALLBACK_ACCESS_GATE_PATTERNS, catalogs_dir
+    )
+
+
+def load_non_chat_endpoint_error_patterns(catalogs_dir: Path | None = None) -> tuple[str, ...]:
+    """Load declarative ``non_chat_endpoint_error_patterns`` from ``onboarding_profiles.json``."""
+    return _load_profile_pattern_list(
+        "non_chat_endpoint_error_patterns", _FALLBACK_NON_CHAT_ENDPOINT_PATTERNS, catalogs_dir
+    )
 
 
 def is_access_gate_error(
@@ -93,6 +122,22 @@ def is_access_gate_error(
         tuple(str(p).strip().lower() for p in patterns if str(p).strip())
         if patterns is not None
         else load_access_gate_error_patterns(catalogs_dir)
+    )
+    return any(marker in lowered for marker in active)
+
+
+def is_non_chat_endpoint_error(
+    text: str,
+    *,
+    patterns: Sequence[str] | None = None,
+    catalogs_dir: Path | None = None,
+) -> bool:
+    """Return True when ``text`` matches runtime non-chat modality mismatch error patterns."""
+    lowered = text.lower()
+    active = (
+        tuple(str(p).strip().lower() for p in patterns if str(p).strip())
+        if patterns is not None
+        else load_non_chat_endpoint_error_patterns(catalogs_dir)
     )
     return any(marker in lowered for marker in active)
 
@@ -163,6 +208,15 @@ def classify_from_probes(
         )
     ctrl_code = control.get("status_code")
     ctrl_detail = str(control.get("detail") or safe_detail).lower()
+    if (orig_code in {400, 404, 422} or ctrl_code in {400, 404, 422}) and (
+        is_non_chat_endpoint_error(safe_detail) or is_non_chat_endpoint_error(ctrl_detail)
+    ):
+        code = ctrl_code or orig_code
+        msg = (
+            f"Model does not support chat completions (HTTP {code}); parked under "
+            f"SKIPPED_BY_MODALITY for chat sweeps. Detail: {safe_detail}"
+        )
+        return (FAULT_SKIPPED_BY_MODALITY, "skipped_by_modality", msg)
     if (orig_code in {400, 403} or ctrl_code in {400, 403}) and (
         is_access_gate_error(safe_detail) or is_access_gate_error(ctrl_detail)
     ):

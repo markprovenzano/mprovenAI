@@ -20,6 +20,7 @@ class OutageWatchlistPolicy:
     backoff_schedule_seconds: tuple[int, ...] = (21600, 86400, 259200)
     probe_max_tokens: int = 8
     probe_timeout_seconds: int = 15
+    watchlist_max_probes_per_sweep: int = 3
     outage_status_codes: frozenset[int] = frozenset({404, 502, 503, 504})
     outage_failure_reasons: frozenset[str] = frozenset(
         {
@@ -78,7 +79,9 @@ def outage_watchlist_policy_from_catalog(
         raw = entry.get("outage_watchlist_policy")
         if not isinstance(raw, Mapping):
             continue
-        tok, tout = raw.get("probe_max_tokens"), raw.get("probe_timeout_seconds")
+        tok = raw.get("probe_max_tokens")
+        tout = raw.get("probe_timeout_seconds")
+        max_p = raw.get("watchlist_max_probes_per_sweep")
         return OutageWatchlistPolicy(
             backoff_schedule_seconds=_pos_int_tuple(
                 raw.get("backoff_schedule_seconds"), d.backoff_schedule_seconds
@@ -89,6 +92,9 @@ def outage_watchlist_policy_from_catalog(
             probe_timeout_seconds=int(tout)
             if isinstance(tout, int) and not isinstance(tout, bool) and tout >= 1
             else d.probe_timeout_seconds,
+            watchlist_max_probes_per_sweep=int(max_p)
+            if isinstance(max_p, int) and not isinstance(max_p, bool) and max_p >= 1
+            else d.watchlist_max_probes_per_sweep,
             outage_status_codes=_int_set(raw.get("outage_status_codes"), d.outage_status_codes),
             outage_failure_reasons=_str_set(
                 raw.get("outage_failure_reasons"), d.outage_failure_reasons

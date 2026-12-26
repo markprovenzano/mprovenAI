@@ -219,6 +219,24 @@ def _format_deferred_lines(redacted: Mapping[str, Any], *, show_deferred: bool) 
     return [header, *(_format_deferred_entry(e) for e in entries)]
 
 
+def _format_watchlist_probe_lines(redacted: Mapping[str, Any]) -> list[str]:
+    probes = redacted.get("watchlist_probes")
+    if not isinstance(probes, Mapping):
+        return []
+    probed = int(probes.get("probed_count") or 0)
+    grads = _mapping_entries(probes.get("graduated"))
+    still = _mapping_entries(probes.get("still_unavailable"))
+    skipped = _mapping_entries(probes.get("skipped"))
+    if probed == 0 and not skipped:
+        return []
+    grad_names = ", ".join(f"{g.get('provider')}|{g.get('upstream_model')}" for g in grads[:4])
+    suffix = f" [graduated: {grad_names}]" if grad_names else ""
+    return [
+        f"Watchlist recovery probes: {probed} probed, {len(grads)} graduated, "
+        f"{len(still)} still unavailable, {len(skipped)} skipped{suffix}"
+    ]
+
+
 def format_doctor_summary(
     report: Mapping[str, Any],
     *,
@@ -248,6 +266,7 @@ def format_doctor_summary(
             redacted, by_id, show_paused=show_paused, routing_feedback=routing_feedback
         ),
         *_format_watchlist_lines(redacted, show_watchlist=show_watchlist),
+        *_format_watchlist_probe_lines(redacted),
         *_format_deferred_lines(redacted, show_deferred=show_deferred),
         f"Slots needing attention: {', '.join(attention) if attention else 'none'}",
     ]

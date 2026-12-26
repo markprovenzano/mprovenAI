@@ -246,6 +246,9 @@ class TestEvalSweep(unittest.TestCase):
                 _make_report("slot_fast", "slot_chk", "eval_baseline", latency_ms=400)[
                     "rl_trajectory_record"
                 ],
+                _make_report("slot_fast", "slot_chk", "eval_baseline", latency_ms=420)[
+                    "rl_trajectory_record"
+                ],
                 _make_report(
                     "slot_bloat", "slot_chk", "eval_role_scoped_code_worker", output_tokens=900
                 )["rl_trajectory_record"],
@@ -258,13 +261,13 @@ class TestEvalSweep(unittest.TestCase):
             ]
             log_path.write_text("\n".join(json.dumps(r) for r in records) + "\n", encoding="utf-8")
             digest = digest_trajectory_jsonl(log_path)
-            self.assertEqual((digest["status"], digest["total_runs"]), ("ok", 4))
+            self.assertEqual((digest["status"], digest["total_runs"]), ("ok", 5))
             self.assertIn("scoped_code_worker", digest["summary"]["by_role"])
             self.assertIn("structured-diff-review", digest["summary"]["by_skill"])
             fb = build_routing_feedback_snapshot(digest["summary"], now_utc="2026-01-01T00:00:00Z")
             self.assertTrue(fb["slot_outcomes"]["slot_rl"]["rate_limited"])
             self.assertEqual(fb["slot_outcomes"]["slot_rl"]["health_status"], "rate_limited")
-            self.assertEqual(fb["observed_usage"]["total_requests"], 4)
+            self.assertEqual(fb["observed_usage"]["total_requests"], 5)
             recs_text = "\n".join(derive_actionable_recommendations(digest["summary"]))
             for tag in ("[FAST+RELIABLE]", "[TOKEN_BLOAT]", "[RATE_LIMITED]", "[VERDICT_DRIFT]"):
                 self.assertIn(tag, recs_text)

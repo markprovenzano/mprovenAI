@@ -19,6 +19,7 @@ from .modality_lifecycle import (
     load_modality_eval_harnesses,
     resolve_modality_harness,
 )
+from .modality_metadata import classify_modality_from_metadata
 
 _SHORT_TOKEN_MAX_LEN = 3
 
@@ -152,10 +153,11 @@ def _match_modality_token(lowered: str, active_map: Mapping[str, str]) -> str | 
     return None
 
 
-def classify_model_modality(
+def classify_model_modality(  # noqa: PLR0913
     model_id: str,
     provider: str = "",
     *,
+    model_metadata: Mapping[str, Any] | None = None,
     modality_patterns: Mapping[str, str] | None = None,
     patterns: Sequence[str] | None = None,
     catalogs_dir: Path | None = None,
@@ -165,6 +167,8 @@ def classify_model_modality(
     if not clean:
         return "invalid"
     _ = provider
+    if (from_meta := classify_modality_from_metadata(model_metadata)) is not None:
+        return from_meta
     lowered = clean.lower()
     if patterns is not None and modality_patterns is None:
         legacy = normalize_legacy_non_chat_patterns(patterns, catalogs_dir)
@@ -176,10 +180,11 @@ def classify_model_modality(
     return "non_chat" if any(_matches_non_chat_pattern(lowered, t) for t in legacy) else "chat"
 
 
-def is_chat_capable_model(
+def is_chat_capable_model(  # noqa: PLR0913
     model_id: str,
     provider: str = "",
     *,
+    model_metadata: Mapping[str, Any] | None = None,
     modality_patterns: Mapping[str, str] | None = None,
     patterns: Sequence[str] | None = None,
     catalogs_dir: Path | None = None,
@@ -189,6 +194,7 @@ def is_chat_capable_model(
         classify_model_modality(
             model_id,
             provider,
+            model_metadata=model_metadata,
             modality_patterns=modality_patterns,
             patterns=patterns,
             catalogs_dir=catalogs_dir,
@@ -201,6 +207,7 @@ def classify_model_lifecycle_state(  # noqa: PLR0913
     model_id: str,
     provider: str = "",
     *,
+    model_metadata: Mapping[str, Any] | None = None,
     is_retired: bool = False,
     is_temporarily_unavailable: bool = False,
     is_active_slot: bool = False,
@@ -211,7 +218,11 @@ def classify_model_lifecycle_state(  # noqa: PLR0913
 ) -> dict[str, Any]:
     """Classify a model across active/candidate, outage watchlist, deferred modality, or retired."""
     modality = classify_model_modality(
-        model_id, provider, modality_patterns=modality_patterns, catalogs_dir=catalogs_dir
+        model_id,
+        provider,
+        model_metadata=model_metadata,
+        modality_patterns=modality_patterns,
+        catalogs_dir=catalogs_dir,
     )
     req_harness, harness_active = resolve_modality_harness(
         modality,
@@ -235,9 +246,23 @@ def classify_model_lifecycle_state(  # noqa: PLR0913
     }
 
 
-def collect_deferred_modality_models(
+def _lookup_model_meta(
+    provider_model_metadata: Mapping[str, Mapping[str, Mapping[str, Any]]] | None,
+    prov: str,
+    mid: str,
+) -> Mapping[str, Any] | None:
+    if not isinstance(provider_model_metadata, Mapping):
+        return None
+    prov_meta = provider_model_metadata.get(prov)
+    if not isinstance(prov_meta, Mapping):
+        return None
+    return prov_meta.get(mid.strip().lower()) or prov_meta.get(mid)
+
+
+def collect_deferred_modality_models(  # noqa: PLR0913
     provider_models: Mapping[str, Sequence[str]],
     *,
+    provider_model_metadata: Mapping[str, Mapping[str, Mapping[str, Any]]] | None = None,
     modality_patterns: Mapping[str, str] | None = None,
     modality_harnesses: Mapping[str, Mapping[str, Any]] | None = None,
     active_harnesses: Sequence[str] | set[str] | frozenset[str] | None = None,
@@ -258,7 +283,11 @@ def collect_deferred_modality_models(
             if not mid:
                 continue
             mod = classify_model_modality(
-                mid, prov, modality_patterns=active_map, catalogs_dir=catalogs_dir
+                mid,
+                prov,
+                model_metadata=_lookup_model_meta(provider_model_metadata, prov, mid),
+                modality_patterns=active_map,
+                catalogs_dir=catalogs_dir,
             )
             req, is_active = resolve_modality_harness(
                 mod,

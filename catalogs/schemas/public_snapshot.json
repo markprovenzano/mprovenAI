@@ -1,0 +1,151 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Public Snapshot Export Schema",
+  "description": "Strict Draft 2020-12 schema for the redacted public status and verified eval snapshot exported at docs/public_snapshot.json.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema_version",
+    "generated_at_utc",
+    "commit_sha",
+    "pr_number",
+    "release_tag",
+    "ci_surface",
+    "catalog_counts",
+    "verified_eval_summary"
+  ],
+  "properties": {
+    "schema_version": {
+      "type": "string",
+      "enum": ["1.0.0"],
+      "description": "Semantic schema version for the public snapshot export contract."
+    },
+    "generated_at_utc": {
+      "type": "string",
+      "minLength": 1,
+      "description": "UTC ISO-8601 timestamp when the snapshot was exported."
+    },
+    "commit_sha": {
+      "type": "string",
+      "minLength": 1,
+      "description": "Short or full hexadecimal Git commit SHA recorded for provenance."
+    },
+    "pr_number": {
+      "type": ["integer", "null"],
+      "minimum": 1,
+      "description": "Optional pull request number associated with this snapshot."
+    },
+    "release_tag": {
+      "type": ["string", "null"],
+      "minLength": 1,
+      "description": "Optional release tag associated with this snapshot."
+    },
+    "ci_surface": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "deterministic_gate_count",
+        "unit_test_count",
+        "coverage_pct",
+        "golden_trajectories_passed",
+        "golden_trajectories_total",
+        "gate_ratchet_promotable",
+        "gate_ratchet_total"
+      ],
+      "properties": {
+        "deterministic_gate_count": { "type": "integer", "minimum": 0 },
+        "unit_test_count": { "type": "integer", "minimum": 0 },
+        "coverage_pct": { "type": ["number", "null"], "minimum": 0, "maximum": 100 },
+        "golden_trajectories_passed": { "type": "integer", "minimum": 0 },
+        "golden_trajectories_total": { "type": "integer", "minimum": 0 },
+        "gate_ratchet_promotable": { "type": "integer", "minimum": 0 },
+        "gate_ratchet_total": { "type": "integer", "minimum": 0 }
+      }
+    },
+    "catalog_counts": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "gates",
+        "skills",
+        "tools",
+        "models",
+        "roles",
+        "input_formats",
+        "output_formats"
+      ],
+      "properties": {
+        "gates": { "type": "integer", "minimum": 0 },
+        "skills": { "type": "integer", "minimum": 0 },
+        "tools": { "type": "integer", "minimum": 0 },
+        "models": { "type": "integer", "minimum": 0 },
+        "roles": { "type": "integer", "minimum": 0 },
+        "input_formats": { "type": "integer", "minimum": 0 },
+        "output_formats": { "type": "integer", "minimum": 0 }
+      }
+    },
+    "verified_eval_summary": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "verified_runs_total",
+        "api_spend_usd",
+        "http_429_count",
+        "catalogs_mutated",
+        "cloud_pass_rate",
+        "local_pass_rate",
+        "median_latency_ms",
+        "audit_verdict_compliance_rate",
+        "top_skill_lift_highlights",
+        "verifier_bias_status",
+        "verifier_bias_findings"
+      ],
+      "properties": {
+        "verified_runs_total": { "type": "integer", "minimum": 0 },
+        "api_spend_usd": { "type": "number", "minimum": 0 },
+        "http_429_count": { "type": "integer", "minimum": 0 },
+        "catalogs_mutated": { "type": "boolean" },
+        "cloud_pass_rate": { "type": ["number", "null"], "minimum": 0, "maximum": 1 },
+        "local_pass_rate": { "type": ["number", "null"], "minimum": 0, "maximum": 1 },
+        "median_latency_ms": { "type": ["number", "null"], "minimum": 0 },
+        "audit_verdict_compliance_rate": {
+          "type": ["number", "null"],
+          "minimum": 0,
+          "maximum": 1
+        },
+        "top_skill_lift_highlights": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "slot_id",
+              "skill_ids",
+              "skill_lift_delta",
+              "binding_status",
+              "matched_pair_count"
+            ],
+            "properties": {
+              "slot_id": { "type": "string", "minLength": 1 },
+              "skill_ids": {
+                "type": "array",
+                "items": { "type": "string", "minLength": 1 }
+              },
+              "skill_lift_delta": { "type": "number" },
+              "binding_status": { "type": "string", "minLength": 1 },
+              "matched_pair_count": { "type": "integer", "minimum": 0 }
+            }
+          }
+        },
+        "verifier_bias_status": {
+          "type": "string",
+          "enum": ["calibrated", "flagged", "insufficient_data", "absent"]
+        },
+        "verifier_bias_findings": {
+          "type": "array",
+          "items": { "type": "string", "minLength": 1 }
+        }
+      }
+    }
+  }
+}

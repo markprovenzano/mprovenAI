@@ -9,7 +9,11 @@ from typing import Any
 from mprovenAI.harness.catalog_hygiene import load_catalog_payload
 
 from .checker_scoring import rank_checker_candidates
-from .format_cases import collect_dimension_buckets, rank_catalog_cases_by_coverage
+from .format_cases import (
+    collect_dimension_buckets,
+    rank_catalog_cases_by_coverage,
+    rank_dimension_buckets,
+)
 from .local_schedule import (
     _catalog_index,
     clean_slots,
@@ -52,17 +56,17 @@ def interleave_dimension_buckets(
     max_cases: int,
     coverage: Any = None,
     targeting_mode: str = "uniform",
-    guarantee_all_dimensions: bool = False,
+    guarantee_all_dimensions: bool = True,
 ) -> list[dict[str, Any]]:
-    """Guarantee one least-sampled case per requested dimension ahead of overflow capping."""
-    non_empty = [list(b) for b in buckets if b]
-    if not non_empty:
+    """Guarantee one least-sampled case per requested dimension in dynamic deficit order."""
+    ordered = rank_dimension_buckets(buckets, coverage=coverage, targeting_mode=targeting_mode)
+    if not ordered:
         return []
-    guaranteed = [dict(b[0]) for b in non_empty]
+    guaranteed = [dict(b[0]) for b in ordered]
     overflow = [
         dict(b[idx])
-        for idx in range(1, max(len(b) for b in non_empty))
-        for b in non_empty
+        for idx in range(1, max(len(b) for b in ordered))
+        for b in ordered
         if idx < len(b)
     ]
     ranked_overflow = rank_catalog_cases_by_coverage(
@@ -106,13 +110,12 @@ def build_role_and_skill_cases(  # noqa: PLR0913
         targeting_mode=targeting_mode,
         load_mapping_fn=_load_mapping_catalog,
     )
-    guarantee_all = bool(include_formats and include_roles and include_skills)
     return interleave_dimension_buckets(
         buckets,
         max_cases=cap,
         coverage=coverage,
         targeting_mode=targeting_mode,
-        guarantee_all_dimensions=guarantee_all,
+        guarantee_all_dimensions=True,
     )
 
 
@@ -172,8 +175,7 @@ def build_eval_cases(  # noqa: PLR0913
             targeting_mode=targeting_mode,
         )
         cases.extend(dim_cases)
-        if include_formats and include_roles and include_skills:
-            return cases[: max(cap, 1 + len(dim_cases))]
+        return cases[: max(cap, 1 + len(dim_cases))]
     return cases[:cap]
 
 

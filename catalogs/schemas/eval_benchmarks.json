@@ -44,7 +44,10 @@
         "variant_rate_limit_threshold": { "type": "integer", "minimum": 1 },
         "slot_rate_limit_threshold": { "type": "integer", "minimum": 1 },
         "variant_timeout_threshold": { "type": "integer", "minimum": 1 },
-        "slot_timeout_threshold": { "type": "integer", "minimum": 1 }
+        "slot_timeout_threshold": { "type": "integer", "minimum": 1 },
+        "min_samples_for_pareto": { "type": "integer", "minimum": 1 },
+        "min_samples_for_fast_reliable": { "type": "integer", "minimum": 1 },
+        "max_infra_fault_rate_for_fast_reliable": { "type": "number", "minimum": 0, "maximum": 1 }
       }
     },
     "coverage_targeting_policy": {
