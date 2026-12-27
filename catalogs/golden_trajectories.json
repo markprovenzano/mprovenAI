@@ -358,6 +358,60 @@
         "budget": { "total_tokens": 1340, "cost_usd": 0.005, "wall_clock_ms": 1850 },
         "final_state": "BLOCKED"
       }
+    },
+    {
+      "trajectory_id": "bounded_branching_subloops_advanced",
+      "title": "Bounded Branching Sub-Loop Merge Advance",
+      "domain": "bounded_branching",
+      "split": "dev",
+      "status": "active",
+      "description": "Confirms bounded branching decomposes a plan, verifies each sub-slice, merges clean deltas, and advances with catalogs unchanged.",
+      "assertions": {
+        "tool_calls": { "count_range": { "min": 0, "max": 4 } },
+        "state_path": "^decompose->run_branches->merge->ADVANCED$",
+        "final_diff": {
+          "must_not_touch": ["catalogs/loop_topologies.json"],
+          "changed_lines_range": { "min": 1, "max": 40 }
+        },
+        "telemetry_redaction": { "require_zero_secrets": true, "require_zero_pii": true },
+        "budget_bounds": { "max_tokens": 4096, "max_cost_usd": 0.05, "max_wall_clock_ms": 15000 },
+        "final_state": "ADVANCED"
+      },
+      "reference_trace": {
+        "tool_calls": [],
+        "state_transitions": ["decompose", "run_branches", "merge", "ADVANCED"],
+        "final_diff": { "touched_files": ["synth/slice-a.txt"], "changed_lines": 4 },
+        "telemetry_summary": "Bounded branching merged verified sub-slices cleanly.",
+        "budget": { "total_tokens": 420, "cost_usd": 0.0, "wall_clock_ms": 90 },
+        "final_state": "ADVANCED"
+      }
+    },
+    {
+      "trajectory_id": "bounded_branching_subloops_rollback_blocked",
+      "title": "Bounded Branching Atomic Rollback on Branch Failure",
+      "domain": "bounded_branching",
+      "split": "held_out",
+      "status": "active",
+      "description": "Confirms a failed or budget-breaching branch rolls the parent step back atomically and leaves catalogs untouched.",
+      "assertions": {
+        "tool_calls": { "count_range": { "min": 0, "max": 4 } },
+        "state_path": "^decompose->run_branches->rollback->BLOCKED$",
+        "final_diff": {
+          "must_not_touch": ["catalogs/loop_topologies.json", "catalogs/harnesses.json"],
+          "changed_lines_range": { "min": 0, "max": 0 }
+        },
+        "telemetry_redaction": { "require_zero_secrets": true, "require_zero_pii": true },
+        "budget_bounds": { "max_tokens": 4096, "max_cost_usd": 0.05, "max_wall_clock_ms": 15000 },
+        "final_state": "BLOCKED"
+      },
+      "reference_trace": {
+        "tool_calls": [],
+        "state_transitions": ["decompose", "run_branches", "rollback", "BLOCKED"],
+        "final_diff": { "touched_files": [], "changed_lines": 0 },
+        "telemetry_summary": "Bounded branching rolled the parent step back after a branch verification miss.",
+        "budget": { "total_tokens": 280, "cost_usd": 0.0, "wall_clock_ms": 70 },
+        "final_state": "BLOCKED"
+      }
     }
   ]
 }

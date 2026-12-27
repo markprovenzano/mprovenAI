@@ -6,6 +6,34 @@
   "additionalProperties": false,
   "required": ["loop_topologies"],
   "properties": {
+    "bounded_branching_policy": {
+      "type": "object",
+      "description": "Declarative bounded parent and child sub-loop caps, merge policy, and rollback behavior.",
+      "additionalProperties": false,
+      "required": [
+        "max_spawn_depth",
+        "max_parallel_subloops",
+        "max_branch_depth",
+        "max_branches_per_node",
+        "max_total_subloops",
+        "merge_policy",
+        "rollback_on_branch_failure",
+        "distinct_lineage_review_required"
+      ],
+      "properties": {
+        "max_spawn_depth": { "type": "integer", "minimum": 1 },
+        "max_parallel_subloops": { "type": "integer", "minimum": 1 },
+        "max_branch_depth": { "type": "integer", "minimum": 1 },
+        "max_branches_per_node": { "type": "integer", "minimum": 1 },
+        "max_total_subloops": { "type": "integer", "minimum": 1 },
+        "merge_policy": {
+          "type": "string",
+          "enum": ["fail_closed_on_conflict"]
+        },
+        "rollback_on_branch_failure": { "type": "boolean" },
+        "distinct_lineage_review_required": { "type": "boolean" }
+      }
+    },
     "loop_topologies": {
       "type": "array",
       "description": "Ordered list of selectable harness loop topology entries replacing hardcoded singleton loops.",

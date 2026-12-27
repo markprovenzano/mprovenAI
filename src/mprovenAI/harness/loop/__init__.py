@@ -1,5 +1,14 @@
 """Focused harness loop helpers re-exported by ``mprovenAI.harness.harness``."""
 
+from mprovenAI.harness.loop.branch_merge import (
+    merge_branch_deltas,
+    rollback_parent_step,
+    run_bounded_branching_subloops,
+)
+from mprovenAI.harness.loop.branching import (
+    load_bounded_branching_policy,
+    parse_bounded_branching_policy,
+)
 from mprovenAI.harness.loop.context import (
     CORE_INVARIANT_STAGES,
     DEFAULT_REWARD_WEIGHTS,
@@ -47,6 +56,11 @@ __all__ = [
     "TelemetryCallback",
     "UsageSnapshotCallback",
     "build_execution_sequence",
+    "load_bounded_branching_policy",
+    "merge_branch_deltas",
+    "parse_bounded_branching_policy",
+    "rollback_parent_step",
+    "run_bounded_branching_subloops",
     "compute_step_reward",
     "load_harnesses_catalog",
     "load_state",

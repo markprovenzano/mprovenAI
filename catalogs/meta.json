@@ -136,7 +136,7 @@
       "allow_retirement": false,
       "onboarding_status": "active",
       "curation_policy": {
-        "max_recommended_lines": 400,
+        "max_recommended_lines": 500,
         "max_recommended_entries": 40,
         "split_strategy": "keep_unified",
         "overlap_watch_targets": ["eval_benchmarks.json", "telemetry.json"],

@@ -33,7 +33,8 @@
               "harness_loop",
               "security_redaction",
               "budget_guardrails",
-              "triage_pipeline"
+              "triage_pipeline",
+              "bounded_branching"
             ]
           },
           "split": {
