@@ -10,9 +10,8 @@ from adapters.quota_parts.compute_cloud_bench import (
     attach_compute_cloud_doctor_report,
     build_provider_model_bench,
     format_compute_cloud_bench,
-    slot_headroom_ratio,
 )
-from adapters.quota_parts.compute_cloud_headroom import index_quota_rows
+from adapters.quota_parts.compute_cloud_headroom import index_quota_rows, slot_headroom_ratio
 from adapters.quota_parts.compute_cloud_policy import (
     ComputeCloudRoutingPolicy,
     latency_fit,

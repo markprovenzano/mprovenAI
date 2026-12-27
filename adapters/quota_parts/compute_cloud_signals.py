@@ -24,21 +24,25 @@ def load_json_mapping(path: Path | None) -> dict[str, Any]:
 
 
 def warehouse_signals(path: Path | None) -> dict[str, dict[str, Any]]:
-    """Read pass rate, latency, and passing output-token averages from the eval warehouse."""
+    """Read pass rate, sample counts, latency, and output-token averages from the warehouse."""
     if path is None or not path.is_file():
         return {}
     rows: dict[str, dict[str, Any]] = {}
     try:
         conn = sqlite3.connect(f"file:{path.as_posix()}?mode=ro", uri=True)
         try:
-            for sid, rate, lat in conn.execute(
-                "SELECT slot_id, pass_rate, p50_latency_ms FROM v_model_behavior_dossier"
+            for sid, rate, lat, trials in conn.execute(
+                "SELECT slot_id, pass_rate, p50_latency_ms, trial_count "
+                "FROM v_model_behavior_dossier"
             ):
                 key = str(sid or "").strip()
                 if key:
+                    runs = int(trials or 0)
                     rows[key] = {
                         "pass_rate": float(rate) if rate is not None else None,
                         "latency_ms": float(lat) if lat is not None else None,
+                        "capability_runs": runs,
+                        "sample_count": runs,
                     }
             tok_q = (
                 "SELECT m.slot_id, AVG(t.output_tokens) FROM fact_trials t "
@@ -66,27 +70,59 @@ def feedback_signals(feedback: Mapping[str, Any] | None) -> dict[str, dict[str, 
     return {str(k).strip(): dict(v) for k, v in outcomes.items() if isinstance(v, Mapping)}
 
 
+def _provider_cache_match(entry: Mapping[str, Any], key: str, provider: str) -> bool:
+    return not provider or provider in str(key) or str(entry.get("provider") or "") == provider
+
+
 def discovered_models(cache: Mapping[str, Any], provider: str) -> list[str]:
     """Return discovered upstream model IDs for ``provider`` from the redacted cache."""
+    return [model_id for model_id, _meta in discovered_model_entries(cache, provider)]
+
+
+def discovered_model_entries(
+    cache: Mapping[str, Any], provider: str
+) -> list[tuple[str, dict[str, Any]]]:
+    """Return discovered model IDs paired with compact ``discovered_model_metadata``."""
     providers = cache.get("providers") if isinstance(cache, Mapping) else None
     if not isinstance(providers, Mapping):
         return []
-    found: list[str] = []
+    found: dict[str, dict[str, Any]] = {}
     for key, entry in providers.items():
-        matched = isinstance(entry, Mapping) and (
-            not provider or provider in str(key) or str(entry.get("provider") or "") == provider
-        )
-        models = entry.get("discovered_models") if matched else None
-        if isinstance(models, list):
-            found.extend(str(item).strip() for item in models if str(item).strip())
-    return list(dict.fromkeys(found))
+        if not isinstance(entry, Mapping) or not _provider_cache_match(entry, str(key), provider):
+            continue
+        models = entry.get("discovered_models")
+        raw_meta = entry.get("discovered_model_metadata")
+        meta_map = raw_meta if isinstance(raw_meta, Mapping) else {}
+        if not isinstance(models, list):
+            continue
+        for item in models:
+            model_id = str(item).strip()
+            if not model_id or model_id in found:
+                continue
+            meta = meta_map.get(model_id) or meta_map.get(model_id.lower())
+            found[model_id] = dict(meta) if isinstance(meta, Mapping) else {}
+    return list(found.items())
+
+
+def sample_count(stats: Mapping[str, Any] | None) -> int:
+    """Return empirical capability sample count from warehouse or feedback stats."""
+    row = stats if isinstance(stats, Mapping) else {}
+    for key in ("capability_runs", "sample_count", "trial_count"):
+        raw = row.get(key)
+        if isinstance(raw, int) and not isinstance(raw, bool) and raw >= 0:
+            return raw
+        if isinstance(raw, float) and raw >= 0.0:
+            return int(raw)
+    return 0
 
 
 __all__ = [
     "DEFAULT_FEEDBACK_PATH",
     "DEFAULT_WAREHOUSE_PATH",
+    "discovered_model_entries",
     "discovered_models",
     "feedback_signals",
     "load_json_mapping",
+    "sample_count",
     "warehouse_signals",
 ]

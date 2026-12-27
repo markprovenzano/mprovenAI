@@ -111,6 +111,52 @@
         "rationale": "Completed on branch feat/sys-001-pipeline-e2e-and-dynamic-admission (PR #158) while keeping thin-local-ui-and-edge-bridge deferred behind its three activation_triggers."
       },
       "notes": "Delivered dynamic telemetry admission, hard cooldown gating, three-scope fault isolation, recency-scoped maintain pause eligibility, and strictly dynamic SYS-001 end-to-end pipeline verification in PR #158."
+    },
+    {
+      "slice_id": "bounded-branching-subloops",
+      "epic": "harness-evolution",
+      "title": "Bounded Branching Sub-Loops",
+      "status": "completed",
+      "branch_name": "feat/bounded-branching-subloops-and-compute-cloud-bench-fixes",
+      "pr_ref": "#166",
+      "merged_commit": null,
+      "objective": "Spawn parent and child sub-loops that carry parent_goal_id and spawn_reason inside catalog-enforced max_spawn_depth and max_parallel_subloops caps.",
+      "deliverables": [
+        "Sub-loop records carrying parent_goal_id and spawn_reason.",
+        "Catalog caps max_spawn_depth and max_parallel_subloops enforced on every spawn.",
+        "Declarative bounded-branching policy in catalogs/loop_topologies.json covering max_branch_depth, max_branches_per_node, max_total_subloops, merge_policy, rollback_on_branch_failure, and distinct_lineage_review_required.",
+        "Stateless bounded-branching coordinator under src/mprovenAI/harness/loop/ with fail-closed merge and atomic parent-step rollback.",
+        "Adapter-layer per-slice compute-cloud routing in adapters/pipeline_parts/branching.py using select_pipeline_route, live admission leases, and distinct provider plus canonical lineage spread."
+      ],
+      "dependencies": ["live-multimodel-drafter-checker-loop"],
+      "exit_criteria": [
+        "Parent and child sub-loops stay inside the catalog max_spawn_depth and max_parallel_subloops caps.",
+        "Local deterministic gates, unit tests, coverage threshold, and pre-commit checks pass."
+      ],
+      "catalog_impacts": [
+        "catalogs/loop_topologies.json",
+        "catalogs/schemas/loop_topologies.json",
+        "catalogs/harnesses.json",
+        "catalogs/schemas/harnesses.json",
+        "catalogs/golden_trajectories.json",
+        "catalogs/roadmap.json",
+        "catalogs/roadmap_completed.json"
+      ],
+      "adaptation_hooks": [
+        "Tune max_spawn_depth and max_parallel_subloops from observed sub-loop traces."
+      ],
+      "live_models_active": true,
+      "target_model_slots": ["local_gpu_default", "cloud_groq_fast"],
+      "priority_signals": {
+        "compounding_leverage": 0.74,
+        "unblocks_count": 0.62,
+        "risk_reduction": 0.58,
+        "readiness": 0.48,
+        "effort_inverse": 0.44,
+        "priority_tier": "near_term",
+        "rationale": "Completed on branch feat/bounded-branching-subloops-and-compute-cloud-bench-fixes (PR #166); advances orch-bounded-task-graph-worktrees while keeping thin-local-ui-and-edge-bridge deferred."
+      },
+      "notes": "Delivered catalog-capped bounded branching sub-loops, fail-closed merge, atomic rollback, per-slice headroom-aware routing, compute-cloud bench hygiene fixes, and golden trajectory contracts in PR #166."
     }
   ]
 }

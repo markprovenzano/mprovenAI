@@ -319,6 +319,10 @@
             "minLength": 1,
             "description": "Authoritative topology_id referencing catalogs/loop_topologies.json as the single source of truth for the base microstep loop stage sequence."
           },
+          "bounded_branching_enabled": {
+            "type": "boolean",
+            "description": "Indicates whether this harness may spawn catalog-capped parent and child sub-loops."
+          },
           "default_input_format_id": {
             "type": "string",
             "minLength": 1,

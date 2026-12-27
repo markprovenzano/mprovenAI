@@ -46,31 +46,6 @@
       }
     },
     {
-      "slice_id": "bounded-branching-subloops",
-      "epic": "harness-evolution",
-      "title": "Bounded Branching Sub-Loops",
-      "status": "planned",
-      "objective": "Spawn parent and child sub-loops that carry parent_goal_id and spawn_reason inside catalog-enforced max_spawn_depth and max_parallel_subloops caps.",
-      "deliverables": [
-        "Sub-loop records carrying parent_goal_id and spawn_reason.",
-        "Catalog caps max_spawn_depth and max_parallel_subloops enforced on every spawn."
-      ],
-      "dependencies": ["live-multimodel-drafter-checker-loop"],
-      "exit_criteria": [
-        "Parent and child sub-loops stay inside the catalog max_spawn_depth and max_parallel_subloops caps.",
-        "Local deterministic gates, unit tests, coverage threshold, and pre-commit checks pass."
-      ],
-      "catalog_impacts": ["catalogs/loop_topologies.json", "catalogs/harnesses.json", "catalogs/roadmap.json"],
-      "adaptation_hooks": ["Tune max_spawn_depth and max_parallel_subloops from observed sub-loop traces."],
-      "live_models_active": true,
-      "target_model_slots": ["local_gpu_default", "cloud_groq_fast"],
-      "priority_signals": {
-        "compounding_leverage": 0.74, "unblocks_count": 0.62, "risk_reduction": 0.58,
-        "readiness": 0.48, "effort_inverse": 0.44, "priority_tier": "near_term",
-        "rationale": "Bounded parent and child sub-loops follow the live drafter-checker loop so spawned work stays inside catalog depth and parallelism caps."
-      }
-    },
-    {
       "slice_id": "orch-bounded-task-graph-worktrees",
       "epic": "harness-evolution",
       "title": "Bounded Task-Graph Orchestration Across Isolated Git Worktrees",

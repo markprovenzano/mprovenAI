@@ -9,7 +9,9 @@ from adapters.pipeline_parts import (
     format_pipeline_summary,
     load_warehouse_slot_signals,
     resolve_task_class_sla,
+    route_bounded_branch_slices,
     run_e2e_pipeline,
+    run_routed_bounded_branching,
     select_pipeline_route,
 )
 
@@ -20,6 +22,8 @@ __all__ = [
     "format_pipeline_summary",
     "load_warehouse_slot_signals",
     "resolve_task_class_sla",
+    "route_bounded_branch_slices",
     "run_e2e_pipeline",
+    "run_routed_bounded_branching",
     "select_pipeline_route",
 ]

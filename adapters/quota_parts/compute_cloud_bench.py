@@ -8,20 +8,19 @@ from typing import Any
 
 from adapters.model_check_parts.model_lineage import (
     derive_runtime_host,
-    is_local_runtime_host,
     normalize_model_lineage,
 )
 from adapters.onboarding_parts.provider_cache import (
     DEFAULT_PROVIDER_MODELS_CACHE_PATH,
     load_provider_models_cache,
 )
-from adapters.quota_parts.admission_types import slot_identity
-from adapters.quota_parts.compute_cloud_headroom import (
-    cloud_headroom_ratio,
-    cooling_seconds,
-    index_quota_rows,
-    local_headroom_ratio,
+from adapters.quota_parts.compute_cloud_bench_view import (
+    collect_cross_host_lineages,
+    format_cross_host_section,
+    provider_bench_lines,
+    rank_provider_rows,
 )
+from adapters.quota_parts.compute_cloud_headroom import index_quota_rows, slot_headroom_ratio
 from adapters.quota_parts.compute_cloud_policy import (
     ComputeCloudRoutingPolicy,
     load_compute_cloud_policy,
@@ -30,22 +29,30 @@ from adapters.quota_parts.compute_cloud_policy import (
 from adapters.quota_parts.compute_cloud_signals import (
     DEFAULT_FEEDBACK_PATH,
     DEFAULT_WAREHOUSE_PATH,
-    discovered_models,
+    discovered_model_entries,
     feedback_signals,
     load_json_mapping,
+    sample_count,
     warehouse_signals,
 )
 from mprovenAI.harness.catalog_hygiene import load_catalog_payload
 from mprovenAI.harness.runtime_policy import redact_payload_values
 
 DEFAULT_MODELS_CATALOG_PATH = Path("catalogs/models.json")
-_SELECTABLE_STATUSES = frozenset({"active", "planned", "candidate"})
+_ACTIVE_STATUS = "active"
 
 
-def _chat_capable(model_id: str, provider: str, catalogs_dir: Path | None) -> bool:
+def _chat_capable(
+    model_id: str,
+    provider: str,
+    catalogs_dir: Path | None,
+    metadata: Mapping[str, Any] | None = None,
+) -> bool:
     from adapters.eval_parts.modality import is_chat_capable_model  # noqa: PLC0415
 
-    return is_chat_capable_model(model_id, provider, catalogs_dir=catalogs_dir)
+    return is_chat_capable_model(
+        model_id, provider, model_metadata=metadata, catalogs_dir=catalogs_dir
+    )
 
 
 def _models(
@@ -55,34 +62,6 @@ def _models(
     if not isinstance(raw, Sequence) or isinstance(raw, str | bytes):
         return []
     return [dict(m) for m in raw if isinstance(m, Mapping) and str(m.get("model_id") or "").strip()]
-
-
-def _lease_count(leases: Mapping[str, Any] | None, group: str, key: str) -> int:
-    table = leases.get(group) if isinstance(leases, Mapping) else None
-    return int(table.get(key) or 0) if isinstance(table, Mapping) else 0
-
-
-def slot_headroom_ratio(
-    entry: Mapping[str, Any],
-    quota_rows: Mapping[str, Mapping[str, Any]],
-    leases: Mapping[str, Any] | None = None,
-) -> float:
-    """Return live headroom for one catalog slot from quota rows and active leases."""
-    ident = slot_identity(entry)
-    pool_row = quota_rows.get(ident["pool_key"]) or quota_rows.get(ident["bucket_key"])
-    cooling = cooling_seconds(pool_row) > 0.0
-    local = ident["is_local"] or is_local_runtime_host(
-        ident["provider"], slot_id=ident["slot_id"], endpoint_url=ident["endpoint_url"]
-    )
-    if local:
-        return local_headroom_ratio(
-            cooling=cooling, active_leases=_lease_count(leases, "active_host_leases", ident["host"])
-        )
-    return cloud_headroom_ratio(
-        pool_row,
-        entry,
-        in_flight=_lease_count(leases, "active_pool_leases", ident["pool_key"]),
-    )
 
 
 def _quality(stats: Mapping[str, Any]) -> float:
@@ -107,6 +86,7 @@ def _bench_row(  # noqa: PLR0913
     efficiency = token_efficiency(
         float(observed) if isinstance(observed, int | float) else None, baseline
     )
+    runs = 0 if discovered else sample_count(stats)
     return {
         "slot_id": None if discovered else sid,
         "provider": provider,
@@ -116,6 +96,8 @@ def _bench_row(  # noqa: PLR0913
             provider, slot_id=sid, endpoint_url=str(entry.get("endpoint_url") or "") or None
         ),
         "pass_rate": 0.0 if discovered else _quality(stats),
+        "capability_runs": runs,
+        "sample_count": runs,
         "headroom_ratio": round(headroom, 4),
         "token_efficiency": 1.0 if discovered else round(efficiency, 4),
         "discovered": discovered,
@@ -132,8 +114,8 @@ def _append_discovered(  # noqa: PLR0913
     entry: Mapping[str, Any],
 ) -> None:
     known = {str(row.get("upstream_model") or "") for row in rows}
-    for discovered in discovered_models(cache, provider):
-        chat_ok = _chat_capable(discovered, provider, catalogs_dir)
+    for discovered, metadata in discovered_model_entries(cache, provider):
+        chat_ok = _chat_capable(discovered, provider, catalogs_dir, metadata)
         if discovered in known or not chat_ok:
             continue
         rows.append(
@@ -148,25 +130,25 @@ def _append_discovered(  # noqa: PLR0913
         )
 
 
-def _rank_provider_rows(rows: list[dict[str, Any]], cap: int) -> list[dict[str, Any]]:
-    ordered = sorted(
-        rows,
-        key=lambda row: (
-            -float(row.get("pass_rate") or 0.0),
-            -float(row.get("headroom_ratio") or 0.0),
-            -float(row.get("token_efficiency") or 0.0),
-            str(row.get("slot_id") or row.get("upstream_model") or ""),
-        ),
-    )
-    return ordered[: max(1, cap)]
-
-
 def _eligible_slot(entry: Mapping[str, Any], catalogs_dir: Path | None) -> bool:
-    if str(entry.get("status") or "").strip().lower() not in _SELECTABLE_STATUSES:
+    if str(entry.get("status") or "").strip().lower() != _ACTIVE_STATUS:
         return False
     provider = str(entry.get("provider") or "unspecified").strip() or "unspecified"
     upstream = str(entry.get("upstream_model") or "").strip()
     return not upstream or _chat_capable(upstream, provider, catalogs_dir)
+
+
+def _ready_slot_ids(
+    ready_local_slots: Sequence[str] | None,
+    ready_cloud_slots: Sequence[str] | None,
+    ready_slot_ids: Sequence[str] | None,
+) -> set[str] | None:
+    if ready_slot_ids is None and ready_local_slots is None and ready_cloud_slots is None:
+        return None
+    found = [str(item).strip() for item in (ready_slot_ids or ()) if str(item).strip()]
+    found.extend(str(item).strip() for item in (ready_local_slots or ()) if str(item).strip())
+    found.extend(str(item).strip() for item in (ready_cloud_slots or ()) if str(item).strip())
+    return set(found)
 
 
 def _collect_provider_rows(  # noqa: PLR0913
@@ -179,6 +161,7 @@ def _collect_provider_rows(  # noqa: PLR0913
     cache: Mapping[str, Any],
     policy: ComputeCloudRoutingPolicy | None,
     catalogs_dir: Path | None,
+    now: float | None,
 ) -> dict[str, list[dict[str, Any]]]:
     by_provider: dict[str, list[dict[str, Any]]] = {}
     provider_entry: dict[str, Mapping[str, Any]] = {}
@@ -189,7 +172,7 @@ def _collect_provider_rows(  # noqa: PLR0913
         provider = str(entry.get("provider") or "unspecified").strip() or "unspecified"
         sid = str(entry["model_id"])
         stats = {**dict(fb_rows.get(sid, {})), **dict(warehouse.get(sid, {}))}
-        headroom = slot_headroom_ratio(entry, quota_rows, leases)
+        headroom = slot_headroom_ratio(entry, quota_rows, leases, now=now)
         by_provider.setdefault(provider, []).append(
             _bench_row(entry, stats=stats, headroom=headroom, policy=policy)
         )
@@ -223,6 +206,23 @@ def _bench_cap(policy: ComputeCloudRoutingPolicy | None, by_provider: Mapping[st
     return max((len(rows) for rows in by_provider.values()), default=1)
 
 
+def _ready_pools(
+    ranked: Mapping[str, list[dict[str, Any]]],
+    ready_ids: set[str] | None,
+) -> list[str]:
+    ready: list[str] = []
+    for prov, rows in ranked.items():
+        live = any(float(row.get("headroom_ratio") or 0.0) > 0.0 for row in rows)
+        if ready_ids is None:
+            if live:
+                ready.append(prov)
+            continue
+        slot_ready = any(str(row.get("slot_id") or "") in ready_ids for row in rows)
+        if live and slot_ready:
+            ready.append(prov)
+    return sorted(ready)
+
+
 def build_provider_model_bench(  # noqa: PLR0913
     *,
     models_catalog: Mapping[str, Any] | Sequence[Mapping[str, Any]] | None = None,
@@ -235,6 +235,10 @@ def build_provider_model_bench(  # noqa: PLR0913
     admission_snapshot: Mapping[str, Any] | None = None,
     policy: ComputeCloudRoutingPolicy | None = None,
     catalogs_dir: Path | None = None,
+    ready_slot_ids: Sequence[str] | None = None,
+    ready_local_slots: Sequence[str] | None = None,
+    ready_cloud_slots: Sequence[str] | None = None,
+    now: float | None = None,
 ) -> dict[str, Any]:
     """Build a redacted per-provider ranked compute-cloud bench from catalogs and telemetry."""
     pol = policy or load_compute_cloud_policy()
@@ -253,36 +257,22 @@ def build_provider_model_bench(  # noqa: PLR0913
         cache=load_provider_models_cache(cache_path if cache_path.is_file() else None),
         policy=pol,
         catalogs_dir=catalogs_dir,
+        now=now,
     )
     ranked = {
-        prov: _rank_provider_rows(rows, _bench_cap(pol, by_provider))
+        prov: rank_provider_rows(rows, _bench_cap(pol, by_provider))
         for prov, rows in by_provider.items()
     }
-    ready = [
-        prov
-        for prov, rows in ranked.items()
-        if any(float(row.get("headroom_ratio") or 0.0) > 0.0 for row in rows)
-    ]
-    payload = {"providers": ranked, "ready_pools": sorted(ready), "catalogs_mutated": False}
+    ready_ids = _ready_slot_ids(ready_local_slots, ready_cloud_slots, ready_slot_ids)
+    ready = _ready_pools(ranked, ready_ids)
+    cross_host = collect_cross_host_lineages(ranked)
+    payload = {
+        "providers": ranked,
+        "ready_pools": ready,
+        "cross_host_lineages": cross_host,
+        "catalogs_mutated": False,
+    }
     return dict(redact_payload_values(payload, redact_pii=True))
-
-
-def _provider_bench_lines(provider: str, rows: Sequence[Any]) -> list[str]:
-    if not rows or not isinstance(rows[0], Mapping):
-        return []
-    top = rows[0]
-    headroom = float(top.get("headroom_ratio") or 0.0)
-    status = "ready" if headroom > 0.0 else "cooling"
-    model = str(top.get("slot_id") or top.get("upstream_model") or "model")
-    lines = [f"{provider}: {status}, headroom {headroom:.2f}, top verified {model}"]
-    alts = [
-        str(row.get("canonical_lineage") or "")
-        for row in rows
-        if isinstance(row, Mapping) and row.get("canonical_lineage")
-    ]
-    if alts:
-        lines.append(f"  Cross-host lineage: {', '.join(dict.fromkeys(alts))}")
-    return lines
 
 
 def attach_compute_cloud_doctor_report(
@@ -298,7 +288,10 @@ def attach_compute_cloud_doctor_report(
     quota_path = resolve_quota_state_path()
     quota_state = load_quota_state(quota_path) if quota_path.is_file() else None
     report["compute_cloud_bench"] = build_provider_model_bench(
-        models_catalog=models_catalog, quota_state=quota_state
+        models_catalog=models_catalog,
+        quota_state=quota_state,
+        ready_local_slots=report.get("ready_local_slots"),
+        ready_cloud_slots=report.get("ready_cloud_slots"),
     )
     report["catalogs_mutated"] = False
     return report
@@ -311,6 +304,10 @@ def format_compute_cloud_bench(bench: Mapping[str, Any]) -> str:
     providers: Mapping[str, Any] = raw_providers if isinstance(raw_providers, Mapping) else {}
     raw_ready = redacted.get("ready_pools")
     ready = raw_ready if isinstance(raw_ready, list) else []
+    raw_cross = redacted.get("cross_host_lineages")
+    cross_host = (
+        raw_cross if isinstance(raw_cross, list) else collect_cross_host_lineages(providers)
+    )
     lines = [
         "=== Compute Cloud Bench ===",
         f"Ready pools: {', '.join(str(item) for item in ready) if ready else 'none'}",
@@ -318,7 +315,12 @@ def format_compute_cloud_bench(bench: Mapping[str, Any]) -> str:
     ]
     for provider, rows in sorted(providers.items()):
         if isinstance(rows, list):
-            lines.extend(_provider_bench_lines(str(provider), rows))
+            lines.extend(
+                provider_bench_lines(
+                    str(provider), rows, ready_providers=ready, cross_host=cross_host
+                )
+            )
+    lines.extend(format_cross_host_section(cross_host))
     return "\n".join(lines)
 
 

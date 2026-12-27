@@ -1,4 +1,14 @@
 {
+  "bounded_branching_policy": {
+    "max_spawn_depth": 2,
+    "max_parallel_subloops": 3,
+    "max_branch_depth": 2,
+    "max_branches_per_node": 3,
+    "max_total_subloops": 8,
+    "merge_policy": "fail_closed_on_conflict",
+    "rollback_on_branch_failure": true,
+    "distinct_lineage_review_required": true
+  },
   "loop_topologies": [
     {
       "topology_id": "deterministic_six_step",
