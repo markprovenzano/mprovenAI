@@ -5,7 +5,10 @@ from __future__ import annotations
 from collections.abc import Collection, Mapping, Sequence
 from typing import Any
 
-from adapters.model_check_parts.model_lineage import is_same_model_lineage
+from adapters.model_check_parts.model_lineage import (
+    canonical_provider_key,
+    is_same_model_lineage,
+)
 from adapters.model_check_parts.routing_signals import index_feedback_slots
 from adapters.quota_parts.compute_cloud_scoring import (
     failover_cooling_lineage_host,
@@ -76,18 +79,26 @@ def attach_feedback_compute_cloud_meta(  # noqa: PLR0913
 def select_distinct_feedback_checker(
     drafter: str, ranked: Sequence[str], by_id: Mapping[str, Mapping[str, Any]]
 ) -> str:
-    """Pick a checker with distinct provider and canonical lineage when available."""
+    """Pick a checker with distinct canonical provider and lineage when available."""
     d_entry = by_id.get(drafter, {})
-    d_prov = str(d_entry.get("provider") or "").strip().lower()
+    d_prov = canonical_provider_key(
+        str(d_entry.get("provider") or ""),
+        slot_id=drafter,
+        endpoint_url=str(d_entry.get("endpoint_url") or "") or None,
+    )
     d_up = str(d_entry.get("upstream_model") or "").strip() or None
     others = [c for c in ranked if c != drafter]
     if not others:
         return drafter
 
     def _diff_prov(cid: str) -> bool:
-        return bool(
-            d_prov and str(by_id.get(cid, {}).get("provider") or "").strip().lower() != d_prov
+        c_entry = by_id.get(cid, {})
+        c_prov = canonical_provider_key(
+            str(c_entry.get("provider") or ""),
+            slot_id=cid,
+            endpoint_url=str(c_entry.get("endpoint_url") or "") or None,
         )
+        return bool(d_prov and c_prov != d_prov)
 
     def _diff_lin(cid: str) -> bool:
         return not is_same_model_lineage(

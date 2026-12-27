@@ -6,6 +6,10 @@ from collections.abc import Mapping
 from dataclasses import dataclass
 from typing import Any
 
+from adapters.quota_parts.admission_policy import (
+    BILLING_EXHAUSTION_MARKERS,  # noqa: F401
+    is_billing_exhaustion_error,
+)
 from adapters.quota_parts.buckets import safe_bucket_token
 
 _HTTP_TOO_MANY_REQUESTS = 429
@@ -14,8 +18,12 @@ _HTTP_SERVER_ERROR_MIN = 500
 _SLOT_FAULT_IDS = frozenset({"model_unavailable", "endpoint_unreachable", "provider_timeout"})
 
 
-def pressure_scope(status_code: int | None, failure_id: str) -> str | None:
-    """Return ``shared`` for key-level 429s and ``slot`` for one model's outage."""
+def pressure_scope(
+    status_code: int | None, failure_id: str, *, detail: str | None = None
+) -> str | None:
+    """Return ``shared`` for key-level 429s, ``slot`` for outages, and None for billing."""
+    if failure_id == "billing_required" or is_billing_exhaustion_error(detail):
+        return None
     if failure_id == "rate_limit_exceeded" or status_code == _HTTP_TOO_MANY_REQUESTS:
         return "shared"
     if failure_id == "provider_timeout" or status_code == _HTTP_SERVICE_UNAVAILABLE:

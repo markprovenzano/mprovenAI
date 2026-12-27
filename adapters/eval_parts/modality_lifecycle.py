@@ -65,6 +65,8 @@ FALLBACK_NON_CHAT_MODALITY_PATTERNS: dict[str, str] = {
     "stt": "audio_stt",
     "transcribe": "audio_stt",
     "transcription": "audio_stt",
+    "smart-turn": "audio_stt",
+    "turn-detect": "audio_stt",
     "embed": "embeddings",
     "embedding": "embeddings",
     "retriever": "embeddings",

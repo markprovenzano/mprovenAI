@@ -59,15 +59,16 @@ def load_warehouse_local_stats(db_path: Path | None) -> dict[str, dict[str, Any]
         conn.close()
     by_tag: dict[str, dict[str, Any]] = {}
     for sid, prov, up, trials, pr, p50, warm in rows:
+        sid_s = str(sid or "").strip()
         key, n = str(up or "").strip().lower(), max(0, int(trials or 0))
-        if (
-            not key
-            or not is_local_runtime_host(prov, slot_id=sid)
-            or (key in by_tag and n <= int(by_tag[key]["samples"]))
-        ):
+        if not is_local_runtime_host(prov, slot_id=sid_s):
+            continue
+        store_key = key or (f"slot:{sid_s}" if sid_s else "")
+        if not store_key or (store_key in by_tag and n <= int(by_tag[store_key]["samples"])):
             continue
         lat = warm if warm is not None else p50
-        by_tag[key] = {
+        by_tag[store_key] = {
+            "slot_id": sid_s,
             "samples": n,
             "pass_rate": round(float(pr or 0.0), 4),
             "warm_p50_ms": round(float(lat), 1) if lat is not None else None,
@@ -76,7 +77,30 @@ def load_warehouse_local_stats(db_path: Path | None) -> dict[str, dict[str, Any]
     return by_tag
 
 
-def load_feedback_local_stats(feedback_path: Path | None) -> dict[str, dict[str, Any]]:
+def _feedback_entry(
+    slot_id: str, row: Mapping[str, Any], local_ids: set[str]
+) -> tuple[str, dict[str, Any]] | None:
+    sid_s = slot_id.strip()
+    prov = str(row.get("provider") or "").strip() or None
+    if sid_s not in local_ids and not is_local_runtime_host(prov, slot_id=sid_s):
+        return None
+    up = str(row.get("upstream_model") or "").strip().lower()
+    store_key = up or (f"slot:{sid_s}" if sid_s else "")
+    if not store_key:
+        return None
+    lat = row.get("warm_p50_ms") or row.get("median_latency_ms")
+    return store_key, {
+        "slot_id": sid_s,
+        "samples": max(0, int(row.get("sample_count") or 0)),
+        "pass_rate": round(float(row.get("pass_rate") or 0.0), 4),
+        "warm_p50_ms": round(float(lat), 1) if isinstance(lat, int | float) else None,
+        "source": "routing_feedback",
+    }
+
+
+def load_feedback_local_stats(
+    feedback_path: Path | None, *, local_slot_ids: set[str] | None = None
+) -> dict[str, dict[str, Any]]:
     """Read fallback local-slot pass rate and latency from ``routing_feedback.json``."""
     if feedback_path is None or not feedback_path.is_file():
         return {}
@@ -87,34 +111,64 @@ def load_feedback_local_stats(feedback_path: Path | None) -> dict[str, dict[str,
     outcomes = doc.get("slot_outcomes") if isinstance(doc, Mapping) else None
     if not isinstance(outcomes, Mapping):
         return {}
-    return {
-        up: {
-            "samples": max(0, int(row.get("sample_count") or 0)),
-            "pass_rate": round(float(row.get("pass_rate") or 0.0), 4),
-            "warm_p50_ms": round(float(lat), 1)
-            if isinstance(
-                (lat := row.get("warm_p50_ms") or row.get("median_latency_ms")), int | float
-            )
-            else None,
-            "source": "routing_feedback",
-        }
-        for slot_id, row in outcomes.items()
-        if isinstance(row, Mapping)
-        and is_local_runtime_host(None, slot_id=str(slot_id))
-        and (up := str(row.get("upstream_model") or "").strip().lower())
-    }
+    local_ids = local_slot_ids or set()
+    by_tag: dict[str, dict[str, Any]] = {}
+    for slot_id, row in outcomes.items():
+        if isinstance(row, Mapping) and (parsed := _feedback_entry(str(slot_id), row, local_ids)):
+            by_tag[parsed[0]] = parsed[1]
+    return by_tag
+
+
+def _fallback_candidates(
+    store: Mapping[str, dict[str, Any]],
+    tag: str,
+    tag_keys: list[str],
+    slot_ids: set[str],
+) -> list[dict[str, Any]]:
+    if (lineage := normalize_model_lineage(tag)) and (
+        matched := [dict(store[k]) for k in tag_keys if normalize_model_lineage(k) == lineage]
+    ):
+        return matched
+    if not slot_ids:
+        return []
+    return [
+        dict(row)
+        for k, row in store.items()
+        if str(row.get("slot_id") or "").strip() in slot_ids
+        or (k.startswith("slot:") and k[5:] in slot_ids)
+    ]
+
+
+def _best_matching_entry(
+    store: Mapping[str, dict[str, Any]],
+    tag: str,
+    slot_ids: set[str],
+) -> dict[str, Any] | None:
+    key = tag.strip().lower()
+    if key in store:
+        return dict(store[key])
+    tag_keys = [k for k in store if not k.startswith("slot:")]
+    if (matched := match_local_model_tag(tag, tag_keys)) and matched.lower() in store:
+        return dict(store[matched.lower()])
+    candidates = _fallback_candidates(store, tag, tag_keys, slot_ids)
+    if not candidates:
+        return None
+    candidates.sort(key=lambda r: (-int(r.get("samples") or 0), -float(r.get("pass_rate") or 0.0)))
+    return candidates[0]
 
 
 def lookup_tag_stats(
-    tag: str, wh: Mapping[str, dict[str, Any]], fb: Mapping[str, dict[str, Any]]
+    tag: str,
+    wh: Mapping[str, dict[str, Any]],
+    fb: Mapping[str, dict[str, Any]],
+    *,
+    slot_ids: Any = (),
 ) -> dict[str, Any]:
-    """Look up empirical stats for ``tag`` preferring warehouse over routing feedback."""
-    key = tag.strip().lower()
+    """Look up empirical stats for ``tag`` via exact/tag/lineage/slot-id match."""
+    ref_slots = {str(s).strip() for s in (slot_ids or ()) if str(s).strip()}
     for store in (wh, fb):
-        if key in store:
-            return dict(store[key])
-        if (matched := match_local_model_tag(tag, list(store))) and matched.lower() in store:
-            return dict(store[matched.lower()])
+        if found := _best_matching_entry(store, tag, ref_slots):
+            return found
     return {"samples": 0, "pass_rate": None, "warm_p50_ms": None, "source": "none"}
 
 

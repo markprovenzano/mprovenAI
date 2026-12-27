@@ -57,7 +57,7 @@ class _ExchangeScope:
         detail: str | None = None,
     ) -> dict[str, Any] | None:
         """Record shared rate limits or a slot-scoped availability fault."""
-        scope = pressure_scope(status_code, failure_id)
+        scope = pressure_scope(status_code, failure_id, detail=detail)
         if scope is None:
             return self.observation
         if scope == "shared" and is_single_model_rate_limit(detail):
@@ -69,7 +69,7 @@ class _ExchangeScope:
         headers = response.headers or response.quota_headers
         if _HTTP_OK_MIN <= response.status_code <= _HTTP_OK_MAX:
             return self._record(headers, scope="success")
-        scope = pressure_scope(response.status_code, "model_unavailable")
+        scope = pressure_scope(response.status_code, "model_unavailable", detail=response.body)
         if scope is None:
             return self.observation
         if scope == "shared" and is_single_model_rate_limit(response.body):

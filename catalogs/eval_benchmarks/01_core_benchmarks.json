@@ -15,6 +15,7 @@
   "eval_runtime_policy": {
     "slow_lane_latency_p95_ms": 2500,
     "slow_lane_timeout_seconds": 90,
+    "slot_timeout_cooldown_seconds": 10,
     "local_cold_load_timeout_seconds": 180,
     "local_cold_load_swap_fallback_ms": 25000,
     "local_untested_case_estimate_ms": 25000,

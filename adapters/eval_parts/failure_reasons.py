@@ -11,6 +11,7 @@ from adapters.model_check_parts.fault_attribution import (
     FAULT_UPSTREAM_PROVIDER,
     INTERNAL_FAULT_CLASSES,
 )
+from adapters.quota_parts.admission_policy import is_billing_exhaustion_error
 from adapters.transport_parts.status import (
     DEFAULT_ERROR_DETAIL_MAX_CHARS,
     extract_http_error_detail,
@@ -46,6 +47,9 @@ def _format_http_code_reason(
 ) -> str:
     if code == BILLING_REQUIRED_STATUS_CODE:
         return "HTTP 402 (billing_required)"
+    if fid == "billing_required":
+        suffix = f": {redacted_detail}" if redacted_detail else ""
+        return f"HTTP {code} (billing_required){suffix}"
     if code == RATE_LIMIT_STATUS_CODE:
         return format_rate_limit_reason(redacted_detail, retry_after, quota_source)
     if redacted_detail:
@@ -86,50 +90,54 @@ def _status_reason(code: int) -> str:
     return "provider_timeout" if code in _HTTP_TIMEOUT_CODES else f"http_{code}"
 
 
+_EXPLICIT_PART_REASONS: frozenset[str] = frozenset(
+    {"internal_param_error", "internal_routing_error", "internal_adapter_error", "access_gated"}
+)
+
+
 def specific_part_reason(part: Any) -> str | None:
     """Return a specific failure label for a failed drafter or checker part."""
     if not isinstance(part, Mapping):
         return None
     err = _as_map(part.get("error"))
-    if not err:
-        return "endpoint_unreachable" if part.get("status") == "error" else None
-    if is_unreachable_error(part):
-        return "endpoint_unreachable"
+    if not err or is_unreachable_error(part):
+        return (
+            "endpoint_unreachable"
+            if (is_unreachable_error(part) or part.get("status") == "error")
+            else None
+        )
     raw_fid = str(err.get("failure_id") or "").strip()
-    if raw_fid in {
-        "internal_param_error",
-        "internal_routing_error",
-        "internal_adapter_error",
-        "access_gated",
-    }:
+    detail = str(err.get("detail") or err.get("message") or "").strip()
+    if raw_fid == "billing_required" or is_billing_exhaustion_error(detail):
+        return "billing_required"
+    if raw_fid in _EXPLICIT_PART_REASONS:
         return raw_fid
     code = _status_code(err)
-    if code is not None:
-        return _status_reason(code)
-    return raw_fid or ("endpoint_unreachable" if part.get("status") == "error" else None)
+    return (
+        _status_reason(code)
+        if code is not None
+        else (raw_fid or ("endpoint_unreachable" if part.get("status") == "error" else None))
+    )
 
 
-_VERDICT_LIST_REASONS: tuple[tuple[str, str], ...] = (
-    ("blocking_gate_ids", "gate_rejected"),
-    ("scope_violations", "scope_violation"),
-    ("unverified_claims", "unverified_claim"),
-    ("mismatches", "disagreement_flagged"),
-)
-_VERDICT_STR_REASONS: dict[str, str] = {
-    "blocked": "gate_rejected",
-    "changes_requested": "disagreement_flagged",
-}
+def _verdict_list_reasons() -> tuple[tuple[str, str], ...]:
+    return (
+        ("blocking_gate_ids", "gate_rejected"),
+        ("scope_violations", "scope_violation"),
+        ("unverified_claims", "unverified_claim"),
+        ("mismatches", "disagreement_flagged"),
+    )
 
 
 def _checker_verdict_reason(checker: Mapping[str, Any]) -> str | None:
     parsed = _as_map(checker.get("parsed_json"))
     if not parsed:
         return None
-    for key, label in _VERDICT_LIST_REASONS:
+    for key, label in _verdict_list_reasons():
         if isinstance(parsed.get(key), list) and parsed[key]:
             return label
     verdict = str(parsed.get("verdict") or "").strip().lower()
-    return _VERDICT_STR_REASONS.get(verdict)
+    return {"blocked": "gate_rejected", "changes_requested": "disagreement_flagged"}.get(verdict)
 
 
 def _gate_failure_reason(report: Mapping[str, Any]) -> str | None:
@@ -137,9 +145,11 @@ def _gate_failure_reason(report: Mapping[str, Any]) -> str | None:
     if not gates or bool(gates.get("passed", True)):
         return None
     fids = gates.get("failure_ids")
-    if isinstance(fids, list) and fids and str(fids[0]).strip():
-        return str(fids[0]).strip()
-    return "gate_rejected"
+    return (
+        str(fids[0]).strip()
+        if isinstance(fids, list) and fids and str(fids[0]).strip()
+        else "gate_rejected"
+    )
 
 
 def _transport_or_gate_reason(
@@ -147,10 +157,8 @@ def _transport_or_gate_reason(
 ) -> str | None:
     if report.get("halted") and (halt_reason := str(report.get("halt_reason") or "").strip()):
         return halt_reason
-    if billing_required:
-        return "billing_required"
-    if rate_limited:
-        return "rate_limit_exceeded"
+    if billing_required or rate_limited:
+        return "billing_required" if billing_required else "rate_limit_exceeded"
     for part in (report.get("drafter"), report.get("mismatch_checker")):
         if reason := specific_part_reason(part):
             return reason
@@ -213,12 +221,17 @@ def format_slot_with_model(slot_id: str, upstream_model: str | None) -> str:
 
 
 def _err_failure_id(err: Mapping[str, Any]) -> str | None:
+    raw_fid = str(err.get("failure_id") or "").strip()
+    detail = str(err.get("detail") or err.get("message") or "").strip()
     code = err.get("status_code")
-    if code == BILLING_REQUIRED_STATUS_CODE:
+    if (
+        raw_fid == "billing_required"
+        or code == BILLING_REQUIRED_STATUS_CODE
+        or is_billing_exhaustion_error(detail)
+    ):
         return "billing_required"
     if code == RATE_LIMIT_STATUS_CODE:
         return "rate_limit_exceeded"
-    raw_fid = str(err.get("failure_id") or "").strip()
     return raw_fid or ("model_unavailable" if code is not None else None)
 
 
@@ -228,8 +241,7 @@ def part_failure_id(part: Any) -> str | None:
         return None
     if is_unreachable_error(part):
         return "endpoint_unreachable"
-    err = part.get("error")
-    if isinstance(err, Mapping) and (fid := _err_failure_id(err)):
+    if isinstance(err := part.get("error"), Mapping) and (fid := _err_failure_id(err)):
         return fid
     return "model_unavailable" if part.get("status") == "error" else None
 
@@ -240,15 +252,14 @@ def trajectory_failure_reason(
     """Extract a specific failure reason from one offline RL trajectory record."""
     if status == "ok":
         return None
-    priority = (
+    pri = (
         *sorted(VALID_HALT_CONDITIONS),
         "budget_cap_reached",
         "billing_required",
         "rate_limit_exceeded",
     )
-    for token in priority:
-        if token in failure_ids:
-            return token
+    if hit := next((t for t in pri if t in failure_ids), None):
+        return hit
     if failure_ids:
         return str(failure_ids[0])
     if agreement == "disagreement_flagged":
@@ -258,7 +269,7 @@ def trajectory_failure_reason(
 
 def format_issue_detail(reason: str, fault_class: str, last_err: str) -> str:
     """Format concise inline issue context including ``fault_class`` and redacted error detail."""
-    bits: list[str] = [f"top issue: {reason}"]
+    bits = [f"top issue: {reason}"]
     if fault_class:
         bits.append(f"fault_class: {fault_class}")
     if last_err and last_err != reason:
@@ -267,17 +278,14 @@ def format_issue_detail(reason: str, fault_class: str, last_err: str) -> str:
 
 
 def fault_and_quarantine_findings(  # noqa: PLR0913
-    slot_id: str,
-    stats: Mapping[str, Any],
-    *,
-    reason: str,
-    fault_class: str,
-    last_err: str,
+    slot_id: str, stats: Mapping[str, Any], *, reason: str, fault_class: str, last_err: str
 ) -> tuple[list[str], bool]:
     """Emit tagged fault-attribution, provider-fault, quarantine, and billing findings."""
     findings: list[str] = []
-    pass_rate = float(stats.get("pass_rate") or 0.0)
-    rate_hits = int(stats.get("rate_limit_hits") or 0)
+    pass_rate, rate_hits = (
+        float(stats.get("pass_rate") or 0.0),
+        int(stats.get("rate_limit_hits") or 0),
+    )
     billing_hits = int(stats.get("billing_required_hits") or 0)
     is_internal = fault_class in INTERNAL_FAULT_CLASSES
     is_provider_fault = fault_class == FAULT_UPSTREAM_PROVIDER
@@ -327,13 +335,11 @@ def fault_and_quarantine_findings(  # noqa: PLR0913
 
 def top_observed_error(bucket_runs: Sequence[Mapping[str, Any]]) -> tuple[int | None, str | None]:
     """Return the latest non-checker-fault ``(http_status, error_reason)`` observed in runs."""
-    last_code: int | None = None
-    last_reason: str | None = None
+    last_code, last_reason = None, None
     for run in bucket_runs:
         if run.get("fault_owner") == "checker":
             continue
-        code = run.get("last_http_status")
-        if isinstance(code, int) and not isinstance(code, bool):
+        if isinstance(code := run.get("last_http_status"), int) and not isinstance(code, bool):
             last_code = code
         raw_err = run.get("last_error_reason") or run.get("failure_reason")
         if isinstance(raw_err, str) and raw_err.strip():

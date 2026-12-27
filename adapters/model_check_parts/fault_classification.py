@@ -75,6 +75,8 @@ _FALLBACK_NON_CHAT_ENDPOINT_PATTERNS: tuple[str, ...] = (
     "use the embeddings endpoint",
     "use the audio/transcriptions endpoint",
     "model does not support chat completions",
+    "required properties at '/audio'",
+    "required properties at '/' are 'audio'",
 )
 
 

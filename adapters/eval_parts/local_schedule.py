@@ -191,7 +191,7 @@ def mark_local_cold_load_jobs(
     slot_upstreams: Mapping[str, str] | None = None,
     preloaded_models: Collection[str] | None = None,
 ) -> list[dict[str, Any]]:
-    """Tag local jobs as ``cold_load`` or ``preloaded_warm`` using VRAM residency or swaps."""
+    """Tag local drafter jobs as ``cold_load`` or ``preloaded_warm``; leave cloud drafters unset."""
     resolved, upstreams = resolved_local or {}, slot_upstreams or {}
     active_key: tuple[str, str] | None = None
     tagged: list[dict[str, Any]] = []
@@ -200,18 +200,22 @@ def mark_local_cold_load_jobs(
         key = _local_job_model_key(
             job, local_slots=local_slots, resolved=resolved, upstreams=upstreams
         )
+        drafter_is_local = str(job.get("slot_id") or "").strip() in local_slots
         if key is None:
             job["local_cold_load"] = False
             job["local_load_state"] = None
         else:
             norm = (key[0], key[1].lower())
-            if active_key is None and preloaded_models is not None:
-                resident = is_model_loaded_in_vram(key[1], preloaded_models)
-                is_cold = not bool(resident)
+            if drafter_is_local:
+                if active_key is None and preloaded_models is not None:
+                    is_cold = not bool(is_model_loaded_in_vram(key[1], preloaded_models))
+                else:
+                    is_cold = norm != active_key
+                job["local_cold_load"] = is_cold
+                job["local_load_state"] = "cold_load" if is_cold else "preloaded_warm"
             else:
-                is_cold = norm != active_key
-            job["local_cold_load"] = is_cold
-            job["local_load_state"] = "cold_load" if is_cold else "preloaded_warm"
+                job["local_cold_load"] = False
+                job["local_load_state"] = None
             active_key = norm
         tagged.append(job)
     return tagged

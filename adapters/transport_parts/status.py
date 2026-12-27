@@ -8,6 +8,7 @@ from collections.abc import Mapping
 from typing import Any
 
 from adapters.contracts import REDACTED_SECRET_PLACEHOLDER, AdapterTransportError
+from adapters.quota_parts.admission_policy import is_billing_exhaustion_error
 from adapters.quota_parts.integration import latest_quota_observation
 from mprovenAI.harness.runtime_policy import redact_sensitive_text
 
@@ -163,7 +164,7 @@ def _make_status_error(  # noqa: PLR0913
     clean_detail = extract_http_error_detail(safe_detail)
     detail_text = (
         _format_rate_limit_detail(clean_detail, retry_after_seconds, quota_source)
-        if status_code == HTTP_TOO_MANY_REQUESTS
+        if status_code == HTTP_TOO_MANY_REQUESTS and failure_id == "rate_limit_exceeded"
         else clean_detail
     )
     return AdapterTransportError(
@@ -188,6 +189,20 @@ def _rate_limit_error(  # noqa: PLR0913
     quota_source: str | None,
     response_headers: Mapping[str, str] | None = None,
 ) -> AdapterTransportError:
+    if is_billing_exhaustion_error(extract_http_error_detail(safe_detail) or safe_detail):
+        return _make_status_error(
+            status_code,
+            failure_id="billing_required",
+            model_id=model_id,
+            safe_detail=safe_detail,
+            retryable=False,
+            guidance=(
+                f"Model slot '{model_id}' reported insufficient balance or billing exhaustion "
+                "(HTTP 429). Route traffic to active free-tier or local model slots while "
+                "keeping healthy sibling models open."
+            ),
+            response_headers=response_headers,
+        )
     eff_retry, eff_source = _resolve_rate_limit_context(retry_after_seconds, quota_source)
     meta_bits = [
         *([] if eff_retry is None else [f"retry_after={eff_retry}s"]),

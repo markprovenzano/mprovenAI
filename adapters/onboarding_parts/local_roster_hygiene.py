@@ -272,15 +272,17 @@ def inspect_local_ollama_roster_hygiene(  # noqa: PLR0913
         if routing_feedback_path
         else (ws / "ledger" / "routing_feedback.json")
     )
-    wh_stats, fb_stats = load_warehouse_local_stats(db_path), load_feedback_local_stats(fb_path)
     refs = collect_referenced_local_slots(cat_models, cat_profiles, disc)
+    known_local_ids = {sid for sids in refs.values() for sid in sids}
+    wh_stats = load_warehouse_local_stats(db_path)
+    fb_stats = load_feedback_local_stats(fb_path, local_slot_ids=known_local_ids)
     cat_root = cat_dir if cat_dir.is_dir() else None
     rows = _finalize_tag_advisories(
         [
             _evaluate_tag_row(
                 t,
-                matching_slot_refs(t, refs),
-                lookup_tag_stats(t, wh_stats, fb_stats),
+                (slot_refs := matching_slot_refs(t, refs)),
+                lookup_tag_stats(t, wh_stats, fb_stats, slot_ids=slot_refs),
                 pol,
                 catalogs_dir=cat_root,
             )

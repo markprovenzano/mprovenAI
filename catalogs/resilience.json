@@ -264,7 +264,9 @@
           "is not compatible with this API",
           "does not support chat",
           "not a chat model",
-          "model does not support chat completions"
+          "model does not support chat completions",
+          "required properties at '/audio'",
+          "required properties at '/' are 'audio'"
         ],
         "fault_class": "SKIPPED_BY_MODALITY",
         "failure_id": "skipped_by_modality",

@@ -19,7 +19,9 @@ from .job_budget_health import (
     PER_JOB_HALT_CONDITIONS,
     CheckerHealth,
     build_job_budget_tracker,
+    lookup_observed_slot_latency_ms,
     replacement_checker,
+    resolve_slow_lane_timeout,
     rollup_job_budget,
     timeout_cooldown_key,
 )
@@ -86,77 +88,86 @@ def is_local_loopback_slot(
     return False
 
 
+def _num_ge(value: Any, floor: float) -> bool:
+    return isinstance(value, int | float) and not isinstance(value, bool) and float(value) >= floor
+
+
 def is_slow_lane_slot(
     slot_entry: Mapping[str, Any] | None,
     *,
     runtime_policy: EvalRuntimePolicy | None = None,
+    observed_latency_ms: float | None = None,
 ) -> bool:
-    """Return True when a non-local catalog slot declares high latency or a long timeout."""
+    """Return True when a cloud slot declares or empirically exhibits high latency/timeout."""
     if not isinstance(slot_entry, Mapping) or is_local_loopback_slot(slot_entry):
         return False
     pol = runtime_policy or load_eval_runtime_policy()
-    p95 = slot_entry.get("latency_p95_ms")
-    if (
-        isinstance(p95, int | float)
-        and not isinstance(p95, bool)
-        and p95 >= pol.slow_lane_latency_p95_ms
-    ):
-        return True
-    timeout = slot_entry.get("timeout_seconds")
     return (
-        isinstance(timeout, int | float)
-        and not isinstance(timeout, bool)
-        and timeout >= pol.slow_lane_timeout_seconds
+        _num_ge(observed_latency_ms, pol.slow_lane_latency_p95_ms)
+        or _num_ge(slot_entry.get("latency_p95_ms"), pol.slow_lane_latency_p95_ms)
+        or _num_ge(slot_entry.get("timeout_seconds"), pol.slow_lane_timeout_seconds)
     )
 
 
 class SlowLaneGate:
     """Serialize high-latency cloud slots and constrained-pool discovery/variant jobs."""
 
-    def __init__(
+    def __init__(  # noqa: PLR0913
         self,
         models_catalog: Any,
         local_slots: set[str] | None = None,
         constrained_pools: set[str] | None = None,
+        *,
+        observed_latencies: Mapping[Any, float] | None = None,
+        admission: Any = None,
+        runtime_policy: EvalRuntimePolicy | None = None,
     ) -> None:
         self._models_catalog = models_catalog
         self._local_slots = set(local_slots or ())
         self._constrained_pools = set(constrained_pools or ())
+        self._observed_latencies = dict(observed_latencies or {})
+        self._admission = admission
+        self._runtime_policy = runtime_policy
         self._guard = threading.Lock()
         self._locks: dict[str, threading.Lock] = {}
 
     def _named_lock(self, key: str) -> threading.Lock:
         with self._guard:
-            lock = self._locks.get(key)
-            if lock is None:
-                lock = threading.Lock()
-                self._locks[key] = lock
-            return lock
+            return self._locks.setdefault(key, threading.Lock())
 
-    def is_slow_slot(self, slot_id: str) -> bool:
+    def is_slow_slot(self, slot_id: str, *, upstream_model: str | None = None) -> bool:
         """Return True when ``slot_id`` qualifies for per-slot slow-lane isolation."""
         clean = slot_id.strip()
         if not clean or clean in self._local_slots:
             return False
-        return is_slow_lane_slot(find_catalog_slot_entry(self._models_catalog, clean))
+        obs_ms = lookup_observed_slot_latency_ms(
+            clean,
+            observed_latencies=self._observed_latencies,
+            admission=self._admission,
+            upstream_model=upstream_model,
+        )
+        return is_slow_lane_slot(
+            find_catalog_slot_entry(self._models_catalog, clean),
+            runtime_policy=self._runtime_policy,
+            observed_latency_ms=obs_ms,
+        )
 
-    def slot_lock(self, slot_id: str) -> AbstractContextManager[Any]:
+    def slot_lock(
+        self, slot_id: str, *, upstream_model: str | None = None
+    ) -> AbstractContextManager[Any]:
         """Return a per-slot lock for slow-lane cloud slots, or a no-op context otherwise."""
         clean = slot_id.strip()
-        if not self.is_slow_slot(clean):
-            return nullcontext()
-        return self._named_lock(f"slot:{clean}")
+        if self.is_slow_slot(clean, upstream_model=upstream_model):
+            return self._named_lock(f"slot:{clean}")
+        return nullcontext()
 
     def job_lock(self, job: Mapping[str, Any]) -> AbstractContextManager[Any]:
         """Serialize slow-lane cloud slots and constrained-pool variant/discovery jobs."""
         clean = str(job.get("slot_id") or "").strip()
         if not clean or clean in self._local_slots:
             return nullcontext()
-        is_variant = bool(
-            job.get("is_exploration_variant")
-            or str(job.get("upstream_model_override") or "").strip()
-        )
-        if is_variant and self._constrained_pools:
+        up_ovr = str(job.get("upstream_model_override") or "").strip() or None
+        if (job.get("is_exploration_variant") or up_ovr) and self._constrained_pools:
             entry = find_catalog_slot_entry(self._models_catalog, clean)
             if isinstance(entry, Mapping):
                 pkey = derive_pool_key(
@@ -167,7 +178,7 @@ class SlowLaneGate:
                 )
                 if pkey in self._constrained_pools:
                     return self._named_lock(f"pool:{pkey}")
-        return self.slot_lock(clean)
+        return self.slot_lock(clean, upstream_model=up_ovr)
 
 
 def _positive_float(value: Any) -> float | None:
@@ -194,6 +205,11 @@ def _base_timeout_seconds(
     return min(candidates) if candidates else None
 
 
+def _runtime_policy_from_ctx(ctx: Mapping[str, Any]) -> EvalRuntimePolicy:
+    raw_pol = ctx.get("eval_runtime_policy")
+    return raw_pol if isinstance(raw_pol, EvalRuntimePolicy) else load_eval_runtime_policy()
+
+
 def effective_job_timeout_seconds(
     ctx: Mapping[str, Any],
     tracker: CycleBudgetTracker | None,
@@ -202,24 +218,28 @@ def effective_job_timeout_seconds(
     is_cold_load: bool = False,
     role_overrides: Mapping[str, Any] | None = None,
 ) -> float | None:
-    """Resolve per-job timeout while keeping loopback local slots out of cloud clamping."""
+    """Resolve per-job timeout with local cold-load and telemetry-driven slow-lane headroom."""
     remaining = tracker.remaining_wall_clock_seconds() if tracker is not None else None
     if remaining is not None and remaining <= 0.0:
         return 0.0
+    pol = _runtime_policy_from_ctx(ctx)
     entry = find_catalog_slot_entry(ctx.get("models_catalog"), slot_id) if slot_id else None
     if is_local_loopback_slot(entry, slot_id=slot_id, ctx=ctx, role_overrides=role_overrides):
         slot_t = (
             _positive_float(entry.get("timeout_seconds")) if isinstance(entry, Mapping) else None
         )
-        if is_cold_load:
-            raw_pol = ctx.get("eval_runtime_policy")
-            pol = raw_pol if isinstance(raw_pol, EvalRuntimePolicy) else load_eval_runtime_policy()
-            return max(slot_t or 0.0, pol.local_cold_load_timeout_seconds)
-        return slot_t
-    base = _base_timeout_seconds(ctx, tracker, slot_id)
-    if remaining is None:
-        return base
-    return min(base, remaining) if base is not None else remaining
+        return max(slot_t or 0.0, pol.local_cold_load_timeout_seconds) if is_cold_load else slot_t
+    base = resolve_slow_lane_timeout(
+        _base_timeout_seconds(ctx, tracker, slot_id),
+        ctx=ctx,
+        tracker=tracker,
+        slot_id=slot_id,
+        entry=entry,
+        pol=pol,
+        role_overrides=role_overrides,
+        is_slow_fn=is_slow_lane_slot,
+    )
+    return base if remaining is None else (min(base, remaining) if base is not None else remaining)
 
 
 def clamp_role_timeout_override(
@@ -234,12 +254,11 @@ def clamp_role_timeout_override(
     clamped = max(1, int(math.ceil(timeout_seconds)))
     merged = dict(overrides) if isinstance(overrides, Mapping) else {}
     existing = _positive_float(merged.get("timeout_seconds"))
-    if existing is None:
-        merged["timeout_seconds"] = clamped
-    else:
-        merged["timeout_seconds"] = (
-            max(int(existing), clamped) if allow_raise else min(int(existing), clamped)
-        )
+    merged["timeout_seconds"] = (
+        clamped
+        if existing is None
+        else (max(int(existing), clamped) if allow_raise else min(int(existing), clamped))
+    )
     return merged
 
 
@@ -290,10 +309,17 @@ def record_slot_timeout_cooldown(
         ovr_up,
         base_upstream_model=_opt_str(slot_entry.get("upstream_model")),
     )
+    pol = _runtime_policy_from_ctx(ctx)
+    obs = {
+        "quota_source": "catalog_fallback",
+        "pressure": True,
+        "pressure_scope": "slot",
+        "retry_after_seconds": max(1, int(math.ceil(pol.slot_timeout_cooldown_seconds))),
+    }
     active_gov.record_slot_fault(
         bucket_key,
         fault_slot_id,
-        {"quota_source": "catalog_fallback", "pressure": True, "pressure_scope": "slot"},
+        obs,
         rpm_limit=slot_entry.get("rpm_limit"),
         tpm_limit=slot_entry.get("tpm_limit"),
     )

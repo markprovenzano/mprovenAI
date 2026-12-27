@@ -394,7 +394,7 @@ class TestBoundedTaskGraphWorktrees(unittest.TestCase):
         }
         self.assertEqual(by_id["bounded-branching-subloops"]["merged_commit"], "c0c3c0b")
         self.assertEqual(by_id["orch-bounded-task-graph-worktrees"]["pr_ref"], "#168")
-        self.assertIsNone(by_id["orch-bounded-task-graph-worktrees"]["merged_commit"])
+        self.assertEqual(by_id["orch-bounded-task-graph-worktrees"]["merged_commit"], "5419e08")
 
         selection = select_next_roadmap_slice(Path("."))
         self.assertEqual(selection["errors"], [])

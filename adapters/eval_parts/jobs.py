@@ -29,6 +29,7 @@ from .canary_runner import (
     rollup_job_budget,
 )
 from .infra_faults import find_catalog_slot_entry
+from .job_budget_health import collect_observed_slot_latencies
 from .job_guards import (
     SlotFaultShortCircuit,
     append_sweep_halt_trace,
@@ -76,8 +77,7 @@ def _invoke_job_report(  # noqa: PLR0913
     eff_step = variant_step_name(step_name) if active.get("upstream_model_override") else step_name
     accepts = accepts_kwarg(ctx["gate_loop_runner"], "budget_tracker")
     uses_local = job_uses_local_slot(active, slot_id, checker_id, ctx)
-    cold_local = uses_local and bool(active.get("local_cold_load"))
-    eff_d = clamp_role_timeout_override(d_ovr, timeout_seconds, allow_raise=cold_local)
+    eff_d = clamp_role_timeout_override(d_ovr, timeout_seconds, allow_raise=True)
     eff_c = clamp_role_timeout_override(c_ovr, timeout_seconds)
     call = lambda: invoke_sweep_job_call(  # noqa: E731
         active,
@@ -197,7 +197,12 @@ def _execute_job_inner(  # noqa: PLR0913
         short_circuit.maybe_trip_from_metric(active, metric)
         return metric
     metric = _benchmarks.attach_benchmark_grade(
-        {**extract_run_metric(active, report), "is_exploration_variant": is_explore}, active, report
+        {
+            **extract_run_metric(active, report, local_slots=ctx.get("local_slot_set")),
+            "is_exploration_variant": is_explore,
+        },
+        active,
+        report,
     )
     case = active["case"]
     attach_run_version_provenance(
@@ -231,29 +236,20 @@ def _execute_job(  # noqa: PLR0913
     slow_lane: SlowLaneGate | None = None,
 ) -> dict[str, Any] | None:
     ctrl = admission if admission is not None else resolve_sweep_admission_controller(ctx)
+    inner_kw: dict[str, Any] = {
+        "ctx": ctx,
+        "health": health,
+        "short_circuit": short_circuit,
+        "admission": ctrl,
+        "local_lock": local_lock,
+        "log_lock": log_lock,
+        "pending_canaries": pending_canaries,
+    }
     gate = slow_lane.job_lock(job) if slow_lane is not None else None
     if gate is not None:
         with gate:
-            return _execute_job_inner(
-                job,
-                ctx=ctx,
-                health=health,
-                short_circuit=short_circuit,
-                admission=ctrl,
-                local_lock=local_lock,
-                log_lock=log_lock,
-                pending_canaries=pending_canaries,
-            )
-    return _execute_job_inner(
-        job,
-        ctx=ctx,
-        health=health,
-        short_circuit=short_circuit,
-        admission=ctrl,
-        local_lock=local_lock,
-        log_lock=log_lock,
-        pending_canaries=pending_canaries,
-    )
+            return _execute_job_inner(job, **inner_kw)
+    return _execute_job_inner(job, **inner_kw)
 
 
 def _dispatch_partitioned_jobs(
@@ -306,7 +302,14 @@ def run_scheduled_jobs(
         "local_lock": local_lock,
         "log_lock": log_lock,
         "pending_canaries": pending_canaries,
-        "slow_lane": SlowLaneGate(ctx.get("models_catalog"), local_slot_set, constrained_pools),
+        "slow_lane": SlowLaneGate(
+            ctx.get("models_catalog"),
+            local_slot_set,
+            constrained_pools,
+            observed_latencies=collect_observed_slot_latencies(ctx),
+            admission=admission,
+            runtime_policy=ctx.get("eval_runtime_policy"),
+        ),
     }
     results = _dispatch_partitioned_jobs(
         cloud_jobs, local_jobs, exec_kw=exec_kw, max_concurrency=max_concurrency
