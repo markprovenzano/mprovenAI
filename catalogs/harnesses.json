@@ -98,6 +98,7 @@
       "default_memory_id": "disk_ledger_default",
       "default_loop_topology_id": "deterministic_six_step",
       "bounded_branching_enabled": true,
+      "task_graph_worktrees_enabled": true,
       "default_input_format_id": "compact_phase_slice",
       "roadblock_persistence_policy": {
         "mode": "ledger_embedded",

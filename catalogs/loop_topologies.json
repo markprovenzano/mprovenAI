@@ -9,6 +9,17 @@
     "rollback_on_branch_failure": true,
     "distinct_lineage_review_required": true
   },
+  "task_graph_policy": {
+    "max_graph_nodes": 8,
+    "max_parallel_nodes": 3,
+    "max_graph_depth": 4,
+    "isolated_workspace_mode": "git_worktree_with_copy_fallback",
+    "enforce_disjoint_write_paths": true,
+    "merge_policy": "fail_closed_on_conflict",
+    "rollback_on_node_failure": true,
+    "cleanup_worktrees_on_exit": true,
+    "distinct_lineage_review_required": true
+  },
   "loop_topologies": [
     {
       "topology_id": "deterministic_six_step",

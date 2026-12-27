@@ -36,7 +36,7 @@ _TASK_NAME_MODALITIES: dict[str, str] = {
     "text embeddings": "embeddings",
     "automatic speech recognition": "audio_stt",
     "text-to-image": "image_video",
-    "translation": "chat",
+    "translation": "translation",
 }
 _TYPE_MODALITIES: tuple[tuple[tuple[str, ...], str], ...] = (
     (("tts", "text-to-speech", "text_to_speech", "audio_tts", "speech"), "audio_tts"),
@@ -48,6 +48,8 @@ _TYPE_MODALITIES: tuple[tuple[tuple[str, ...], str], ...] = (
     (("fim", "infill", "completions_fim", "completion", "completions"), "completions_fim"),
     (("ner", "ner_extraction", "extraction"), "ner_extraction"),
     (("batch", "batch_endpoint"), "batch_endpoint"),
+    (("parse", "document_parsing", "docparse"), "document_parsing"),
+    (("translate", "translation"), "translation"),
 )
 
 

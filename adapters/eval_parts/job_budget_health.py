@@ -16,6 +16,23 @@ CHECKER_INFRA_REPEAT_LIMIT = int(load_eval_runtime_policy().checker_infra_repeat
 PER_JOB_HALT_CONDITIONS: frozenset[str] = frozenset({"latency_cap_reached", "retry_cap_reached"})
 
 
+def timeout_cooldown_key(
+    slot_id: str,
+    upstream_model: str | None = None,
+    *,
+    base_upstream_model: str | None = None,
+) -> str:
+    """Return a variant-scoped timeout cooldown key isolating variants from base slots."""
+    clean_slot = slot_id.strip()
+    if not clean_slot:
+        return ""
+    clean_up = (upstream_model or "").strip()
+    clean_base = (base_upstream_model or "").strip()
+    if clean_up and clean_up != clean_base:
+        return f"{clean_slot}@{clean_up}"
+    return clean_slot
+
+
 def build_job_budget_tracker(
     sweep_tracker: CycleBudgetTracker | None,
 ) -> CycleBudgetTracker | None:
@@ -135,4 +152,5 @@ __all__ = [
     "build_job_budget_tracker",
     "replacement_checker",
     "rollup_job_budget",
+    "timeout_cooldown_key",
 ]

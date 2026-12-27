@@ -119,7 +119,7 @@
       "status": "completed",
       "branch_name": "feat/bounded-branching-subloops-and-compute-cloud-bench-fixes",
       "pr_ref": "#166",
-      "merged_commit": null,
+      "merged_commit": "c0c3c0b",
       "objective": "Spawn parent and child sub-loops that carry parent_goal_id and spawn_reason inside catalog-enforced max_spawn_depth and max_parallel_subloops caps.",
       "deliverables": [
         "Sub-loop records carrying parent_goal_id and spawn_reason.",
@@ -157,6 +157,51 @@
         "rationale": "Completed on branch feat/bounded-branching-subloops-and-compute-cloud-bench-fixes (PR #166); advances orch-bounded-task-graph-worktrees while keeping thin-local-ui-and-edge-bridge deferred."
       },
       "notes": "Delivered catalog-capped bounded branching sub-loops, fail-closed merge, atomic rollback, per-slice headroom-aware routing, compute-cloud bench hygiene fixes, and golden trajectory contracts in PR #166."
+    },
+    {
+      "slice_id": "orch-bounded-task-graph-worktrees",
+      "epic": "harness-evolution",
+      "title": "Bounded Task-Graph Orchestration Across Isolated Git Worktrees",
+      "status": "completed",
+      "branch_name": "feat/task-graph-worktrees-and-compute-cloud-fixes",
+      "pr_ref": "#168",
+      "merged_commit": null,
+      "objective": "Execute independent multi-slice DAG sub-tasks concurrently inside isolated per-task Git worktrees under catalog-enforced depth, parallelism, and budget caps, promoting verified diffs cleanly through the PR-only promotion boundary.",
+      "deliverables": [
+        "Declarative task_graph_policy in catalogs/loop_topologies.json and catalogs/schemas/loop_topologies.json (with task_graph_worktrees_enabled in catalogs/harnesses.json) governing max_graph_nodes, max_parallel_nodes, max_graph_depth, isolated_workspace_mode, enforce_disjoint_write_paths, fail_closed_on_conflict merge, and rollback rules.",
+        "Pure-Python stateless bounded DAG task-graph planner and executor under src/mprovenAI/harness/loop/ (task_graph.py and task_graph_exec.py) enforcing cycle/deadlock detection, disjoint write_paths, topological wave chunking, cap enforcement, fail-closed conflict detection, and atomic parent rollback with zero adapter or unittest imports.",
+        "Isolated adapter-layer ephemeral worktree bridge and headroom-aware DAG wave runner under adapters/pipeline_parts/ (worktree_bridge.py and task_graph_runner.py) using sandbox confinement, distinct-provider plus distinct-lineage wave routing via select_pipeline_route, atomic delta merging with single-PR approval_required boundary, unconditional worktree cleanup, and verified catalogs_mutated=False.",
+        "Dev and held_out golden trajectory contracts in catalogs/golden_trajectories.json plus live compute-cloud bench eligibility/standby status, circular import cycle elimination, variant-scoped timeout cooldown isolation, extended document-parsing and translation deferred modalities, provider org ID redaction, and neutral infra-fault eval rewards."
+      ],
+      "dependencies": ["bounded-branching-subloops", "eval-promote-via-pr-boundary"],
+      "exit_criteria": [
+        "Parallel DAG sub-tasks run inside isolated Git worktrees within catalog depth, concurrency, and budget caps.",
+        "Local deterministic gates, unit tests, coverage threshold, and pre-commit checks pass."
+      ],
+      "catalog_impacts": [
+        "catalogs/loop_topologies.json",
+        "catalogs/schemas/loop_topologies.json",
+        "catalogs/harnesses.json",
+        "catalogs/schemas/harnesses.json",
+        "catalogs/onboarding_profiles.json",
+        "catalogs/golden_trajectories.json",
+        "catalogs/schemas/golden_trajectory.json",
+        "catalogs/roadmap.json",
+        "catalogs/roadmap_completed.json"
+      ],
+      "adaptation_hooks": ["Tune max_parallel_nodes and task-graph merge policies from observed multi-slice dogfood runs."],
+      "live_models_active": true,
+      "target_model_slots": ["local_gpu_default", "cloud_groq_fast", "cloud_nvidia_nim_default"],
+      "priority_signals": {
+        "compounding_leverage": 0.8,
+        "unblocks_count": 0.74,
+        "risk_reduction": 0.72,
+        "readiness": 0.62,
+        "effort_inverse": 0.56,
+        "priority_tier": "near_term",
+        "rationale": "Completed on branch feat/task-graph-worktrees-and-compute-cloud-fixes (PR #168); advances oss-pattern-scout-and-adapter-adoption while keeping thin-local-ui-and-edge-bridge deferred."
+      },
+      "notes": "Delivered bounded DAG task-graph orchestration across isolated ephemeral worktrees, PR #166 merged_commit backfill, and six live compute-cloud, redaction, and eval-isolation fixes in PR #168."
     }
   ]
 }

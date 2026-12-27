@@ -34,7 +34,8 @@
               "security_redaction",
               "budget_guardrails",
               "triage_pipeline",
-              "bounded_branching"
+              "bounded_branching",
+              "task_graph_worktrees"
             ]
           },
           "split": {

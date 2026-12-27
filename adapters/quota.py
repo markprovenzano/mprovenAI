@@ -162,12 +162,13 @@ def format_quota_governor_lines(payload: Mapping[str, Any] | None) -> list[str]:
     return lines
 
 
-def peek_slot_cooldown_detail(
+def peek_slot_cooldown_detail(  # noqa: PLR0913
     slot: Mapping[str, Any],
     *,
     governor: QuotaGovernor | None = None,
     secret_ref_override: str | None = None,
     endpoint_url_override: str | None = None,
+    upstream_model_override: str | None = None,
 ) -> tuple[float, str, str]:
     """Inspect open cooldown returning ``(remaining_seconds, key, scope)``."""
     active = governor if governor is not None else shared_governor()
@@ -176,6 +177,7 @@ def peek_slot_cooldown_detail(
         governor=active,
         secret_ref_override=secret_ref_override,
         endpoint_url_override=endpoint_url_override,
+        upstream_model_override=upstream_model_override,
     )
 
 

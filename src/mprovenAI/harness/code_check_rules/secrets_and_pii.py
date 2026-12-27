@@ -21,6 +21,7 @@ SECRET_PATTERNS: tuple[tuple[str, str], ...] = (
     ("nvidia_nim_api_key", r"\bnvapi-[A-Za-z0-9_-]{24,}\b"),
     ("huggingface_token", r"\bhf_[A-Za-z0-9]{24,}\b"),
     ("bearer_token", r"\bBearer\s+[A-Za-z0-9._-]{20,}\b"),
+    ("provider_org_id", r"\borg_[A-Za-z0-9]{16,}\b"),
     ("private_key_block", r"-----BEGIN (?:RSA |EC |OPENSSH |DSA )?PRIVATE KEY-----"),
 )
 

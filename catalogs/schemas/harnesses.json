@@ -323,6 +323,10 @@
             "type": "boolean",
             "description": "Indicates whether this harness may spawn catalog-capped parent and child sub-loops."
           },
+          "task_graph_worktrees_enabled": {
+            "type": "boolean",
+            "description": "Indicates whether this harness may execute bounded DAG task-graph waves across isolated ephemeral worktrees."
+          },
           "default_input_format_id": {
             "type": "string",
             "minLength": 1,

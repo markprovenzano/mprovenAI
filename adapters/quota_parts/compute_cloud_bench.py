@@ -17,8 +17,11 @@ from adapters.onboarding_parts.provider_cache import (
 from adapters.quota_parts.compute_cloud_bench_view import (
     collect_cross_host_lineages,
     format_cross_host_section,
+    is_slot_bench_eligible,
     provider_bench_lines,
     rank_provider_rows,
+    ready_provider_pools,
+    ready_slot_id_set,
 )
 from adapters.quota_parts.compute_cloud_headroom import index_quota_rows, slot_headroom_ratio
 from adapters.quota_parts.compute_cloud_policy import (
@@ -39,7 +42,6 @@ from mprovenAI.harness.catalog_hygiene import load_catalog_payload
 from mprovenAI.harness.runtime_policy import redact_payload_values
 
 DEFAULT_MODELS_CATALOG_PATH = Path("catalogs/models.json")
-_ACTIVE_STATUS = "active"
 
 
 def _chat_capable(
@@ -130,25 +132,19 @@ def _append_discovered(  # noqa: PLR0913
         )
 
 
-def _eligible_slot(entry: Mapping[str, Any], catalogs_dir: Path | None) -> bool:
-    if str(entry.get("status") or "").strip().lower() != _ACTIVE_STATUS:
-        return False
-    provider = str(entry.get("provider") or "unspecified").strip() or "unspecified"
-    upstream = str(entry.get("upstream_model") or "").strip()
-    return not upstream or _chat_capable(upstream, provider, catalogs_dir)
-
-
-def _ready_slot_ids(
-    ready_local_slots: Sequence[str] | None,
-    ready_cloud_slots: Sequence[str] | None,
-    ready_slot_ids: Sequence[str] | None,
-) -> set[str] | None:
-    if ready_slot_ids is None and ready_local_slots is None and ready_cloud_slots is None:
-        return None
-    found = [str(item).strip() for item in (ready_slot_ids or ()) if str(item).strip()]
-    found.extend(str(item).strip() for item in (ready_local_slots or ()) if str(item).strip())
-    found.extend(str(item).strip() for item in (ready_cloud_slots or ()) if str(item).strip())
-    return set(found)
+def _eligible_slot(
+    entry: Mapping[str, Any],
+    catalogs_dir: Path | None,
+    *,
+    ready_ids: set[str] | None = None,
+    upstream_override: str | None = None,
+) -> bool:
+    return is_slot_bench_eligible(
+        entry,
+        ready_ids=ready_ids,
+        upstream_override=upstream_override,
+        chat_checker=lambda up, prov: _chat_capable(up, prov, catalogs_dir),
+    )
 
 
 def _collect_provider_rows(  # noqa: PLR0913
@@ -161,20 +157,30 @@ def _collect_provider_rows(  # noqa: PLR0913
     cache: Mapping[str, Any],
     policy: ComputeCloudRoutingPolicy | None,
     catalogs_dir: Path | None,
+    ready_ids: set[str] | None,
+    resolved_local: Mapping[str, str] | None,
     now: float | None,
 ) -> dict[str, list[dict[str, Any]]]:
     by_provider: dict[str, list[dict[str, Any]]] = {}
     provider_entry: dict[str, Mapping[str, Any]] = {}
     provider_headroom: dict[str, float] = {}
+    local_map = resolved_local if isinstance(resolved_local, Mapping) else {}
     for entry in _models(catalog):
-        if not _eligible_slot(entry, catalogs_dir):
+        sid = str(entry["model_id"])
+        up_ovr = str(local_map.get(sid) or "").strip() or None
+        if not _eligible_slot(entry, catalogs_dir, ready_ids=ready_ids, upstream_override=up_ovr):
             continue
         provider = str(entry.get("provider") or "unspecified").strip() or "unspecified"
-        sid = str(entry["model_id"])
         stats = {**dict(fb_rows.get(sid, {})), **dict(warehouse.get(sid, {}))}
         headroom = slot_headroom_ratio(entry, quota_rows, leases, now=now)
         by_provider.setdefault(provider, []).append(
-            _bench_row(entry, stats=stats, headroom=headroom, policy=policy)
+            _bench_row(
+                entry,
+                stats=stats,
+                headroom=headroom,
+                policy=policy,
+                upstream_override=up_ovr,
+            )
         )
         provider_entry[provider] = entry
         provider_headroom[provider] = headroom
@@ -206,23 +212,6 @@ def _bench_cap(policy: ComputeCloudRoutingPolicy | None, by_provider: Mapping[st
     return max((len(rows) for rows in by_provider.values()), default=1)
 
 
-def _ready_pools(
-    ranked: Mapping[str, list[dict[str, Any]]],
-    ready_ids: set[str] | None,
-) -> list[str]:
-    ready: list[str] = []
-    for prov, rows in ranked.items():
-        live = any(float(row.get("headroom_ratio") or 0.0) > 0.0 for row in rows)
-        if ready_ids is None:
-            if live:
-                ready.append(prov)
-            continue
-        slot_ready = any(str(row.get("slot_id") or "") in ready_ids for row in rows)
-        if live and slot_ready:
-            ready.append(prov)
-    return sorted(ready)
-
-
 def build_provider_model_bench(  # noqa: PLR0913
     *,
     models_catalog: Mapping[str, Any] | Sequence[Mapping[str, Any]] | None = None,
@@ -238,6 +227,7 @@ def build_provider_model_bench(  # noqa: PLR0913
     ready_slot_ids: Sequence[str] | None = None,
     ready_local_slots: Sequence[str] | None = None,
     ready_cloud_slots: Sequence[str] | None = None,
+    resolved_local_models: Mapping[str, str] | None = None,
     now: float | None = None,
 ) -> dict[str, Any]:
     """Build a redacted per-provider ranked compute-cloud bench from catalogs and telemetry."""
@@ -248,6 +238,7 @@ def build_provider_model_bench(  # noqa: PLR0913
         if isinstance(feedback, Mapping)
         else load_json_mapping(feedback_path or DEFAULT_FEEDBACK_PATH)
     )
+    ready_ids = ready_slot_id_set(ready_local_slots, ready_cloud_slots, ready_slot_ids)
     by_provider = _collect_provider_rows(
         _resolve_catalog(models_catalog, models_catalog_path),
         fb_rows=feedback_signals(fb),
@@ -257,14 +248,15 @@ def build_provider_model_bench(  # noqa: PLR0913
         cache=load_provider_models_cache(cache_path if cache_path.is_file() else None),
         policy=pol,
         catalogs_dir=catalogs_dir,
+        ready_ids=ready_ids,
+        resolved_local=resolved_local_models,
         now=now,
     )
     ranked = {
         prov: rank_provider_rows(rows, _bench_cap(pol, by_provider))
         for prov, rows in by_provider.items()
     }
-    ready_ids = _ready_slot_ids(ready_local_slots, ready_cloud_slots, ready_slot_ids)
-    ready = _ready_pools(ranked, ready_ids)
+    ready = ready_provider_pools(ranked, ready_ids)
     cross_host = collect_cross_host_lineages(ranked)
     payload = {
         "providers": ranked,
@@ -292,6 +284,7 @@ def attach_compute_cloud_doctor_report(
         quota_state=quota_state,
         ready_local_slots=report.get("ready_local_slots"),
         ready_cloud_slots=report.get("ready_cloud_slots"),
+        resolved_local_models=report.get("resolved_local_models"),
     )
     report["catalogs_mutated"] = False
     return report

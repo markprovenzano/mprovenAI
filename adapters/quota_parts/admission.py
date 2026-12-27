@@ -30,6 +30,10 @@ from mprovenAI.harness.runtime_policy import redact_payload_values
 VramProbeFn = Callable[[str | None], set[str] | None]
 
 
+def _reprobe_keys(ident: Mapping[str, Any]) -> tuple[str, str, str]:
+    return ident["pool_key"], ident["bucket_key"], f"{ident['bucket_key']}|{ident['fault_slot_id']}"
+
+
 class TelemetryAdmissionController:
     """Unified pre-dispatch gate combining VRAM residency, quota headers, leases, and outcomes."""
 
@@ -117,7 +121,7 @@ class TelemetryAdmissionController:
             return 0.0, "", "", "catalog_fallback"
         detail = gov.inspect_admission_state(
             ident["bucket_key"],
-            slot_id=ident["slot_id"],
+            slot_id=ident["fault_slot_id"],
             pool_key=ident["pool_key"],
             admission_policy=self._policy,
             daily_scope=DAILY_QUOTA_CAP_SCOPE,
@@ -217,7 +221,7 @@ class TelemetryAdmissionController:
             return AdmissionDecision(
                 False, reason, scope or "pool", round(rem, 3), ckey, qsrc, False, None, timeout_s, 0
             )
-        for cand_key in (ident["pool_key"], ident["bucket_key"], f"{ident['bucket_key']}|{sid}"):
+        for cand_key in _reprobe_keys(ident):
             if decision := self._check_reprobe_gate(
                 cand_key, qsrc=qsrc, timeout_s=timeout_s, conc=conc
             ):
@@ -307,9 +311,7 @@ class TelemetryAdmissionController:
             return scope
         if succeeded:
             self.clear_variant_quarantine(ident["provider"], ident["upstream_model"])
-            self._leases.clear_reprobe_keys(
-                ident["pool_key"], ident["bucket_key"], f"{ident['bucket_key']}|{ident['slot_id']}"
-            )
+            self._leases.clear_reprobe_keys(*_reprobe_keys(ident))
         self.rolling.record(
             ident["slot_id"],
             latency_ms=latency_ms,

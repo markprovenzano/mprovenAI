@@ -273,7 +273,7 @@ def collect_bucket_series(bucket_runs: Any) -> dict[str, Any]:
     """Collect per-bucket counts, latencies, tokens, and rewards excluding admission skips."""
     from adapters.eval_parts.infra_faults import (  # noqa: PLC0415
         is_infra_fault_metric,
-        is_neutral_exclusion_metric,
+        is_neutral_reward_metric,
     )
     from adapters.eval_parts.runtime_policy import record_bucket_latency_sample  # noqa: PLC0415
 
@@ -286,7 +286,7 @@ def collect_bucket_series(bucket_runs: Any) -> dict[str, Any]:
     rewards: list[float] = []
     for run in bucket_runs:
         is_checker = run.get("fault_owner") == "checker" or bool(run.get("checker_infra"))
-        is_neutral = (not is_checker) and is_neutral_exclusion_metric(run)
+        is_neutral = (not is_checker) and is_neutral_reward_metric(run)
         is_infra = (not is_checker) and is_infra_fault_metric(run)
         is_pool_skip = (not is_checker) and _is_flagged_reason(run, "skipped_pool_cooling")
         is_to_skip = (not is_checker) and _is_flagged_reason(run, "skipped_slot_timeout_cooling")

@@ -19,7 +19,7 @@ from .failure_reasons import (
 from .infra_faults import (
     extract_rate_limit_metadata,
     is_infra_fault_metric,
-    is_neutral_exclusion_metric,
+    is_neutral_reward_metric,
 )
 from .quarantine import is_dead_model_error, is_transient_error
 from .runtime_policy import (
@@ -140,7 +140,7 @@ def trajectory_to_run_record(record: Mapping[str, Any]) -> dict[str, Any]:
         "reward_signal": _num_float(record.get("reward_signal")),
     }
     row["infra_fault"] = is_infra_fault_metric(row)
-    if is_neutral_exclusion_metric(row):
+    if is_neutral_reward_metric(row):
         row["reward_signal"] = None
     return row
 
@@ -329,7 +329,7 @@ def extract_run_metric(job: Mapping[str, Any], report: Mapping[str, Any]) -> dic
         "estimated_cost_usd": _estimated_cost(drafter, metrics, traj),
     }
     metric["infra_fault"] = is_infra_fault_metric(metric)
-    if is_neutral_exclusion_metric(metric):
+    if is_neutral_reward_metric(metric):
         metric["reward_signal"] = None
     return metric
 

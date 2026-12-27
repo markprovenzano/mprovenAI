@@ -34,6 +34,39 @@
         "distinct_lineage_review_required": { "type": "boolean" }
       }
     },
+    "task_graph_policy": {
+      "type": "object",
+      "description": "Declarative bounded DAG task-graph node, parallelism, and depth caps plus isolated worktree mode and fail-closed merge and rollback rules.",
+      "additionalProperties": false,
+      "required": [
+        "max_graph_nodes",
+        "max_parallel_nodes",
+        "max_graph_depth",
+        "isolated_workspace_mode",
+        "enforce_disjoint_write_paths",
+        "merge_policy",
+        "rollback_on_node_failure",
+        "cleanup_worktrees_on_exit",
+        "distinct_lineage_review_required"
+      ],
+      "properties": {
+        "max_graph_nodes": { "type": "integer", "minimum": 1 },
+        "max_parallel_nodes": { "type": "integer", "minimum": 1 },
+        "max_graph_depth": { "type": "integer", "minimum": 1 },
+        "isolated_workspace_mode": {
+          "type": "string",
+          "enum": ["git_worktree", "ephemeral_copy", "git_worktree_with_copy_fallback"]
+        },
+        "enforce_disjoint_write_paths": { "type": "boolean" },
+        "merge_policy": {
+          "type": "string",
+          "enum": ["fail_closed_on_conflict"]
+        },
+        "rollback_on_node_failure": { "type": "boolean" },
+        "cleanup_worktrees_on_exit": { "type": "boolean" },
+        "distinct_lineage_review_required": { "type": "boolean" }
+      }
+    },
     "loop_topologies": {
       "type": "array",
       "description": "Ordered list of selectable harness loop topology entries replacing hardcoded singleton loops.",

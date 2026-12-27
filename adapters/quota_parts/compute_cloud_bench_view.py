@@ -2,10 +2,98 @@
 
 from __future__ import annotations
 
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from typing import Any
 
 from adapters.quota_parts.compute_cloud_signals import sample_count
+
+_ACTIVE_STATUS = "active"
+_EXCLUDED_STATUSES: frozenset[str] = frozenset({"paused", "retired"})
+_TEMPLATE_PROVIDERS: frozenset[str] = frozenset({"litellm", "openai_compatible_cloud"})
+_TEMPLATE_SLOT_IDS: frozenset[str] = frozenset({"local_openai_compatible_workstation"})
+
+
+def is_concrete_endpoint(raw_url: Any) -> bool:
+    """Return True when ``raw_url`` is an HTTP(S) URL free of angle-bracket placeholders."""
+    if not isinstance(raw_url, str):
+        return False
+    url = raw_url.strip()
+    return (
+        bool(url) and url.startswith(("http://", "https://")) and "<" not in url and ">" not in url
+    )
+
+
+def is_template_placeholder(entry: Mapping[str, Any]) -> bool:
+    """Return True for unconfigured gateway or legacy template slots."""
+    provider = str(entry.get("provider") or "").strip().lower()
+    adapter_type = str(entry.get("adapter_type") or "").strip().lower()
+    sid = str(entry.get("model_id") or "").strip().lower()
+    reason = str(entry.get("status_reason") or "").strip().lower()
+    return (
+        provider in _TEMPLATE_PROVIDERS
+        or adapter_type == "litellm"
+        or sid in _TEMPLATE_SLOT_IDS
+        or reason == "legacy_alias"
+    )
+
+
+def is_slot_bench_eligible(
+    entry: Mapping[str, Any],
+    *,
+    ready_ids: set[str] | None,
+    upstream_override: str | None,
+    chat_checker: Callable[[str, str], bool],
+) -> bool:
+    """Keep non-paused, non-retired ready or concrete configured slots eligible for the bench."""
+    status = str(entry.get("status") or "").strip().lower()
+    if status in _EXCLUDED_STATUSES:
+        return False
+    sid = str(entry.get("model_id") or "").strip()
+    provider = str(entry.get("provider") or "unspecified").strip() or "unspecified"
+    upstream = (upstream_override or str(entry.get("upstream_model") or "")).strip()
+    if upstream and not chat_checker(upstream, provider):
+        return False
+    if ready_ids is not None:
+        return sid in ready_ids or status == _ACTIVE_STATUS
+    if status == _ACTIVE_STATUS:
+        return True
+    return (
+        not is_template_placeholder(entry)
+        and is_concrete_endpoint(entry.get("endpoint_url"))
+        and bool(upstream)
+    )
+
+
+def ready_slot_id_set(
+    ready_local_slots: Sequence[str] | None,
+    ready_cloud_slots: Sequence[str] | None,
+    ready_slot_ids: Sequence[str] | None,
+) -> set[str] | None:
+    """Combine doctor ready slot lists into a set, or return None for standalone calls."""
+    if ready_slot_ids is None and ready_local_slots is None and ready_cloud_slots is None:
+        return None
+    found = [str(item).strip() for item in (ready_slot_ids or ()) if str(item).strip()]
+    found.extend(str(item).strip() for item in (ready_local_slots or ()) if str(item).strip())
+    found.extend(str(item).strip() for item in (ready_cloud_slots or ()) if str(item).strip())
+    return set(found)
+
+
+def ready_provider_pools(
+    ranked: Mapping[str, list[dict[str, Any]]],
+    ready_ids: set[str] | None,
+) -> list[str]:
+    """Return sorted providers that have positive headroom and an eligible ready slot."""
+    ready: list[str] = []
+    for prov, rows in ranked.items():
+        live = any(float(row.get("headroom_ratio") or 0.0) > 0.0 for row in rows)
+        if ready_ids is None:
+            if live:
+                ready.append(prov)
+            continue
+        slot_ready = any(str(row.get("slot_id") or "") in ready_ids for row in rows)
+        if live and slot_ready:
+            ready.append(prov)
+    return sorted(ready)
 
 
 def _tier(row: Mapping[str, Any]) -> int:
@@ -108,7 +196,12 @@ def provider_bench_lines(
     top = rows[0]
     headroom = float(top.get("headroom_ratio") or 0.0)
     live_ready = ready_providers is None or provider in set(ready_providers)
-    status = "ready" if live_ready and headroom > 0.0 else "cooling"
+    if headroom <= 0.0:
+        status = "cooling"
+    elif live_ready:
+        status = "ready"
+    else:
+        status = "standby"
     lines = [f"{provider}: {status}, headroom {headroom:.2f}, {top_slot_label(top)}"]
     failover = provider_failover_lineages(provider, rows, cross_host or ())
     if failover:
@@ -132,8 +225,13 @@ def format_cross_host_section(cross_host: Sequence[Mapping[str, Any]]) -> list[s
 __all__ = [
     "collect_cross_host_lineages",
     "format_cross_host_section",
+    "is_concrete_endpoint",
+    "is_slot_bench_eligible",
+    "is_template_placeholder",
     "provider_bench_lines",
     "provider_failover_lineages",
     "rank_provider_rows",
+    "ready_provider_pools",
+    "ready_slot_id_set",
     "top_slot_label",
 ]
