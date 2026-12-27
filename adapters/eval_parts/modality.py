@@ -10,6 +10,8 @@ from typing import Any
 from mprovenAI.harness.catalog_hygiene import load_catalog_payload
 
 from .modality_lifecycle import (
+    FALLBACK_NON_CHAT_MODALITY_PATTERNS,
+    FALLBACK_NON_CHAT_PATTERNS,
     LIFECYCLE_ACTIVE,
     LIFECYCLE_CANDIDATE,
     LIFECYCLE_DEFERRED_MODALITY,
@@ -33,60 +35,13 @@ _SPECIALIZED_NON_CHAT_MODALITIES: frozenset[str] = frozenset(
         "completions_fim",
         "ner_extraction",
         "batch_endpoint",
+        "document_parsing",
+        "translation",
     }
 )
 
-_FALLBACK_NON_CHAT_PATTERNS: tuple[str, ...] = (
-    "embed",
-    "embedding",
-    "rerank",
-    "whisper",
-    "tts",
-    "stt",
-    "transcribe",
-    "speech",
-    "audio",
-    "voice",
-    "music",
-    "diffusion",
-    "video",
-    "moderation",
-    "guard",
-    "shield",
-    "safeguard",
-    "ocr",
-    "retriever",
-)
-
-_FALLBACK_NON_CHAT_MODALITY_PATTERNS: dict[str, str] = {
-    "fim": "completions_fim",
-    "infill": "completions_fim",
-    "ner": "ner_extraction",
-    ":batch": "batch_endpoint",
-    "tts": "audio_tts",
-    "speech": "audio_tts",
-    "voice": "audio_tts",
-    "audio": "audio_tts",
-    "music": "audio_tts",
-    "sound": "audio_tts",
-    "realtime": "audio_tts",
-    "stt": "audio_stt",
-    "transcribe": "audio_stt",
-    "transcription": "audio_stt",
-    "embed": "embeddings",
-    "embedding": "embeddings",
-    "retriever": "embeddings",
-    "rerank": "rerank",
-    "moderation": "moderation",
-    "guard": "moderation",
-    "shield": "moderation",
-    "safeguard": "moderation",
-    "diffusion": "image_video",
-    "image-gen": "image_video",
-    "text-to-image": "image_video",
-    "video": "image_video",
-    "ocr": "image_video",
-}
+_FALLBACK_NON_CHAT_PATTERNS = FALLBACK_NON_CHAT_PATTERNS
+_FALLBACK_NON_CHAT_MODALITY_PATTERNS = FALLBACK_NON_CHAT_MODALITY_PATTERNS
 
 
 def _candidate_profile_paths(catalogs_dir: Path | None) -> list[Path]:

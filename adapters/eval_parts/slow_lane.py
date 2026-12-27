@@ -21,6 +21,7 @@ from .job_budget_health import (
     build_job_budget_tracker,
     replacement_checker,
     rollup_job_budget,
+    timeout_cooldown_key,
 )
 from .runtime_policy import EvalRuntimePolicy, load_eval_runtime_policy
 
@@ -268,7 +269,7 @@ def record_slot_timeout_cooldown(
     d_ovr: Mapping[str, Any] | None,
     ctx: Mapping[str, Any],
 ) -> None:
-    """Record a slot-scoped timeout cooldown on ``QuotaGovernor`` without slowing siblings."""
+    """Record a variant-scoped timeout cooldown on ``QuotaGovernor`` without slowing siblings."""
     target = _timeout_cooldown_target(slot_id, d_ovr, ctx)
     if target is None:
         return
@@ -283,9 +284,15 @@ def record_slot_timeout_cooldown(
         secret_ref=secret_ref,
         quota_bucket_key=_opt_str(slot_entry.get("quota_bucket_key")),
     )
+    ovr_up = _opt_str(d_ovr.get("upstream_model")) if isinstance(d_ovr, Mapping) else None
+    fault_slot_id = timeout_cooldown_key(
+        slot_id,
+        ovr_up,
+        base_upstream_model=_opt_str(slot_entry.get("upstream_model")),
+    )
     active_gov.record_slot_fault(
         bucket_key,
-        slot_id,
+        fault_slot_id,
         {"quota_source": "catalog_fallback", "pressure": True, "pressure_scope": "slot"},
         rpm_limit=slot_entry.get("rpm_limit"),
         tpm_limit=slot_entry.get("tpm_limit"),
@@ -309,4 +316,5 @@ __all__ = [
     "record_slot_timeout_cooldown",
     "replacement_checker",
     "rollup_job_budget",
+    "timeout_cooldown_key",
 ]

@@ -12,10 +12,12 @@ from mprovenAI.harness.code_checks import (
 )
 from mprovenAI.harness.policy.support import _flatten_payload_text
 
+PROVIDER_ORG_ID_PATTERN = r"\borg_[A-Za-z0-9]{16,}\b"
+
 
 def redact_secret_text(text: str) -> str:
-    """Redact known credential patterns from arbitrary text."""
-    cleaned = text
+    """Redact known credential and provider organization ID patterns from arbitrary text."""
+    cleaned = re.sub(PROVIDER_ORG_ID_PATTERN, "[REDACTED_ORG_ID]", text)
     for _label, pattern in SECRET_PATTERNS:
         cleaned = re.sub(pattern, "[REDACTED]", cleaned)
     return cleaned

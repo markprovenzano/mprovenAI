@@ -38,6 +38,18 @@ from mprovenAI.harness.loop.sequence import (
 from mprovenAI.harness.loop.stages import STAGE_HANDLERS
 from mprovenAI.harness.loop.state import load_state
 from mprovenAI.harness.loop.step import run_step
+from mprovenAI.harness.loop.task_graph import (
+    TaskGraphPolicy,
+    load_task_graph_policy,
+    normalize_write_path,
+    parse_task_graph_policy,
+    plan_bounded_task_graph,
+)
+from mprovenAI.harness.loop.task_graph_exec import (
+    TaskNodeRunner,
+    merge_task_graph_deltas,
+    run_bounded_task_graph,
+)
 
 __all__ = [
     "CORE_INVARIANT_STAGES",
@@ -53,19 +65,27 @@ __all__ = [
     "RoadblockCallback",
     "SleepFn",
     "StepHandler",
+    "TaskGraphPolicy",
+    "TaskNodeRunner",
     "TelemetryCallback",
     "UsageSnapshotCallback",
     "build_execution_sequence",
-    "load_bounded_branching_policy",
-    "merge_branch_deltas",
-    "parse_bounded_branching_policy",
-    "rollback_parent_step",
-    "run_bounded_branching_subloops",
     "compute_step_reward",
+    "load_bounded_branching_policy",
     "load_harnesses_catalog",
     "load_state",
+    "load_task_graph_policy",
+    "merge_branch_deltas",
+    "merge_task_graph_deltas",
+    "normalize_write_path",
+    "parse_bounded_branching_policy",
+    "parse_task_graph_policy",
+    "plan_bounded_task_graph",
     "resolve_effective_max_iterations",
     "resolve_harness_profile",
+    "rollback_parent_step",
+    "run_bounded_branching_subloops",
+    "run_bounded_task_graph",
     "run_loop",
     "run_step",
 ]

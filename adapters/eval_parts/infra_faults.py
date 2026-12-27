@@ -11,65 +11,19 @@ from adapters.quota import (
     peek_slot_cooldown_detail,
 )
 
+from .infra_fault_constants import (
+    BUDGET_EXEMPT_FAILURE_REASONS,
+    BUDGET_EXEMPT_FAULT_CLASSES,
+    INFRA_BOOL_FLAGS,
+    INFRA_FAILURE_REASONS,
+    INFRA_FAULT_CLASSES,
+    NEUTRAL_INFRA_REWARD_REASONS,
+    NEUTRAL_REWARD_FAILURE_REASONS,
+    NEUTRAL_REWARD_FAULT_CLASSES,
+)
 from .runtime_policy import append_sweep_halt_trace
 
-NEUTRAL_REWARD_FAULT_CLASSES: frozenset[str] = frozenset(
-    {
-        "UPSTREAM_ACCESS_GATE",
-        "SKIPPED_BY_MODALITY",
-        "SKIPPED_POOL_COOLING",
-        "SKIPPED_SLOT_TIMEOUT_COOLING",
-        "SKIPPED_VARIANT_QUARANTINED",
-    }
-)
-NEUTRAL_REWARD_FAILURE_REASONS: frozenset[str] = frozenset(
-    {
-        "access_gated",
-        "skipped_by_modality",
-        "skipped_pool_cooling",
-        "skipped_slot_timeout_cooling",
-        "skipped_variant_quarantined",
-    }
-)
-INFRA_FAILURE_REASONS: frozenset[str] = NEUTRAL_REWARD_FAILURE_REASONS | frozenset(
-    {
-        "rate_limit_exceeded",
-        "billing_required",
-        "provider_timeout",
-        "endpoint_unreachable",
-        "model_unavailable",
-        "internal_param_error",
-        "internal_routing_error",
-        "internal_adapter_error",
-    }
-)
-INFRA_FAULT_CLASSES: frozenset[str] = NEUTRAL_REWARD_FAULT_CLASSES | frozenset(
-    {
-        "UPSTREAM_PROVIDER_FAULT",
-        "UPSTREAM_MODEL_DEPRECATED",
-        "SKIPPED_BUDGET_CAP",
-        "INTERNAL_PARAM",
-        "INTERNAL_ROUTING",
-        "INTERNAL_ADAPTER",
-    }
-)
-_INFRA_BOOL_FLAGS: tuple[str, ...] = (
-    "infra_fault",
-    "rate_limited",
-    "billing_required",
-    "dead_model",
-    "transient_error",
-    "job_timed_out",
-    "skipped_pool_cooling",
-    "skipped_slot_timeout_cooling",
-    "skipped_variant_quarantined",
-)
-BUDGET_EXEMPT_FAILURE_REASONS: frozenset[str] = NEUTRAL_REWARD_FAILURE_REASONS | frozenset(
-    {"rate_limit_exceeded", "provider_timeout", "endpoint_unreachable", "billing_required"}
-)
-BUDGET_EXEMPT_FAULT_CLASSES: frozenset[str] = NEUTRAL_REWARD_FAULT_CLASSES | frozenset(
-    {"UPSTREAM_PROVIDER_FAULT"}
-)
+_INFRA_BOOL_FLAGS = INFRA_BOOL_FLAGS
 _HTTP_CLIENT_ERROR_MIN = 400
 
 
@@ -89,6 +43,17 @@ def is_neutral_exclusion_metric(run: Mapping[str, Any]) -> bool:
         return True
     err_detail = str(run.get("last_error_reason") or "").strip()
     return bool(err_detail and is_non_chat_endpoint_error(err_detail))
+
+
+def is_neutral_reward_metric(run: Mapping[str, Any]) -> bool:
+    """Return True when ``run`` keeps a neutral ``None`` reward (skips and infra faults)."""
+    if (
+        is_neutral_exclusion_metric(run)
+        or bool(run.get("rate_limited"))
+        or bool(run.get("job_timed_out"))
+    ):
+        return True
+    return str(run.get("failure_reason") or "").strip().lower() in NEUTRAL_INFRA_REWARD_REASONS
 
 
 def is_infra_fault_metric(run: Mapping[str, Any]) -> bool:
@@ -215,7 +180,7 @@ def build_timeout_metric(job: Mapping[str, Any], elapsed_ms: int) -> dict[str, A
         "job_timed_out": True,
         "failure_reason": "provider_timeout",
         "last_error_reason": f"Per-job latency timeout exceeded ({elapsed_ms}ms).",
-        "reward_signal": -1.0,
+        "reward_signal": None,
     }
 
 
@@ -279,11 +244,17 @@ def check_job_pool_cooldown(
     ep_ovr = (
         str(d_ovr.get("endpoint_url") or "").strip() or None if isinstance(d_ovr, Mapping) else None
     )
+    up_ovr = (
+        str(active.get("upstream_model_override") or "").strip()
+        or (str(d_ovr.get("upstream_model") or "").strip() if isinstance(d_ovr, Mapping) else "")
+        or None
+    )
     rem, ckey, scope = peek_slot_cooldown_detail(
         slot_entry,
         governor=ctx.get("quota_governor"),
         secret_ref_override=sec_ovr,
         endpoint_url_override=ep_ovr,
+        upstream_model_override=up_ovr,
     )
     if rem > threshold:
         return build_skipped_cooling_metric(active, rem, ckey, cooldown_scope=scope or "pool")
@@ -329,6 +300,7 @@ __all__ = [
     "BUDGET_EXEMPT_FAULT_CLASSES",
     "INFRA_FAILURE_REASONS",
     "INFRA_FAULT_CLASSES",
+    "NEUTRAL_INFRA_REWARD_REASONS",
     "NEUTRAL_REWARD_FAILURE_REASONS",
     "NEUTRAL_REWARD_FAULT_CLASSES",
     "append_sweep_halt_trace",
@@ -342,4 +314,5 @@ __all__ = [
     "is_drafter_infra_fault",
     "is_infra_fault_metric",
     "is_neutral_exclusion_metric",
+    "is_neutral_reward_metric",
 ]

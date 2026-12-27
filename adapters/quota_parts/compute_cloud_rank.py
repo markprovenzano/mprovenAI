@@ -7,7 +7,7 @@ from typing import Any
 
 from adapters.model_check_parts.model_lineage import is_same_model_lineage
 from adapters.model_check_parts.routing_signals import index_feedback_slots
-from adapters.quota_parts.compute_cloud import (
+from adapters.quota_parts.compute_cloud_scoring import (
     failover_cooling_lineage_host,
     rank_slots_with_compute_cloud,
 )

@@ -27,6 +27,7 @@ from .constants import (
 DEFAULT_ERROR_DETAIL_MAX_CHARS = 240
 _WAF_BLOCK_MARKERS: tuple[str, ...] = ("1010", "cloudflare", "user-agent")
 _HTTP_PREFIX_RE = re.compile(r"^model transport returned HTTP \d{3}:\s*", re.IGNORECASE)
+_PROVIDER_ORG_ID_RE = re.compile(r"\borg_[A-Za-z0-9]{16,}\b")
 
 
 def _first_str_field(obj: Mapping[str, Any], keys: tuple[str, ...]) -> str:
@@ -85,7 +86,8 @@ def extract_http_error_detail(
     collapsed = " ".join(extracted.split())
     if not collapsed:
         return ""
-    redacted = _SECRET_LIKE_RE.sub(REDACTED_SECRET_PLACEHOLDER, collapsed)
+    redacted = _PROVIDER_ORG_ID_RE.sub("[REDACTED_ORG_ID]", collapsed)
+    redacted = _SECRET_LIKE_RE.sub(REDACTED_SECRET_PLACEHOLDER, redacted)
     redacted = redact_sensitive_text(redacted, redact_pii=True)
     cap = max(32, int(max_chars))
     if len(redacted) <= cap:

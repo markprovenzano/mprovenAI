@@ -64,7 +64,11 @@ def slot_identity(
     provider = str(slot_entry.get("provider") or "").strip()
     endpoint = opt_str(endpoint_url_override) or opt_str(slot_entry.get("endpoint_url"))
     secret = opt_str(secret_ref_override) or opt_str(slot_entry.get("secret_ref"))
-    upstream = opt_str(upstream_model) or opt_str(slot_entry.get("upstream_model")) or ""
+    base_upstream = opt_str(slot_entry.get("upstream_model")) or ""
+    upstream = opt_str(upstream_model) or base_upstream
+    fault_slot_id = (
+        f"{slot_id}@{upstream}" if slot_id and upstream and upstream != base_upstream else slot_id
+    )
     bucket_key = derive_bucket_key(
         provider=provider,
         endpoint_url=endpoint,
@@ -82,6 +86,7 @@ def slot_identity(
     )
     return {
         "slot_id": slot_id,
+        "fault_slot_id": fault_slot_id,
         "provider": provider,
         "endpoint_url": endpoint,
         "host": endpoint_host(endpoint),

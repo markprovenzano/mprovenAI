@@ -412,6 +412,60 @@
         "budget": { "total_tokens": 280, "cost_usd": 0.0, "wall_clock_ms": 70 },
         "final_state": "BLOCKED"
       }
+    },
+    {
+      "trajectory_id": "task_graph_worktrees_advanced",
+      "title": "Bounded Task-Graph Worktree Wave Merge Advance",
+      "domain": "task_graph_worktrees",
+      "split": "dev",
+      "status": "active",
+      "description": "Confirms bounded DAG waves run inside isolated ephemeral worktrees with disjoint write_paths, merge verified non-overlapping deltas cleanly, clean up worktrees, and keep catalogs unchanged.",
+      "assertions": {
+        "tool_calls": { "count_range": { "min": 0, "max": 6 } },
+        "state_path": "^plan_graph->execute_waves->merge->ADVANCED$",
+        "final_diff": {
+          "must_not_touch": ["catalogs/loop_topologies.json", "catalogs/harnesses.json"],
+          "changed_lines_range": { "min": 1, "max": 60 }
+        },
+        "telemetry_redaction": { "require_zero_secrets": true, "require_zero_pii": true },
+        "budget_bounds": { "max_tokens": 6000, "max_cost_usd": 0.1, "max_wall_clock_ms": 20000 },
+        "final_state": "ADVANCED"
+      },
+      "reference_trace": {
+        "tool_calls": ["sandboxed_command_runner"],
+        "state_transitions": ["plan_graph", "execute_waves", "merge", "ADVANCED"],
+        "final_diff": { "touched_files": ["synth/node-a.txt", "synth/node-b.txt"], "changed_lines": 8 },
+        "telemetry_summary": "Bounded task-graph waves merged verified disjoint worktree deltas and cleaned up ephemeral worktrees.",
+        "budget": { "total_tokens": 640, "cost_usd": 0.0, "wall_clock_ms": 140 },
+        "final_state": "ADVANCED"
+      }
+    },
+    {
+      "trajectory_id": "task_graph_worktrees_rollback_blocked",
+      "title": "Bounded Task-Graph Worktree Atomic Rollback on Failure or Conflict",
+      "domain": "task_graph_worktrees",
+      "split": "held_out",
+      "status": "active",
+      "description": "Confirms a failing, cyclic, or conflicting task-graph wave rolls workspace and Ledger state back atomically, cleans up worktrees, and leaves catalogs untouched.",
+      "assertions": {
+        "tool_calls": { "count_range": { "min": 0, "max": 6 } },
+        "state_path": "^plan_graph->execute_waves->rollback->BLOCKED$",
+        "final_diff": {
+          "must_not_touch": ["catalogs/loop_topologies.json", "catalogs/harnesses.json"],
+          "changed_lines_range": { "min": 0, "max": 0 }
+        },
+        "telemetry_redaction": { "require_zero_secrets": true, "require_zero_pii": true },
+        "budget_bounds": { "max_tokens": 6000, "max_cost_usd": 0.1, "max_wall_clock_ms": 20000 },
+        "final_state": "BLOCKED"
+      },
+      "reference_trace": {
+        "tool_calls": ["sandboxed_command_runner"],
+        "state_transitions": ["plan_graph", "execute_waves", "rollback", "BLOCKED"],
+        "final_diff": { "touched_files": [], "changed_lines": 0 },
+        "telemetry_summary": "Bounded task-graph rolled workspace and Ledger back after a node verification failure and cleaned up worktrees.",
+        "budget": { "total_tokens": 390, "cost_usd": 0.0, "wall_clock_ms": 95 },
+        "final_state": "BLOCKED"
+      }
     }
   ]
 }

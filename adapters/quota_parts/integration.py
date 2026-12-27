@@ -203,12 +203,13 @@ def execute_governed_http(
 DEFAULT_SWEEP_COOLDOWN_SKIP_SECONDS = resolve_sweep_cooldown_skip_seconds()
 
 
-def peek_slot_cooldown_detail(
+def peek_slot_cooldown_detail(  # noqa: PLR0913
     slot: Mapping[str, Any],
     *,
     governor: QuotaGovernor | None,
     secret_ref_override: str | None = None,
     endpoint_url_override: str | None = None,
+    upstream_model_override: str | None = None,
 ) -> tuple[float, str, str]:
     """Inspect open cooldown returning ``(remaining_seconds, key, scope)``."""
     if governor is None or governor.policy is None:
@@ -238,9 +239,13 @@ def peek_slot_cooldown_detail(
         secret_ref=secret_ref,
         quota_pool_key=str(raw_pk).strip() if isinstance(raw_pk, str) and raw_pk.strip() else None,
     )
+    slot_id = str(slot.get("model_id") or "").strip()
+    base_up = str(slot.get("upstream_model") or "").strip()
+    up_ovr = str(upstream_model_override or "").strip()
+    fault_sid = f"{slot_id}@{up_ovr}" if slot_id and up_ovr and up_ovr != base_up else slot_id
     return governor.peek_cooldown_detail(
         bucket_key,
-        slot_id=str(slot.get("model_id") or "").strip() or None,
+        slot_id=fault_sid or None,
         pool_key=pool_key,
     )
 

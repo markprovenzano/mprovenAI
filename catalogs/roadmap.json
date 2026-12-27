@@ -46,32 +46,6 @@
       }
     },
     {
-      "slice_id": "orch-bounded-task-graph-worktrees",
-      "epic": "harness-evolution",
-      "title": "Bounded Task-Graph Orchestration Across Isolated Git Worktrees",
-      "status": "planned",
-      "objective": "Execute independent multi-slice DAG sub-tasks concurrently inside isolated per-task Git worktrees under catalog-enforced depth, parallelism, and budget caps, promoting verified diffs cleanly through the PR-only promotion boundary.",
-      "deliverables": [
-        "Catalog-governed task-graph runner isolating each parallel worker diff inside a dedicated Git worktree with atomic cleanup.",
-        "Shared budget, concurrency, and conflict checks preventing cross-worktree file collisions before PR promotion.",
-        "Unit tests verifying isolated worktree execution, clean rollback on failure, and bounded parallelism."
-      ],
-      "dependencies": ["bounded-branching-subloops", "eval-promote-via-pr-boundary"],
-      "exit_criteria": [
-        "Parallel DAG sub-tasks run inside isolated Git worktrees within catalog depth, concurrency, and budget caps.",
-        "Local deterministic gates, unit tests, coverage threshold, and pre-commit checks pass."
-      ],
-      "catalog_impacts": ["catalogs/loop_topologies.json", "catalogs/harnesses.json", "catalogs/resilience.json", "catalogs/roadmap.json"],
-      "adaptation_hooks": ["Tune max_parallel_worktrees and task-graph merge policies from observed multi-slice dogfood runs."],
-      "live_models_active": true,
-      "target_model_slots": ["local_gpu_default", "cloud_groq_fast", "cloud_nvidia_nim_default"],
-      "priority_signals": {
-        "compounding_leverage": 0.8, "unblocks_count": 0.74, "risk_reduction": 0.72,
-        "readiness": 0.62, "effort_inverse": 0.56, "priority_tier": "near_term",
-        "rationale": "Delta Audit orchestration upgrade scaling bounded sub-loops safely across isolated Git worktrees behind the PR-only promotion boundary."
-      }
-    },
-    {
       "slice_id": "thin-local-ui-and-edge-bridge",
       "epic": "product-separation",
       "title": "Thin Zero-Docker Local UI and Pluggable Frontend Edge Bridge",
