@@ -14,11 +14,17 @@ from adapters.quota_parts.admission_policy import (
     load_admission_policy,
     resolve_outcome_fault_scope,
 )
+from adapters.quota_parts.admission_state import (
+    apply_governor_timeout_backoff,
+    reprobe_keys_for_identity,
+)
 from adapters.quota_parts.admission_types import (
     AdmissionDecision,
     LeaseBook,
     VariantQuarantine,
     VariantQuarantineBook,
+    check_reprobe_gate,
+    inspect_cloud_admission,
     is_tag_loaded_in_vram,
     probe_vram_tags,
     slot_identity,
@@ -29,10 +35,6 @@ from adapters.quota_parts.rolling_window import RollingOutcomeWindow
 from mprovenAI.harness.runtime_policy import redact_payload_values
 
 VramProbeFn = Callable[[str | None], set[str] | None]
-
-
-def _reprobe_keys(ident: Mapping[str, Any]) -> tuple[str, str, str]:
-    return ident["pool_key"], ident["bucket_key"], f"{ident['bucket_key']}|{ident['fault_slot_id']}"
 
 
 class TelemetryAdmissionController:
@@ -47,6 +49,9 @@ class TelemetryAdmissionController:
         vram_probe_fn: VramProbeFn | None = None,
         clock: Callable[[], float] | None = None,
         initial_variant_exclusions: Collection[tuple[str, str]] | None = None,
+        warehouse_signals: Mapping[str, Any] | None = None,
+        routing_feedback: Mapping[str, Any] | None = None,
+        observed_latencies: Mapping[Any, float] | None = None,
     ) -> None:
         self._governor = governor
         self._policy = policy or load_admission_policy()
@@ -61,6 +66,11 @@ class TelemetryAdmissionController:
         self._leases = LeaseBook()
         self._variants = VariantQuarantineBook()
         self.rolling = RollingOutcomeWindow(window_size=self._policy.rolling_window_size)
+        self.rolling.seed_from_telemetry(
+            warehouse_signals=warehouse_signals,
+            routing_feedback=routing_feedback,
+            observed_latencies=observed_latencies,
+        )
         now = self._clock()
         for prov, up in initial_variant_exclusions or ():
             self.quarantine_variant(
@@ -71,6 +81,10 @@ class TelemetryAdmissionController:
     def policy(self) -> AdmissionPolicy:
         """Return active catalog admission policy."""
         return self._policy
+
+    def mark_reprobe_pending(self, key: str) -> None:
+        """Arm single-flight re-probe gating for ``key`` once its backoff expires."""
+        self._leases.mark_reprobe_pending(key)
 
     def refresh_local_vram(self, endpoint_url: str | None) -> set[str] | None:
         """Refresh resident local VRAM tags via injectable or read-only ``/api/ps`` probe."""
@@ -117,51 +131,24 @@ class TelemetryAdmissionController:
         return self._variants.check(provider, upstream_model, now=moment)
 
     def _effective_cloud_state(self, ident: Mapping[str, Any]) -> tuple[float, str, str, str]:
-        gov = self._governor
-        if gov is None or gov.policy is None:
-            return 0.0, "", "", "catalog_fallback"
-        detail = gov.inspect_admission_state(
-            ident["bucket_key"],
-            slot_id=ident["fault_slot_id"],
-            pool_key=ident["pool_key"],
-            admission_policy=self._policy,
+        return inspect_cloud_admission(
+            self._governor,
+            self._leases,
+            ident,
+            policy=self._policy,
             daily_scope=DAILY_QUOTA_CAP_SCOPE,
-        )
-        rem = float(detail.get("remaining_seconds") or 0.0)
-        ckey = str(detail.get("cooling_key") or "")
-        if rem > 0.0 and ckey:
-            self._leases.mark_reprobe_pending(ckey)
-        elif detail.get("reprobe_required") and detail.get("reprobe_key"):
-            self._leases.mark_reprobe_pending(str(detail["reprobe_key"]))
-        return (
-            rem,
-            ckey,
-            str(detail.get("scope") or ""),
-            str(detail.get("quota_source") or "catalog_fallback"),
         )
 
     def _check_reprobe_gate(
         self, reprobe_key: str, *, qsrc: str, timeout_s: float | None, conc: int
     ) -> AdmissionDecision | None:
-        status = self._leases.reprobe_status(reprobe_key, self._policy.reprobe_max_in_flight)
-        if status is None:
-            return None
-        if status == "busy":
-            return AdmissionDecision(
-                False,
-                "reprobe_in_flight",
-                "pool",
-                0.0,
-                reprobe_key,
-                qsrc,
-                False,
-                None,
-                timeout_s,
-                1,
-            )
-        cap = min(conc, self._policy.reprobe_max_in_flight)
-        return AdmissionDecision(
-            True, "reprobe_admitted", "none", 0.0, reprobe_key, qsrc, True, None, timeout_s, cap
+        return check_reprobe_gate(
+            self._leases,
+            reprobe_key,
+            max_in_flight=self._policy.reprobe_max_in_flight,
+            qsrc=qsrc,
+            timeout_s=timeout_s,
+            conc=conc,
         )
 
     def admit(  # noqa: PLR0913
@@ -184,7 +171,7 @@ class TelemetryAdmissionController:
             secret_ref_override=secret_ref_override,
             endpoint_url_override=endpoint_url_override,
         )
-        sid = ident["slot_id"]
+        sid, fkey = ident["slot_id"], ident["fault_slot_id"]
         if self.is_variant_quarantined(ident["provider"], ident["upstream_model"], now=now)[0]:
             vkey = f"{ident['provider']}|{ident['upstream_model']}"
             return AdmissionDecision(
@@ -204,10 +191,11 @@ class TelemetryAdmissionController:
             base_timeout=base_timeout_seconds,
             is_cold_load=is_cold_load,
             cold_load_timeout=cold_load_timeout_seconds,
+            fault_key=fkey,
             policy=self._policy,
         )
         conc = self.rolling.adaptive_concurrency(
-            sid, base_concurrency=base_concurrency, policy=self._policy
+            sid, base_concurrency=base_concurrency, fault_key=fkey, policy=self._policy
         )
         if ident["is_local"]:
             with self._lock:
@@ -222,7 +210,7 @@ class TelemetryAdmissionController:
             return AdmissionDecision(
                 False, reason, scope or "pool", round(rem, 3), ckey, qsrc, False, None, timeout_s, 0
             )
-        for cand_key in _reprobe_keys(ident):
+        for cand_key in reprobe_keys_for_identity(ident):
             if decision := self._check_reprobe_gate(
                 cand_key, qsrc=qsrc, timeout_s=timeout_s, conc=conc
             ):
@@ -309,17 +297,30 @@ class TelemetryAdmissionController:
                 now=now,
             )
             return scope
+        fkey, is_to = ident["fault_slot_id"], timed_out or scope == "timeout"
+        was_reduced = (
+            self.rolling.timeout_streak(fkey) >= 1
+            or self.rolling.timeout_rate(fkey) >= self._policy.timeout_rate_degrade_threshold
+        )
         if succeeded:
             self.clear_variant_quarantine(ident["provider"], ident["upstream_model"])
-            self._leases.clear_reprobe_keys(*_reprobe_keys(ident))
+            self._leases.clear_reprobe_keys(*reprobe_keys_for_identity(ident))
         self.rolling.record(
             ident["slot_id"],
             latency_ms=latency_ms,
-            timed_out=timed_out or scope == "timeout",
+            timed_out=is_to,
             failed=not succeeded,
             status_code=status_code,
             timestamp=now,
+            fault_key=fkey,
         )
+        if is_to and not ident["is_local"]:
+            backoff_s = self.rolling.timeout_backoff_seconds(
+                fkey, slot_id=ident["slot_id"], concurrency_reduced=was_reduced, policy=self._policy
+            )
+            apply_governor_timeout_backoff(
+                self._governor, self._leases, slot_entry, ident, backoff_seconds=backoff_s
+            )
         return scope
 
     def snapshot(self) -> dict[str, Any]:

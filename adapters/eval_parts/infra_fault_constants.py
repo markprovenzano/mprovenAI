@@ -20,24 +20,40 @@ NEUTRAL_REWARD_FAILURE_REASONS: frozenset[str] = frozenset(
         "skipped_variant_quarantined",
     }
 )
-NEUTRAL_INFRA_REWARD_REASONS: frozenset[str] = frozenset(
+TRANSIENT_UPSTREAM_5XX_REASONS: frozenset[str] = frozenset(
     {
-        "rate_limit_exceeded",
-        "provider_timeout",
-        "endpoint_unreachable",
+        "http_500",
+        "http_502",
+        "http_503",
+        "http_504",
+        "service_unavailable",
     }
 )
-INFRA_FAILURE_REASONS: frozenset[str] = NEUTRAL_REWARD_FAILURE_REASONS | frozenset(
-    {
-        "rate_limit_exceeded",
-        "billing_required",
-        "provider_timeout",
-        "endpoint_unreachable",
-        "model_unavailable",
-        "internal_param_error",
-        "internal_routing_error",
-        "internal_adapter_error",
-    }
+NEUTRAL_INFRA_REWARD_REASONS: frozenset[str] = (
+    frozenset(
+        {
+            "rate_limit_exceeded",
+            "provider_timeout",
+            "endpoint_unreachable",
+        }
+    )
+    | TRANSIENT_UPSTREAM_5XX_REASONS
+)
+INFRA_FAILURE_REASONS: frozenset[str] = (
+    NEUTRAL_REWARD_FAILURE_REASONS
+    | TRANSIENT_UPSTREAM_5XX_REASONS
+    | frozenset(
+        {
+            "rate_limit_exceeded",
+            "billing_required",
+            "provider_timeout",
+            "endpoint_unreachable",
+            "model_unavailable",
+            "internal_param_error",
+            "internal_routing_error",
+            "internal_adapter_error",
+        }
+    )
 )
 INFRA_FAULT_CLASSES: frozenset[str] = NEUTRAL_REWARD_FAULT_CLASSES | frozenset(
     {
@@ -60,8 +76,12 @@ INFRA_BOOL_FLAGS: tuple[str, ...] = (
     "skipped_slot_timeout_cooling",
     "skipped_variant_quarantined",
 )
-BUDGET_EXEMPT_FAILURE_REASONS: frozenset[str] = NEUTRAL_REWARD_FAILURE_REASONS | frozenset(
-    {"rate_limit_exceeded", "provider_timeout", "endpoint_unreachable", "billing_required"}
+BUDGET_EXEMPT_FAILURE_REASONS: frozenset[str] = (
+    NEUTRAL_REWARD_FAILURE_REASONS
+    | TRANSIENT_UPSTREAM_5XX_REASONS
+    | frozenset(
+        {"rate_limit_exceeded", "provider_timeout", "endpoint_unreachable", "billing_required"}
+    )
 )
 BUDGET_EXEMPT_FAULT_CLASSES: frozenset[str] = NEUTRAL_REWARD_FAULT_CLASSES | frozenset(
     {"UPSTREAM_PROVIDER_FAULT"}
@@ -76,4 +96,5 @@ __all__ = [
     "NEUTRAL_INFRA_REWARD_REASONS",
     "NEUTRAL_REWARD_FAILURE_REASONS",
     "NEUTRAL_REWARD_FAULT_CLASSES",
+    "TRANSIENT_UPSTREAM_5XX_REASONS",
 ]

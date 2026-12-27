@@ -136,10 +136,15 @@ class TestLiveTelemetrySlowLaneVramBillingAndLocalHost(unittest.TestCase):
         aimd = AimdPolicy(1, 0.5, 1, 4, 30, ("retry-after", "x-ratelimit-*"))
         with tempfile.TemporaryDirectory() as tmp:
             gov = QuotaGovernor(aimd, state_path=Path(tmp) / "q.json", clock=clock)
-            record_slot_timeout_cooldown("synth-slot-stale", None, {**ctx, "quota_governor": gov})
+            gov_ctx: dict[str, Any] = {**ctx, "quota_governor": gov}
+            first_backoff = record_slot_timeout_cooldown("synth-slot-stale", None, gov_ctx)
+            self.assertEqual(first_backoff, 0.0)
+            self.assertEqual(gov.status()["slot_cooldowns"], [])
+            second_backoff = record_slot_timeout_cooldown("synth-slot-stale", None, gov_ctx)
+            self.assertGreater(second_backoff, 0.0)
             rem = gov.status()["slot_cooldowns"][0]["cooldown_seconds"]
             self.assertGreater(rem, 0.0)
-            self.assertLessEqual(rem, 10.0)
+            self.assertLessEqual(rem, 60.0)
         nim_doc, err = load_catalog_payload(
             Path("catalogs/models/04_nvidia_nim_candidate_slots.json")
         )

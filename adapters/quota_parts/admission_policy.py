@@ -61,6 +61,8 @@ BILLING_EXHAUSTION_MARKERS: tuple[str, ...] = (
     "please recharge",
     "insufficient_quota",
     "billing_not_active",
+    "check your plan and billing",
+    "billing details",
 )
 
 
@@ -88,6 +90,8 @@ class AdmissionPolicy:
     p95_timeout_headroom_multiplier: float = 1.5
     min_adaptive_timeout_seconds: float = 15.0
     max_adaptive_timeout_seconds: float = 180.0
+    max_timeout_backoff_seconds: float = 60.0
+    timeout_backoff_min_streak: int = 2
     variant_quarantine_ttl_seconds: float = 86400.0
     maintain_recency_window_seconds: float = 86400.0
     maintain_min_recent_failures: int = 2
@@ -159,6 +163,10 @@ def admission_policy_from_catalog(catalog: Mapping[str, Any] | None) -> Admissio
             max_adaptive_timeout_seconds=_pos_float(
                 raw, "max_adaptive_timeout_seconds", 180.0, floor=1.0
             ),
+            max_timeout_backoff_seconds=_pos_float(
+                raw, "max_timeout_backoff_seconds", 60.0, floor=1.0
+            ),
+            timeout_backoff_min_streak=_pos_int(raw, "timeout_backoff_min_streak", 2),
             variant_quarantine_ttl_seconds=_pos_float(
                 raw, "variant_quarantine_ttl_seconds", 86400.0, floor=1.0
             ),

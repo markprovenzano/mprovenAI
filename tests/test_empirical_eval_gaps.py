@@ -518,18 +518,21 @@ class TestCloudTimeoutAndSlowLaneIsolation(unittest.TestCase):
             started = time.monotonic()
             runs = run_scheduled_jobs(jobs, ctx=ctx, max_concurrency=4)
             elapsed = time.monotonic() - started
-            # Slow slot ran ONCE, timed out, opened a 30s slot cooldown, and skipped jobs 2 & 3!
-            self.assertEqual(slow_calls, 1)
+            # Isolated 1st timeout drops concurrency; streak 2 opens backoff and trips
+            # slot_timeout_threshold so job 3 is skipped cleanly without stalling siblings.
+            self.assertEqual(slow_calls, 2)
             self.assertEqual(fast_calls, 3)
             self.assertLess(elapsed, 2.0)
             slow_runs = [r for r in runs if r["slot_id"] == "synth-cloud-slow"]
             slow_reasons = [r["failure_reason"] for r in slow_runs]
+            self.assertEqual(Counter(slow_reasons), {"provider_timeout": 2})
             self.assertEqual(
-                Counter(slow_reasons),
-                {
-                    "provider_timeout": 1,
-                    "skipped_slot_timeout_cooling": 2,
-                },
+                ctx["short_circuited_slots"]["synth-cloud-slow"]["reason"],
+                "timeout_short_circuit",
+            )
+            self.assertEqual(ctx["short_circuited_slots"]["synth-cloud-slow"]["skipped_jobs"], 1)
+            self.assertTrue(
+                any(row["cooldown_seconds"] > 0.0 for row in governor.status()["slot_cooldowns"])
             )
             self.assertFalse(tracker.halted)
 

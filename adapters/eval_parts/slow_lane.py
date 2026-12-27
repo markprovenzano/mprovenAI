@@ -10,8 +10,7 @@ from contextlib import AbstractContextManager, nullcontext
 from typing import Any
 
 from adapters.budget import CycleBudgetTracker
-from adapters.quota import shared_governor
-from adapters.quota_parts.buckets import derive_bucket_key, derive_pool_key, is_loopback_endpoint
+from adapters.quota_parts.buckets import derive_pool_key, is_loopback_endpoint
 
 from .infra_faults import find_catalog_slot_entry
 from .job_budget_health import (
@@ -26,6 +25,7 @@ from .job_budget_health import (
     timeout_cooldown_key,
 )
 from .runtime_policy import EvalRuntimePolicy, load_eval_runtime_policy
+from .timeout_backoff import record_slot_timeout_cooldown
 
 _DEFAULT_RUNTIME_POLICY = load_eval_runtime_policy()
 SLOW_LANE_LATENCY_P95_MS = int(_DEFAULT_RUNTIME_POLICY.slow_lane_latency_p95_ms)
@@ -136,21 +136,39 @@ class SlowLaneGate:
             return self._locks.setdefault(key, threading.Lock())
 
     def is_slow_slot(self, slot_id: str, *, upstream_model: str | None = None) -> bool:
-        """Return True when ``slot_id`` qualifies for per-slot slow-lane isolation."""
+        """Return True when ``slot_id`` qualifies for per-slot slow-lane or AIMD isolation."""
         clean = slot_id.strip()
         if not clean or clean in self._local_slots:
             return False
+        entry = find_catalog_slot_entry(self._models_catalog, clean)
         obs_ms = lookup_observed_slot_latency_ms(
             clean,
             observed_latencies=self._observed_latencies,
             admission=self._admission,
             upstream_model=upstream_model,
         )
-        return is_slow_lane_slot(
-            find_catalog_slot_entry(self._models_catalog, clean),
-            runtime_policy=self._runtime_policy,
-            observed_latency_ms=obs_ms,
+        if is_slow_lane_slot(
+            entry, runtime_policy=self._runtime_policy, observed_latency_ms=obs_ms
+        ):
+            return True
+        rolling = getattr(self._admission, "rolling", None)
+        if rolling is None or not isinstance(entry, Mapping):
+            return False
+        fkey = timeout_cooldown_key(
+            clean, upstream_model, base_upstream_model=_opt_str(entry.get("upstream_model"))
         )
+        pol = self._runtime_policy or load_eval_runtime_policy()
+        if callable(getattr(rolling, "timeout_streak", None)) and rolling.timeout_streak(fkey) >= 1:
+            return True
+        if callable(getattr(rolling, "adaptive_timeout_seconds", None)):
+            at = rolling.adaptive_timeout_seconds(
+                clean,
+                base_timeout=None,
+                fault_key=fkey,
+                policy=getattr(self._admission, "policy", None),
+            )
+            return _num_ge(at, pol.slow_lane_timeout_seconds)
+        return False
 
     def slot_lock(
         self, slot_id: str, *, upstream_model: str | None = None
@@ -264,65 +282,6 @@ def clamp_role_timeout_override(
 
 def _opt_str(value: Any) -> str | None:
     return value.strip() if isinstance(value, str) and value.strip() else None
-
-
-def _timeout_cooldown_target(
-    slot_id: str, d_ovr: Mapping[str, Any] | None, ctx: Mapping[str, Any]
-) -> tuple[Mapping[str, Any], str, str | None] | None:
-    if slot_id in (ctx.get("local_slot_set") or set()):
-        return None
-    slot_entry = find_catalog_slot_entry(ctx.get("models_catalog"), slot_id)
-    if slot_entry is None:
-        return None
-    ovr_ep = d_ovr.get("endpoint_url") if isinstance(d_ovr, Mapping) else None
-    endpoint_url = _opt_str(ovr_ep) or _opt_str(slot_entry.get("endpoint_url"))
-    if not endpoint_url or is_loopback_endpoint(endpoint_url):
-        return None
-    ovr_sec = d_ovr.get("secret_ref") if isinstance(d_ovr, Mapping) else None
-    secret_ref = _opt_str(ovr_sec) or _opt_str(slot_entry.get("secret_ref"))
-    return slot_entry, endpoint_url, secret_ref
-
-
-def record_slot_timeout_cooldown(
-    slot_id: str,
-    d_ovr: Mapping[str, Any] | None,
-    ctx: Mapping[str, Any],
-) -> None:
-    """Record a variant-scoped timeout cooldown on ``QuotaGovernor`` without slowing siblings."""
-    target = _timeout_cooldown_target(slot_id, d_ovr, ctx)
-    if target is None:
-        return
-    slot_entry, endpoint_url, secret_ref = target
-    governor = ctx.get("quota_governor")
-    active_gov = governor if governor is not None else shared_governor()
-    if active_gov is None or active_gov.policy is None:
-        return
-    bucket_key = derive_bucket_key(
-        provider=str(slot_entry.get("provider") or "").strip(),
-        endpoint_url=endpoint_url,
-        secret_ref=secret_ref,
-        quota_bucket_key=_opt_str(slot_entry.get("quota_bucket_key")),
-    )
-    ovr_up = _opt_str(d_ovr.get("upstream_model")) if isinstance(d_ovr, Mapping) else None
-    fault_slot_id = timeout_cooldown_key(
-        slot_id,
-        ovr_up,
-        base_upstream_model=_opt_str(slot_entry.get("upstream_model")),
-    )
-    pol = _runtime_policy_from_ctx(ctx)
-    obs = {
-        "quota_source": "catalog_fallback",
-        "pressure": True,
-        "pressure_scope": "slot",
-        "retry_after_seconds": max(1, int(math.ceil(pol.slot_timeout_cooldown_seconds))),
-    }
-    active_gov.record_slot_fault(
-        bucket_key,
-        fault_slot_id,
-        obs,
-        rpm_limit=slot_entry.get("rpm_limit"),
-        tpm_limit=slot_entry.get("tpm_limit"),
-    )
 
 
 __all__ = [

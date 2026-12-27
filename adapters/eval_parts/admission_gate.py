@@ -5,10 +5,7 @@ from __future__ import annotations
 from collections.abc import Mapping
 from typing import Any
 
-from adapters.eval_parts.infra_faults import (
-    build_skipped_cooling_metric,
-    find_catalog_slot_entry,
-)
+from adapters.eval_parts.infra_faults import build_skipped_cooling_metric, find_catalog_slot_entry
 from adapters.eval_parts.runtime_policy import load_eval_runtime_policy
 from adapters.quota import shared_governor
 from adapters.quota_parts.admission import AdmissionDecision, TelemetryAdmissionController
@@ -29,6 +26,9 @@ def resolve_sweep_admission_controller(ctx: Mapping[str, Any]) -> TelemetryAdmis
     controller = TelemetryAdmissionController(
         governor=active_gov,
         loaded_local_models=loaded_local if isinstance(loaded_local, list | set | tuple) else None,
+        warehouse_signals=ctx.get("warehouse_signals"),
+        routing_feedback=ctx.get("routing_feedback"),
+        observed_latencies=ctx.get("observed_slot_latency_ms"),
     )
     if isinstance(ctx, dict):
         ctx["admission_controller"] = controller

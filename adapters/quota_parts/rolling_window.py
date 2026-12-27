@@ -1,24 +1,31 @@
-"""Rolling per-slot latency/timeout window and stale-cooldown decay helpers."""
+"""Rolling per-slot latency/timeout window, telemetry seeding, and dynamic timeout backoff."""
 
 from __future__ import annotations
 
 import math
+import statistics
 import threading
 from collections import deque
+from collections.abc import Mapping
 from dataclasses import dataclass
 from typing import Any
 
 from adapters.quota_parts.admission_policy import AdmissionPolicy, load_admission_policy
-from adapters.quota_parts.cooldown_decay import decay_pair_cooldowns
-from adapters.quota_parts.headroom import compute_cooldown_detail
+from adapters.quota_parts.admission_state import (
+    base_slot_of,
+    build_slot_inspection,
+    compute_dynamic_timeout_backoff_seconds,
+    decay_pair_stale_cooldowns,
+    empty_admission_state,
+    ensure_governor_pair,
+    inspect_and_decay_admission,
+    iter_telemetry_seed_entries,
+    normalize_telemetry_key,
+    positive_ms,
+)
 
 _MS_PER_SECOND = 1000.0
-
-
-def _nonneg_float(value: Any) -> float:
-    if isinstance(value, bool) or not isinstance(value, int | float) or float(value) < 0:
-        return 0.0
-    return float(value)
+_COLD_START_MIN_LIVE_SAMPLES = 3
 
 
 @dataclass(frozen=True)
@@ -33,12 +40,58 @@ class OutcomeSample:
 
 
 class RollingOutcomeWindow:
-    """Thread-safe per-slot rolling latency and timeout tracker."""
+    """Thread-safe per-slot rolling latency, timeout-streak, and telemetry-seeded tracker."""
 
     def __init__(self, *, window_size: int = 20) -> None:
         self._window_size = max(1, int(window_size))
         self._lock = threading.Lock()
         self._samples: dict[str, deque[OutcomeSample]] = {}
+        self._seeded: dict[str, tuple[float, float]] = {}
+        self._timeout_streaks: dict[str, int] = {}
+
+    def seed_slot_baseline(
+        self,
+        slot_id: str,
+        latency_ms: float | int,
+        *,
+        p95_latency_ms: float | int | None = None,
+    ) -> bool:
+        """Seed read-only historical latency priors for ``slot_id`` ahead of live calls."""
+        key = normalize_telemetry_key(slot_id)
+        p50 = positive_ms(latency_ms)
+        if not key or p50 is None:
+            return False
+        p95_raw = positive_ms(p95_latency_ms)
+        p95 = max(p50, p95_raw) if p95_raw is not None else p50
+        with self._lock:
+            prev = self._seeded.get(key)
+            self._seeded[key] = (
+                (p50, p95) if prev is None else (max(prev[0], p50), max(prev[1], p95))
+            )
+        return True
+
+    def seed_from_telemetry(
+        self,
+        *,
+        warehouse_signals: Mapping[str, Any] | None = None,
+        routing_feedback: Mapping[str, Any] | None = None,
+        observed_latencies: Mapping[Any, float] | None = None,
+    ) -> int:
+        """Seed baseline latencies from read-only warehouse and routing-feedback snapshots."""
+        sources: list[Any] = [observed_latencies]
+        if isinstance(routing_feedback, Mapping):
+            sources.extend((routing_feedback.get("slot_outcomes"), routing_feedback.get("by_slot")))
+        sources.append(warehouse_signals)
+        seeded = 0
+        for src in sources:
+            for key, p50, p95 in iter_telemetry_seed_entries(src):
+                seeded += int(self.seed_slot_baseline(key, p50, p95_latency_ms=p95))
+        return seeded
+
+    def seeded_baseline_ms(self, slot_id: str) -> float | None:
+        """Return seeded P50 latency baseline in milliseconds for ``slot_id``, or None."""
+        pair = self._lookup_seeded(slot_id)
+        return pair[0] if pair is not None else None
 
     def record(  # noqa: PLR0913
         self,
@@ -49,11 +102,13 @@ class RollingOutcomeWindow:
         failed: bool,
         status_code: int | None = None,
         timestamp: float = 0.0,
+        fault_key: str | None = None,
     ) -> None:
-        """Append one executed outcome sample onto the slot's rolling window."""
+        """Append one executed outcome sample and update consecutive timeout streak."""
         clean = slot_id.strip()
         if not clean:
             return
+        fkey = normalize_telemetry_key(fault_key) if fault_key and fault_key.strip() else clean
         sample = OutcomeSample(
             latency_ms=max(0, int(latency_ms)),
             timed_out=bool(timed_out),
@@ -62,35 +117,73 @@ class RollingOutcomeWindow:
             timestamp=float(timestamp),
         )
         with self._lock:
-            buf = self._samples.get(clean)
-            if buf is None:
-                buf = deque(maxlen=self._window_size)
-                self._samples[clean] = buf
-            buf.append(sample)
+            for target in (clean,) if fkey == clean else (clean, fkey):
+                buf = self._samples.get(target)
+                if buf is None:
+                    buf = deque(maxlen=self._window_size)
+                    self._samples[target] = buf
+                buf.append(sample)
+            self._timeout_streaks[fkey] = (
+                self._timeout_streaks.get(fkey, 0) + 1 if sample.timed_out else 0
+            )
+
+    def timeout_streak(self, slot_id: str) -> int:
+        """Return current consecutive timeout streak for ``slot_id`` or fault key."""
+        clean = normalize_telemetry_key(slot_id)
+        with self._lock:
+            return int(self._timeout_streaks.get(clean, 0))
 
     def sample_count(self, slot_id: str) -> int:
-        """Return number of rolling samples recorded for ``slot_id``."""
+        """Return number of live rolling samples recorded for ``slot_id``."""
         with self._lock:
-            buf = self._samples.get(slot_id.strip())
+            buf = self._samples.get(normalize_telemetry_key(slot_id))
             return len(buf) if buf is not None else 0
 
-    def p95_latency_ms(self, slot_id: str) -> float | None:
-        """Return rolling 95th-percentile positive latency in milliseconds, or None."""
+    def _lookup_samples(self, key: str) -> list[OutcomeSample]:
+        clean = normalize_telemetry_key(key)
         with self._lock:
-            buf = self._samples.get(slot_id.strip())
-            lats = sorted(s.latency_ms for s in buf if s.latency_ms > 0) if buf else []
+            buf = self._samples.get(clean)
+            if buf:
+                return list(buf)
+            base = base_slot_of(clean)
+            base_buf = self._samples.get(base) if base != clean else None
+            return list(base_buf) if base_buf else []
+
+    def _lookup_seeded(self, key: str) -> tuple[float, float] | None:
+        clean = normalize_telemetry_key(key)
+        with self._lock:
+            return self._seeded.get(clean) or self._seeded.get(base_slot_of(clean))
+
+    def p50_latency_ms(self, slot_id: str) -> float | None:
+        """Return observed median positive latency (preferring live non-timeout and seeded P50)."""
+        samples = self._lookup_samples(slot_id)
+        non_to = [s.latency_ms for s in samples if s.latency_ms > 0 and not s.timed_out]
+        if non_to:
+            return float(statistics.median(non_to))
+        if (seeded := self._lookup_seeded(slot_id)) is not None:
+            return float(seeded[0])
+        all_pos = [s.latency_ms for s in samples if s.latency_ms > 0]
+        return float(statistics.median(all_pos)) if all_pos else None
+
+    def p95_latency_ms(self, slot_id: str) -> float | None:
+        """Return rolling 95th-percentile positive latency merged with seeded cold-start priors."""
+        samples = self._lookup_samples(slot_id)
+        lats = sorted(s.latency_ms for s in samples if s.latency_ms > 0)
+        seeded = self._lookup_seeded(slot_id)
         if not lats:
-            return None
+            return float(seeded[1]) if seeded is not None else None
         idx = min(len(lats) - 1, max(0, math.ceil(0.95 * len(lats)) - 1))
-        return float(lats[idx])
+        live_p95 = float(lats[idx])
+        if seeded is not None and len(lats) < _COLD_START_MIN_LIVE_SAMPLES:
+            return max(live_p95, float(seeded[1]))
+        return live_p95
 
     def timeout_rate(self, slot_id: str) -> float:
         """Return fraction of rolling samples that timed out for ``slot_id``."""
-        with self._lock:
-            buf = self._samples.get(slot_id.strip())
-            if not buf:
-                return 0.0
-            return round(sum(1 for s in buf if s.timed_out) / float(len(buf)), 4)
+        samples = self._lookup_samples(slot_id)
+        if not samples:
+            return 0.0
+        return round(sum(1 for s in samples if s.timed_out) / float(len(samples)), 4)
 
     def adaptive_timeout_seconds(  # noqa: PLR0913
         self,
@@ -99,16 +192,28 @@ class RollingOutcomeWindow:
         base_timeout: float | None,
         is_cold_load: bool = False,
         cold_load_timeout: float | None = None,
+        fault_key: str | None = None,
         policy: AdmissionPolicy | None = None,
     ) -> float | None:
-        """Compute dynamic per-slot timeout from rolling P95 and timeout rate."""
+        """Compute dynamic per-slot timeout from seeded/rolling P95, streak, and timeout rate."""
         pol = policy or load_admission_policy()
-        p95, t_rate = self.p95_latency_ms(slot_id), self.timeout_rate(slot_id)
+        key = normalize_telemetry_key(fault_key) if fault_key and fault_key.strip() else slot_id
+        p95, t_rate, streak = (
+            self.p95_latency_ms(key),
+            self.timeout_rate(key),
+            self.timeout_streak(key),
+        )
         derived: float | None = None
         if p95 is not None:
             headroom = (p95 / _MS_PER_SECOND) * pol.p95_timeout_headroom_multiplier
-            if t_rate >= pol.timeout_rate_degrade_threshold:
+            if streak >= 1 or t_rate >= pol.timeout_rate_degrade_threshold:
                 headroom *= pol.p95_timeout_headroom_multiplier
+            derived = max(
+                pol.min_adaptive_timeout_seconds,
+                min(pol.max_adaptive_timeout_seconds, round(headroom, 3)),
+            )
+        elif streak >= 1 and base_timeout is not None and base_timeout > 0:
+            headroom = float(base_timeout) * pol.p95_timeout_headroom_multiplier
             derived = max(
                 pol.min_adaptive_timeout_seconds,
                 min(pol.max_adaptive_timeout_seconds, round(headroom, 3)),
@@ -126,196 +231,66 @@ class RollingOutcomeWindow:
         return candidate
 
     def adaptive_concurrency(
-        self, slot_id: str, *, base_concurrency: int, policy: AdmissionPolicy | None = None
+        self,
+        slot_id: str,
+        *,
+        base_concurrency: int,
+        fault_key: str | None = None,
+        policy: AdmissionPolicy | None = None,
     ) -> int:
-        """Reduce per-slot concurrency dynamically when rolling timeout rate breaches threshold."""
+        """Apply AIMD concurrency reduction on timeout streak or elevated rolling timeout rate."""
         pol = policy or load_admission_policy()
         base = max(1, int(base_concurrency))
-        if self.timeout_rate(slot_id) >= pol.timeout_rate_degrade_threshold:
+        key = normalize_telemetry_key(fault_key) if fault_key and fault_key.strip() else slot_id
+        streak = self.timeout_streak(key)
+        if streak >= max(2, pol.timeout_backoff_min_streak):
+            return 1
+        if streak >= 1 or self.timeout_rate(key) >= pol.timeout_rate_degrade_threshold:
             return max(1, math.floor(base * 0.5))
         return base
 
+    def timeout_backoff_seconds(
+        self,
+        fault_key: str,
+        *,
+        slot_id: str | None = None,
+        concurrency_reduced: bool = False,
+        policy: AdmissionPolicy | None = None,
+    ) -> float:
+        """Compute dynamic latency-scaled timeout backoff for ``fault_key``."""
+        key = normalize_telemetry_key(fault_key)
+        p50 = self.p50_latency_ms(key)
+        if p50 is None and slot_id:
+            p50 = self.p50_latency_ms(slot_id)
+        return compute_dynamic_timeout_backoff_seconds(
+            timeout_streak=self.timeout_streak(key),
+            observed_p50_ms=p50,
+            timeout_rate=self.timeout_rate(key),
+            concurrency_reduced=concurrency_reduced,
+            policy=policy,
+        )
+
     def snapshot(self) -> dict[str, dict[str, Any]]:
-        """Return compact rolling P95 and timeout-rate telemetry per slot."""
+        """Return compact rolling P50/P95, timeout-rate, and streak telemetry per slot."""
         with self._lock:
-            keys = sorted(self._samples)
+            keys = sorted({*self._samples, *self._seeded, *self._timeout_streaks})
         return {
             sid: {
                 "samples": self.sample_count(sid),
+                "p50_latency_ms": self.p50_latency_ms(sid),
                 "p95_latency_ms": self.p95_latency_ms(sid),
                 "timeout_rate": self.timeout_rate(sid),
+                "timeout_streak": self.timeout_streak(sid),
             }
             for sid in keys
         }
-
-
-def decay_pair_stale_cooldowns(  # noqa: PLR0913
-    bucket: Any,
-    pool: Any,
-    *,
-    now: float,
-    max_single_429_seconds: float | None = None,
-    multi_429_max_lockout_seconds: float | None = None,
-    daily_quota_reprobe_interval_seconds: float | None = None,
-    stale_header_grace_seconds: float | None = None,
-    daily_scope: str = "daily_quota_cap",
-    admission_policy: AdmissionPolicy | None = None,
-) -> bool:
-    """Honor live provider-header waits and decay headerless 429/daily locks across bucket/pool."""
-    changed, _reprobe = decay_pair_cooldowns(
-        bucket,
-        pool,
-        now=now,
-        policy=admission_policy,
-        single_429_max_lockout_seconds=max_single_429_seconds,
-        multi_429_max_lockout_seconds=multi_429_max_lockout_seconds,
-        daily_quota_reprobe_interval_seconds=daily_quota_reprobe_interval_seconds,
-        stale_header_grace_seconds=stale_header_grace_seconds,
-        daily_scope=daily_scope,
-    )
-    return changed
-
-
-def build_slot_inspection(  # noqa: PLR0913
-    bucket: Any,
-    pool: Any,
-    slot_cool: float,
-    *,
-    bucket_key: str,
-    pool_key: str | None,
-    slot_fault_key_val: str,
-    now: float,
-) -> dict[str, Any]:
-    """Assemble live cooldown, header provenance, and lease details for pre-dispatch admission."""
-    rem, ckey, scope = compute_cooldown_detail(
-        bucket,
-        pool,
-        slot_cool,
-        bucket_key=bucket_key,
-        pool_key=pool_key,
-        slot_fault_key_val=slot_fault_key_val,
-        now=now,
-    )
-    src_obj = pool if pool is not None and pool.quota_source == "provider_header" else bucket
-    qsrc = str(getattr(src_obj, "quota_source", "") or "catalog_fallback")
-    return {
-        "remaining_seconds": rem,
-        "cooling_key": ckey,
-        "scope": scope,
-        "quota_source": qsrc,
-        "consecutive_pressure": max(
-            int(getattr(bucket, "consecutive_pressure", 0) or 0),
-            int(getattr(pool, "consecutive_pressure", 0) or 0),
-        ),
-        "remaining_requests": getattr(src_obj, "remaining_requests", None),
-        "remaining_tokens": getattr(src_obj, "remaining_tokens", None),
-        "in_flight": max(
-            int(getattr(bucket, "in_flight", 0) or 0),
-            int(getattr(pool, "in_flight", 0) or 0),
-        ),
-    }
-
-
-def inspect_and_decay_admission(  # noqa: PLR0913
-    bucket: Any,
-    pool: Any,
-    slot_cool: float,
-    *,
-    bucket_key: str,
-    pool_key: str | None,
-    slot_fault_key_val: str,
-    now: float,
-    max_single_429_seconds: float | None = None,
-    multi_429_max_lockout_seconds: float | None = None,
-    daily_quota_reprobe_interval_seconds: float | None = None,
-    stale_header_grace_seconds: float | None = None,
-    daily_scope: str = "daily_quota_cap",
-    admission_policy: AdmissionPolicy | None = None,
-) -> tuple[dict[str, Any], bool]:
-    """Honor live provider-header waits, decay headerless locks, and build admission state."""
-    changed, expired_pressure = decay_pair_cooldowns(
-        bucket,
-        pool,
-        now=now,
-        policy=admission_policy,
-        single_429_max_lockout_seconds=max_single_429_seconds,
-        multi_429_max_lockout_seconds=multi_429_max_lockout_seconds,
-        daily_quota_reprobe_interval_seconds=daily_quota_reprobe_interval_seconds,
-        stale_header_grace_seconds=stale_header_grace_seconds,
-        daily_scope=daily_scope,
-    )
-    detail = build_slot_inspection(
-        bucket,
-        pool,
-        slot_cool,
-        bucket_key=bucket_key,
-        pool_key=pool_key,
-        slot_fault_key_val=slot_fault_key_val,
-        now=now,
-    )
-    detail["reprobe_required"] = bool(expired_pressure and detail["remaining_seconds"] <= 0.0)
-    detail["reprobe_key"] = (pool_key or bucket_key) if detail["reprobe_required"] else ""
-    return detail, changed
-
-
-def ensure_governor_pair(  # noqa: PLR0913
-    buckets: dict[str, Any],
-    pools: Any,
-    *,
-    bucket_key: str,
-    pool_key: str | None,
-    policy: Any,
-    now: float,
-    rpm_limit: int | None,
-    tpm_limit: int | None,
-    daily_request_limit: int | None,
-    quota_windows: Any,
-    slot_id: str | None,
-) -> tuple[Any, Any]:
-    """Ensure both bucket and optional shared pool state exist for ``QuotaGovernor``."""
-    from adapters.quota_parts.buckets import BucketState, ensure_bucket_state  # noqa: PLC0415
-
-    if policy is None:
-        return BucketState(concurrency=0), None
-    bucket = ensure_bucket_state(
-        buckets,
-        bucket_key,
-        policy=policy,
-        now=now,
-        rpm_limit=rpm_limit,
-        tpm_limit=tpm_limit,
-        daily_request_limit=daily_request_limit,
-        quota_windows=quota_windows,
-    )
-    if not pool_key:
-        return bucket, None
-    pool = pools.ensure(
-        pool_key,
-        policy=policy,
-        now=now,
-        rpm_limit=rpm_limit,
-        tpm_limit=tpm_limit,
-        daily_request_limit=daily_request_limit,
-        quota_windows=quota_windows,
-        slot_id=slot_id,
-    )
-    return bucket, pool
-
-
-def empty_admission_state() -> dict[str, Any]:
-    """Return neutral admission inspection payload when governor policy is inactive."""
-    return {
-        "remaining_seconds": 0.0,
-        "cooling_key": "",
-        "scope": "",
-        "quota_source": "catalog_fallback",
-    }
 
 
 __all__ = [
     "OutcomeSample",
     "RollingOutcomeWindow",
     "build_slot_inspection",
+    "compute_dynamic_timeout_backoff_seconds",
     "decay_pair_stale_cooldowns",
     "empty_admission_state",
     "ensure_governor_pair",

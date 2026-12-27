@@ -25,6 +25,9 @@ from .runtime_policy import append_sweep_halt_trace
 
 _INFRA_BOOL_FLAGS = INFRA_BOOL_FLAGS
 _HTTP_CLIENT_ERROR_MIN = 400
+_HTTP_SERVER_ERROR_MIN = 500
+_HTTP_SERVER_ERROR_MAX = 599
+_HTTP_REASON_LEN = 8
 
 
 def is_neutral_exclusion_metric(run: Mapping[str, Any]) -> bool:
@@ -45,6 +48,18 @@ def is_neutral_exclusion_metric(run: Mapping[str, Any]) -> bool:
     return bool(err_detail and is_non_chat_endpoint_error(err_detail))
 
 
+def _is_transient_http_5xx(run: Mapping[str, Any], reason: str) -> bool:
+    if reason.startswith("http_5") and len(reason) == _HTTP_REASON_LEN and reason[5:].isdigit():
+        return True
+    code = run.get("last_http_status")
+    return (
+        isinstance(code, int)
+        and not isinstance(code, bool)
+        and _HTTP_SERVER_ERROR_MIN <= code <= _HTTP_SERVER_ERROR_MAX
+        and is_infra_fault_metric(run)
+    )
+
+
 def is_neutral_reward_metric(run: Mapping[str, Any]) -> bool:
     """Return True when ``run`` keeps a neutral ``None`` reward (skips and infra faults)."""
     if (
@@ -58,7 +73,11 @@ def is_neutral_reward_metric(run: Mapping[str, Any]) -> bool:
         bool(run.get("is_exploration_variant"))
         or bool(str(run.get("upstream_model_override") or "").strip())
     )
-    return is_variant_billing or reason in NEUTRAL_INFRA_REWARD_REASONS
+    return (
+        is_variant_billing
+        or reason in NEUTRAL_INFRA_REWARD_REASONS
+        or _is_transient_http_5xx(run, reason)
+    )
 
 
 def is_infra_fault_metric(run: Mapping[str, Any]) -> bool:
