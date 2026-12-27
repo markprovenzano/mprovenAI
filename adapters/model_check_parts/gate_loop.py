@@ -245,6 +245,7 @@ def run_drafter_checker_gate_loop(  # noqa: PLR0913
         feedback=active_feedback,
         prefer_distinct_checker=effective_distinct,
         resolver_kwargs={key: execution_ctx[key] for key in _RESOLVER_CTX_KEYS},
+        loaded_local_models=execution_ctx.get("loaded_local_models"),
     )
     routing_summary["usage_snapshot_auto_probed"] = auto_probed
     if resolved_secret_backends:

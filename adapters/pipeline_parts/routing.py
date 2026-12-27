@@ -1,8 +1,7 @@
-"""Strictly dynamic, data-driven route and admission selection for SYS-001."""
+"""Strictly dynamic, closed-loop data-driven route and admission selection for SYS-001."""
 
 from __future__ import annotations
 
-import sqlite3
 import time
 from collections.abc import Collection, Mapping, Sequence
 from pathlib import Path
@@ -14,12 +13,19 @@ from adapters.model_check_parts.reviewer_routing import (
     resolve_reviewer_policy,
     select_cross_provider_reviewers,
 )
-from adapters.model_check_parts.routing_signals import index_feedback_slots
 from adapters.model_check_parts.vram_routing import recommended_skills_for_slot
 from adapters.quota_parts.admission import AdmissionDecision, TelemetryAdmissionController
 from adapters.quota_parts.compute_cloud import (
     failover_cooling_lineage_host,
     rank_slots_with_compute_cloud,
+)
+from adapters.quota_parts.compute_cloud_signals import (
+    ANALYTICS_DB_PATH_ENV,
+    DEFAULT_WAREHOUSE_PATH,
+    load_calibrated_slot_weights,
+    merge_empirical_slot_signals,
+    resolve_readonly_telemetry_path,
+    warehouse_signals,
 )
 from mprovenAI.harness.catalog_hygiene import load_catalog_payload
 
@@ -82,52 +88,16 @@ def resolve_task_class_sla(
 
 def load_warehouse_slot_signals(analytics_db_path: Path | str | None) -> dict[str, dict[str, Any]]:
     """Read empirical per-slot capability metrics read-only from ``eval_warehouse.sqlite``."""
-    if analytics_db_path is None:
-        return {}
-    path = Path(analytics_db_path)
-    if not path.is_file():
-        return {}
-    query = (
-        "SELECT slot_id, upstream_model, canonical_lineage, capability_runs, "
-        "pass_rate, warm_p50_ms, cold_load_p50_ms "
-        "FROM v_model_behavior_dossier"
+    resolved = resolve_readonly_telemetry_path(
+        analytics_db_path,
+        env_var=ANALYTICS_DB_PATH_ENV,
+        default_path=DEFAULT_WAREHOUSE_PATH,
     )
-    rows: dict[str, dict[str, Any]] = {}
-    try:
-        conn = sqlite3.connect(f"file:{path.as_posix()}?mode=ro", uri=True)
-        try:
-            for sid, up, lin, cap_runs, pr, warm_ms, cold_ms in conn.execute(query):
-                key = str(sid or "").strip()
-                if not key or key in rows:
-                    continue
-                rows[key] = {
-                    "model_id": key,
-                    "upstream_model": up,
-                    "canonical_lineage": lin,
-                    "capability_runs": int(cap_runs or 0),
-                    "sample_count": int(cap_runs or 0),
-                    "pass_rate": float(pr) if pr is not None else 0.0,
-                    "warm_p50_ms": float(warm_ms) if warm_ms is not None else None,
-                    "cold_load_p50_ms": float(cold_ms) if cold_ms is not None else None,
-                }
-        finally:
-            conn.close()
-    except sqlite3.Error:
-        return {}
-    return rows
-
-
-def _merged_slot_signals(
-    feedback: Mapping[str, Any] | None,
-    warehouse_signals: Mapping[str, Mapping[str, Any]],
-) -> dict[str, dict[str, Any]]:
-    merged = index_feedback_slots(feedback)
-    for sid, row in warehouse_signals.items():
-        cur = merged.setdefault(sid, {})
-        for key, val in row.items():
-            if val is not None and (key not in cur or cur.get(key) is None):
-                cur[key] = val
-    return merged
+    raw = warehouse_signals(resolved)
+    return {
+        sid: {"model_id": sid, **{k: v for k, v in row.items() if k != "by_upstream"}}
+        for sid, row in raw.items()
+    }
 
 
 def _admit_ready_slots(
@@ -169,6 +139,7 @@ def select_pipeline_route(  # noqa: PLR0913
     stakes: str | None = None,
     feedback: Mapping[str, Any] | None = None,
     analytics_db_path: Path | str | None = None,
+    calibration_path: Path | str | None = None,
     model_capabilities: Mapping[str, Any] | None = None,
     onboarding_profiles: Mapping[str, Any] | None = None,
     harnesses_catalog: Mapping[str, Any] | None = None,
@@ -193,14 +164,27 @@ def select_pipeline_route(  # noqa: PLR0913
         harnesses_catalog=harnesses_catalog,
         harnesses_catalog_path=harnesses_catalog_path,
     )
-    warehouse_signals = load_warehouse_slot_signals(analytics_db_path)
-    slot_signals = _merged_slot_signals(feedback, warehouse_signals)
+    wh_path = resolve_readonly_telemetry_path(
+        analytics_db_path,
+        env_var=ANALYTICS_DB_PATH_ENV,
+        default_path=DEFAULT_WAREHOUSE_PATH,
+    )
+    wh_raw = warehouse_signals(wh_path)
+    cal_raw = load_calibrated_slot_weights(calibration_path)
+    slot_signals = merge_empirical_slot_signals(
+        feedback,
+        models_by_id=by_id,
+        warehouse=wh_raw,
+        calibrated_weights=cal_raw,
+    )
     admitted_ids, decisions, skipped = _admit_ready_slots(ready_clean, by_id, admission)
     base: dict[str, Any] = {
         "sla": sla,
         "reviewer_policy": reviewer_pol,
         "skipped_candidates": skipped,
-        "warehouse_signals_loaded": bool(warehouse_signals),
+        "warehouse_signals_loaded": bool(wh_raw),
+        "calibrated_weights_loaded": bool(cal_raw),
+        "catalogs_mutated": False,
     }
     if not admitted_ids:
         return {
@@ -218,6 +202,7 @@ def select_pipeline_route(  # noqa: PLR0913
         quota_state=quota_state,
         admission_snapshot=admission.snapshot(),
         sla_latency_ms=float(sla["latency_budget_ms"]),
+        loaded_local_models=loaded_local_models,
     )
     drafter_id, lineage_alts = failover_cooling_lineage_host(
         ranked[0],
@@ -227,12 +212,17 @@ def select_pipeline_route(  # noqa: PLR0913
         sla_latency_ms=float(sla["latency_budget_ms"]),
     )
     drafter_up = str(by_id[drafter_id].get("upstream_model") or "").strip() or None
+    reviewer_feedback = (
+        {**(dict(feedback) if isinstance(feedback, Mapping) else {}), "slot_outcomes": slot_signals}
+        if slot_signals
+        else feedback
+    )
     reviewers = select_cross_provider_reviewers(
         drafter_slot_id=drafter_id,
         models_catalog={"models": [by_id[sid] for sid in admitted_ids]},
         model_capabilities=model_capabilities,
         onboarding_profiles=onboarding_profiles,
-        feedback=feedback,
+        feedback=reviewer_feedback,
         quota_state=quota_state,
         ready_slot_ids=admitted_ids,
         count=int(reviewer_pol["reviewer_count"]),

@@ -1,28 +1,29 @@
-"""Read-only warehouse, feedback, and discovery-cache signals for the compute-cloud bench."""
+"""Read-only warehouse, reward-calibration, feedback, and discovery signals."""
 
 from __future__ import annotations
 
-import json
 import sqlite3
 from collections.abc import Mapping
 from pathlib import Path
 from typing import Any
 
 from adapters.onboarding_parts.slots import match_local_model_tag
+from adapters.quota_parts.compute_cloud_calibration import (
+    ANALYTICS_DB_PATH_ENV,
+    DEFAULT_REWARD_CALIBRATION_PATH,
+    REWARD_CALIBRATION_PATH_ENV,
+    load_calibrated_slot_weights,
+    load_json_mapping,
+    lookup_calibrated_signal,
+    merge_single_slot_signal,
+    opt_float,
+    opt_pos_float,
+    resolve_readonly_telemetry_path,
+    sample_count,
+)
 
 DEFAULT_FEEDBACK_PATH = Path("ledger/routing_feedback.json")
 DEFAULT_WAREHOUSE_PATH = Path("ledger/analytics/eval_warehouse.sqlite")
-
-
-def load_json_mapping(path: Path | None) -> dict[str, Any]:
-    """Load a JSON object from ``path``, returning an empty mapping when absent."""
-    if path is None or not path.is_file():
-        return {}
-    try:
-        parsed = json.loads(path.read_text(encoding="utf-8"))
-    except (OSError, json.JSONDecodeError):
-        return {}
-    return dict(parsed) if isinstance(parsed, Mapping) else {}
 
 
 def _table_columns(conn: sqlite3.Connection, table_name: str) -> set[str]:
@@ -34,24 +35,59 @@ def _table_columns(conn: sqlite3.Connection, table_name: str) -> set[str]:
         return set()
 
 
-def _dossier_rows(conn: sqlite3.Connection) -> list[tuple[str, str, Any, Any, int]]:
+def _build_dossier_select(cols: set[str]) -> str:
+    trials_col = (
+        "trial_count"
+        if "trial_count" in cols
+        else ("capability_runs" if "capability_runs" in cols else "0")
+    )
+    fields = (
+        "slot_id",
+        "upstream_model" if "upstream_model" in cols else "''",
+        "pass_rate" if "pass_rate" in cols else "NULL",
+        "p50_latency_ms" if "p50_latency_ms" in cols else "NULL",
+        trials_col,
+        "warm_p50_ms" if "warm_p50_ms" in cols else "NULL",
+        "cold_load_p50_ms" if "cold_load_p50_ms" in cols else "NULL",
+        "canonical_lineage" if "canonical_lineage" in cols else "NULL",
+    )
+    return f"SELECT {', '.join(fields)} FROM v_model_behavior_dossier"
+
+
+def _row_from_dossier_tuple(raw: tuple[Any, ...]) -> dict[str, Any] | None:
+    sid, up, rate, p50, trials, warm_ms, cold_ms, lin = raw
+    clean_sid = str(sid or "").strip()
+    if not clean_sid:
+        return None
+    warm_f = opt_pos_float(warm_ms)
+    cold_f = opt_pos_float(cold_ms)
+    p50_f = opt_pos_float(p50)
+    overhead = (
+        round(max(0.0, cold_f - warm_f), 1)
+        if (warm_f is not None and cold_f is not None and cold_f > warm_f)
+        else None
+    )
+    runs = max(0, int(trials or 0))
+    return {
+        "slot_id": clean_sid,
+        "upstream_model": str(up or "").strip().lower() or None,
+        "canonical_lineage": str(lin or "").strip() or None,
+        "pass_rate": opt_float(rate),
+        "latency_ms": warm_f if warm_f is not None else p50_f,
+        "warm_p50_ms": warm_f,
+        "cold_load_p50_ms": cold_f,
+        "cold_load_overhead_ms": overhead,
+        "capability_runs": runs,
+        "sample_count": runs,
+    }
+
+
+def _dossier_rows(conn: sqlite3.Connection) -> list[dict[str, Any]]:
     cols = _table_columns(conn, "v_model_behavior_dossier")
-    if "upstream_model" in cols:
-        query = (
-            "SELECT slot_id, upstream_model, pass_rate, p50_latency_ms, trial_count "
-            "FROM v_model_behavior_dossier"
-        )
-        return [
-            (str(sid or "").strip(), str(up or "").strip().lower(), rate, lat, int(trials or 0))
-            for sid, up, rate, lat, trials in conn.execute(query)
-            if str(sid or "").strip()
-        ]
-    query = "SELECT slot_id, pass_rate, p50_latency_ms, trial_count FROM v_model_behavior_dossier"
-    return [
-        (str(sid or "").strip(), "", rate, lat, int(trials or 0))
-        for sid, rate, lat, trials in conn.execute(query)
-        if str(sid or "").strip()
-    ]
+    if "slot_id" not in cols:
+        return []
+    parsed = [_row_from_dossier_tuple(row) for row in conn.execute(_build_dossier_select(cols))]
+    return [item for item in parsed if item is not None]
 
 
 def _should_replace_slot_fallback(
@@ -65,8 +101,23 @@ def _should_replace_slot_fallback(
     return float(pass_rate or 0.0) > float(existing.get("pass_rate") or 0.0)
 
 
+def _record_upstream_tokens(
+    rows: dict[str, dict[str, Any]], key: str, up_k: str, avg_out: float
+) -> None:
+    slot_row = rows.setdefault(key, {})
+    if up_k:
+        by_up = slot_row.setdefault("by_upstream", {})
+        by_up.setdefault(up_k, {})["avg_output_tokens"] = avg_out
+        if slot_row.get("upstream_model") == up_k or "avg_output_tokens" not in slot_row:
+            slot_row["avg_output_tokens"] = avg_out
+    elif "avg_output_tokens" not in slot_row:
+        slot_row["avg_output_tokens"] = avg_out
+
+
 def _attach_output_tokens(conn: sqlite3.Connection, rows: dict[str, dict[str, Any]]) -> None:
     dim_cols = _table_columns(conn, "dim_models")
+    if not dim_cols:
+        return
     if "upstream_model" in dim_cols:
         tok_q = (
             "SELECT m.slot_id, m.upstream_model, AVG(t.output_tokens) FROM fact_trials t "
@@ -74,17 +125,9 @@ def _attach_output_tokens(conn: sqlite3.Connection, rows: dict[str, dict[str, An
             "WHERE COALESCE(t.passed, 0) = 1 GROUP BY m.slot_id, m.upstream_model"
         )
         for sid, up, avg_out in conn.execute(tok_q):
-            key, up_k = str(sid or "").strip(), str(up or "").strip().lower()
-            if not key or avg_out is None:
-                continue
-            slot_row = rows.setdefault(key, {})
-            if up_k:
-                by_up = slot_row.setdefault("by_upstream", {})
-                by_up.setdefault(up_k, {})["avg_output_tokens"] = float(avg_out)
-                if slot_row.get("upstream_model") == up_k or "avg_output_tokens" not in slot_row:
-                    slot_row["avg_output_tokens"] = float(avg_out)
-            elif "avg_output_tokens" not in slot_row:
-                slot_row["avg_output_tokens"] = float(avg_out)
+            key = str(sid or "").strip()
+            if key and avg_out is not None:
+                _record_upstream_tokens(rows, key, str(up or "").strip().lower(), float(avg_out))
         return
     tok_q = (
         "SELECT m.slot_id, AVG(t.output_tokens) FROM fact_trials t "
@@ -92,8 +135,7 @@ def _attach_output_tokens(conn: sqlite3.Connection, rows: dict[str, dict[str, An
         "WHERE COALESCE(t.passed, 0) = 1 GROUP BY m.slot_id"
     )
     for sid, avg_out in conn.execute(tok_q):
-        key = str(sid or "").strip()
-        if key:
+        if key := str(sid or "").strip():
             rows.setdefault(key, {})["avg_output_tokens"] = (
                 float(avg_out) if avg_out is not None else None
             )
@@ -114,21 +156,17 @@ def _merge_dossier_row(
 
 
 def warehouse_signals(path: Path | None) -> dict[str, dict[str, Any]]:
-    """Read pass rate, sample counts, latency, and token averages indexed by slot and model."""
+    """Read pass rate, sample counts, warm/cold latency, and token averages read-only."""
     if path is None or not path.is_file():
         return {}
     rows: dict[str, dict[str, Any]] = {}
     try:
         conn = sqlite3.connect(f"file:{path.as_posix()}?mode=ro", uri=True)
         try:
-            for sid, up_k, rate, lat, runs in _dossier_rows(conn):
-                entry = {
-                    "upstream_model": up_k or None,
-                    "pass_rate": float(rate) if rate is not None else None,
-                    "latency_ms": float(lat) if lat is not None else None,
-                    "capability_runs": runs,
-                    "sample_count": runs,
-                }
+            for item in _dossier_rows(conn):
+                sid = str(item["slot_id"])
+                up_k = str(item.get("upstream_model") or "").strip().lower()
+                entry = {k: v for k, v in item.items() if k != "slot_id"}
                 _merge_dossier_row(rows, sid, up_k, entry)
             _attach_output_tokens(conn, rows)
         finally:
@@ -172,6 +210,52 @@ def feedback_signals(feedback: Mapping[str, Any] | None) -> dict[str, dict[str, 
     return {str(k).strip(): dict(v) for k, v in outcomes.items() if isinstance(v, Mapping)}
 
 
+def merge_empirical_slot_signals(  # noqa: PLR0913
+    feedback: Mapping[str, Any] | None,
+    *,
+    models_by_id: Mapping[str, Mapping[str, Any]] | None = None,
+    warehouse: Mapping[str, Mapping[str, Any]] | None = None,
+    warehouse_path: Path | str | None = None,
+    calibrated_weights: Mapping[str, Mapping[str, Any]] | None = None,
+    calibration_path: Path | str | None = None,
+) -> dict[str, dict[str, Any]]:
+    """Merge multi-sample warehouse, reward-calibration, and feedback signals per slot."""
+    fb = feedback_signals(feedback)
+    wh = (
+        warehouse
+        if warehouse is not None
+        else warehouse_signals(
+            resolve_readonly_telemetry_path(
+                warehouse_path,
+                env_var=ANALYTICS_DB_PATH_ENV,
+                default_path=DEFAULT_WAREHOUSE_PATH,
+            )
+        )
+    )
+    cal = (
+        calibrated_weights
+        if calibrated_weights is not None
+        else load_calibrated_slot_weights(calibration_path)
+    )
+    slot_ids = list(dict.fromkeys([*(models_by_id or ()), *fb.keys(), *wh.keys(), *cal.keys()]))
+    merged: dict[str, dict[str, Any]] = {}
+    for sid in slot_ids:
+        entry = (models_by_id or {}).get(sid)
+        upstream = (
+            str(entry.get("upstream_model") or "").strip() or None
+            if isinstance(entry, Mapping)
+            else None
+        )
+        row = merge_single_slot_signal(
+            fb.get(sid, {}),
+            lookup_warehouse_signal(wh, sid, upstream),
+            lookup_calibrated_signal(cal, sid, upstream),
+        )
+        if row:
+            merged[sid] = row
+    return merged
+
+
 def _provider_cache_match(entry: Mapping[str, Any], key: str, provider: str) -> bool:
     return not provider or provider in str(key) or str(entry.get("provider") or "") == provider
 
@@ -206,26 +290,21 @@ def discovered_model_entries(
     return list(found.items())
 
 
-def sample_count(stats: Mapping[str, Any] | None) -> int:
-    """Return empirical capability sample count from warehouse or feedback stats."""
-    row = stats if isinstance(stats, Mapping) else {}
-    for key in ("capability_runs", "sample_count", "trial_count"):
-        raw = row.get(key)
-        if isinstance(raw, int) and not isinstance(raw, bool) and raw >= 0:
-            return raw
-        if isinstance(raw, float) and raw >= 0.0:
-            return int(raw)
-    return 0
-
-
 __all__ = [
+    "ANALYTICS_DB_PATH_ENV",
     "DEFAULT_FEEDBACK_PATH",
+    "DEFAULT_REWARD_CALIBRATION_PATH",
     "DEFAULT_WAREHOUSE_PATH",
+    "REWARD_CALIBRATION_PATH_ENV",
     "discovered_model_entries",
     "discovered_models",
     "feedback_signals",
+    "load_calibrated_slot_weights",
     "load_json_mapping",
+    "lookup_calibrated_signal",
     "lookup_warehouse_signal",
+    "merge_empirical_slot_signals",
+    "resolve_readonly_telemetry_path",
     "sample_count",
     "warehouse_signals",
 ]

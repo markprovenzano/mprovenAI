@@ -183,7 +183,6 @@ def _build_explicit_summary(
 
 
 def _clean_optional_str(value: Any) -> str | None:
-    """Return trimmed non-blank string or None."""
     return value.strip() if isinstance(value, str) and value.strip() else None
 
 
@@ -310,13 +309,13 @@ def resolve_slots_with_optional_feedback(  # noqa: PLR0913
     quota_state_path: Path | None = None,
     routing_feedback_path: Path | str | None = None,
     task_domain: str | None = None,
+    loaded_local_models: Collection[str] | None = None,
     now: float | None = None,
 ) -> tuple[str, str, dict[str, Any]]:
     """Use fresh feedback and open quota slots, else delegate to catalog slot routing."""
     moment = time.time() if now is None else float(now)
     state = quota_document(quota_state, quota_state_path)
-    models = _extract_catalog_entries(models_catalog, "models")
-    cooled = cooled_slot_ids(state, models, moment)
+    cooled = cooled_slot_ids(state, _extract_catalog_entries(models_catalog, "models"), moment)
     goal = resolver_kwargs.get("goal")
     domain = task_domain or task_domain_from_goal(goal if isinstance(goal, Mapping) else None)
     live_feedback = feedback_document(feedback, routing_feedback_path, load_routing_feedback)
@@ -330,6 +329,7 @@ def resolve_slots_with_optional_feedback(  # noqa: PLR0913
         prefer_distinct_checker=prefer_distinct_checker,
         quota_state=state,
         task_domain=domain,
+        loaded_local_models=loaded_local_models,
         now=moment,
     ):
         drafter, checker, meta = fb_pick

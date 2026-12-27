@@ -1,10 +1,15 @@
-"""Dedicated entry point that reflects live catalog and architecture status into README.md.
+"""Dedicated entry point that reflects live catalog and public snapshot status into README.md.
 
 Runs outside the main harness loop. Triggered on schedule or ahead of merge to main.
-The target stays a derived summary; catalogs and docs/architecture.md remain authoritative.
+The target stays a derived summary; catalogs, docs/public_snapshot.json, and
+docs/architecture.md remain authoritative.
 File relationships are read dynamically from catalogs/file_relationships.json.
 """
 
+from __future__ import annotations
+
+import json
+from collections.abc import Mapping
 from pathlib import Path
 from typing import Any
 
@@ -14,6 +19,7 @@ from mprovenAI.harness.catalog_hygiene_checks.shard_loader import (
 )
 
 CATALOG = Path("catalogs/file_relationships.json")
+DEFAULT_PUBLIC_SNAPSHOT_PATH = Path("docs/public_snapshot.json")
 STATUS_START_MARKER = "<!-- BEGIN_REFLECT_STATUS -->"
 STATUS_END_MARKER = "<!-- END_REFLECT_STATUS -->"
 
@@ -51,9 +57,66 @@ def summarize_catalog_status(source_path: Path) -> str:
     return f"Authoritative architecture and catalog state documented in {source_path.as_posix()}."
 
 
-def render_status_block(source_name: str, summary: str) -> str:
+def _opt_int(raw: Any, default: int = 0) -> int:
+    return raw if isinstance(raw, int) and not isinstance(raw, bool) else default
+
+
+def _format_coverage(raw: Any) -> str:
+    if isinstance(raw, int | float) and not isinstance(raw, bool):
+        return f"{float(raw):.1f}% coverage"
+    return "coverage pending"
+
+
+def summarize_public_snapshot(
+    snapshot_path: Path = DEFAULT_PUBLIC_SNAPSHOT_PATH,
+) -> str | None:
+    """Build a concise live status line from ``docs/public_snapshot.json`` when present."""
+    if not snapshot_path.is_file():
+        return None
+    try:
+        data = json.loads(snapshot_path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError):
+        return None
+    if not isinstance(data, Mapping):
+        return None
+    raw_ci = data.get("ci_surface")
+    ci: Mapping[str, Any] = raw_ci if isinstance(raw_ci, Mapping) else {}
+    raw_counts = data.get("catalog_counts")
+    counts: Mapping[str, Any] = raw_counts if isinstance(raw_counts, Mapping) else {}
+    raw_ev = data.get("verified_eval_summary")
+    ev: Mapping[str, Any] = raw_ev if isinstance(raw_ev, Mapping) else {}
+    release_tag = str(data.get("release_tag") or "v0.1.0").strip()
+    commit_sha = str(data.get("commit_sha") or "unknown").strip()
+    active_gates = _opt_int(ci.get("deterministic_gate_count"))
+    total_gates = _opt_int(counts.get("gates"), active_gates)
+    unit_tests = _opt_int(ci.get("unit_test_count"))
+    cov_text = _format_coverage(ci.get("coverage_pct"))
+    gt_pass = _opt_int(ci.get("golden_trajectories_passed"))
+    gt_total = _opt_int(ci.get("golden_trajectories_total"))
+    gr_pass = _opt_int(ci.get("gate_ratchet_promotable"))
+    gr_total = _opt_int(ci.get("gate_ratchet_total"))
+    verified_runs = _opt_int(ev.get("verified_runs_total"))
+    return (
+        f"Derived from `{snapshot_path.as_posix()}` (`{release_tag}`, commit `{commit_sha}`): "
+        f"{active_gates}/{total_gates} active gates, {unit_tests} unit tests, {cov_text}, "
+        f"{gt_pass}/{gt_total} golden trajectories, "
+        f"{gr_pass}/{gr_total} gate-ratchet canaries promotable, "
+        f"{verified_runs:,} verified eval runs."
+    )
+
+
+def render_status_block(
+    source_name: str,
+    summary: str,
+    *,
+    snapshot_summary: str | None = None,
+) -> str:
     """Render the marker-delimited derived status block for ``README.md``."""
-    return f"{STATUS_START_MARKER}\nDerived from `{source_name}`: {summary}\n{STATUS_END_MARKER}"
+    lines = [STATUS_START_MARKER, f"Derived from `{source_name}`: {summary}"]
+    if snapshot_summary:
+        lines.append(snapshot_summary)
+    lines.append(STATUS_END_MARKER)
+    return "\n".join(lines)
 
 
 def _replace_marked_status(existing_text: str, status_block: str) -> str | None:
@@ -66,9 +129,15 @@ def _replace_marked_status(existing_text: str, status_block: str) -> str | None:
     return f"{existing_text[:start_idx]}{status_block}{existing_text[after_end:]}"
 
 
-def write_target(target: Path, source_name: str, summary: str) -> None:
+def write_target(
+    target: Path,
+    source_name: str,
+    summary: str,
+    *,
+    snapshot_summary: str | None = None,
+) -> None:
     """Refresh the derived status block in-place or write the structured README template."""
-    status_block = render_status_block(source_name, summary)
+    status_block = render_status_block(source_name, summary, snapshot_summary=snapshot_summary)
     if target.is_file():
         existing = target.read_text(encoding="utf-8")
         updated = _replace_marked_status(existing, status_block)
@@ -78,9 +147,9 @@ def write_target(target: Path, source_name: str, summary: str) -> None:
 
     content = f"""# mprovenAI
 
-Catalog-driven, RL-capable, stateless-leaning AI OS built to place reliable multi-agent
-workflows in the hands of non-technical end users while keeping system engineering governed
-by deterministic zero-token gates.
+Catalog-driven, RL-capable, stateless-leaning multi-model compute cloud spanning local GPU
+and cloud pools where empirical telemetry and RL/ML calibration select the best models,
+roles, skills, and tools per small slice inside deterministic zero-token gates.
 
 ## Current Status
 
@@ -114,7 +183,13 @@ $env:PYTHONPATH = "src"
     target.write_text(content, encoding="utf-8")
 
 
-def apply_reflection(source: str, target: str, action: str) -> bool:
+def apply_reflection(
+    source: str,
+    target: str,
+    action: str,
+    *,
+    snapshot_path: Path | None = DEFAULT_PUBLIC_SNAPSHOT_PATH,
+) -> bool:
     """Apply a catalog action. Source and target come from catalogs/file_relationships.json."""
     if action != "reflect_status":
         return False
@@ -122,7 +197,10 @@ def apply_reflection(source: str, target: str, action: str) -> bool:
     if not source_path.exists() and not iter_catalog_source_files(source_path):
         raise SystemExit(f"{source} not found")
     summary = summarize_catalog_status(source_path)
-    write_target(Path(target), source, summary)
+    snapshot_summary = (
+        summarize_public_snapshot(snapshot_path) if snapshot_path is not None else None
+    )
+    write_target(Path(target), source, summary, snapshot_summary=snapshot_summary)
     print(f"Wrote {target}: {summary}")
     return True
 

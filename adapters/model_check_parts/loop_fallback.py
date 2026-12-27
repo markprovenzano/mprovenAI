@@ -7,6 +7,7 @@ from typing import Any
 
 from adapters import onboarding as _onboarding_mod
 from adapters.contracts import parse_secret_ref
+from adapters.onboarding_parts.local_vram import loaded_models_from_runtimes
 
 from .namespace import live_model_check
 from .prompt_assembly import drafter_audit_system
@@ -15,12 +16,8 @@ from .verdict_repair import (
     RoleAttemptHooks,
     run_role_with_bounded_verdict_repair,
 )
-from .verdict_repair import (
-    clone_usage_snapshot as _clone_usage_snapshot,
-)
-from .verdict_repair import (
-    extract_models_list as _extract_models_list,
-)
+from .verdict_repair import clone_usage_snapshot as _clone_usage_snapshot
+from .verdict_repair import extract_models_list as _extract_models_list
 
 RECOVERABLE_HTTP_STATUS_CODES: frozenset[int] = frozenset({402, 404, 410, 429, 500, 502, 503, 504})
 _TRANSPORT_FAILURE_IDS: frozenset[str] = frozenset(
@@ -79,6 +76,9 @@ def _resolve_live_usage_snapshot(
         )
         probe_options["resolved_local_endpoints"] = dict(
             doctor_report.get("resolved_local_endpoints") or {}
+        )
+        probe_options["loaded_local_models"] = loaded_models_from_runtimes(
+            doctor_report.get("local_runtimes")
         )
     snapshot = _clone_usage_snapshot(doctor_report.get("usage_snapshot"))
     diagnostics = doctor_report.get("slot_diagnostics")
@@ -204,6 +204,7 @@ def _resolve_next_candidate(
         feedback=ctx.get("routing_feedback"),
         prefer_distinct_checker=distinct,
         resolver_kwargs={key: ctx[key] for key in _RESOLVER_CTX_KEYS},
+        loaded_local_models=ctx.get("loaded_local_models"),
     )
     return (next_drafter, summary["drafter"]) if is_drafter else (next_checker, summary["checker"])
 
