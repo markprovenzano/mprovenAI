@@ -13,13 +13,13 @@
     "deterministic_gate_count": 43,
     "gate_ratchet_promotable": 2,
     "gate_ratchet_total": 2,
-    "golden_trajectories_passed": 7,
-    "golden_trajectories_total": 7,
-    "unit_test_count": 634
+    "golden_trajectories_passed": 9,
+    "golden_trajectories_total": 9,
+    "unit_test_count": 643
   },
-  "commit_sha": "48acc3f",
-  "generated_at_utc": "2026-12-27T09:40:53Z",
-  "pr_number": 164,
+  "commit_sha": "c0c3c0b",
+  "generated_at_utc": "2026-12-27T10:42:26Z",
+  "pr_number": 166,
   "release_tag": "v0.1.0",
   "schema_version": "1.0.0",
   "verified_eval_summary": {
