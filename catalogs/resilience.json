@@ -285,6 +285,8 @@
         "p95_timeout_headroom_multiplier": 1.5,
         "min_adaptive_timeout_seconds": 15.0,
         "max_adaptive_timeout_seconds": 180.0,
+        "max_timeout_backoff_seconds": 60.0,
+        "timeout_backoff_min_streak": 2,
         "variant_quarantine_ttl_seconds": 86400,
         "maintain_recency_window_seconds": 86400,
         "maintain_min_recent_failures": 2

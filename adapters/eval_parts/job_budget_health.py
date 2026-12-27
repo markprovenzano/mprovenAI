@@ -212,6 +212,19 @@ def collect_observed_slot_latencies(ctx: Mapping[str, Any] | None) -> dict[Any, 
     return out
 
 
+def _rolling_observed_ms(admission: Any, clean: str, upstream_model: str | None) -> float | None:
+    rolling = getattr(admission, "rolling", None)
+    if rolling is None or not callable(getattr(rolling, "p95_latency_ms", None)):
+        return None
+    roll_keys = [clean]
+    if upstream_model and upstream_model.strip():
+        roll_keys.insert(0, f"{clean}@{upstream_model.strip()}")
+    vals = [
+        val for rkey in roll_keys if (val := _positive_ms(rolling.p95_latency_ms(rkey))) is not None
+    ]
+    return max(vals) if vals else None
+
+
 def lookup_observed_slot_latency_ms(
     slot_id: str | None,
     *,
@@ -223,23 +236,20 @@ def lookup_observed_slot_latency_ms(
     clean = (slot_id or "").strip()
     if not clean:
         return None
-    best: float | None = None
-    rolling = getattr(admission, "rolling", None)
-    if (
-        rolling is not None
-        and callable(getattr(rolling, "p95_latency_ms", None))
-        and (roll_ms := _positive_ms(rolling.p95_latency_ms(clean))) is not None
-    ):
-        best = roll_ms
-    if isinstance(observed_latencies, Mapping):
-        up_l = (upstream_model or "").strip().lower()
-        keys: list[Any] = [clean]
-        if up_l:
-            keys.insert(0, (clean, up_l))
-            keys.insert(1, f"{clean}[{upstream_model.strip()}]" if upstream_model else "")
-        for key in keys:
-            if key and (val := _positive_ms(observed_latencies.get(key))) is not None:
-                best = val if best is None else max(best, val)
+    best = _rolling_observed_ms(admission, clean, upstream_model)
+    if not isinstance(observed_latencies, Mapping):
+        return best
+    up_l = (upstream_model or "").strip().lower()
+    keys: list[Any] = [clean]
+    if up_l:
+        keys = [
+            (clean, up_l),
+            f"{clean}[{upstream_model.strip()}]" if upstream_model else "",
+            clean,
+        ]
+    for key in keys:
+        if key and (val := _positive_ms(observed_latencies.get(key))) is not None:
+            best = val if best is None else max(best, val)
     return best
 
 
@@ -284,19 +294,37 @@ def resolve_slow_lane_timeout(  # noqa: PLR0913
         return base
     raw_up = role_overrides.get("upstream_model") if isinstance(role_overrides, Mapping) else None
     up_ovr = raw_up.strip() if isinstance(raw_up, str) and raw_up.strip() else None
+    admission = ctx.get("admission_controller")
     obs_ms = lookup_observed_slot_latency_ms(
         slot_id,
         observed_latencies=collect_observed_slot_latencies(ctx),
-        admission=ctx.get("admission_controller"),
+        admission=admission,
         upstream_model=up_ovr,
     )
-    if not is_slow_fn(entry, runtime_policy=pol, observed_latency_ms=obs_ms):
-        return base
-    return slow_lane_timeout_headroom(
-        base,
-        slow_lane_timeout_seconds=pol.slow_lane_timeout_seconds,
-        max_latency_ms=tracker.config.max_latency_ms if tracker is not None else None,
+    resolved = (
+        slow_lane_timeout_headroom(
+            base,
+            slow_lane_timeout_seconds=pol.slow_lane_timeout_seconds,
+            max_latency_ms=tracker.config.max_latency_ms if tracker is not None else None,
+        )
+        if is_slow_fn(entry, runtime_policy=pol, observed_latency_ms=obs_ms)
+        else base
     )
+    rolling = getattr(admission, "rolling", None)
+    if rolling is not None and callable(getattr(rolling, "adaptive_timeout_seconds", None)):
+        base_up = (
+            str(entry.get("upstream_model") or "").strip() if isinstance(entry, Mapping) else ""
+        )
+        fkey = timeout_cooldown_key(slot_id, up_ovr, base_upstream_model=base_up or None)
+        adaptive_t = rolling.adaptive_timeout_seconds(
+            slot_id,
+            base_timeout=resolved,
+            fault_key=fkey,
+            policy=getattr(admission, "policy", None),
+        )
+        if isinstance(adaptive_t, int | float) and adaptive_t > 0:
+            resolved = max(resolved or 0.0, float(adaptive_t))
+    return resolved
 
 
 __all__ = [

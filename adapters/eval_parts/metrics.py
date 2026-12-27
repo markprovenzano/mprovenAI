@@ -16,6 +16,7 @@ from .failure_reasons import (
     part_failure_id,
     trajectory_failure_reason,
 )
+from .infra_fault_constants import TRANSIENT_UPSTREAM_5XX_REASONS
 from .infra_faults import (
     extract_rate_limit_metadata,
     is_infra_fault_metric,
@@ -32,7 +33,9 @@ VARIANT_STEP_PREFIX = "eval_variant_"
 _CHECKER_INFRA_IDS = frozenset(
     {"model_unavailable", "endpoint_unreachable", "provider_timeout", "rate_limit_exceeded"}
 )
-_TRANSPORT_FAILURE_IDS = _CHECKER_INFRA_IDS | frozenset({"billing_required"})
+_TRANSIENT_TRAJ_IDS = (
+    frozenset({"provider_timeout", "endpoint_unreachable"}) | TRANSIENT_UPSTREAM_5XX_REASONS
+)
 
 
 def _num_int(value: Any) -> int:
@@ -128,9 +131,7 @@ def trajectory_to_run_record(record: Mapping[str, Any]) -> dict[str, Any]:
             and not rate_limited
             and not billing_required
         ),
-        "transient_error": (
-            rate_limited or "provider_timeout" in fids or "endpoint_unreachable" in fids
-        ),
+        "transient_error": rate_limited or any(f in _TRANSIENT_TRAJ_IDS for f in fids),
         "failure_reason": trajectory_failure_reason(
             status, agreement, fids, gate_passed and not verdict_valid
         ),
@@ -167,7 +168,7 @@ def _is_transport_fault(part: Mapping[str, Any]) -> bool:
         return False
     fid = part_failure_id(part)
     has_code = _as_map(part.get("error")).get("status_code") is not None
-    return fid in _TRANSPORT_FAILURE_IDS or (
+    return fid in (_CHECKER_INFRA_IDS | {"billing_required"}) or (
         part.get("status") != "ok" and (has_code or fid is not None)
     )
 

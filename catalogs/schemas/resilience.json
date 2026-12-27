@@ -279,6 +279,8 @@
               "p95_timeout_headroom_multiplier": { "type": "number", "minimum": 1 },
               "min_adaptive_timeout_seconds": { "type": "number", "minimum": 1 },
               "max_adaptive_timeout_seconds": { "type": "number", "minimum": 1 },
+              "max_timeout_backoff_seconds": { "type": "number", "minimum": 1 },
+              "timeout_backoff_min_streak": { "type": "integer", "minimum": 1 },
               "variant_quarantine_ttl_seconds": { "type": "number", "minimum": 1 },
               "maintain_recency_window_seconds": { "type": "number", "minimum": 60 },
               "maintain_min_recent_failures": { "type": "integer", "minimum": 1 }

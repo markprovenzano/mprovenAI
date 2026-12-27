@@ -253,11 +253,19 @@ class TestComputeCloudFixesRedactionAndEvalIsolation(unittest.TestCase):
                 "local_slot_set": set(),
                 "models_catalog": {"models": [base_slot]},
                 "quota_governor": gov,
+                "admission_controller": ctrl,
                 "cooldown_skip_threshold_seconds": 5.0,
             }
-            record_slot_timeout_cooldown(
+            ctrl.rolling.seed_slot_baseline("synth-slot-shared@synth/slow-exp", 12_000)
+            first_backoff = record_slot_timeout_cooldown(
                 "synth-slot-shared", {"upstream_model": "synth/slow-exp"}, ctx
             )
+            self.assertEqual(first_backoff, 0.0)
+            self.assertTrue(ctrl.admit(base_slot, upstream_model="synth/slow-exp").admitted)
+            second_backoff = record_slot_timeout_cooldown(
+                "synth-slot-shared", {"upstream_model": "synth/slow-exp"}, ctx
+            )
+            self.assertGreater(second_backoff, 5.0)
             slow_dec = ctrl.admit(base_slot, upstream_model="synth/slow-exp")
             base_dec = ctrl.admit(base_slot, upstream_model="synth/base-chat")
             sibling_dec = ctrl.admit(base_slot, upstream_model="synth/fast-exp")

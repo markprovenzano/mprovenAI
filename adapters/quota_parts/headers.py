@@ -129,9 +129,9 @@ def updated_quota_cap_scope(
 
 def header_reset_delay(observation: Mapping[str, Any], policy: AimdPolicy, now: float) -> float:
     """Resolve proactive reset wait seconds from live response headers or catalog fallback."""
-    retry_after = _opt_int_val(observation.get("retry_after_seconds"))
-    if retry_after is not None and retry_after >= 0:
-        return float(retry_after)
+    raw_retry = observation.get("retry_after_seconds")
+    if isinstance(raw_retry, int | float) and not isinstance(raw_retry, bool) and raw_retry >= 0:
+        return float(raw_retry)
     reset_val = _opt_int_val(observation.get("reset_value"))
     if reset_val is not None and reset_val >= 0:
         if reset_val >= _UNIX_TIMESTAMP_FLOOR:

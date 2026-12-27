@@ -246,11 +246,86 @@ class LeaseBook:
             }
 
 
+def inspect_cloud_admission(
+    governor: Any,
+    leases: LeaseBook,
+    ident: Mapping[str, Any],
+    *,
+    policy: Any,
+    daily_scope: str,
+) -> tuple[float, str, str, str]:
+    """Query governor cooldown state and arm pending single-flight re-probe keys."""
+    if governor is None or governor.policy is None:
+        return 0.0, "", "", "catalog_fallback"
+    detail = governor.inspect_admission_state(
+        ident["bucket_key"],
+        slot_id=ident["fault_slot_id"],
+        pool_key=ident["pool_key"],
+        admission_policy=policy,
+        daily_scope=daily_scope,
+    )
+    rem = float(detail.get("remaining_seconds") or 0.0)
+    ckey = str(detail.get("cooling_key") or "")
+    if rem > 0.0 and ckey:
+        leases.mark_reprobe_pending(ckey)
+    elif detail.get("reprobe_required") and detail.get("reprobe_key"):
+        leases.mark_reprobe_pending(str(detail["reprobe_key"]))
+    return (
+        rem,
+        ckey,
+        str(detail.get("scope") or ""),
+        str(detail.get("quota_source") or "catalog_fallback"),
+    )
+
+
+def check_reprobe_gate(  # noqa: PLR0913
+    leases: LeaseBook,
+    reprobe_key: str,
+    *,
+    max_in_flight: int,
+    qsrc: str,
+    timeout_s: float | None,
+    conc: int,
+) -> AdmissionDecision | None:
+    """Enforce bounded single-flight re-probing on ``reprobe_key``."""
+    status = leases.reprobe_status(reprobe_key, max_in_flight)
+    if status is None:
+        return None
+    if status == "busy":
+        busy_scope = "slot_timeout" if "|" in reprobe_key else "pool"
+        return AdmissionDecision(
+            False,
+            "reprobe_in_flight",
+            busy_scope,
+            0.0,
+            reprobe_key,
+            qsrc,
+            False,
+            None,
+            timeout_s,
+            1,
+        )
+    return AdmissionDecision(
+        True,
+        "reprobe_admitted",
+        "none",
+        0.0,
+        reprobe_key,
+        qsrc,
+        True,
+        None,
+        timeout_s,
+        min(conc, max_in_flight),
+    )
+
+
 __all__ = [
     "AdmissionDecision",
     "LeaseBook",
     "VariantQuarantine",
     "VariantQuarantineBook",
+    "check_reprobe_gate",
+    "inspect_cloud_admission",
     "is_tag_loaded_in_vram",
     "opt_str",
     "probe_vram_tags",

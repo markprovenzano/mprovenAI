@@ -45,9 +45,9 @@ from .slow_lane import (
     CheckerHealth,
     SlowLaneGate,
     clamp_role_timeout_override,
-    record_slot_timeout_cooldown,
     replacement_checker,
 )
+from .timeout_backoff import effective_admitted_timeout
 from .version_provenance import attach_run_version_provenance
 
 
@@ -168,8 +168,7 @@ def _execute_job_inner(  # noqa: PLR0913
         skip_metric = _benchmarks.attach_benchmark_grade(skip_metric, active, {})
         rollup_job_budget(tracker, None, skip_metric)
         return skip_metric
-    if decision is not None and decision.recommended_timeout_seconds is not None:
-        timeout_s = decision.recommended_timeout_seconds
+    timeout_s = effective_admitted_timeout(timeout_s, decision, tracker, ctx)
     if timeout_s is not None and timeout_s <= 0.0:
         if tracker is not None:
             tracker.check_before_call()
@@ -191,7 +190,6 @@ def _execute_job_inner(  # noqa: PLR0913
     )
     if timed_out or report is None:
         metric = build_timeout_metric(active, elapsed_ms)
-        record_slot_timeout_cooldown(slot_id, d_ovr, ctx)
         record_job_admission_outcome(active, slot_id, d_ovr, ctx, metric, controller=admission)
         rollup_job_budget(tracker, job_tracker, metric)
         short_circuit.maybe_trip_from_metric(active, metric)

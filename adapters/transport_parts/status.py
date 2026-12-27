@@ -189,7 +189,9 @@ def _rate_limit_error(  # noqa: PLR0913
     quota_source: str | None,
     response_headers: Mapping[str, str] | None = None,
 ) -> AdapterTransportError:
-    if is_billing_exhaustion_error(extract_http_error_detail(safe_detail) or safe_detail):
+    if is_billing_exhaustion_error(
+        extract_http_error_detail(safe_detail)
+    ) or is_billing_exhaustion_error(safe_detail):
         return _make_status_error(
             status_code,
             failure_id="billing_required",

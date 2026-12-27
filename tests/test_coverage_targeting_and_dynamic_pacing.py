@@ -163,7 +163,14 @@ class TestDaemonTimeoutAndSkipAttribution(unittest.TestCase):
                 "quota_governor": gov,
                 "cooldown_skip_threshold_seconds": 5.0,
             }
-            record_slot_timeout_cooldown("synth-slot-timeout", None, ctx)
+            first_backoff = record_slot_timeout_cooldown(
+                "synth-slot-timeout", None, ctx, observed_latency_ms=12_000.0
+            )
+            self.assertEqual(first_backoff, 0.0)
+            second_backoff = record_slot_timeout_cooldown(
+                "synth-slot-timeout", None, ctx, observed_latency_ms=12_000.0
+            )
+            self.assertGreater(second_backoff, 5.0)
             job_to = {
                 "pass_index": 1,
                 "slot_id": "synth-slot-timeout",
