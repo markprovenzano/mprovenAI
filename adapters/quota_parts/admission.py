@@ -12,6 +12,7 @@ from adapters.quota_parts.admission_policy import (
     AdmissionPolicy,
     classify_fault_scope,
     load_admission_policy,
+    resolve_outcome_fault_scope,
 )
 from adapters.quota_parts.admission_types import (
     AdmissionDecision,
@@ -285,27 +286,26 @@ class TelemetryAdmissionController:
             secret_ref_override=secret_ref_override,
             endpoint_url_override=endpoint_url_override,
         )
-        scope = (
-            None
-            if succeeded
-            else classify_fault_scope(
-                status_code=status_code,
-                failure_reason=failure_reason,
-                fault_class=fault_class,
-                error_detail=error_detail,
-                fault_scope=fault_scope,
-                dead_model=dead_model,
-                rate_limited=rate_limited,
-                billing_required=billing_required,
-                timed_out=timed_out,
-            )
+        scope, q_fc = resolve_outcome_fault_scope(
+            slot_entry,
+            effective_upstream=ident["upstream_model"],
+            succeeded=succeeded,
+            status_code=status_code,
+            failure_reason=failure_reason,
+            fault_class=fault_class,
+            error_detail=error_detail,
+            fault_scope=fault_scope,
+            dead_model=dead_model,
+            rate_limited=rate_limited,
+            billing_required=billing_required,
+            timed_out=timed_out,
         )
         if scope == "variant":
             self.quarantine_variant(
                 ident["provider"],
                 ident["upstream_model"],
                 reason=str(error_detail or failure_reason or "variant_fault"),
-                fault_class=str(fault_class or "UPSTREAM_MODEL_DEPRECATED"),
+                fault_class=q_fc,
                 now=now,
             )
             return scope

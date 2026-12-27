@@ -53,7 +53,12 @@ def is_neutral_reward_metric(run: Mapping[str, Any]) -> bool:
         or bool(run.get("job_timed_out"))
     ):
         return True
-    return str(run.get("failure_reason") or "").strip().lower() in NEUTRAL_INFRA_REWARD_REASONS
+    reason = str(run.get("failure_reason") or "").strip().lower()
+    is_variant_billing = (bool(run.get("billing_required")) or reason == "billing_required") and (
+        bool(run.get("is_exploration_variant"))
+        or bool(str(run.get("upstream_model_override") or "").strip())
+    )
+    return is_variant_billing or reason in NEUTRAL_INFRA_REWARD_REASONS
 
 
 def is_infra_fault_metric(run: Mapping[str, Any]) -> bool:

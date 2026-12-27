@@ -240,6 +240,8 @@ def resolve_live_local_load_state(
 ) -> None:
     """Refresh ``local_load_state`` via live ``/api/ps`` before executing a local drafter job."""
     if slot_id not in (ctx.get("local_slot_set") or set()):
+        active["local_cold_load"] = False
+        active["local_load_state"] = None
         return
     shared_kw = ctx.get("shared_loop_kwargs") or {}
     ep = _resolve_local_endpoint(slot_id, d_ovr, slot_entry, ctx)

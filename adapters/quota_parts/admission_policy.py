@@ -55,6 +55,21 @@ _SINGLE_MODEL_400_MARKERS: tuple[str, ...] = (
     "incompatible with this model",
     "modality not supported",
 )
+BILLING_EXHAUSTION_MARKERS: tuple[str, ...] = (
+    "insufficient balance",
+    "no resource package",
+    "please recharge",
+    "insufficient_quota",
+    "billing_not_active",
+)
+
+
+def is_billing_exhaustion_error(detail: str | None) -> bool:
+    """Return True when an HTTP error detail indicates billing or balance exhaustion."""
+    if not isinstance(detail, str) or not detail.strip():
+        return False
+    lowered = detail.lower()
+    return any(marker in lowered for marker in BILLING_EXHAUSTION_MARKERS)
 
 
 @dataclass(frozen=True)
@@ -206,6 +221,7 @@ def classify_fault_scope(  # noqa: PLR0913
     rate_limited: bool = False,
     billing_required: bool = False,
     timed_out: bool = False,
+    is_variant: bool = False,
 ) -> str | None:
     """Classify one fault into ``variant``, ``pool``, ``timeout``, or ``None``."""
     if str(fault_scope or "").strip().lower() == "variant":
@@ -213,6 +229,14 @@ def classify_fault_scope(  # noqa: PLR0913
     fc = str(fault_class or "").strip().upper()
     reason = str(failure_reason or "").strip().lower()
     detail = str(error_detail or "").strip()
+    is_billing = (
+        billing_required
+        or reason == "billing_required"
+        or fc == "BILLING_REQUIRED"
+        or is_billing_exhaustion_error(detail)
+    )
+    if is_billing and is_variant:
+        return "variant"
     non_chat = False
     if detail:
         from adapters.model_check_parts.fault_classification import (  # noqa: PLC0415
@@ -239,7 +263,7 @@ def classify_fault_scope(  # noqa: PLR0913
         return "variant"
     if (
         rate_limited
-        or billing_required
+        or is_billing
         or fc in _POOL_FAULT_CLASSES
         or status_code in _POOL_STATUS_CODES
         or reason in {"rate_limit_exceeded", "billing_required", "skipped_pool_cooling"}
@@ -254,12 +278,57 @@ def classify_fault_scope(  # noqa: PLR0913
     return None
 
 
+def resolve_outcome_fault_scope(  # noqa: PLR0913
+    slot_entry: Mapping[str, Any],
+    *,
+    effective_upstream: str,
+    succeeded: bool,
+    status_code: int | None = None,
+    failure_reason: str | None = None,
+    fault_class: str | None = None,
+    error_detail: str | None = None,
+    fault_scope: str | None = None,
+    dead_model: bool = False,
+    rate_limited: bool = False,
+    billing_required: bool = False,
+    timed_out: bool = False,
+) -> tuple[str | None, str]:
+    """Return ``(scope, quarantine_fault_class)`` for one completed or failed call."""
+    if succeeded:
+        return None, ""
+    base_up = str(slot_entry.get("upstream_model") or "").strip().lower()
+    eff_up = effective_upstream.strip().lower()
+    is_variant = bool(eff_up and base_up and eff_up != base_up)
+    is_billing = (
+        billing_required
+        or str(failure_reason or "").strip().lower() == "billing_required"
+        or is_billing_exhaustion_error(error_detail)
+    )
+    scope = classify_fault_scope(
+        status_code=status_code,
+        failure_reason=failure_reason,
+        fault_class=fault_class,
+        error_detail=error_detail,
+        fault_scope=fault_scope,
+        dead_model=dead_model,
+        rate_limited=rate_limited,
+        billing_required=is_billing,
+        timed_out=timed_out,
+        is_variant=is_variant,
+    )
+    q_fc = "BILLING_REQUIRED" if is_billing else str(fault_class or "UPSTREAM_MODEL_DEPRECATED")
+    return scope, q_fc
+
+
 __all__ = [
+    "BILLING_EXHAUSTION_MARKERS",
     "AdmissionPolicy",
     "admission_policy_from_catalog",
     "classify_fault_scope",
     "clear_admission_policy_cache",
+    "is_billing_exhaustion_error",
     "is_single_model_client_incompatibility",
     "is_single_model_rate_limit",
     "load_admission_policy",
+    "resolve_outcome_fault_scope",
 ]

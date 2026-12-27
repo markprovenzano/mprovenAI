@@ -309,6 +309,8 @@ def run_eval_sweep(  # noqa: PLR0913
         exp_plan=exp_plan,
         local_counts=local_counts,
         targeting_meta=targeting_meta,
+        routing_feedback=_variants.resolve_sweep_feedback(routing_feedback, routing_feedback_path),
+        analytics_db_path=analytics_db_path,
     )
     runs = _jobs.run_scheduled_jobs(jobs, ctx=ctx, max_concurrency=int(max_concurrency))
     return _fin.finalize_sweep_report(

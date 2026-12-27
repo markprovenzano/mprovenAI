@@ -287,6 +287,38 @@ def partition_pause_eligibility(
     return eligible, suppressed
 
 
+def probe_slot_models(
+    slot: Mapping[str, Any],
+    *,
+    preferred_secret_backend: str | None = None,
+    timeout_seconds: int = 5,
+) -> list[str]:
+    """Probe one slot ``/models`` list with optional preferred secret backend."""
+    from adapters.onboarding_parts.provider_probe_helpers import (  # noqa: PLC0415
+        rewrite_secret_backend,
+    )
+    from adapters.secrets import build_default_secret_resolver_registry  # noqa: PLC0415
+    from adapters.transport import GenericCatalogModelAdapter  # noqa: PLC0415
+
+    raw_ref = str(slot.get("secret_ref") or "").strip() or None
+    sec_ovr = (
+        rewrite_secret_backend(raw_ref, preferred_secret_backend)
+        if raw_ref and preferred_secret_backend
+        else None
+    )
+    resolver = build_default_secret_resolver_registry() if (raw_ref or sec_ovr) else None
+    adapter = GenericCatalogModelAdapter.for_catalog_models({"models": [slot]})
+    result = adapter.probe_endpoint_reachability(
+        slot,
+        secret_resolver=resolver,
+        secret_ref_override=sec_ovr,
+        health_paths=("/models",),
+        timeout_seconds=timeout_seconds,
+    )
+    raw = result.get("discovered_models") if isinstance(result, Mapping) else None
+    return [str(item).strip() for item in raw if str(item).strip()] if isinstance(raw, list) else []
+
+
 __all__ = [
     "default_maintain_min_recent_failures",
     "default_maintain_recency_window_seconds",
@@ -298,6 +330,7 @@ __all__ = [
     "nonneg_int",
     "parse_timestamp_epoch",
     "partition_pause_eligibility",
+    "probe_slot_models",
     "read_json_object",
     "replacement_model_ids",
     "retired_upstreams_for_provider",

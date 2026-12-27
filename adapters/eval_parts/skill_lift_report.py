@@ -6,6 +6,7 @@ from collections.abc import Mapping, Sequence
 from typing import Any
 
 from adapters.eval_parts.skill_lift_flips import format_top_case_regressions_line
+from adapters.model_check_parts.model_lineage import canonical_provider_key
 from adapters.model_check_parts.reviewer_routing import (
     model_provider_identity,
     resolve_reviewer_policy,
@@ -48,7 +49,16 @@ def select_cross_provider_panel(
                 return picked
             if sid in used_slots:
                 continue
-            prov = model_provider_identity(by_id.get(sid, {"model_id": sid}))
+            entry = by_id.get(sid, {"model_id": sid})
+            raw_prov = model_provider_identity(entry)
+            prov = (
+                canonical_provider_key(
+                    raw_prov,
+                    slot_id=sid,
+                    endpoint_url=str(entry.get("endpoint_url") or "") or None,
+                )
+                or raw_prov
+            )
             if distinct_only and prov != "unknown" and prov in used_provs:
                 continue
             picked.append({"slot_id": sid, "provider": prov})

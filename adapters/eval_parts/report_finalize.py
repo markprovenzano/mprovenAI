@@ -314,18 +314,25 @@ def attach_sweep_runtime_ctx(  # noqa: PLR0913
     targeting_meta: Mapping[str, Any],
     quota_state_path: Path | None = None,
     watchlist_path: Path | str | None = None,
+    routing_feedback: Mapping[str, Any] | None = None,
+    analytics_db_path: Path | str | None = None,
 ) -> dict[str, Any]:
-    """Attach optional quota, constrained-pool, watchlist, and targeting context fields."""
-    if quota_state is not None:
-        ctx["quota_state"] = quota_state
-    if quota_state_path is not None:
-        ctx["quota_state_path"] = quota_state_path
-    if watchlist_path is not None:
-        ctx["watchlist_path"] = watchlist_path
+    """Attach optional quota, constrained-pool, watchlist, telemetry, and targeting ctx fields."""
+    from adapters.onboarding_parts.local_roster_stats import resolve_warehouse_path  # noqa: PLC0415
+    from adapters.quota_parts.compute_cloud_signals import warehouse_signals  # noqa: PLC0415
+
+    optional = (
+        ("quota_state", quota_state),
+        ("quota_state_path", quota_state_path),
+        ("watchlist_path", watchlist_path),
+        ("local_tag_sample_counts", local_counts),
+        ("routing_feedback", routing_feedback if isinstance(routing_feedback, Mapping) else None),
+    )
+    ctx.update({k: v for k, v in optional if v is not None})
     if exp_plan and exp_plan.get("constrained_pool_keys"):
         ctx["constrained_pool_keys"] = exp_plan["constrained_pool_keys"]
-    if local_counts is not None:
-        ctx["local_tag_sample_counts"] = local_counts
+    if (wh_path := resolve_warehouse_path(Path("."), analytics_db_path)) is not None:
+        ctx["warehouse_signals"] = warehouse_signals(wh_path)
     ctx["targeting_summary"] = targeting_meta
     return ctx
 

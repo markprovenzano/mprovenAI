@@ -29,6 +29,7 @@ class EvalRuntimePolicy:
 
     slow_lane_latency_p95_ms: int = 2500
     slow_lane_timeout_seconds: float = 90.0
+    slot_timeout_cooldown_seconds: float = 10.0
     local_cold_load_timeout_seconds: float = 180.0
     local_cold_load_swap_fallback_ms: int = 25000
     local_untested_case_estimate_ms: int = 25000
@@ -88,6 +89,7 @@ def eval_runtime_policy_from_catalog(catalog: Mapping[str, Any] | None) -> EvalR
     return EvalRuntimePolicy(
         slow_lane_latency_p95_ms=_int_at_least(raw, "slow_lane_latency_p95_ms", 2500),
         slow_lane_timeout_seconds=_pos_float(raw, "slow_lane_timeout_seconds", 90.0),
+        slot_timeout_cooldown_seconds=_pos_float(raw, "slot_timeout_cooldown_seconds", 10.0),
         local_cold_load_timeout_seconds=_pos_float(raw, "local_cold_load_timeout_seconds", 180.0),
         local_cold_load_swap_fallback_ms=_int_at_least(
             raw, "local_cold_load_swap_fallback_ms", 25000, 0
@@ -130,23 +132,21 @@ def coverage_targeting_policy_from_catalog(
 
 
 def load_eval_runtime_policy(
-    path: Path = DEFAULT_EVAL_BENCHMARKS_PATH,
-    *,
-    catalog: Mapping[str, Any] | None = None,
+    path: Path = DEFAULT_EVAL_BENCHMARKS_PATH, *, catalog: Mapping[str, Any] | None = None
 ) -> EvalRuntimePolicy:
     """Load declarative slow-lane and local cold-load timeout policy from catalogs."""
-    doc = catalog if isinstance(catalog, Mapping) else _load_benchmarks_doc(path)
-    return eval_runtime_policy_from_catalog(doc)
+    return eval_runtime_policy_from_catalog(
+        catalog if isinstance(catalog, Mapping) else _load_benchmarks_doc(path)
+    )
 
 
 def load_coverage_targeting_policy(
-    path: Path = DEFAULT_EVAL_BENCHMARKS_PATH,
-    *,
-    catalog: Mapping[str, Any] | None = None,
+    path: Path = DEFAULT_EVAL_BENCHMARKS_PATH, *, catalog: Mapping[str, Any] | None = None
 ) -> CoverageTargetingPolicy:
     """Load declarative coverage-targeting thresholds from catalogs."""
-    doc = catalog if isinstance(catalog, Mapping) else _load_benchmarks_doc(path)
-    return coverage_targeting_policy_from_catalog(doc)
+    return coverage_targeting_policy_from_catalog(
+        catalog if isinstance(catalog, Mapping) else _load_benchmarks_doc(path)
+    )
 
 
 def _run_positive_latency(run: Mapping[str, Any]) -> int | None:
@@ -316,8 +316,12 @@ def write_routing_feedback_json(
     return str(target)
 
 
-def resolve_job_local_load_state(job: Mapping[str, Any]) -> tuple[str | None, bool]:
-    """Resolve ``(local_load_state, is_cold_load)`` from one scheduled sweep job."""
+def resolve_job_local_load_state(
+    job: Mapping[str, Any], *, local_slots: Any = None
+) -> tuple[str | None, bool]:
+    """Resolve ``(local_load_state, is_cold_load)`` strictly for local drafter jobs."""
+    if local_slots is not None and str(job.get("slot_id") or "").strip() not in local_slots:
+        return None, False
     raw_state = str(job.get("local_load_state") or "").strip()
     if raw_state in {"preloaded_warm", "cold_load"}:
         return raw_state, raw_state == "cold_load"

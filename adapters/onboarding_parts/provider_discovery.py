@@ -135,8 +135,9 @@ def _resolve_provider_entry(
         )
     ):
         return existing, "cache", False, None, False
+    effective_backend = ctx.get("preferred_secret_backend") or backend
     ready, eff_b = resolve_secret_for_slot(
-        slot, ctx["resolver"], backend, ctx["environment"], ctx["catalog_backends"]
+        slot, ctx["resolver"], effective_backend, ctx["environment"], ctx["catalog_backends"]
     )
     if not ready:
         return None
@@ -216,6 +217,7 @@ def discover_cloud_provider_models(  # noqa: PLR0913
     clock: Callable[[], float] | None = None,
     timeout_seconds: int = DEFAULT_CLOUD_PROBE_TIMEOUT_SECONDS,
     environment: str = "local",
+    preferred_secret_backend: str | None = None,
 ) -> dict[str, Any]:
     """Discover new unaccounted cloud upstream models using a redacted 24h TTL cache."""
     root = workspace_root or Path(".")
@@ -244,6 +246,7 @@ def discover_cloud_provider_models(  # noqa: PLR0913
         "timeout_seconds": timeout_seconds,
         "environment": environment,
         "probe_transport": probe_transport,
+        "preferred_secret_backend": preferred_secret_backend,
     }
     rows: list[dict[str, Any]] = []
     cache_hits, probed_live, mutated = 0, 0, False
@@ -310,6 +313,7 @@ def maybe_discover_cloud_models(
         probe_transport=opts.get("cloud_probe_transport"),
         clock=opts.get("clock"),
         environment=str(opts.get("environment") or "local"),
+        preferred_secret_backend=opts.get("preferred_secret_backend"),
     )
 
 

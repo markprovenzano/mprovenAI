@@ -50,7 +50,7 @@ def build_unified_cli_parser() -> argparse.ArgumentParser:
     return parser
 
 
-_LIVE_UNLOCK_VERBS = frozenset({"doctor", "check", "triage", "build"})
+_LIVE_UNLOCK_VERBS = frozenset({"doctor", "check", "triage", "build", "maintain"})
 
 
 def _add_json_flag(parser: argparse.ArgumentParser) -> None:
@@ -115,6 +115,8 @@ def _add_maintain(verbs: Any) -> None:
     parser.add_argument("--refresh-models", action="store_true")
     parser.add_argument("--workspace", default=".", metavar="PATH")
     parser.add_argument("--eval-traces", default=None, metavar="PATH")
+    parser.add_argument("--secret-backend", default=None, metavar="ADAPTER_ID")
+    _add_no_prompt(parser)
     _add_json_flag(parser)
 
 
@@ -248,6 +250,7 @@ def _handle_maintain(args: argparse.Namespace) -> int:
             probe=True,
             refresh_models=bool(getattr(args, "refresh_models", False)),
             eval_traces_path=traces_path,
+            preferred_secret_backend=getattr(args, "secret_backend", None),
         )
     )
     redacted = dict(redact_payload_values(report, redact_pii=True))
@@ -289,7 +292,7 @@ def run_unified_cli(
 
 
 def _offer_live_unlock(args: argparse.Namespace) -> None:
-    """Offer a Bitwarden unlock on interactive doctor, check, triage, and build runs."""
+    """Offer a Bitwarden unlock on interactive doctor, check, triage, build, and maintain runs."""
     if str(args.verb) not in _LIVE_UNLOCK_VERBS:
         return
     offer_bitwarden_unlock(

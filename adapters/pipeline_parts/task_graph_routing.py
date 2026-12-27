@@ -6,7 +6,10 @@ from collections.abc import Collection, Mapping, Sequence
 from pathlib import Path
 from typing import Any
 
-from adapters.model_check_parts.model_lineage import normalize_model_lineage
+from adapters.model_check_parts.model_lineage import (
+    canonical_provider_key,
+    normalize_model_lineage,
+)
 from adapters.pipeline_parts.receipt import catalog_tree_fingerprint
 from adapters.pipeline_parts.routing import select_pipeline_route
 from adapters.pipeline_parts.worktree_bridge import apply_verified_deltas_atomic
@@ -19,7 +22,11 @@ from mprovenAI.harness.runtime_policy import redact_payload_values
 
 def _slot_provider_lineage(slot_id: str, by_id: Mapping[str, Mapping[str, Any]]) -> tuple[str, str]:
     entry = by_id.get(slot_id, {})
-    provider = str(entry.get("provider") or "").strip()
+    provider = canonical_provider_key(
+        str(entry.get("provider") or ""),
+        slot_id=slot_id,
+        endpoint_url=str(entry.get("endpoint_url") or "") or None,
+    )
     lineage = normalize_model_lineage(str(entry.get("upstream_model") or "") or None) or ""
     return provider, lineage
 

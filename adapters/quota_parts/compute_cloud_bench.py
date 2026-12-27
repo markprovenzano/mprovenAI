@@ -7,6 +7,7 @@ from pathlib import Path
 from typing import Any
 
 from adapters.model_check_parts.model_lineage import (
+    canonical_provider_key,
     derive_runtime_host,
     normalize_model_lineage,
 )
@@ -35,6 +36,7 @@ from adapters.quota_parts.compute_cloud_signals import (
     discovered_model_entries,
     feedback_signals,
     load_json_mapping,
+    lookup_warehouse_signal,
     sample_count,
     warehouse_signals,
 )
@@ -81,7 +83,11 @@ def _bench_row(  # noqa: PLR0913
     upstream_override: str | None = None,
 ) -> dict[str, Any]:
     sid = str(entry.get("model_id") or entry.get("slot_id") or "").strip() or None
-    provider = str(entry.get("provider") or "unspecified").strip() or "unspecified"
+    ep = str(entry.get("endpoint_url") or "").strip() or None
+    provider = (
+        canonical_provider_key(str(entry.get("provider") or ""), slot_id=sid, endpoint_url=ep)
+        or "unspecified"
+    )
     upstream = (upstream_override or str(entry.get("upstream_model") or "")).strip()
     observed = stats.get("avg_output_tokens")
     baseline = policy.target_output_tokens_baseline if policy is not None else 1
@@ -94,9 +100,7 @@ def _bench_row(  # noqa: PLR0913
         "provider": provider,
         "upstream_model": upstream or None,
         "canonical_lineage": normalize_model_lineage(upstream or None),
-        "runtime_host": derive_runtime_host(
-            provider, slot_id=sid, endpoint_url=str(entry.get("endpoint_url") or "") or None
-        ),
+        "runtime_host": derive_runtime_host(provider, slot_id=sid, endpoint_url=ep),
         "pass_rate": 0.0 if discovered else _quality(stats),
         "capability_runs": runs,
         "sample_count": runs,
@@ -170,8 +174,14 @@ def _collect_provider_rows(  # noqa: PLR0913
         up_ovr = str(local_map.get(sid) or "").strip() or None
         if not _eligible_slot(entry, catalogs_dir, ready_ids=ready_ids, upstream_override=up_ovr):
             continue
-        provider = str(entry.get("provider") or "unspecified").strip() or "unspecified"
-        stats = {**dict(fb_rows.get(sid, {})), **dict(warehouse.get(sid, {}))}
+        ep = str(entry.get("endpoint_url") or "").strip() or None
+        provider = (
+            canonical_provider_key(str(entry.get("provider") or ""), slot_id=sid, endpoint_url=ep)
+            or "unspecified"
+        )
+        eff_upstream = up_ovr or str(entry.get("upstream_model") or "").strip() or None
+        wh_stats = lookup_warehouse_signal(warehouse, sid, eff_upstream)
+        stats = {**dict(fb_rows.get(sid, {})), **wh_stats}
         headroom = slot_headroom_ratio(entry, quota_rows, leases, now=now)
         by_provider.setdefault(provider, []).append(
             _bench_row(
@@ -183,7 +193,7 @@ def _collect_provider_rows(  # noqa: PLR0913
             )
         )
         provider_entry[provider] = entry
-        provider_headroom[provider] = headroom
+        provider_headroom[provider] = max(provider_headroom.get(provider, 0.0), headroom)
     for provider, rows in by_provider.items():
         _append_discovered(
             rows,

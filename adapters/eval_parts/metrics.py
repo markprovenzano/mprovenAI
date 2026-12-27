@@ -194,10 +194,8 @@ def _as_map(value: Any) -> Mapping[str, Any]:
 
 
 def _report_has_failure(report: Mapping[str, Any], target_fid: str) -> bool:
-    if any(
-        part_failure_id(p) == target_fid
-        for p in (report.get("drafter"), report.get("mismatch_checker"))
-    ):
+    parts = (report.get("drafter"), report.get("mismatch_checker"))
+    if any(part_failure_id(p) == target_fid for p in parts):
         return True
     fids = _as_map(report.get("rl_trajectory_record")).get("failure_ids")
     return isinstance(fids, list) and target_fid in fids
@@ -233,12 +231,14 @@ def _resolve_fault_class_and_reason(
     last_error_reason: str | None,
 ) -> tuple[str | None, str | None]:
     fc_raw = str(drafter_err.get("fault_class") or fault_attr.get("fault_class") or "").strip()
-    if not fc_raw and last_error_reason and is_non_chat_endpoint_error(last_error_reason):
+    if last_error_reason and is_non_chat_endpoint_error(last_error_reason):
         return "SKIPPED_BY_MODALITY", "skipped_by_modality"
     return (fc_raw or None), failure_reason
 
 
-def extract_run_metric(job: Mapping[str, Any], report: Mapping[str, Any]) -> dict[str, Any]:
+def extract_run_metric(
+    job: Mapping[str, Any], report: Mapping[str, Any], *, local_slots: Any = None
+) -> dict[str, Any]:
     """Build one compact per-run metric record from a gate-loop ``report``."""
     case = _as_map(job.get("case"))
     drafter = _as_map(report.get("drafter"))
@@ -259,7 +259,7 @@ def extract_run_metric(job: Mapping[str, Any], report: Mapping[str, Any]) -> dic
     )
     display_slot = str(job.get("display_slot_id") or job["slot_id"])
     lat_ms = max(0, int(drafter.get("latency_ms") or metrics.get("total_latency_ms") or 0))
-    local_load_state, is_cold = resolve_job_local_load_state(job)
+    local_load_state, is_cold = resolve_job_local_load_state(job, local_slots=local_slots)
     in_tok = max(0, int(drafter.get("input_tokens") or metrics.get("input_tokens") or 0))
     out_tok = max(0, int(drafter.get("output_tokens") or metrics.get("output_tokens") or 0))
     think_tok = _num_int(drafter.get("thinking_tokens"))

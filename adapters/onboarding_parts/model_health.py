@@ -14,6 +14,7 @@ from adapters.onboarding_parts.local_roster_hygiene import (
     inspect_local_ollama_roster_hygiene,
 )
 from adapters.onboarding_parts.model_health_recency import (
+    probe_slot_models,
     replacement_model_ids,
     retired_upstreams_for_provider,
 )
@@ -29,7 +30,7 @@ from adapters.onboarding_parts.provider_discovery import (
     format_provider_discovery_line,
     maybe_discover_cloud_models,
 )
-from adapters.transport import GenericCatalogModelAdapter, HttpProbeCallable
+from adapters.transport import HttpProbeCallable
 from mprovenAI.harness.catalog_hygiene import iter_catalog_source_files
 from mprovenAI.harness.runtime_policy import redact_payload_values
 from mprovenAI.harness.validate import load_schema, validate_payload
@@ -55,6 +56,7 @@ class ModelHealthRequest:
     analytics_db_path: Path | None = None
     eval_traces_path: Path | None = None
     recency_window_seconds: float | None = None
+    preferred_secret_backend: str | None = None
     now: float | None = None
 
 
@@ -63,32 +65,13 @@ def _load_slots(workspace: Path) -> tuple[dict[str, dict[str, Any]], dict[str, P
     slots: dict[str, dict[str, Any]] = {}
     locations: dict[str, Path] = {}
     for path in iter_catalog_source_files(workspace / "catalogs" / "models.json"):
-        document = _read_object(path)
-        models = document.get("models")
+        models = _read_object(path).get("models")
         if not isinstance(models, list):
             continue
-        for model in models:
-            if not isinstance(model, Mapping):
-                continue
-            model_id = model.get("model_id")
-            if isinstance(model_id, str) and model_id.strip():
-                slots[model_id] = dict(model)
-                locations[model_id] = path
+        for m in models:
+            if isinstance(m, Mapping) and isinstance(mid := m.get("model_id"), str) and mid.strip():
+                slots[mid], locations[mid] = dict(m), path
     return slots, locations
-
-
-def _probe_slot_models(slot: Mapping[str, Any]) -> list[str]:
-    """Probe one slot ``/models`` list and return discovered upstream ids."""
-    adapter = GenericCatalogModelAdapter.for_catalog_models({"models": [slot]})
-    result = adapter.probe_endpoint_reachability(
-        slot,
-        health_paths=("/models",),
-        timeout_seconds=_PROBE_TIMEOUT_SECONDS,
-    )
-    raw = result.get("discovered_models") if isinstance(result, Mapping) else None
-    if not isinstance(raw, list):
-        return []
-    return [str(item).strip() for item in raw if str(item).strip()]
 
 
 def _proposal(
@@ -124,9 +107,8 @@ def _proposal(
 def _atomic_write_json(path: Path, payload: Mapping[str, Any]) -> None:
     """Atomically replace ``path`` with formatted UTF-8 JSON."""
     path.parent.mkdir(parents=True, exist_ok=True)
-    text = json.dumps(payload, indent=2) + "\n"
     temporary = path.with_name(f".{path.name}.{os.getpid()}.tmp")
-    temporary.write_text(text, encoding="utf-8", newline="\n")
+    temporary.write_text(json.dumps(payload, indent=2) + "\n", encoding="utf-8", newline="\n")
     os.replace(temporary, path)
 
 
@@ -141,8 +123,7 @@ def _apply_pauses(
     by_shard: dict[Path, set[str]] = {}
     for proposal in proposals:
         model_id = str(proposal.get("model_id") or "")
-        shard = locations.get(model_id)
-        if shard is not None and model_id:
+        if model_id and (shard := locations.get(model_id)) is not None:
             by_shard.setdefault(shard, set()).add(model_id)
     written: list[str] = []
     errors: list[str] = []
@@ -155,8 +136,7 @@ def _apply_pauses(
         for model in updated["models"]:
             if isinstance(model, dict) and model.get("model_id") in model_ids:
                 model["status"] = "paused"
-        shard_errors = validate_payload(updated, schema)
-        if shard_errors:
+        if shard_errors := validate_payload(updated, schema):
             errors.extend(f"{shard.name}: {item}" for item in shard_errors)
             continue
         _atomic_write_json(shard, updated)
@@ -173,13 +153,21 @@ def _suggestions(
     probe: bool,
     probe_fn: ProbeFn | None,
     workspace: Path | None = None,
+    preferred_secret_backend: str | None = None,
 ) -> list[str]:
     """Return replacement upstream ids when probing is enabled, omitting retired IDs."""
     if not probe:
         return []
-    fn = probe_fn or _probe_slot_models
     try:
-        discovered = list(fn(slot))
+        discovered = (
+            list(probe_fn(slot))
+            if probe_fn is not None
+            else probe_slot_models(
+                slot,
+                preferred_secret_backend=preferred_secret_backend,
+                timeout_seconds=_PROBE_TIMEOUT_SECONDS,
+            )
+        )
     except (OSError, TimeoutError, ValueError, RuntimeError):
         return []
     retired = (
@@ -190,6 +178,7 @@ def _suggestions(
     return replacement_model_ids(slot, discovered, retired)
 
 
+_probe_slot_models = probe_slot_models
 _replacement_ids = replacement_model_ids
 _retired_upstreams_for_provider = retired_upstreams_for_provider
 
@@ -203,16 +192,22 @@ def _build_proposals(  # noqa: PLR0913
     *,
     probe: bool,
     probe_fn: ProbeFn | None,
+    preferred_secret_backend: str | None = None,
 ) -> list[dict[str, Any]]:
     """Build pause proposals for non-paused slots breaching the repeat threshold."""
     proposals: list[dict[str, Any]] = []
     for model_id in sorted(counts):
-        slot = slots[model_id]
+        slot, tally = slots[model_id], counts[model_id]
         if str(slot.get("status") or "") == "paused":
             continue
-        tally = counts[model_id]
         if any(tally[name] >= threshold for name in CHRONIC_FAILURE_IDS):
-            sugg = _suggestions(slot, probe=probe, probe_fn=probe_fn, workspace=workspace)
+            sugg = _suggestions(
+                slot,
+                probe=probe,
+                probe_fn=probe_fn,
+                workspace=workspace,
+                preferred_secret_backend=preferred_secret_backend,
+            )
             proposals.append(_proposal(slot, tally, locations[model_id], workspace, sugg))
     return proposals
 
@@ -248,7 +243,14 @@ def maintain_model_slots(
     )
     threshold = max(default_maintain_min_recent_failures(), int(req.repeat_threshold))
     proposals = _build_proposals(
-        counts, slots, locations, workspace, threshold, probe=req.probe, probe_fn=probe_fn
+        counts,
+        slots,
+        locations,
+        workspace,
+        threshold,
+        probe=req.probe,
+        probe_fn=probe_fn,
+        preferred_secret_backend=req.preferred_secret_backend,
     )
     written: list[str] = []
     errors: list[str] = []
@@ -266,6 +268,7 @@ def maintain_model_slots(
             "refresh_models": req.refresh_models,
             "provider_cache_path": req.provider_cache_path,
             "cloud_probe_transport": cloud_probe_transport,
+            "preferred_secret_backend": req.preferred_secret_backend,
         },
     )
     effective_local_disc = local_discovery
@@ -302,9 +305,11 @@ def _summary_sentence(status: str, proposals: Sequence[Mapping[str, Any]]) -> st
         return "Schema validation kept the model shards unchanged."
     if not proposals:
         return "Every inspected slot is inside the healthy repeat threshold."
-    if status == "applied":
-        return f"Updated {len(proposals)} slot(s) to paused after schema validation."
-    return f"Prepared {len(proposals)} pause proposal(s). Pass --apply to write them."
+    return (
+        f"Updated {len(proposals)} slot(s) to paused after schema validation."
+        if status == "applied"
+        else f"Prepared {len(proposals)} pause proposal(s). Pass --apply to write them."
+    )
 
 
 def format_model_health_summary(report: Mapping[str, Any]) -> str:
@@ -317,19 +322,18 @@ def format_model_health_summary(report: Mapping[str, Any]) -> str:
         f"Mode: {mode}",
         f"Proposals: {len(redacted.get('proposals') or [])}",
     ]
-    proposals = redacted.get("proposals")
-    if isinstance(proposals, list):
-        for item in proposals:
-            if isinstance(item, Mapping):
-                lines.append(f"  - {item.get('summary', item.get('model_id', 'slot'))}")
+    if isinstance(proposals := redacted.get("proposals"), list):
+        lines.extend(
+            f"  - {item.get('summary', item.get('model_id', 'slot'))}"
+            for item in proposals
+            if isinstance(item, Mapping)
+        )
     if disc_line := format_provider_discovery_line(redacted.get("provider_model_discovery")):
         lines.append(disc_line)
     lines.extend(format_local_roster_hygiene_lines(redacted.get("local_roster_hygiene")))
-    errors = redacted.get("errors")
-    if isinstance(errors, list) and errors:
+    if isinstance(errors := redacted.get("errors"), list) and errors:
         lines.append("Validation notes: " + "; ".join(str(item) for item in errors))
-    written = redacted.get("written_files")
-    if isinstance(written, list) and written:
+    if isinstance(written := redacted.get("written_files"), list) and written:
         lines.append("Written files: " + ", ".join(str(item) for item in written))
     lines.append(str(redacted.get("summary") or ""))
     return "\n".join(lines)

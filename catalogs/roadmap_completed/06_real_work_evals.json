@@ -165,7 +165,7 @@
       "status": "completed",
       "branch_name": "feat/task-graph-worktrees-and-compute-cloud-fixes",
       "pr_ref": "#168",
-      "merged_commit": null,
+      "merged_commit": "5419e08",
       "objective": "Execute independent multi-slice DAG sub-tasks concurrently inside isolated per-task Git worktrees under catalog-enforced depth, parallelism, and budget caps, promoting verified diffs cleanly through the PR-only promotion boundary.",
       "deliverables": [
         "Declarative task_graph_policy in catalogs/loop_topologies.json and catalogs/schemas/loop_topologies.json (with task_graph_worktrees_enabled in catalogs/harnesses.json) governing max_graph_nodes, max_parallel_nodes, max_graph_depth, isolated_workspace_mode, enforce_disjoint_write_paths, fail_closed_on_conflict merge, and rollback rules.",

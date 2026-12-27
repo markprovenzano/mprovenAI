@@ -145,12 +145,170 @@ def replacement_checker(
     return pool[offset % len(pool)]
 
 
+_LATENCY_KEYS: tuple[str, ...] = (
+    "p95_latency_ms",
+    "median_latency_ms",
+    "warm_p50_ms",
+    "p50_latency_ms",
+    "latency_ms",
+)
+
+
+def _positive_ms(value: Any) -> float | None:
+    if isinstance(value, int | float) and not isinstance(value, bool) and float(value) > 0.0:
+        return float(value)
+    return None
+
+
+def _row_latency_ms(row: Any) -> float | None:
+    if (direct := _positive_ms(row)) is not None:
+        return direct
+    if not isinstance(row, Mapping):
+        return None
+    for key in _LATENCY_KEYS:
+        if (val := _positive_ms(row.get(key))) is not None:
+            return val
+    return None
+
+
+def _record_max_latency(store: dict[Any, float], key: Any, value: float | None) -> None:
+    if value is not None and value > store.get(key, 0.0):
+        store[key] = value
+
+
+_PAIR_KEY_LEN = 2
+
+
+def _ingest_latency_mapping(store: dict[Any, float], raw: Any) -> None:
+    if not isinstance(raw, Mapping):
+        return
+    for key, val in raw.items():
+        if isinstance(key, tuple) and len(key) == _PAIR_KEY_LEN:
+            sid, up = str(key[0] or "").strip(), str(key[1] or "").strip().lower()
+            if sid and up:
+                _record_max_latency(store, (sid, up), _row_latency_ms(val))
+            continue
+        sid = str(key or "").strip()
+        if not sid:
+            continue
+        _record_max_latency(store, sid, _row_latency_ms(val))
+        if isinstance(val, Mapping) and isinstance(val.get("by_upstream"), Mapping):
+            for up_k, up_v in val["by_upstream"].items():
+                if clean_up := str(up_k or "").strip().lower():
+                    _record_max_latency(store, (sid, clean_up), _row_latency_ms(up_v))
+
+
+def collect_observed_slot_latencies(ctx: Mapping[str, Any] | None) -> dict[Any, float]:
+    """Collect empirical steady-state slot latencies from ctx feedback and warehouse signals."""
+    if not isinstance(ctx, Mapping):
+        return {}
+    out: dict[Any, float] = {}
+    _ingest_latency_mapping(out, ctx.get("observed_slot_latency_ms"))
+    fb = ctx.get("routing_feedback")
+    if isinstance(fb, Mapping):
+        _ingest_latency_mapping(out, fb.get("slot_outcomes"))
+        _ingest_latency_mapping(out, fb.get("by_slot"))
+    _ingest_latency_mapping(out, ctx.get("warehouse_signals"))
+    return out
+
+
+def lookup_observed_slot_latency_ms(
+    slot_id: str | None,
+    *,
+    observed_latencies: Mapping[Any, float] | None = None,
+    admission: Any = None,
+    upstream_model: str | None = None,
+) -> float | None:
+    """Resolve the highest observed steady-state latency across rolling P95 and history."""
+    clean = (slot_id or "").strip()
+    if not clean:
+        return None
+    best: float | None = None
+    rolling = getattr(admission, "rolling", None)
+    if (
+        rolling is not None
+        and callable(getattr(rolling, "p95_latency_ms", None))
+        and (roll_ms := _positive_ms(rolling.p95_latency_ms(clean))) is not None
+    ):
+        best = roll_ms
+    if isinstance(observed_latencies, Mapping):
+        up_l = (upstream_model or "").strip().lower()
+        keys: list[Any] = [clean]
+        if up_l:
+            keys.insert(0, (clean, up_l))
+            keys.insert(1, f"{clean}[{upstream_model.strip()}]" if upstream_model else "")
+        for key in keys:
+            if key and (val := _positive_ms(observed_latencies.get(key))) is not None:
+                best = val if best is None else max(best, val)
+    return best
+
+
+def slow_lane_timeout_headroom(
+    base: float | None,
+    *,
+    slow_lane_timeout_seconds: float,
+    max_latency_ms: int | None,
+) -> float:
+    """Grant bounded slow-lane timeout headroom capped by cycle max_latency_ms."""
+    lat_cap = (
+        float(max_latency_ms) / 1000.0
+        if isinstance(max_latency_ms, int | float)
+        and not isinstance(max_latency_ms, bool)
+        and float(max_latency_ms) > 0.0
+        else None
+    )
+    slow_t = (
+        min(slow_lane_timeout_seconds, lat_cap)
+        if lat_cap is not None
+        else slow_lane_timeout_seconds
+    )
+    return max(base or 0.0, slow_t)
+
+
+def resolve_slow_lane_timeout(  # noqa: PLR0913
+    base: float | None,
+    *,
+    ctx: Mapping[str, Any],
+    tracker: CycleBudgetTracker | None,
+    slot_id: str | None,
+    entry: Mapping[str, Any] | None,
+    pol: Any,
+    role_overrides: Mapping[str, Any] | None,
+    is_slow_fn: Any,
+) -> float | None:
+    """Grant bounded slow-lane timeout headroom when catalog or observed latency qualifies."""
+    raw_job = ctx.get("job_timeout_seconds")
+    if (
+        isinstance(raw_job, int | float) and not isinstance(raw_job, bool) and float(raw_job) > 0
+    ) or not slot_id:
+        return base
+    raw_up = role_overrides.get("upstream_model") if isinstance(role_overrides, Mapping) else None
+    up_ovr = raw_up.strip() if isinstance(raw_up, str) and raw_up.strip() else None
+    obs_ms = lookup_observed_slot_latency_ms(
+        slot_id,
+        observed_latencies=collect_observed_slot_latencies(ctx),
+        admission=ctx.get("admission_controller"),
+        upstream_model=up_ovr,
+    )
+    if not is_slow_fn(entry, runtime_policy=pol, observed_latency_ms=obs_ms):
+        return base
+    return slow_lane_timeout_headroom(
+        base,
+        slow_lane_timeout_seconds=pol.slow_lane_timeout_seconds,
+        max_latency_ms=tracker.config.max_latency_ms if tracker is not None else None,
+    )
+
+
 __all__ = [
     "CHECKER_INFRA_REPEAT_LIMIT",
     "PER_JOB_HALT_CONDITIONS",
     "CheckerHealth",
     "build_job_budget_tracker",
+    "collect_observed_slot_latencies",
+    "lookup_observed_slot_latency_ms",
     "replacement_checker",
+    "resolve_slow_lane_timeout",
     "rollup_job_budget",
+    "slow_lane_timeout_headroom",
     "timeout_cooldown_key",
 ]

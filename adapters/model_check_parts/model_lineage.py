@@ -56,6 +56,9 @@ _DEFAULT_DATE_PATTERNS: tuple[str, ...] = (
     r"^(?:19|20)[0-9]{2}-(?:0[1-9]|1[0-2])(?:-[0-3][0-9])?$",
 )
 _DEFAULT_LOCAL_PREFIXES: tuple[str, ...] = ("local", "workstation")
+_LOCAL_RUNTIME_PROVIDERS: frozenset[str] = frozenset(
+    {"local", "local_gpu", "local_cpu", "ollama", "vllm", "llama_cpp", "lm_studio"}
+)
 _LETTER_DIGIT_RE = re.compile(r"([a-z])([0-9])")
 
 
@@ -210,14 +213,31 @@ def is_local_runtime_host(
 ) -> bool:
     """Return True when provider, slot_id, or endpoint_url denotes a local runtime host."""
     pol = policy or load_model_lineage_policy()
-    if endpoint_url and is_loopback_endpoint(endpoint_url):
+    ep = (endpoint_url or "").strip()
+    if ep and is_loopback_endpoint(ep):
         return True
     prov = (provider or "").strip().lower()
+    if not ep and prov in _LOCAL_RUNTIME_PROVIDERS:
+        return True
     sid = (slot_id or "").strip().lower()
     return any(
         prov.startswith(prefix) or sid.startswith(f"{prefix}_")
         for prefix in pol.local_provider_prefixes
     )
+
+
+def canonical_provider_key(
+    provider: str | None,
+    *,
+    slot_id: str | None = None,
+    endpoint_url: str | None = None,
+    policy: ModelLineagePolicy | None = None,
+) -> str:
+    """Map local/loopback runtimes to ``local_gpu`` and normalize cloud provider names."""
+    if is_local_runtime_host(provider, slot_id=slot_id, endpoint_url=endpoint_url, policy=policy):
+        return "local_gpu"
+    prov = (provider or "").strip().lower()
+    return prov if prov and prov != "unspecified" else ""
 
 
 def derive_runtime_host(
@@ -227,16 +247,17 @@ def derive_runtime_host(
     endpoint_url: str | None = None,
     policy: ModelLineagePolicy | None = None,
 ) -> str:
-    """Classify runtime host separating local hosts from cloud provider hosts."""
-    prov = (provider or "").strip().lower()
+    """Classify runtime host unifying loopback/local runtimes under ``local_gpu``."""
     if is_local_runtime_host(provider, slot_id=slot_id, endpoint_url=endpoint_url, policy=policy):
-        return prov if prov and prov != "unspecified" else "local_gpu"
+        return "local_gpu"
+    prov = (provider or "").strip().lower()
     return prov if prov and prov != "unspecified" else "cloud_unknown"
 
 
 __all__ = [
     "DEFAULT_LINEAGE_POLICY_PATH",
     "ModelLineagePolicy",
+    "canonical_provider_key",
     "derive_runtime_host",
     "is_local_runtime_host",
     "is_same_model_lineage",

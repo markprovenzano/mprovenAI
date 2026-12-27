@@ -12,6 +12,7 @@ from mprovenAI.harness.catalog_hygiene import load_catalog_payload
 
 from .constants import DEFAULT_HARNESSES_CATALOG_PATH
 from .feedback_routing import rank_candidates_with_feedback
+from .model_lineage import canonical_provider_key
 from .reviewer_diversity import pick_diverse_reviewers
 from .reviewer_panel import (
     aggregate_reviewer_verdicts,
@@ -105,13 +106,14 @@ def resolve_reviewer_policy(
 def model_provider_identity(
     model: Mapping[str, Any], capabilities: Mapping[str, Mapping[str, Any]] | None = None
 ) -> str:
-    """Resolve canonical provider identity from catalog metadata with zero hardcoded names."""
+    """Resolve canonical provider identity unifying local/loopback runtimes under ``local_gpu``."""
     slot_id = str(model.get("model_id") or "").strip()
     provider = str(model.get("provider") or "").strip().lower()
-    if provider:
-        return provider
-    family = str((capabilities or {}).get(slot_id, {}).get("provider_family") or "").strip().lower()
-    return family or str(model.get("adapter_type") or "unknown").strip().lower() or "unknown"
+    endpoint = str(model.get("endpoint_url") or "").strip() or None
+    if not provider:
+        family = str((capabilities or {}).get(slot_id, {}).get("provider_family") or "").strip()
+        provider = (family or str(model.get("adapter_type") or "")).strip().lower()
+    return canonical_provider_key(provider, slot_id=slot_id, endpoint_url=endpoint) or "unknown"
 
 
 def model_pool_key(model: Mapping[str, Any]) -> str:
