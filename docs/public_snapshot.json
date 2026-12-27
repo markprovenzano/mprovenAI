@@ -15,11 +15,11 @@
     "gate_ratchet_total": 2,
     "golden_trajectories_passed": 11,
     "golden_trajectories_total": 11,
-    "unit_test_count": 653
+    "unit_test_count": 660
   },
-  "commit_sha": "5419e08",
-  "generated_at_utc": "2026-12-27T12:02:43Z",
-  "pr_number": 168,
+  "commit_sha": "8d6707b",
+  "generated_at_utc": "2026-12-27T20:20:02Z",
+  "pr_number": 170,
   "release_tag": "v0.1.0",
   "schema_version": "1.0.0",
   "verified_eval_summary": {
