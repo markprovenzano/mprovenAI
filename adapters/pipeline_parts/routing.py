@@ -15,11 +15,12 @@ from adapters.model_check_parts.reviewer_routing import (
     select_cross_provider_reviewers,
 )
 from adapters.model_check_parts.routing_signals import index_feedback_slots
-from adapters.model_check_parts.vram_routing import (
-    effective_expected_latency_ms,
-    recommended_skills_for_slot,
-)
+from adapters.model_check_parts.vram_routing import recommended_skills_for_slot
 from adapters.quota_parts.admission import AdmissionDecision, TelemetryAdmissionController
+from adapters.quota_parts.compute_cloud import (
+    failover_cooling_lineage_host,
+    rank_slots_with_compute_cloud,
+)
 from mprovenAI.harness.catalog_hygiene import load_catalog_payload
 
 _DEFAULT_SLA_LATENCY_MS = 15000
@@ -129,41 +130,6 @@ def _merged_slot_signals(
     return merged
 
 
-def _estimated_call_cost_usd(entry: Mapping[str, Any], stats: Mapping[str, Any] | None) -> float:
-    if isinstance(stats, Mapping):
-        raw = stats.get("estimated_cost_usd")
-        if isinstance(raw, int | float) and not isinstance(raw, bool) and float(raw) >= 0:
-            return float(raw)
-    cin = float(entry.get("cost_per_1m_input") or 0.0)
-    cout = float(entry.get("cost_per_1m_output") or 0.0)
-    return round((cin + cout) * 0.002, 6)
-
-
-def _domain_pass_rate(
-    feedback: Mapping[str, Any] | None, slot_id: str, domain: str | None
-) -> float | None:
-    if not domain or not isinstance(feedback, Mapping):
-        return None
-    scores = feedback.get("domain_scores")
-    slot = scores.get(slot_id) if isinstance(scores, Mapping) else None
-    row = slot.get(domain) if isinstance(slot, Mapping) else None
-    if not isinstance(row, Mapping):
-        return None
-    raw = row.get("pass_rate")
-    return float(raw) if isinstance(raw, int | float) and not isinstance(raw, bool) else None
-
-
-def _quality_prior(st: Mapping[str, Any], dom_rate: float | None) -> float:
-    """Resolve empirical quality rate for a candidate slot."""
-    if dom_rate is not None:
-        return dom_rate
-    samples = int(st.get("capability_runs", st.get("sample_count", 0)) or 0)
-    raw_pr = st.get("pass_rate")
-    if isinstance(raw_pr, int | float) and not isinstance(raw_pr, bool) and samples > 0:
-        return float(raw_pr)
-    return 0.75
-
-
 def _admit_ready_slots(
     ready_clean: Sequence[str],
     by_id: Mapping[str, Mapping[str, Any]],
@@ -190,50 +156,6 @@ def _admit_ready_slots(
                 }
             )
     return admitted, decisions, skipped
-
-
-def _candidate_score_key(  # noqa: PLR0913
-    slot_id: str,
-    entry: Mapping[str, Any],
-    *,
-    stats: Mapping[str, Any] | None,
-    feedback: Mapping[str, Any] | None,
-    task_domain: str | None,
-    sla: Mapping[str, Any],
-    loaded_local_models: Collection[str] | None,
-    admission: TelemetryAdmissionController,
-    index: int,
-) -> tuple[Any, ...]:
-    """Score one admitted candidate purely from empirical quality, SLA fit, VRAM, and cost."""
-    st = stats if isinstance(stats, Mapping) else {}
-    health = str(st.get("health_status") or "healthy").strip().lower()
-    health_rank = {"healthy": 0, "quarantined": 2}.get(health, 1)
-    quality = _quality_prior(st, _domain_pass_rate(feedback, slot_id, task_domain))
-    eff_ms = effective_expected_latency_ms(
-        slot_id, st, model_entry=entry, loaded_local_models=loaded_local_models
-    )
-    est_cost = _estimated_call_cost_usd(entry, st)
-    sla_misses = (
-        int(eff_ms > float(sla["latency_budget_ms"]))
-        + int(est_cost > float(sla["max_cost_usd"]))
-        + int(quality < float(sla["min_pass_rate"]))
-    )
-    frontier = (
-        set(feedback.get("pareto_frontier") or ()) if isinstance(feedback, Mapping) else set()
-    )
-    timeout_degraded = (
-        admission.rolling.timeout_rate(slot_id) >= admission.policy.timeout_rate_degrade_threshold
-    )
-    return (
-        health_rank,
-        sla_misses,
-        timeout_degraded,
-        0 if slot_id in frontier else 1,
-        round(-quality, 4),
-        round(eff_ms, 1),
-        round(est_cost, 6),
-        index,
-    )
 
 
 def select_pipeline_route(  # noqa: PLR0913
@@ -289,24 +211,21 @@ def select_pipeline_route(  # noqa: PLR0913
             "reviewers": [],
             "recommended_skills": [],
         }
-    ranked = [
-        sid
-        for _i, sid in sorted(
-            enumerate(admitted_ids),
-            key=lambda p: _candidate_score_key(
-                p[1],
-                by_id[p[1]],
-                stats=slot_signals.get(p[1]),
-                feedback=feedback,
-                task_domain=task_domain,
-                sla=sla,
-                loaded_local_models=loaded_local_models,
-                admission=admission,
-                index=p[0],
-            ),
-        )
-    ]
-    drafter_id = ranked[0]
+    ranked, headroom = rank_slots_with_compute_cloud(
+        admitted_ids,
+        by_id,
+        stats_by_slot=slot_signals,
+        quota_state=quota_state,
+        admission_snapshot=admission.snapshot(),
+        sla_latency_ms=float(sla["latency_budget_ms"]),
+    )
+    drafter_id, lineage_alts = failover_cooling_lineage_host(
+        ranked[0],
+        ranked,
+        by_id,
+        headroom,
+        sla_latency_ms=float(sla["latency_budget_ms"]),
+    )
     drafter_up = str(by_id[drafter_id].get("upstream_model") or "").strip() or None
     reviewers = select_cross_provider_reviewers(
         drafter_slot_id=drafter_id,
@@ -344,6 +263,8 @@ def select_pipeline_route(  # noqa: PLR0913
         "ranked_candidates": ranked,
         "reviewers": reviewers,
         "recommended_skills": recommended_skills_for_slot(drafter_id, feedback),
+        "headroom_ratio": round(float(headroom.get(drafter_id, 1.0)), 4),
+        "lineage_host_alternatives": lineage_alts,
     }
 
 

@@ -33,6 +33,7 @@ from scripts.quiet_checks_parallel import run_check as _run_check_impl  # noqa: 
 DEFAULT_FAIL_UNDER = 80
 _MIN_PORCELAIN_LINE_LEN = 4
 SCRUBBED_ENV_PREFIXES: tuple[str, ...] = ("MPROVENAI_",)
+SCRUBBED_ENV_NAMES: tuple[str, ...] = ("BW_SESSION",)
 FAST_FALLBACK_TEST_TARGETS: tuple[str, ...] = (
     "tests/test_projection_and_validation.py",
     "tests/test_budget_shared_pools_and_quiet_runner.py",
@@ -72,13 +73,16 @@ def scrub_live_env_overrides(
     env: Mapping[str, str],
     *,
     prefixes: Sequence[str] = SCRUBBED_ENV_PREFIXES,
+    names: Sequence[str] = SCRUBBED_ENV_NAMES,
 ) -> dict[str, str]:
     """Remove live workstation override variables so offline unit tests stay isolated."""
     upper_prefixes = tuple(str(prefix).upper() for prefix in prefixes if str(prefix))
+    upper_names = {str(name).upper() for name in names if str(name)}
     return {
         key: value
         for key, value in env.items()
-        if not any(key.upper().startswith(prefix) for prefix in upper_prefixes)
+        if key.upper() not in upper_names
+        and not any(key.upper().startswith(prefix) for prefix in upper_prefixes)
     }
 
 

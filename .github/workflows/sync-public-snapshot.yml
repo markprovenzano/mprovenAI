@@ -69,7 +69,7 @@ jobs:
       - name: Open or update pull request when public snapshot changed
         if: steps.refresh.outputs.changed == 'true'
         env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_TOKEN: ${{ secrets.PORTFOLIO_DISPATCH_TOKEN || secrets.GITHUB_TOKEN }}
         run: |
           BRANCH="chore/sync-public-snapshot"
           git config user.name "github-actions[bot]"

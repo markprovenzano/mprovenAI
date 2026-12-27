@@ -247,6 +247,21 @@
               "neutral_reward": { "type": "boolean" }
             }
           },
+          "compute_cloud_routing_policy": {
+            "type": "object",
+            "description": "Optional headroom-aware compute-cloud routing weights, Pareto-band margin, headroom floor, token-efficiency baseline, and per-provider bench cap.",
+            "additionalProperties": false,
+            "properties": {
+              "quality_weight": { "type": "number", "minimum": 0, "maximum": 1 },
+              "headroom_weight": { "type": "number", "minimum": 0, "maximum": 1 },
+              "efficiency_weight": { "type": "number", "minimum": 0, "maximum": 1 },
+              "latency_weight": { "type": "number", "minimum": 0, "maximum": 1 },
+              "pareto_band_margin": { "type": "number", "minimum": 0, "maximum": 1 },
+              "min_headroom_ratio_floor": { "type": "number", "minimum": 0, "maximum": 1 },
+              "target_output_tokens_baseline": { "type": "integer", "minimum": 1 },
+              "max_bench_models_per_provider": { "type": "integer", "minimum": 1 }
+            }
+          },
           "admission_policy": {
             "type": "object",
             "description": "Declarative telemetry-driven pre-dispatch admission, bounded re-probing, rolling timeout adaptation, variant isolation, and recency-scoped maintenance bounds.",

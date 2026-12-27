@@ -251,6 +251,12 @@ def _run_doctor_cli(
     )
     if args.output:
         report["saved_output_path"] = _write_json_report(report, args.output)
+    if getattr(args, "compute_cloud", False):
+        from adapters.quota_parts.compute_cloud_bench import (  # noqa: PLC0415
+            attach_compute_cloud_doctor_report,
+        )
+
+        attach_compute_cloud_doctor_report(report, models_catalog)
     if args.json_output:
         print(json_mod.dumps(report, indent=2, sort_keys=True))
     else:
@@ -260,6 +266,7 @@ def _run_doctor_cli(
                 show_paused=bool(getattr(args, "show_paused", False)),
                 show_watchlist=bool(getattr(args, "show_watchlist", False)),
                 show_deferred=bool(getattr(args, "show_deferred", False)),
+                show_compute_cloud=bool(getattr(args, "compute_cloud", False)),
             )
         )
     return 0 if report.get("ready") or bool(report.get("ready_slots")) else 1

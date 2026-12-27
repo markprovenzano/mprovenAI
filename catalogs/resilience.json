@@ -287,6 +287,16 @@
         "maintain_recency_window_seconds": 86400,
         "maintain_min_recent_failures": 2
       },
+      "compute_cloud_routing_policy": {
+        "quality_weight": 0.45,
+        "headroom_weight": 0.25,
+        "efficiency_weight": 0.2,
+        "latency_weight": 0.1,
+        "pareto_band_margin": 0.05,
+        "min_headroom_ratio_floor": 0.08,
+        "target_output_tokens_baseline": 256,
+        "max_bench_models_per_provider": 5
+      },
       "usage_update_policy": {
         "mode": "in_memory_retry",
         "rate_limit_cooldown_seconds": 30,

@@ -72,6 +72,7 @@ def _add_doctor(verbs: Any) -> None:
     parser.add_argument("--probe-watchlist", action="store_true")
     parser.add_argument("--show-deferred", action="store_true")
     parser.add_argument("--refresh-models", action="store_true")
+    parser.add_argument("--compute-cloud", action="store_true")
     _add_no_prompt(parser)
     _add_json_flag(parser)
 
@@ -132,6 +133,8 @@ def doctor_argv(args: argparse.Namespace) -> list[str]:
         argv.append("--show-deferred")
     if getattr(args, "refresh_models", False):
         argv.append("--refresh-models")
+    if getattr(args, "compute_cloud", False):
+        argv.append("--compute-cloud")
     if args.json_output:
         argv.append("--json")
     return argv
