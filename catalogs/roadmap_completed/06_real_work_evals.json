@@ -202,6 +202,45 @@
         "rationale": "Completed on branch feat/task-graph-worktrees-and-compute-cloud-fixes (PR #168); advances oss-pattern-scout-and-adapter-adoption while keeping thin-local-ui-and-edge-bridge deferred."
       },
       "notes": "Delivered bounded DAG task-graph orchestration across isolated ephemeral worktrees, PR #166 merged_commit backfill, and six live compute-cloud, redaction, and eval-isolation fixes in PR #168."
+    },
+    {
+      "slice_id": "oss-pattern-scout-and-adapter-adoption",
+      "epic": "catalog-ingestion",
+      "title": "OSS Pattern Scout and Adapter Adoption",
+      "status": "completed",
+      "branch_name": "feat/oss-pattern-scout-and-self-onboarding-hardening",
+      "pr_ref": "#178",
+      "merged_commit": null,
+      "objective": "Scout vetted open-source repositories, Google research repositories from notebooks, and legacy repository patterns, confirm license and security fit, and wrap adopted capabilities behind adapters/ and catalogs/tools.json.",
+      "deliverables": [
+        "Structured read-only adopt-before-build workflow under adapters/oss_scout.py and adapters/oss_scout_parts/ (assessment.py, sources.py, pipeline.py) recording SPDX license fit, untrusted prompt-injection and secret/PII security fit via adapters/sandbox.py, dry-run Draft 2020-12 planned-tool previews via adapters/ingest_parts/, and optional staged proposals strictly outside catalogs/ with catalogs_mutated=False.",
+        "Read-only unified CLI verb python -m adapters.cli scout-oss supporting --repo, --input manifests, --stage-out, --json, and injectable HTTP transport, wrapped behind active stdlib tool oss-pattern-scout in catalogs/tools/05_observability_and_runtime_safety.json.",
+        "Hardened self-graduating onboard-model (provider-aware overflow shard selection, same-provider sibling transport/secret/quota inheritance, --secret-backend, read-only eval_warehouse.sqlite priors seeding, and --from-warehouse dry-run/--apply/--open-pr with deterministic gate rollback) plus discover-trending fit-first ranking, --known-fit-only, catalog/warehouse slot-id lineage parity, and 4-digit MMDD date-suffix deduplication."
+      ],
+      "dependencies": ["modular-catalog-ingestion-pipeline"],
+      "exit_criteria": [
+        "Scouted candidates record license and security fit before any capability lands behind adapters/ and catalogs/tools.json.",
+        "Local deterministic gates, unit tests, coverage threshold, and pre-commit checks pass."
+      ],
+      "catalog_impacts": [
+        "catalogs/tools.json",
+        "catalogs/eval_benchmarks.json",
+        "catalogs/roadmap.json",
+        "catalogs/roadmap_completed.json"
+      ],
+      "adaptation_hooks": ["Add further vetted repositories through the same license and security fit record."],
+      "live_models_active": false,
+      "target_model_slots": ["local_cpu_fast"],
+      "priority_signals": {
+        "compounding_leverage": 0.58,
+        "unblocks_count": 0.46,
+        "risk_reduction": 0.52,
+        "readiness": 0.44,
+        "effort_inverse": 0.5,
+        "priority_tier": "near_term",
+        "rationale": "Completed on branch feat/oss-pattern-scout-and-self-onboarding-hardening while keeping catalogs/models/ unmutated and thin-local-ui-and-edge-bridge deferred behind its three activation_triggers."
+      },
+      "notes": "Delivered read-only OSS pattern scout (adapters.oss_scout + python -m adapters.cli scout-oss + active oss-pattern-scout tool entry), self-graduating onboard-model warehouse/PR hardening, and discover-trending fit-first, lineage-parity, and MMDD deduplication fixes."
     }
   ]
 }

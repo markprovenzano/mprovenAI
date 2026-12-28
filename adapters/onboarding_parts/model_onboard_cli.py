@@ -1,4 +1,4 @@
-"""One-command dry-run and atomic ``--apply`` model slot onboarding CLI helper."""
+"""One-command dry-run, atomic ``--apply``, and ``--from-warehouse`` model slot onboarding CLI."""
 
 from __future__ import annotations
 
@@ -18,14 +18,18 @@ from adapters.ingest_parts.companions import (
     _atomic_write_compact_json,
 )
 from mprovenAI.harness.catalog_hygiene import load_catalog_payload
-from mprovenAI.harness.gates import negative_framing_detector, stateful_drift_detector
-from mprovenAI.harness.runtime_policy import redact_payload_values, scan_payload_sensitive_data
-from mprovenAI.harness.validate import load_schema, validate_payload
+from mprovenAI.harness.runtime_policy import redact_payload_values
 
-from .model_onboard_synth import (
-    ModelOnboardRequest,
+from .model_onboard_shards import (
+    load_json_doc,
+    rel_posix,
     select_target_model_shard,
-    synthesize_model_entry,
+    validate_catalog_doc,
+)
+from .model_onboard_synth import ModelOnboardRequest, synthesize_model_entry
+from .model_onboard_warehouse import (
+    lookup_warehouse_eval_priors,
+    onboard_models_from_warehouse,
 )
 
 _PRIVACY_TIERS: tuple[str, ...] = (
@@ -36,32 +40,34 @@ _PRIVACY_TIERS: tuple[str, ...] = (
 )
 
 
-def _validate_doc(doc: Mapping[str, Any], schema_path: Path, label: str) -> list[str]:
-    if not schema_path.is_file():
-        return [f"{label}: schema missing on disk ({schema_path})"]
-    errs = [f"{label}: {e}" for e in validate_payload(dict(doc), load_schema(schema_path))]
-    serialized = json.dumps(doc, sort_keys=True)
-    if framing := negative_framing_detector(serialized):
-        errs.append(f"{label}: negative framing hits {framing}")
-    if drift := stateful_drift_detector(serialized):
-        errs.append(f"{label}: stateful drift hits {drift}")
-    if sensitive := scan_payload_sensitive_data(doc, check_pii=True):
-        errs.append(f"{label}: unredacted sensitive data {sorted(set(sensitive))}")
-    return errs
-
-
-def _load_json_dict(path: Path, default_key: str) -> dict[str, Any]:
-    if not path.is_file():
-        return {default_key: []}
-    parsed = json.loads(path.read_text(encoding="utf-8"))
-    return dict(parsed) if isinstance(parsed, Mapping) else {default_key: []}
-
-
-def _rel_posix(path: Path, root: Path) -> str:
-    try:
-        return path.resolve().relative_to(root.resolve()).as_posix()
-    except ValueError:
-        return path.as_posix()
+def _resolve_request_with_priors(
+    request: ModelOnboardRequest, ws: Path
+) -> tuple[ModelOnboardRequest, bool]:
+    priors = request.eval_priors_override
+    if priors is None:
+        priors = lookup_warehouse_eval_priors(
+            ws,
+            provider=request.provider,
+            upstream_model=request.upstream_model,
+            analytics_db_path=request.analytics_db_path,
+        )
+    if priors is None or request.eval_priors_override is not None:
+        return request, priors is not None
+    enriched = ModelOnboardRequest(
+        provider=request.provider,
+        upstream_model=request.upstream_model,
+        slot_id=request.slot_id,
+        endpoint_url=request.endpoint_url,
+        secret_ref=request.secret_ref,
+        secret_backend=request.secret_backend,
+        privacy_tier=request.privacy_tier,
+        tier=request.tier,
+        apply=request.apply,
+        workspace_root=ws,
+        analytics_db_path=request.analytics_db_path,
+        eval_priors_override=priors,
+    )
+    return enriched, True
 
 
 def onboard_model_slot(request: ModelOnboardRequest) -> dict[str, Any]:
@@ -74,11 +80,12 @@ def onboard_model_slot(request: ModelOnboardRequest) -> dict[str, Any]:
         if err is None and isinstance(loaded_models, Mapping)
         else []
     )
-    model_entry, is_local = synthesize_model_entry(request, existing)
+    effective_req, priors_seeded = _resolve_request_with_priors(request, ws)
+    model_entry, is_local = synthesize_model_entry(effective_req, existing)
     slot_id = str(model_entry["model_id"])
     cap_rec = synthesize_model_capability_record(model_entry)
     prof_rec = synthesize_model_onboarding_profile(model_entry)
-    target_shard = select_target_model_shard(ws, is_local=is_local)
+    target_shard = select_target_model_shard(ws, is_local=is_local, provider=request.provider)
     cap_path = cat_dir / MODEL_CAPABILITIES_CATALOG
     prof_path = cat_dir / ONBOARDING_PROFILES_CATALOG
 
@@ -109,23 +116,24 @@ def onboard_model_slot(request: ModelOnboardRequest) -> dict[str, Any]:
     )
     staged: list[tuple[Path, dict[str, Any]]] = []
     for path, key, rec, schema_p, label in targets:
-        doc = _load_json_dict(path, key)
+        doc = load_json_doc(path, key)
         updated = {**doc, key: [*list(doc.get(key) or ()), rec]}
-        errors.extend(_validate_doc(updated, schema_p, label))
+        errors.extend(validate_catalog_doc(updated, schema_p, label))
         staged.append((path, updated))
 
     written: list[str] = []
     if request.apply and not errors:
         for path, doc in staged:
             _atomic_write_compact_json(path, doc)
-            written.append(_rel_posix(path, ws))
+            written.append(rel_posix(path, ws))
     status = "blocked" if errors else ("applied" if written else "dry_run")
     report: dict[str, Any] = {
         "status": status,
         "dry_run": status != "applied",
         "catalogs_mutated": bool(written),
         "slot_id": slot_id,
-        "target_shard": _rel_posix(target_shard, ws),
+        "target_shard": rel_posix(target_shard, ws),
+        "warehouse_priors_seeded": priors_seeded,
         "model_entry": model_entry,
         "model_capability": cap_rec,
         "onboarding_profile": prof_rec,
@@ -135,8 +143,50 @@ def onboard_model_slot(request: ModelOnboardRequest) -> dict[str, Any]:
     return dict(redact_payload_values(report, redact_pii=True))
 
 
+def _format_warehouse_rows(cands: Any) -> list[str]:
+    if not isinstance(cands, list) or not cands:
+        return ["Zero eligible uncataloged chat models met current warehouse floors."]
+    rows = [f"{'Slot ID':<34} {'Samples':>7} {'Pass':>7} {'Status':<8} {'Target Shard'}", "-" * 98]
+    for row in cands:
+        if not isinstance(row, Mapping):
+            continue
+        rows.append(
+            f"{str(row.get('slot_id') or '')[:34]:<34} "
+            f"{int(row.get('sample_count') or 0):>7d} "
+            f"{float(row.get('pass_rate') or 0.0):>6.1%} "
+            f"{str(row.get('validation_status') or '?')[:8]:<8} "
+            f"{row.get('target_shard') or ''}"
+        )
+    return rows
+
+
+def format_warehouse_onboard_summary(report: Mapping[str, Any]) -> str:
+    """Render a compact plain-English summary for ``onboard-model --from-warehouse``."""
+    redacted = dict(redact_payload_values(dict(report), redact_pii=True))
+    mode = "apply" if redacted.get("catalogs_mutated") else "dry-run"
+    lines = [
+        "=== mprovenAI Warehouse Model Self-Graduation ===",
+        (
+            f"Status: {redacted.get('status', 'dry_run')} ({mode}) | "
+            f"Floors: samples>={redacted.get('min_samples')}, "
+            f"pass>={float(redacted.get('min_pass_rate') or 0.0):.0%}"
+        ),
+        *_format_warehouse_rows(redacted.get("candidates")),
+    ]
+    if isinstance(pr_res := redacted.get("pr_result"), Mapping):
+        lines.append(f"PR handoff: {pr_res.get('status')} — {pr_res.get('summary')}")
+    if errs := redacted.get("errors"):
+        lines.append("Validation notes: " + "; ".join(str(e) for e in errs))
+    elif written := redacted.get("written_files"):
+        lines.append("Written files: " + ", ".join(str(p) for p in written))
+    lines.append(f"Catalogs mutated: {bool(redacted.get('catalogs_mutated', False))}")
+    return "\n".join(lines)
+
+
 def format_model_onboard_summary(report: Mapping[str, Any]) -> str:
     """Render a compact plain-English summary for ``adapters.cli onboard-model``."""
+    if report.get("mode") == "from_warehouse":
+        return format_warehouse_onboard_summary(report)
     redacted = dict(redact_payload_values(dict(report), redact_pii=True))
     mode = "apply" if redacted.get("catalogs_mutated") else "dry-run"
     entry = redacted.get("model_entry") or {}
@@ -155,6 +205,7 @@ def format_model_onboard_summary(report: Mapping[str, Any]) -> str:
         lines.append("Written files: " + ", ".join(str(p) for p in written))
     else:
         lines.append("Dry-run validated cleanly. Re-run with --apply to write all three catalogs.")
+    lines.append(f"Catalogs mutated: {bool(redacted.get('catalogs_mutated', False))}")
     return "\n".join(lines)
 
 
@@ -163,14 +214,34 @@ def add_onboard_model_parser(verbs: Any) -> None:
     parser = verbs.add_parser(
         "onboard-model", help="Synthesize and validate a model slot plus 3NF companions."
     )
-    parser.add_argument("--provider", required=True, help="Provider identifier.")
-    parser.add_argument("--upstream-model", required=True, help="Upstream model ID or local tag.")
+    parser.add_argument("--provider", default=None, help="Provider identifier.")
+    parser.add_argument("--upstream-model", default=None, help="Upstream model ID or local tag.")
     parser.add_argument("--slot-id", default=None, help="Optional explicit model_id.")
     parser.add_argument("--endpoint-url", default=None, help="Optional explicit endpoint_url.")
     parser.add_argument("--secret-ref", default=None, help="Optional secret:// reference.")
+    parser.add_argument(
+        "--secret-backend",
+        default=None,
+        metavar="ADAPTER_ID",
+        help="Optional secret backend adapter ID aligning inherited secret:// references.",
+    )
     parser.add_argument("--privacy-tier", choices=_PRIVACY_TIERS, default=None)
     parser.add_argument(
         "--tier", default=None, help="Model tier (local, fast, balanced, reasoning)."
+    )
+    parser.add_argument(
+        "--from-warehouse",
+        action="store_true",
+        help="Discover and stage verified chat-capable uncataloged models from eval_warehouse.",
+    )
+    parser.add_argument("--min-samples", type=int, default=None, metavar="N")
+    parser.add_argument("--min-pass-rate", type=float, default=None, metavar="FLOAT")
+    parser.add_argument("--limit", type=int, default=None, metavar="N")
+    parser.add_argument("--analytics-db", default=None, metavar="PATH")
+    parser.add_argument(
+        "--open-pr",
+        action="store_true",
+        help="With --apply --from-warehouse, gate-check and open a human-reviewed PR.",
     )
     parser.add_argument("--apply", action="store_true", help="Write validated catalogs atomically.")
     parser.add_argument("--workspace", default=".", metavar="PATH")
@@ -179,19 +250,39 @@ def add_onboard_model_parser(verbs: Any) -> None:
 
 def handle_onboard_model(args: argparse.Namespace) -> int:
     """Dispatch ``python -m adapters.cli onboard-model``."""
-    report = onboard_model_slot(
-        ModelOnboardRequest(
-            provider=str(args.provider),
-            upstream_model=str(args.upstream_model),
-            slot_id=getattr(args, "slot_id", None),
-            endpoint_url=getattr(args, "endpoint_url", None),
-            secret_ref=getattr(args, "secret_ref", None),
-            privacy_tier=getattr(args, "privacy_tier", None),
-            tier=getattr(args, "tier", None),
+    workspace = Path(str(getattr(args, "workspace", ".")))
+    if bool(getattr(args, "from_warehouse", False)):
+        report = onboard_models_from_warehouse(
+            workspace_root=workspace,
+            analytics_db_path=getattr(args, "analytics_db", None),
+            min_samples=getattr(args, "min_samples", None),
+            min_pass_rate=getattr(args, "min_pass_rate", None),
+            limit=getattr(args, "limit", None),
+            secret_backend=getattr(args, "secret_backend", None),
             apply=bool(getattr(args, "apply", False)),
-            workspace_root=Path(str(getattr(args, "workspace", "."))),
+            open_pr=bool(getattr(args, "open_pr", False)),
         )
-    )
+    else:
+        provider = getattr(args, "provider", None)
+        upstream = getattr(args, "upstream_model", None)
+        if not provider or not upstream:
+            print("Next steps: Pass --provider and --upstream-model, or pass --from-warehouse.")
+            return 1
+        report = onboard_model_slot(
+            ModelOnboardRequest(
+                provider=str(provider),
+                upstream_model=str(upstream),
+                slot_id=getattr(args, "slot_id", None),
+                endpoint_url=getattr(args, "endpoint_url", None),
+                secret_ref=getattr(args, "secret_ref", None),
+                secret_backend=getattr(args, "secret_backend", None),
+                privacy_tier=getattr(args, "privacy_tier", None),
+                tier=getattr(args, "tier", None),
+                apply=bool(getattr(args, "apply", False)),
+                workspace_root=workspace,
+                analytics_db_path=getattr(args, "analytics_db", None),
+            )
+        )
     rendered = (
         json.dumps(report, indent=2, sort_keys=True)
         if getattr(args, "json_output", False)
@@ -205,6 +296,8 @@ __all__ = [
     "ModelOnboardRequest",
     "add_onboard_model_parser",
     "format_model_onboard_summary",
+    "format_warehouse_onboard_summary",
     "handle_onboard_model",
     "onboard_model_slot",
+    "onboard_models_from_warehouse",
 ]

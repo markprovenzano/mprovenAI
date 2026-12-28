@@ -68,9 +68,7 @@ def load_trending_cache(path: Path | None) -> dict[str, Any] | None:
         parsed = json.loads(path.read_text(encoding="utf-8"))
     except (OSError, json.JSONDecodeError):
         return None
-    if not isinstance(parsed, Mapping):
-        return None
-    return dict(parsed)
+    return dict(parsed) if isinstance(parsed, Mapping) else None
 
 
 def is_trending_cache_fresh(
@@ -80,15 +78,16 @@ def is_trending_cache_fresh(
     ttl_seconds: int = DEFAULT_TRENDING_CACHE_TTL_SECONDS,
 ) -> bool:
     """Return True when ``cached`` contains raw items and sits inside the 24h TTL window."""
-    if not isinstance(cached, Mapping):
-        return False
-    if not isinstance(cached.get("raw_items"), list):
+    if not isinstance(cached, Mapping) or not isinstance(cached.get("raw_items"), list):
         return False
     raw_epoch = cached.get("fetched_epoch")
     if not isinstance(raw_epoch, int | float) or isinstance(raw_epoch, bool):
         return False
-    age = float(now_epoch) - float(raw_epoch)
-    return -_CLOCK_SKEW_TOLERANCE_SECONDS <= age < max(1, int(ttl_seconds))
+    return (
+        -_CLOCK_SKEW_TOLERANCE_SECONDS
+        <= (float(now_epoch) - float(raw_epoch))
+        < max(1, int(ttl_seconds))
+    )
 
 
 def save_trending_cache(path: Path | None, payload: Mapping[str, Any]) -> None:
@@ -139,6 +138,7 @@ def discover_trending_models(  # noqa: PLR0913
     refresh: bool = False,
     include_cataloged: bool = False,
     include_non_chat: bool = False,
+    known_fit_only: bool = False,
     preferred_secret_backend: str | None = None,
     secret_resolver: SecretResolver | None = None,
     secrets_catalog: Mapping[str, Any] | None = None,
@@ -204,6 +204,7 @@ def discover_trending_models(  # noqa: PLR0913
         catalogs_dir=root / "catalogs",
         include_cataloged=bool(include_cataloged),
         include_non_chat=bool(include_non_chat),
+        known_fit_only=bool(known_fit_only),
         limit=max(1, int(limit)),
     )
     report: dict[str, Any] = {
@@ -215,6 +216,7 @@ def discover_trending_models(  # noqa: PLR0913
         "vram_gb": float(vram_gb),
         "limit": max(1, int(limit)),
         "include_cataloged": bool(include_cataloged),
+        "known_fit_only": bool(known_fit_only),
         "warehouse_checked": wh_checked,
         "sources": source_statuses,
         "excluded_counts": ranked["excluded_counts"],
@@ -227,21 +229,18 @@ def discover_trending_models(  # noqa: PLR0913
 
 
 def _format_source_statuses(sources: Any) -> str:
-    parts: list[str] = []
-    for row in sources if isinstance(sources, list) else ():
-        if not isinstance(row, Mapping):
-            continue
-        name = str(row.get("source") or "source")
-        status = str(row.get("status") or "unknown")
-        count = int(row.get("count") or 0)
-        extra = f", {row['auth_mode']}" if row.get("auth_mode") else ""
-        parts.append(f"{name}={status}({count}{extra})")
+    parts = [
+        f"{row.get('source', 'source')}={row.get('status', 'unknown')}"
+        f"({int(row.get('count') or 0)}"
+        f"{', ' + str(row['auth_mode']) if row.get('auth_mode') else ''})"
+        for row in (sources if isinstance(sources, list) else ())
+        if isinstance(row, Mapping)
+    ]
     return ", ".join(parts) if parts else "none"
 
 
 def _format_fit_cell(row: Mapping[str, Any]) -> str:
-    params = row.get("estimated_params_b")
-    vram = row.get("estimated_vram_gb")
+    params, vram = row.get("estimated_params_b"), row.get("estimated_vram_gb")
     fit = "fit" if row.get("vram_fit_local") else "unknown"
     if params is None or vram is None:
         return f"? / ? ({fit})"
@@ -265,28 +264,33 @@ def format_trending_models_table(report: Mapping[str, Any]) -> str:
     ]
     candidates = redacted.get("candidates")
     if isinstance(candidates, list) and candidates:
-        lines.append(
-            f"{'Canonical ID':<34} {'Sources':<22} {'Params / Q4 VRAM':<24} "
-            f"{'Status':<19} {'Score':>6}"
+        lines.extend(
+            [
+                f"{'Canonical ID':<34} {'Sources':<22} {'Params / Q4 VRAM':<24} "
+                f"{'Status':<19} {'Score':>6}",
+                "-" * 109,
+            ]
         )
-        lines.append("-" * 109)
         for row in candidates:
             if not isinstance(row, Mapping):
                 continue
-            cid = str(row.get("canonical_id") or "")[:34]
-            srcs = ",".join(str(s) for s in (row.get("sources") or ()))[:22]
-            fit_cell = _format_fit_cell(row)[:24]
-            status_cell = _format_status_cell(row)[:19]
             pop = row.get("popularity_signal")
             score = float(pop.get("score") or 0.0) if isinstance(pop, Mapping) else 0.0
-            lines.append(f"{cid:<34} {srcs:<22} {fit_cell:<24} {status_cell:<19} {score:>6.2f}")
+            lines.append(
+                f"{str(row.get('canonical_id') or '')[:34]:<34} "
+                f"{','.join(str(s) for s in (row.get('sources') or ()))[:22]:<22} "
+                f"{_format_fit_cell(row)[:24]:<24} "
+                f"{_format_status_cell(row)[:19]:<19} {score:>6.2f}"
+            )
     else:
         lines.append("Zero matching local/open-weight chat candidates for current filters.")
     excl = redacted.get("excluded_counts")
     if isinstance(excl, Mapping) and any(int(v or 0) > 0 for v in excl.values()):
+        unk = int(excl.get("unknown_vram") or 0)
+        unk_part = f", unknown_vram={unk}" if unk > 0 else ""
         lines.append(
             f"Filtered: non_chat={int(excl.get('non_chat_modality') or 0)}, "
-            f"over_vram={int(excl.get('over_vram') or 0)}, "
+            f"over_vram={int(excl.get('over_vram') or 0)}{unk_part}, "
             f"cataloged={int(excl.get('already_in_catalog') or 0)}"
         )
     lines.append(f"Catalogs mutated: {bool(redacted.get('catalogs_mutated', False))}")
@@ -295,17 +299,16 @@ def format_trending_models_table(report: Mapping[str, Any]) -> str:
 
 def add_discover_trending_parser(verbs: Any) -> None:
     """Register the ``discover-trending`` verb on ``adapters.cli``."""
-    parser = verbs.add_parser(
+    p = verbs.add_parser(
         "discover-trending",
         help="Scout trending local and open-weight models read-only across public feeds.",
     )
-    parser.add_argument("--vram-gb", type=float, default=DEFAULT_VRAM_GB, metavar="GB")
-    parser.add_argument("--limit", type=int, default=DEFAULT_RESULT_LIMIT, metavar="N")
-    parser.add_argument("--refresh", action="store_true")
-    parser.add_argument("--include-cataloged", action="store_true")
-    parser.add_argument("--secret-backend", default=None, metavar="ADAPTER_ID")
-    parser.add_argument("--no-prompt", action="store_true")
-    parser.add_argument("--json", action="store_true", dest="json_output")
+    p.add_argument("--vram-gb", type=float, default=DEFAULT_VRAM_GB, metavar="GB")
+    p.add_argument("--limit", type=int, default=DEFAULT_RESULT_LIMIT, metavar="N")
+    for flag in ("--refresh", "--include-cataloged", "--known-fit-only", "--no-prompt"):
+        p.add_argument(flag, action="store_true")
+    p.add_argument("--secret-backend", default=None, metavar="ADAPTER_ID")
+    p.add_argument("--json", action="store_true", dest="json_output")
 
 
 def handle_discover_trending(args: argparse.Namespace) -> int:
@@ -315,12 +318,15 @@ def handle_discover_trending(args: argparse.Namespace) -> int:
         limit=int(getattr(args, "limit", DEFAULT_RESULT_LIMIT)),
         refresh=bool(getattr(args, "refresh", False)),
         include_cataloged=bool(getattr(args, "include_cataloged", False)),
+        known_fit_only=bool(getattr(args, "known_fit_only", False)),
         preferred_secret_backend=getattr(args, "secret_backend", None),
     )
-    if getattr(args, "json_output", False):
-        print(json.dumps(report, indent=2, sort_keys=True))
-    else:
-        print(format_trending_models_table(report))
+    out = (
+        json.dumps(report, indent=2, sort_keys=True)
+        if getattr(args, "json_output", False)
+        else format_trending_models_table(report)
+    )
+    print(out)
     return 0
 
 

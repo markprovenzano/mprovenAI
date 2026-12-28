@@ -538,10 +538,15 @@ class TestLiveTelemetrySlowLaneVramBillingAndLocalHost(unittest.TestCase):
             if row["slice_id"] == "orch-bounded-task-graph-worktrees"
         )
         self.assertEqual(pr168["merged_commit"], "5419e08")
-        ranked = select_next_roadmap_slice(Path("."))
-        self.assertEqual(
-            ranked["selected_slice"]["slice_id"], "oss-pattern-scout-and-adapter-adoption"
+        self.assertTrue(
+            any(
+                row["slice_id"] == "oss-pattern-scout-and-adapter-adoption"
+                for row in completed["completed_slices"]
+            )
         )
+        ranked = select_next_roadmap_slice(Path("."))
+        self.assertEqual(ranked["status"], "selected")
+        self.assertNotEqual(ranked["selected_slice"]["status"], "deferred")
         roadmap, r_err = load_catalog_payload(Path("catalogs/roadmap.json"))
         self.assertIsNone(r_err)
         assert isinstance(roadmap, dict)

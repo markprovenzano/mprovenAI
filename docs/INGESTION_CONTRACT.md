@@ -276,7 +276,7 @@ Keep raw credentials outside the batch and record only `secret://` logical refer
 - `strategic_advisor`
 - `structured_critic_checker`
 
-### tools (34)
+### tools (35)
 
 - `arize-phoenix`
 - `codecov`
@@ -296,6 +296,7 @@ Keep raw credentials outside the batch and record only `secret://` logical refer
 - `mcp-workspace-reader`
 - `mypy`
 - `opentelemetry`
+- `oss-pattern-scout`
 - `pip-audit`
 - `pre-commit`
 - `presidio`
