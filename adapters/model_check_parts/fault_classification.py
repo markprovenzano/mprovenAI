@@ -88,8 +88,6 @@ def _load_profile_pattern_list(
         candidates.append(catalogs_dir / "onboarding_profiles.json")
     candidates.append(Path("catalogs/onboarding_profiles.json"))
     for path in candidates:
-        if not path.is_file():
-            continue
         payload, err = load_catalog_payload(path)
         if err is None and isinstance(payload, Mapping):
             raw = payload.get(key)

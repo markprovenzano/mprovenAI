@@ -32,7 +32,10 @@
         "adapters/**/*.py",
         "catalogs/resilience.json",
         "catalogs/eval_benchmarks/*.json",
-        "catalogs/routers.json"
+        "catalogs/routers.json",
+        "catalogs/harnesses.json",
+        "catalogs/loop_topologies.json",
+        "catalogs/onboarding_profiles/*.json"
       ],
       "command_template": "python -m mprovenAI.harness.run_gates",
       "on_fail_action": "block_commit",
@@ -63,8 +66,11 @@
           "budget_cap_usd",
           "circuit_breaker_threshold",
           "executable_grader_timeout_seconds",
+          "latency_budget_ms",
+          "loop_detection_threshold",
           "max_adaptive_timeout_seconds",
           "max_cost_usd",
+          "max_iterations_cap",
           "max_latency_ms",
           "max_timeout_backoff_seconds",
           "max_wall_clock_seconds",
@@ -107,6 +113,9 @@
           "catalogs/routers.json": [
             "confidence_threshold"
           ],
+          "catalogs/harnesses.json": [],
+          "catalogs/loop_topologies.json": [],
+          "catalogs/onboarding_profiles/*.json": [],
           "catalogs/eval_benchmarks/*.json": [
             "high_pass_keep_floor",
             "local_cold_load_swap_fallback_ms",

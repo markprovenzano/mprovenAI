@@ -2,10 +2,13 @@
 .SYNOPSIS
 Windows PowerShell wrapper for scripts/quiet_checks.py.
 Runs deterministic gates, unittest -q with coverage, and linters with compact pass/fail tails.
-Pass -Fast for quick local iteration (gates, linters, and no-coverage targeted unittest).
+Pass -Fast for quick local iteration, -Serial for single-process tests, -Workers N, or -ShardTimeout S.
 #>
 param(
     [switch]$Fast,
+    [switch]$Serial,
+    [int]$Workers = 0,
+    [int]$ShardTimeout = 0,
     [Parameter(ValueFromRemainingArguments = $true)]
     [string[]]$ForwardArgs
 )
@@ -20,6 +23,15 @@ $env:PYTHONUTF8 = "1"
 $PyArgs = @()
 if ($Fast) {
     $PyArgs += "--fast"
+}
+if ($Serial) {
+    $PyArgs += "--serial"
+}
+if ($Workers -gt 0) {
+    $PyArgs += @("--workers", "$Workers")
+}
+if ($ShardTimeout -gt 0) {
+    $PyArgs += @("--shard-timeout", "$ShardTimeout")
 }
 if ($ForwardArgs) {
     $PyArgs += $ForwardArgs

@@ -7,13 +7,16 @@ from collections.abc import Mapping, Sequence
 from pathlib import Path
 from typing import Any
 
+from adapters.ingest_parts.companion_shards import (
+    MODEL_CAPABILITIES_CATALOG,
+    ONBOARDING_PROFILES_CATALOG,
+    dump_compact_json,
+    select_capability_shard,
+    select_onboarding_profile_shard,
+)
 from adapters.ingest_parts.companion_synth import (
     synthesize_model_capability_record,
     synthesize_model_onboarding_profile,
-)
-from adapters.ingest_parts.companions import (
-    MODEL_CAPABILITIES_CATALOG,
-    ONBOARDING_PROFILES_CATALOG,
 )
 from mprovenAI.harness.gates import negative_framing_detector, stateful_drift_detector
 from mprovenAI.harness.runtime_policy import scan_payload_sensitive_data
@@ -114,21 +117,38 @@ def rel_posix(path: Path, root: Path) -> str:
         return path.as_posix()
 
 
+def _schema_for_staged_path(
+    path: Path,
+    schemas_dir: Path,
+    cap_path: Path | None = None,
+    prof_path: Path | None = None,
+) -> Path:
+    """Resolve the Draft 2020-12 schema for a staged single-file or sharded catalog path."""
+    if (
+        path == cap_path
+        or path.name == MODEL_CAPABILITIES_CATALOG
+        or path.parent.name == "model_capabilities"
+    ):
+        return schemas_dir / MODEL_CAPABILITIES_CATALOG
+    if (
+        path == prof_path
+        or path.name == ONBOARDING_PROFILES_CATALOG
+        or path.parent.name == "onboarding_profiles"
+    ):
+        return schemas_dir / ONBOARDING_PROFILES_CATALOG
+    return schemas_dir / "models.json"
+
+
 def validate_staged_docs(
     staged_docs: Mapping[Path, dict[str, Any]],
     schemas_dir: Path,
-    cap_path: Path,
-    prof_path: Path,
+    cap_path: Path | None = None,
+    prof_path: Path | None = None,
 ) -> list[str]:
     """Validate all staged 3NF catalog files against their respective Draft 2020-12 schemas."""
     errors: list[str] = []
     for path, doc in staged_docs.items():
-        if path == cap_path:
-            schema_p = schemas_dir / MODEL_CAPABILITIES_CATALOG
-        elif path == prof_path:
-            schema_p = schemas_dir / ONBOARDING_PROFILES_CATALOG
-        else:
-            schema_p = schemas_dir / "models.json"
+        schema_p = _schema_for_staged_path(path, schemas_dir, cap_path, prof_path)
         errors.extend(validate_catalog_doc(doc, schema_p, path.name))
     return errors
 
@@ -142,6 +162,21 @@ def _disambiguate_slot_id(base_id: str, seen_ids: set[str]) -> str:
     return f"{base_id}_{idx}"
 
 
+def _stage_record_to_shard(
+    staged_docs: dict[Path, dict[str, Any]],
+    shard_added: dict[Path, int],
+    target_shard: Path,
+    collection_key: str,
+    record: Mapping[str, Any],
+) -> None:
+    """Append one record onto a staged shard document and update projected line count."""
+    sdoc = staged_docs.setdefault(target_shard, load_json_doc(target_shard, collection_key))
+    sdoc[collection_key] = [*list(sdoc.get(collection_key) or ()), dict(record)]
+    shard_added[target_shard] = shard_added.get(target_shard, 0) + len(
+        dump_compact_json(dict(record)).splitlines()
+    )
+
+
 def stage_batch_candidates(
     ws: Path,
     eligible: Sequence[Mapping[str, Any]],
@@ -152,13 +187,8 @@ def stage_batch_candidates(
     """Synthesize and validate a batch of warehouse-verified slots and 3NF companions."""
     from .model_onboard_synth import ModelOnboardRequest, synthesize_model_entry  # noqa: PLC0415
 
-    cat_dir, schemas_dir = ws / "catalogs", ws / "catalogs" / "schemas"
-    cap_path = cat_dir / MODEL_CAPABILITIES_CATALOG
-    prof_path = cat_dir / ONBOARDING_PROFILES_CATALOG
-    staged_docs: dict[Path, dict[str, Any]] = {
-        cap_path: load_json_doc(cap_path, "model_capabilities"),
-        prof_path: load_json_doc(prof_path, "profiles"),
-    }
+    schemas_dir = ws / "catalogs" / "schemas"
+    staged_docs: dict[Path, dict[str, Any]] = {}
     shard_added: dict[Path, int] = {}
     seen_ids = {str(e.get("model_id") or "").strip() for e in existing_models}
     working_models = list(existing_models)
@@ -197,15 +227,19 @@ def stage_batch_candidates(
             provider=req.provider,
             projected_extra_lines=shard_added.get(first_shard, 0),
         )
-        sdoc = staged_docs.setdefault(target_shard, load_json_doc(target_shard, "models"))
-        sdoc["models"] = [*list(sdoc.get("models") or ()), entry]
-        shard_added[target_shard] = shard_added.get(target_shard, 0) + len(
-            json.dumps(entry, indent=2).splitlines()
+        _stage_record_to_shard(staged_docs, shard_added, target_shard, "models", entry)
+        cap_rec = synthesize_model_capability_record(entry)
+        first_cap = select_capability_shard(ws, cap_rec)
+        cap_shard = select_capability_shard(
+            ws, cap_rec, projected_extra_lines=shard_added.get(first_cap, 0)
         )
-        staged_docs[cap_path]["model_capabilities"].append(
-            synthesize_model_capability_record(entry)
+        _stage_record_to_shard(staged_docs, shard_added, cap_shard, "model_capabilities", cap_rec)
+        prof_rec = synthesize_model_onboarding_profile(entry)
+        first_prof = select_onboarding_profile_shard(ws, prof_rec)
+        prof_shard = select_onboarding_profile_shard(
+            ws, prof_rec, projected_extra_lines=shard_added.get(first_prof, 0)
         )
-        staged_docs[prof_path]["profiles"].append(synthesize_model_onboarding_profile(entry))
+        _stage_record_to_shard(staged_docs, shard_added, prof_shard, "profiles", prof_rec)
         cand_errs.extend(
             validate_catalog_doc({"models": [entry]}, schemas_dir / "models.json", slot_id)
         )
@@ -224,7 +258,7 @@ def stage_batch_candidates(
                 "errors": cand_errs,
             }
         )
-    batch_errors.extend(validate_staged_docs(staged_docs, schemas_dir, cap_path, prof_path))
+    batch_errors.extend(validate_staged_docs(staged_docs, schemas_dir))
     return preview_rows, staged_docs, list(dict.fromkeys(batch_errors))
 
 

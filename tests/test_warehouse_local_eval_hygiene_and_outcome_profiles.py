@@ -35,7 +35,7 @@ from adapters.model_check_parts.fault_attribution import FAULT_UPSTREAM_ACCESS_G
 from adapters.model_check_parts.runner import run_model_check
 from adapters.transport import HttpTransportResponse
 
-from mprovenAI.harness.catalog_hygiene import load_roadmap_slices
+from mprovenAI.harness.catalog_hygiene import load_catalog_payload, load_roadmap_slices
 from mprovenAI.harness.gates import negative_framing_detector
 from mprovenAI.harness.runtime_policy import select_next_roadmap_slice
 from mprovenAI.harness.validate import load_schema, validate_payload
@@ -593,7 +593,9 @@ class TestCalibrationFloorAliasDedupAndOutcomeProfiles(unittest.TestCase):
             ("catalogs/telemetry.json", "catalogs/schemas/telemetry.json"),
             ("catalogs/onboarding_profiles.json", "catalogs/schemas/onboarding_profiles.json"),
         ):
-            payload = json.loads(Path(cat_rel).read_text(encoding="utf-8"))
+            payload, load_err = load_catalog_payload(Path(cat_rel))
+            self.assertIsNone(load_err)
+            assert payload is not None
             schema = load_schema(Path(sch_rel))
             self.assertEqual(validate_payload(payload, schema), [])
 

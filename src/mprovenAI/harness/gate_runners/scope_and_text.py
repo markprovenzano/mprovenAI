@@ -10,7 +10,12 @@ from mprovenAI.harness.catalog_hygiene_checks.shard_loader import (
     iter_catalog_source_files,
     load_catalog_payload,
 )
-from mprovenAI.harness.code_checks import anti_hardcoding_check, uncataloged_policy_cap_check
+from mprovenAI.harness.code_checks import (
+    anti_hardcoding_check,
+    curation_cap_ratchet_check,
+    package_sprawl_and_doc_budget_check,
+    uncataloged_policy_cap_check,
+)
 from mprovenAI.harness.gate_runners import GATES_CATALOG_PATH
 from mprovenAI.harness.gates import (
     conversation_history_hits,
@@ -245,6 +250,40 @@ def _run_uncataloged_policy_cap_gate(
         print(f"HIT uncataloged_policy_cap_gate: {findings}")
         return True
     print(f"PASS uncataloged_policy_cap_gate ({len(paths)} files)")
+    return False
+
+
+def _run_curation_cap_ratchet_gate(
+    gate: Mapping[str, Any],
+    base_dir: Path,
+    _failures_path: Path,
+) -> bool:
+    """Block catalog line-cap, module line-cap, or static-knob baseline inflation."""
+    raw_policy = gate.get("curation_cap_ratchet_policy")
+    findings = curation_cap_ratchet_check(
+        base_dir, policy=raw_policy if isinstance(raw_policy, Mapping) else None
+    )
+    if findings:
+        print(f"HIT curation_cap_ratchet_gate: {findings}")
+        return True
+    print("PASS curation_cap_ratchet_gate")
+    return False
+
+
+def _run_package_sprawl_and_doc_budget_gate(
+    gate: Mapping[str, Any],
+    base_dir: Path,
+    _failures_path: Path,
+) -> bool:
+    """Enforce package module-count ratchets and small-model doc paragraph character budgets."""
+    raw_policy = gate.get("sprawl_and_doc_budget_policy")
+    findings = package_sprawl_and_doc_budget_check(
+        base_dir, policy=raw_policy if isinstance(raw_policy, Mapping) else None
+    )
+    if findings:
+        print(f"HIT package_sprawl_and_doc_budget_gate: {findings}")
+        return True
+    print("PASS package_sprawl_and_doc_budget_gate")
     return False
 
 

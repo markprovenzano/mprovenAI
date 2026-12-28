@@ -123,7 +123,7 @@ class TestMultiHostWarehouseExclusionAndAvailability(unittest.TestCase):
         )
         shard_path.write_text(json.dumps(shard, indent=2), encoding="utf-8")
 
-        prof_path = ws / "catalogs" / "onboarding_profiles.json"
+        prof_path = ws / "catalogs" / "onboarding_profiles" / "03_local_model_profiles.json"
         prof_doc = json.loads(prof_path.read_text(encoding="utf-8"))
         prof_doc["profiles"].append(
             {

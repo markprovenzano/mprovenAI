@@ -516,11 +516,14 @@ class TestOnboardModelCliAndPublicSnapshot(unittest.TestCase):
             self.assertEqual(model_activation_check(ws), [])
             for rel in apply_payload["written_files"]:
                 doc = json.loads((ws / rel).read_text(encoding="utf-8"))
-                schema_name = (
-                    "models.json"
-                    if "models/" in rel or rel.endswith("models.json")
-                    else Path(rel).name
-                )
+                if "models/" in rel or rel.endswith("models.json"):
+                    schema_name = "models.json"
+                elif "model_capabilities/" in rel:
+                    schema_name = "model_capabilities.json"
+                elif "onboarding_profiles/" in rel:
+                    schema_name = "onboarding_profiles.json"
+                else:
+                    schema_name = Path(rel).name
                 self.assertEqual(
                     validate_payload(doc, load_schema(ws / "catalogs" / "schemas" / schema_name)),
                     [],

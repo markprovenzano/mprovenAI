@@ -8,14 +8,18 @@ from collections.abc import Mapping
 from pathlib import Path
 from typing import Any
 
+from adapters.ingest_parts.companion_shards import (
+    MODEL_CAPABILITIES_CATALOG,
+    ONBOARDING_PROFILES_CATALOG,
+    select_capability_shard,
+    select_onboarding_profile_shard,
+)
+from adapters.ingest_parts.companion_shards import (
+    atomic_write_compact_json as _atomic_write_compact_json,
+)
 from adapters.ingest_parts.companion_synth import (
     synthesize_model_capability_record,
     synthesize_model_onboarding_profile,
-)
-from adapters.ingest_parts.companions import (
-    MODEL_CAPABILITIES_CATALOG,
-    ONBOARDING_PROFILES_CATALOG,
-    _atomic_write_compact_json,
 )
 from mprovenAI.harness.catalog_hygiene import load_catalog_payload
 from mprovenAI.harness.runtime_policy import redact_payload_values
@@ -86,8 +90,8 @@ def onboard_model_slot(request: ModelOnboardRequest) -> dict[str, Any]:
     cap_rec = synthesize_model_capability_record(model_entry)
     prof_rec = synthesize_model_onboarding_profile(model_entry)
     target_shard = select_target_model_shard(ws, is_local=is_local, provider=request.provider)
-    cap_path = cat_dir / MODEL_CAPABILITIES_CATALOG
-    prof_path = cat_dir / ONBOARDING_PROFILES_CATALOG
+    cap_path = select_capability_shard(ws, cap_rec)
+    prof_path = select_onboarding_profile_shard(ws, prof_rec)
 
     errors = (
         [f"model_id {slot_id!r} already exists in catalogs/models/"]

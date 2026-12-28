@@ -307,6 +307,91 @@
       "schema_maturity": "stable",
       "status": "active",
       "description": "Validates docs/public_snapshot.json against the strict Draft 2020-12 public snapshot export contract."
+    },
+    {
+      "check_id": "curation_cap_ratchet_gate",
+      "gate_type": "python_check",
+      "execution_phase": "pre_commit",
+      "blocking": true,
+      "target_scope": [
+        "catalogs/meta.json",
+        "catalogs/gates/*.json"
+      ],
+      "command_template": "python -m mprovenAI.harness.run_gates",
+      "on_fail_action": "block_commit",
+      "max_gate_retries": 0,
+      "catalog_ref": "catalogs/meta.json",
+      "rl_penalty_weight": -1.5,
+      "applies_to_harnesses": [
+        "all"
+      ],
+      "provenance": {
+        "origin": "core"
+      },
+      "curation_cap_ratchet_policy": {
+        "default_max_catalog_lines_ceiling": 500,
+        "catalog_line_cap_ceilings": {
+          "harnesses.json": 600,
+          "meta.json": 900,
+          "models.json": 700,
+          "onboarding_presets.json": 800,
+          "roadmap_completed.json": 700,
+          "skills.json": 600
+        },
+        "max_file_lines_ceiling": 400,
+        "static_knob_baseline_ceiling": 49,
+        "require_empty_grandfathered_line_caps": true,
+        "require_empty_grandfathered_catalog_line_caps": true
+      },
+      "schema_maturity": "stable",
+      "status": "active",
+      "description": "Locks operational catalog line caps, archive ceilings, complexity_cap.max_file_lines, empty grandfathered line-cap maps, and static-knob baseline ceilings so growth shards cleanly."
+    },
+    {
+      "check_id": "package_sprawl_and_doc_budget_gate",
+      "gate_type": "python_check",
+      "execution_phase": "pre_commit",
+      "blocking": true,
+      "target_scope": [
+        "src/mprovenAI/**/*.py",
+        "adapters/**/*.py",
+        "docs/architecture.md",
+        "HANDOFF.md"
+      ],
+      "command_template": "python -m mprovenAI.harness.run_gates",
+      "on_fail_action": "block_commit",
+      "max_gate_retries": 0,
+      "rl_penalty_weight": -0.75,
+      "applies_to_harnesses": [
+        "all"
+      ],
+      "provenance": {
+        "origin": "core"
+      },
+      "sprawl_and_doc_budget_policy": {
+        "package_roots": [
+          "src",
+          "adapters"
+        ],
+        "max_modules_per_package": 15,
+        "grandfathered_package_module_caps": {
+          "adapters": 16,
+          "adapters/eval_parts": 62,
+          "adapters/model_check_parts": 29,
+          "adapters/onboarding_parts": 33,
+          "adapters/quota_parts": 27,
+          "adapters/triage_parts": 22,
+          "src/mprovenAI/harness/loop": 18
+        },
+        "doc_budget_targets": [
+          "docs/architecture.md",
+          "HANDOFF.md"
+        ],
+        "max_doc_paragraph_chars": 1800
+      },
+      "schema_maturity": "stable",
+      "status": "active",
+      "description": "Enforces package module-count ratchets across src/ and adapters/ alongside single-paragraph character budgets in core architecture and handoff docs."
     }
   ]
 }

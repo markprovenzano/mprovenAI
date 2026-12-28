@@ -350,8 +350,10 @@ class TestOnboardModelHardeningAndWarehousePR(unittest.TestCase):
             ws = Path(tmp)
             db_path = self._setup_warehouse_workspace(ws)
 
-            cap_before = (ws / "catalogs" / "model_capabilities.json").read_bytes()
-            prof_before = (ws / "catalogs" / "onboarding_profiles.json").read_bytes()
+            cap_files = sorted((ws / "catalogs" / "model_capabilities").glob("*.json"))
+            prof_files = sorted((ws / "catalogs" / "onboarding_profiles").glob("*.json"))
+            cap_before = {p: p.read_bytes() for p in cap_files}
+            prof_before = {p: p.read_bytes() for p in prof_files}
             rolled = onboard_models_from_warehouse(
                 workspace_root=ws,
                 analytics_db_path=db_path,
@@ -365,8 +367,8 @@ class TestOnboardModelHardeningAndWarehousePR(unittest.TestCase):
             self.assertTrue(rolled["rolled_back"])
             self.assertFalse(rolled["catalogs_mutated"])
             self.assertFalse((ws / "catalogs/models/05_graduated_cloud_slots.json").exists())
-            self.assertEqual((ws / "catalogs/model_capabilities.json").read_bytes(), cap_before)
-            self.assertEqual((ws / "catalogs/onboarding_profiles.json").read_bytes(), prof_before)
+            self.assertEqual({p: p.read_bytes() for p in cap_files}, cap_before)
+            self.assertEqual({p: p.read_bytes() for p in prof_files}, prof_before)
 
             recorded_cmds: list[tuple[str, ...]] = []
 

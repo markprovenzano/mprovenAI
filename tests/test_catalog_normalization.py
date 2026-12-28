@@ -68,12 +68,16 @@ class TestCatalogNormalizationAndOnboardingSplit(unittest.TestCase):
             (ONBOARDING_PROFILES_CATALOG_PATH, ONBOARDING_PROFILES_SCHEMA_PATH),
         ):
             schema_text = schema_path.read_text(encoding="utf-8")
-            cat_text = cat_path.read_text(encoding="utf-8")
-            for text in (schema_text, cat_text):
-                self.assertEqual(negative_framing_detector(text), [], str(cat_path))
-                self.assertEqual(stateful_drift_detector(text), [], str(cat_path))
+            self.assertEqual(negative_framing_detector(schema_text), [], str(schema_path))
+            self.assertEqual(stateful_drift_detector(schema_text), [], str(schema_path))
+            source_files = iter_catalog_source_files(cat_path)
+            self.assertTrue(source_files, str(cat_path))
+            for src in source_files:
+                src_text = src.read_text(encoding="utf-8")
+                self.assertEqual(negative_framing_detector(src_text), [], str(src))
+                self.assertEqual(stateful_drift_detector(src_text), [], str(src))
             schema = load_schema(schema_path)
-            data = json.loads(cat_text)
+            data = _load_json(cat_path)
             self.assertEqual(schema["$schema"], "https://json-schema.org/draft/2020-12/schema")
             self.assertIs(schema["additionalProperties"], False)
             self.assertEqual(validate_payload(data, schema), [], str(cat_path))
@@ -255,14 +259,17 @@ class TestCatalogNormalizationAndOnboardingSplit(unittest.TestCase):
             secrets_path.write_text(json.dumps(secrets_data), encoding="utf-8")
 
             # 2. Injecting an orphan model_capabilities entry and removing coverage blocks.
-            caps_path = root / "catalogs" / "model_capabilities.json"
+            caps_path = iter_catalog_source_files(root / "catalogs" / "model_capabilities.json")[0]
             caps_data = _load_json(caps_path)
             caps_data["model_capabilities"][0]["model_id"] = "nonexistent_model_slot"
             caps_path.write_text(json.dumps(caps_data), encoding="utf-8")
 
             # 3. Injecting an orphan onboarding profile and wrong secret prefix blocks.
-            profs_path = root / "catalogs" / "onboarding_profiles.json"
-            profs_data = _load_json(profs_path)
+            prof_files = iter_catalog_source_files(root / "catalogs" / "onboarding_profiles.json")
+            secret_prof_path = next(
+                p for p in prof_files if "secrets:bitwarden" in p.read_text(encoding="utf-8")
+            )
+            profs_data = _load_json(secret_prof_path)
             profs_data["profiles"].append(
                 {
                     "profile_id": "models:ghost_slot",
@@ -276,7 +283,7 @@ class TestCatalogNormalizationAndOnboardingSplit(unittest.TestCase):
             for item in profs_data["profiles"]:
                 if item["profile_id"] == "secrets:bitwarden":
                     item["ref_template"] = "secret://wrong_adapter/<scope>/<key>"
-            profs_path.write_text(json.dumps(profs_data), encoding="utf-8")
+            secret_prof_path.write_text(json.dumps(profs_data), encoding="utf-8")
 
             # 4. Injecting inline onboarding_profile into onboarding_presets.json template blocks.
             presets_path = root / "catalogs" / "onboarding_presets.json"

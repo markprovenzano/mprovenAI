@@ -37,8 +37,11 @@ DEFAULT_SAFETY_INVARIANT_KEYS: frozenset[str] = frozenset(
         "budget_cap_usd",
         "circuit_breaker_threshold",
         "executable_grader_timeout_seconds",
+        "latency_budget_ms",
+        "loop_detection_threshold",
         "max_adaptive_timeout_seconds",
         "max_cost_usd",
+        "max_iterations_cap",
         "max_latency_ms",
         "max_timeout_backoff_seconds",
         "max_wall_clock_seconds",
@@ -51,6 +54,9 @@ DEFAULT_POLICY_CATALOG_SCOPES: tuple[str, ...] = (
     "catalogs/resilience.json",
     "catalogs/eval_benchmarks/*.json",
     "catalogs/routers.json",
+    "catalogs/harnesses.json",
+    "catalogs/loop_topologies.json",
+    "catalogs/onboarding_profiles/*.json",
 )
 _SECURITY_GATES_REL = Path("catalogs/gates/02_security_and_boundaries.json")
 

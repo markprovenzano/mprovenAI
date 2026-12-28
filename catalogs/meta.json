@@ -111,7 +111,7 @@
       "allow_retirement": false,
       "onboarding_status": "active",
       "curation_policy": {
-        "max_recommended_lines": 600,
+        "max_recommended_lines": 500,
         "max_recommended_entries": 60,
         "split_strategy": "split_by_domain_category",
         "overlap_watch_targets": ["tools.json", "failures.json"],
@@ -286,11 +286,11 @@
       "allow_retirement": false,
       "onboarding_status": "active",
       "curation_policy": {
-        "max_recommended_lines": 400,
+        "max_recommended_lines": 500,
         "max_recommended_entries": 40,
         "split_strategy": "split_by_domain_category",
         "overlap_watch_targets": ["models.json"],
-        "split_plan_note": "Partition model capability label records by runtime_class or provider_family once model catalog volume scales."
+        "split_plan_note": "Active domain-folder sharding under catalogs/model_capabilities/*.json (local and cloud capability shards) loaded through the generic folder-capable catalog loader."
       },
       "entry_onboarding_requirements": {
         "require_schema_validation": true,
@@ -390,7 +390,7 @@
         "max_recommended_entries": 50,
         "split_strategy": "split_by_domain_category",
         "overlap_watch_targets": ["onboarding_presets.json", "models.json", "secrets.json"],
-        "split_plan_note": "Partition centralized onboarding profiles by entity_catalog once onboarded entity counts exceed curation bounds."
+        "split_plan_note": "Active domain-folder sharding under catalogs/onboarding_profiles/*.json (policy and patterns, secret profiles, local model profiles, and cloud model profiles) loaded through the generic folder-capable catalog loader."
       },
       "entry_onboarding_requirements": {
         "require_schema_validation": true,
@@ -486,7 +486,7 @@
       "allow_retirement": false,
       "onboarding_status": "active",
       "curation_policy": {
-        "max_recommended_lines": 600,
+        "max_recommended_lines": 500,
         "max_recommended_entries": 30,
         "split_strategy": "archive_completed_slices",
         "overlap_watch_targets": ["roadmap_completed.json"],
@@ -686,7 +686,7 @@
       "allow_retirement": false,
       "onboarding_status": "active",
       "curation_policy": {
-        "max_recommended_lines": 600,
+        "max_recommended_lines": 500,
         "max_recommended_entries": 60,
         "split_strategy": "split_by_domain_category",
         "overlap_watch_targets": ["gates.json"],

@@ -7,66 +7,26 @@ import re
 from collections.abc import Sequence
 from pathlib import Path
 
-LIVE_MODEL_NAME_PATTERNS: tuple[str, ...] = (
-    r"\bqwen[a-z0-9._:-]*\b",
-    r"\bmuse-glimmer[a-z0-9._:-]*\b",
-    r"\bnemotron[a-z0-9._:-]*\b",
-    r"\bgpt-oss[a-z0-9._:-]*\b",
-    r"\bgemini-[a-z0-9._:-]*\b",
-    r"\bcommand-a[a-z0-9._:-]*\b",
-    r"\bglm-[a-z0-9._:-]*\b",
+from mprovenAI.harness.code_check_rules.anti_hardcoding_patterns import (
+    ADAPTER_MODEL_BRAND_PATTERNS,
+    CATALOG_LOADER_NAMES,
+    LIVE_MODEL_NAME_PATTERNS,
+    SELF_CHECK_SUFFIXES,
+    SYNTHETIC_FIXTURE_PREFIXES,
+    has_synthetic_prefix,
+    match_adapter_brand_literal,
+    match_live_model_literal,
+    relative_posix,
 )
-LIVE_MODEL_NAME_RE = re.compile("|".join(LIVE_MODEL_NAME_PATTERNS), re.IGNORECASE)
-SYNTHETIC_FIXTURE_PREFIXES: tuple[str, ...] = ("_SYNTH_", "synth_", "SYNTH_", "_synth_")
-CATALOG_LOADER_NAMES: frozenset[str] = frozenset(
-    {
-        "_load_catalog",
-        "_load_json",
-        "audit_catalog_hygiene",
-        "benchmark_sweep_cases",
-        "discover_catalog_paths",
-        "iter_catalog_source_files",
-        "list_model_slots_by_capability",
-        "list_onboarding_presets",
-        "list_secret_backend_options",
-        "load_catalog_payload",
-        "load_eval_benchmarks",
-        "load_failures_catalog",
-        "load_gates_catalog",
-        "load_harnesses_catalog",
-        "load_loop_topologies_catalog",
-        "load_model_capabilities_map",
-        "load_onboarding_profiles_map",
-        "load_roadmap_slices",
-        "load_skills_catalog",
-        "rank_roadmap_slices",
-        "select_next_roadmap_slice",
-    }
-)
+
 _MIN_ASSERT_EQ_ARGS = 2
 _LIVE_CALL_ATTRS: frozenset[str] = frozenset({"get", "keys", "values", "items"})
 _LIVE_WRAPPER_NAMES: frozenset[str] = frozenset({"list", "set", "tuple", "sorted"})
 _CAPPED_KWARGS: frozenset[str] = frozenset({"max_cases", "limit", "max_items", "top_k"})
-_SELF_SUFFIX = "code_check_rules/anti_hardcoding.py"
-
-
-def _relative_posix(path: Path, base_dir: Path) -> str:
-    try:
-        return path.resolve().relative_to(base_dir.resolve()).as_posix()
-    except ValueError:
-        return path.as_posix()
-
-
-def _has_synthetic_prefix(name: str) -> bool:
-    return name.startswith(SYNTHETIC_FIXTURE_PREFIXES)
-
-
-def _match_live_model_literal(text: str) -> str | None:
-    cleaned = text.strip()
-    if not cleaned or _has_synthetic_prefix(cleaned):
-        return None
-    match = LIVE_MODEL_NAME_RE.search(cleaned)
-    return match.group(0) if match is not None else None
+_relative_posix = relative_posix
+_has_synthetic_prefix = has_synthetic_prefix
+_match_live_model_literal = match_live_model_literal
+_match_adapter_brand_literal = match_adapter_brand_literal
 
 
 def _docstring_node_ids(tree: ast.AST) -> set[int]:
@@ -101,9 +61,14 @@ def _scan_runtime_module(rel: str, tree: ast.AST) -> list[str]:
             isinstance(node, ast.Constant)
             and isinstance(node.value, str)
             and id(node) not in doc_ids
-            and (matched := _match_live_model_literal(node.value))
         ):
-            findings.append(f"{rel}:{node.lineno} hardcoded live model name {matched!r}")
+            if matched := _match_live_model_literal(node.value):
+                findings.append(f"{rel}:{node.lineno} hardcoded live model name {matched!r}")
+            elif brand := _match_adapter_brand_literal(node.value):
+                findings.append(
+                    f"{rel}:{node.lineno} hardcoded model-brand literal {brand!r}; "
+                    "keep vendor/model patterns strictly in declarative catalogs"
+                )
     return findings
 
 
@@ -344,6 +309,15 @@ def _walk_test_statements(
     return findings
 
 
+__all__ = [
+    "ADAPTER_MODEL_BRAND_PATTERNS",
+    "CATALOG_LOADER_NAMES",
+    "LIVE_MODEL_NAME_PATTERNS",
+    "SYNTHETIC_FIXTURE_PREFIXES",
+    "anti_hardcoding_check",
+]
+
+
 def anti_hardcoding_check(
     paths: Sequence[Path],
     *,
@@ -357,7 +331,7 @@ def anti_hardcoding_check(
         if not py_file.is_file() or py_file.suffix != ".py":
             continue
         rel = _relative_posix(py_file, root)
-        if rel.endswith(_SELF_SUFFIX):
+        if rel.endswith(SELF_CHECK_SUFFIXES):
             continue
         try:
             text = py_file.read_text(encoding="utf-8")
