@@ -1,6 +1,7 @@
 """Thin plain-English entrypoint for ``python -m adapters.cli``.
 
-Verbs: ``doctor``, ``check``, ``ingest``, ``build``, ``maintain``, and ``triage``.
+Verbs: ``doctor``, ``check``, ``ingest``, ``build``, ``maintain``, ``onboard-model``,
+``discover-trending``, and ``triage``.
 Existing ``adapters.*`` module CLIs stay available.
 """
 
@@ -27,6 +28,10 @@ from adapters.onboarding_parts.model_onboard_cli import (
     handle_onboard_model,
 )
 from adapters.secret_parts.unlock_prompt import offer_bitwarden_unlock
+from adapters.trending_model_scout import (
+    add_discover_trending_parser,
+    handle_discover_trending,
+)
 from adapters.triage_parts.cli import add_triage_parser, handle_triage
 from mprovenAI.harness.runtime_policy import redact_payload_values
 
@@ -46,11 +51,14 @@ def build_unified_cli_parser() -> argparse.ArgumentParser:
     _add_build(verbs)
     _add_maintain(verbs)
     add_onboard_model_parser(verbs)
+    add_discover_trending_parser(verbs)
     add_triage_parser(verbs)
     return parser
 
 
-_LIVE_UNLOCK_VERBS = frozenset({"doctor", "check", "triage", "build", "maintain"})
+_LIVE_UNLOCK_VERBS = frozenset(
+    {"doctor", "check", "triage", "build", "maintain", "discover-trending"}
+)
 
 
 def _add_json_flag(parser: argparse.ArgumentParser) -> None:
@@ -270,6 +278,7 @@ def _default_handlers() -> dict[str, Handler]:
         "build": _handle_build,
         "maintain": _handle_maintain,
         "onboard-model": handle_onboard_model,
+        "discover-trending": handle_discover_trending,
         "triage": handle_triage,
     }
 
