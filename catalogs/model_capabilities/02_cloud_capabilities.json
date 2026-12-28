@@ -179,6 +179,36 @@
       "speed_tier": "fast",
       "cost_profile": "free_tier_or_low_cost",
       "schema_maturity": "provisional"
+    },
+    {
+      "model_id": "cloud_cohere_command_a_vision_07_2025",
+      "runtime_class": "cloud_openai_compatible",
+      "provider_family": "cohere",
+      "workflow_roles": ["drafter", "routine_executor", "code_reviewer", "fallback_responder"],
+      "strengths": ["structured_json", "code_generation", "compact_handoff", "openai_compatible"],
+      "speed_tier": "balanced",
+      "cost_profile": "free_tier_or_low_cost",
+      "schema_maturity": "provisional"
+    },
+    {
+      "model_id": "cloud_google_gemini_3_1_flash_lite_preview",
+      "runtime_class": "cloud_openai_compatible",
+      "provider_family": "google_gemini",
+      "workflow_roles": ["drafter", "routine_executor", "code_reviewer", "fallback_responder"],
+      "strengths": ["structured_json", "code_generation", "compact_handoff", "openai_compatible"],
+      "speed_tier": "balanced",
+      "cost_profile": "free_tier_or_low_cost",
+      "schema_maturity": "provisional"
+    },
+    {
+      "model_id": "cloud_google_gemini_3_flash_preview",
+      "runtime_class": "cloud_openai_compatible",
+      "provider_family": "google_gemini",
+      "workflow_roles": ["drafter", "routine_executor", "code_reviewer", "fallback_responder"],
+      "strengths": ["structured_json", "code_generation", "compact_handoff", "openai_compatible"],
+      "speed_tier": "balanced",
+      "cost_profile": "free_tier_or_low_cost",
+      "schema_maturity": "provisional"
     }
   ]
 }
