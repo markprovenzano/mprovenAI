@@ -296,7 +296,7 @@ class TestOssPatternScout(unittest.TestCase):
             if row["slice_id"] == "oss-pattern-scout-and-adapter-adoption"
         )
         self.assertEqual(archived["status"], "completed")
-        self.assertIsNone(archived["merged_commit"])
+        self.assertEqual(archived["merged_commit"], "9d1fdce")
 
         ui_slice = next(
             row for row in roadmap["slices"] if row["slice_id"] == "thin-local-ui-and-edge-bridge"

@@ -10,13 +10,20 @@ from datetime import datetime
 from pathlib import Path
 from typing import Any
 
-from adapters.eval_parts.modality import classify_model_modality
-from adapters.model_check_parts.model_lineage import canonical_provider_key, normalize_model_lineage
+from adapters.model_check_parts.model_lineage import normalize_model_lineage
 from adapters.onboarding_parts.provider_cache import norm_model_key
 from adapters.promote_parts.pr_boundary import DEFAULT_REPO, CommandRunner
 from mprovenAI.harness.catalog_hygiene import load_catalog_payload
 from mprovenAI.harness.runtime_policy import redact_payload_values
 
+from .model_onboard_availability import (
+    CatalogExclusionIndex,
+    build_availability_context,
+    build_catalog_exclusion_index,
+    canonical_onboard_provider,
+    skip_reason_for_candidate,
+)
+from .model_onboard_exclusions import aggregate_dossier_rows as _aggregate_dossier_rows
 from .model_onboard_pr import GatesRunner, apply_and_maybe_open_pr
 from .model_onboard_shards import stage_batch_candidates
 
@@ -109,11 +116,11 @@ def lookup_warehouse_eval_priors(
     db_path = resolve_onboard_warehouse_path(workspace_root, analytics_db_path)
     if db_path is None:
         return None
-    target_prov = canonical_provider_key(provider) or provider.strip().lower()
+    target_prov = canonical_onboard_provider(provider)
     target_key, target_lin = norm_model_key(upstream_model), normalize_model_lineage(upstream_model)
     total_samples, weighted_pass, latest = 0, 0.0, None
     for row in _read_dossier_rows(db_path):
-        row_prov = canonical_provider_key(row["provider"]) or row["provider"].lower()
+        row_prov = canonical_onboard_provider(row["provider"], slot_id=row.get("slot_id") or None)
         same_model = norm_model_key(row["upstream_model"]) == target_key or (
             bool(target_lin) and row["canonical_lineage"] == target_lin
         )
@@ -150,93 +157,71 @@ def resolve_warehouse_graduation_floors(
     return eff_samples, eff_pass
 
 
-def _excluded_catalog_and_retired_lineages(workspace_root: Path) -> tuple[set[str], set[str]]:
-    lineages: set[str] = set()
-    raw_keys: set[str] = set()
-    for rel, key, fields in (
-        ("models.json", "models", ("upstream_model", "model_lineage")),
-        ("models_retired.json", "retired_models", ("upstream_model",)),
-    ):
-        doc, err = load_catalog_payload(workspace_root / "catalogs" / rel)
-        if err is not None or not isinstance(doc, Mapping):
-            continue
-        for entry in doc.get(key) or ():
-            if not isinstance(entry, Mapping):
-                continue
-            for field in fields:
-                if text := str(entry.get(field) or "").strip():
-                    raw_keys.add(norm_model_key(text))
-                    if lin := normalize_model_lineage(text):
-                        lineages.add(lin)
-    return lineages, raw_keys
+def _excluded_catalog_and_retired_lineages(workspace_root: Path) -> CatalogExclusionIndex:
+    """Return provider-scoped catalog, profile, and tombstone exclusions."""
+    return build_catalog_exclusion_index(workspace_root)
 
 
-def _aggregate_dossier_rows(rows: Sequence[Mapping[str, Any]]) -> list[dict[str, Any]]:
-    grouped: dict[tuple[str, str], dict[str, Any]] = {}
-    for row in rows:
-        key = (str(row["provider"]).lower(), norm_model_key(str(row["upstream_model"])))
-        acc = grouped.setdefault(
-            key,
-            {
-                "provider": row["provider"],
-                "upstream_model": row["upstream_model"],
-                "canonical_lineage": row["canonical_lineage"],
-                "sample_count": 0,
-                "weighted_pass": 0.0,
-                "last_evaluated_at": None,
-            },
-        )
-        acc["sample_count"] += int(row["sample_count"])
-        acc["weighted_pass"] += int(row["sample_count"]) * float(row["pass_rate"])
-        obs = row.get("last_evaluated_at")
-        if obs and (acc["last_evaluated_at"] is None or str(obs) > str(acc["last_evaluated_at"])):
-            acc["last_evaluated_at"] = str(obs)
-    return list(grouped.values())
-
-
-def query_warehouse_graduation_candidates(
+def query_warehouse_graduation_candidates(  # noqa: PLR0913
     workspace_root: Path,
     *,
     analytics_db_path: Path | str | None = None,
     min_samples: int | None = None,
     min_pass_rate: float | None = None,
     limit: int | None = None,
+    local_tags: Sequence[str] | None = None,
+    provider_models_cache: Mapping[str, Any] | None = None,
+    provider_models_cache_path: Path | str | None = None,
+    watchlist_state: Mapping[str, Any] | None = None,
+    watchlist_path: Path | str | None = None,
 ) -> tuple[list[dict[str, Any]], dict[str, Any]]:
     """Query verified chat-capable uncataloged warehouse candidates meeting graduation floors."""
     eff_samples, eff_pass = resolve_warehouse_graduation_floors(
         workspace_root, min_samples=min_samples, min_pass_rate=min_pass_rate
     )
     db_path = resolve_onboard_warehouse_path(workspace_root, analytics_db_path)
+    skipped = {
+        "non_chat": 0,
+        "already_cataloged_or_retired": 0,
+        "watchlist_or_paused": 0,
+        "not_currently_available": 0,
+        "below_floor": 0,
+    }
     meta: dict[str, Any] = {
         "warehouse_checked": db_path is not None,
         "analytics_db_path": db_path.as_posix() if db_path is not None else None,
         "min_samples": eff_samples,
         "min_pass_rate": eff_pass,
-        "skipped_counts": {"non_chat": 0, "already_cataloged_or_retired": 0, "below_floor": 0},
+        "skipped_counts": skipped,
     }
     if db_path is None:
         return [], meta
-    cat_dir = workspace_root / "catalogs"
-    excluded_lin, excluded_keys = _excluded_catalog_and_retired_lineages(workspace_root)
+    aggregated = _aggregate_dossier_rows(_read_dossier_rows(db_path))
+    ctx = build_availability_context(
+        workspace_root,
+        need_local=local_tags is not None or any(r["provider"] == "local_gpu" for r in aggregated),
+        exclusions=_excluded_catalog_and_retired_lineages(workspace_root),
+        local_tags=local_tags,
+        provider_models_cache=provider_models_cache,
+        provider_models_cache_path=provider_models_cache_path,
+        watchlist_state=watchlist_state,
+        watchlist_path=watchlist_path,
+    )
     eligible: list[dict[str, Any]] = []
-    for item in _aggregate_dossier_rows(_read_dossier_rows(db_path)):
-        prov, up, lin = item["provider"], item["upstream_model"], item["canonical_lineage"]
-        if classify_model_modality(up, prov, catalogs_dir=cat_dir) != "chat":
-            meta["skipped_counts"]["non_chat"] += 1
-            continue
-        if (lin and lin in excluded_lin) or norm_model_key(up) in excluded_keys:
-            meta["skipped_counts"]["already_cataloged_or_retired"] += 1
+    for item in aggregated:
+        if reason := skip_reason_for_candidate(item, ctx):
+            skipped[reason] += 1
             continue
         cnt = int(item["sample_count"])
         pass_rate = round(item["weighted_pass"] / cnt, 4) if cnt > 0 else 0.0
         if cnt < eff_samples or pass_rate < eff_pass:
-            meta["skipped_counts"]["below_floor"] += 1
+            skipped["below_floor"] += 1
             continue
         eligible.append(
             {
-                "provider": prov,
-                "upstream_model": up,
-                "canonical_lineage": lin,
+                "provider": item["provider"],
+                "upstream_model": item["upstream_model"],
+                "canonical_lineage": item["canonical_lineage"],
                 "sample_count": cnt,
                 "pass_rate": pass_rate,
                 "last_evaluated_at": item["last_evaluated_at"],
@@ -261,6 +246,11 @@ def onboard_models_from_warehouse(  # noqa: PLR0913
     min_pass_rate: float | None = None,
     limit: int | None = None,
     secret_backend: str | None = None,
+    local_tags: Sequence[str] | None = None,
+    provider_models_cache: Mapping[str, Any] | None = None,
+    provider_models_cache_path: Path | str | None = None,
+    watchlist_state: Mapping[str, Any] | None = None,
+    watchlist_path: Path | str | None = None,
     apply: bool = False,
     open_pr: bool = False,
     run_command: CommandRunner | None = None,
@@ -278,6 +268,11 @@ def onboard_models_from_warehouse(  # noqa: PLR0913
         min_samples=min_samples,
         min_pass_rate=min_pass_rate,
         limit=limit,
+        local_tags=local_tags,
+        provider_models_cache=provider_models_cache,
+        provider_models_cache_path=provider_models_cache_path,
+        watchlist_state=watchlist_state,
+        watchlist_path=watchlist_path,
     )
     loaded_models, err = load_catalog_payload(ws / "catalogs" / "models.json")
     existing = (

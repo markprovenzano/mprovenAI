@@ -10,7 +10,7 @@ from mprovenAI.harness.code_checks import (
     scan_text_for_pii,
     scan_text_for_secrets,
 )
-from mprovenAI.harness.policy.support import _flatten_payload_text
+from mprovenAI.harness.policy.support import _iter_payload_strings
 
 PROVIDER_ORG_ID_PATTERN = r"\borg_[A-Za-z0-9]{16,}\b"
 
@@ -52,11 +52,13 @@ def redact_payload_values(payload: Any, *, redact_pii: bool = True) -> Any:
 
 def scan_payload_sensitive_data(payload: Any, *, check_pii: bool = True) -> list[str]:
     """Return unredacted secret and optional PII labels found anywhere inside ``payload``."""
-    text = _flatten_payload_text(payload)
-    hits = [f"secret:{label}" for label in scan_text_for_secrets(text)]
-    if check_pii:
-        hits.extend(f"pii:{label}" for label in scan_text_for_pii(text))
-    return hits
+    secret_hits: list[str] = []
+    pii_hits: list[str] = []
+    for text in _iter_payload_strings(payload):
+        secret_hits.extend(f"secret:{label}" for label in scan_text_for_secrets(text))
+        if check_pii:
+            pii_hits.extend(f"pii:{label}" for label in scan_text_for_pii(text))
+    return list(dict.fromkeys([*secret_hits, *pii_hits]))
 
 
 def verify_telemetry_redaction(

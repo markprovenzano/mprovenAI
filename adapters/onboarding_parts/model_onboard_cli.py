@@ -146,18 +146,30 @@ def onboard_model_slot(request: ModelOnboardRequest) -> dict[str, Any]:
 def _format_warehouse_rows(cands: Any) -> list[str]:
     if not isinstance(cands, list) or not cands:
         return ["Zero eligible uncataloged chat models met current warehouse floors."]
-    rows = [f"{'Slot ID':<34} {'Samples':>7} {'Pass':>7} {'Status':<8} {'Target Shard'}", "-" * 98]
+    slot_width = max(
+        len("Slot ID"),
+        *(len(str(row.get("slot_id") or "")) for row in cands if isinstance(row, Mapping)),
+    )
+    header = f"{'Slot ID':<{slot_width}} {'Samples':>7} {'Pass':>7} {'Status':<8} {'Target Shard'}"
+    rows = [header, "-" * max(len(header), slot_width + 64)]
     for row in cands:
         if not isinstance(row, Mapping):
             continue
         rows.append(
-            f"{str(row.get('slot_id') or '')[:34]:<34} "
+            f"{str(row.get('slot_id') or ''):<{slot_width}} "
             f"{int(row.get('sample_count') or 0):>7d} "
             f"{float(row.get('pass_rate') or 0.0):>6.1%} "
             f"{str(row.get('validation_status') or '?')[:8]:<8} "
             f"{row.get('target_shard') or ''}"
         )
     return rows
+
+
+def _format_skipped_line(skipped: Any) -> str | None:
+    if not isinstance(skipped, Mapping):
+        return None
+    parts = [f"{k}={int(v)}" for k, v in skipped.items() if isinstance(v, int) and v > 0]
+    return f"Skipped: {', '.join(parts)}" if parts else None
 
 
 def format_warehouse_onboard_summary(report: Mapping[str, Any]) -> str:
@@ -173,6 +185,8 @@ def format_warehouse_onboard_summary(report: Mapping[str, Any]) -> str:
         ),
         *_format_warehouse_rows(redacted.get("candidates")),
     ]
+    if skipped_line := _format_skipped_line(redacted.get("skipped_counts")):
+        lines.append(skipped_line)
     if isinstance(pr_res := redacted.get("pr_result"), Mapping):
         lines.append(f"PR handoff: {pr_res.get('status')} — {pr_res.get('summary')}")
     if errs := redacted.get("errors"):

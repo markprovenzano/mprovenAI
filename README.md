@@ -1,13 +1,28 @@
 # mprovenAI
 
-> [!NOTE]
-> **v0.1.0 Public Release (Apache-2.0)**
->
-> `mprovenAI` is released under Apache-2.0 and evolves actively as live evaluation telemetry, RL/ML routing calibration, and deterministic gates mature.
+[![License: Apache-2.0](https://img.shields.io/badge/License-Apache--2.0-blue.svg)](LICENSE)
+[![Python 3.11+](https://img.shields.io/badge/Python-3.11%2B-3776AB.svg)](pyproject.toml)
+[![CI: gates-and-tests](https://github.com/markprovenzano/mprovenAI/actions/workflows/gates.yml/badge.svg?branch=main)](https://github.com/markprovenzano/mprovenAI/actions/workflows/gates.yml)
+[![Codecov](https://codecov.io/gh/markprovenzano/mprovenAI/graph/badge.svg)](https://codecov.io/gh/markprovenzano/mprovenAI)
+[![Release v0.1.0](https://img.shields.io/badge/Release-v0.1.0-2ea44f.svg)](https://github.com/markprovenzano/mprovenAI/releases/tag/v0.1.0)
+
+Companion public repos: [markprovenzano/zero-token-gates](https://github.com/markprovenzano/zero-token-gates) · [markprovenzano/paired-canary-bench](https://github.com/markprovenzano/paired-canary-bench)
 
 mprovenAI is a catalog-driven, RL-capable, stateless-leaning dynamic multi-model compute cloud spanning local GPU and cloud pools. For each small slice of work, empirical warehouse telemetry, live quota headroom, and RL/ML reward calibration select the best available models, roles, skills, and tools while deterministic zero-token checks gate every transition. Non-technical users run through the Prod harness, and the Dev harness applies those same checks to system changes.
 
 Every layer — deterministic checks, models, and humans — is treated as fallible. Selectable capabilities live in strict Draft 2020-12 JSON catalogs, pure context projection reads from an atomic disk Ledger, external transports and secret stores stay isolated under `adapters/`, and every run captures redacted, schema-validated RL trajectories for continuous calibration.
+
+```mermaid
+flowchart LR
+    Pools["Local GPU + Cloud Pools"]
+    Router["Empirical Telemetry & eval_warehouse.sqlite Beta-Binomial Routing"]
+    Pair["Cross-Host / Cross-Lineage Drafter + Checker"]
+    Gates["Deterministic Zero-Token Gates"]
+    PR["Human-Approved PR"]
+
+    Pools --> Router --> Pair --> Gates --> PR
+    PR -. "Redacted RL Traces" .-> Router
+```
 
 ## Current Status
 
@@ -17,6 +32,21 @@ Derived from `docs/public_snapshot.json` (`v0.1.0`, commit `9d1fdce`): 43/54 act
 <!-- END_REFLECT_STATUS -->
 
 Refresh this derived status block anytime via `PYTHONPATH=src PYTHONUTF8=1 .venv/Scripts/python.exe -m mprovenAI.harness.reflect_readme` (reading `catalogs/gates.json` and `docs/public_snapshot.json` via `catalogs/file_relationships.json`).
+
+## Unified CLI Quick Reference
+
+All operational workflows run through `python -m adapters.cli` (defaulting to read-only or dry-run until `--apply` or `--publish` is passed):
+
+| Command | Purpose |
+| :--- | :--- |
+| `python -m adapters.cli doctor [--compute-cloud]` | Probe local Ollama/workstation runtimes, secret backends, cloud `/models` caches, outage watchlist, and live compute-cloud headroom. |
+| `python -m adapters.cli check "<prompt>"` | Run one unpinned cross-provider drafter and `AuditVerdict` checker pass through deterministic gates. |
+| `python -m adapters.cli discover-trending [--known-fit-only]` | Scout trending open-weight models across Hugging Face, Ollama, and OpenRouter ranked by confirmed local VRAM fit (read-only). |
+| `python -m adapters.cli scout-oss --repo <owner/repo>` | Assess open-source repositories and manifests for SPDX license fit, untrusted prompt-injection/secret safety, and dry-run tool previews. |
+| `python -m adapters.cli onboard-model --from-warehouse [--apply --open-pr]` | Preview or self-graduate verified, live-available warehouse chat models with 3NF companions, gate rollback, and human-reviewed PR handoff. |
+| `python -m adapters.cli build "<task>" [--dry-run]` | Run the sandboxed dogfood builder loop with whole-line surgical patches, claim verification, and cross-model diff review. |
+| `python -m adapters.cli maintain [--apply]` | Propose recency-scoped model-health pause updates and surface read-only local Ollama roster hygiene advisories. |
+| `python -m adapters.cli triage [--from-gdoc] [--publish]` | Classify raw intake notes, stage checker-approved planned catalog batches, and optionally publish a PR. |
 
 ## Architectural Direction
 
