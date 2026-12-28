@@ -18,17 +18,26 @@ def _load_json_dict(path: Path) -> tuple[dict[str, Any] | None, str | None]:
     return load_catalog_payload(path)
 
 
+def _iter_payload_strings(payload: Any) -> list[str]:
+    """Collect individual non-empty string leaf values from nested mappings and sequences."""
+    if isinstance(payload, str):
+        return [payload] if payload else []
+    if isinstance(payload, Mapping):
+        chunks: list[str] = []
+        for value in payload.values():
+            chunks.extend(_iter_payload_strings(value))
+        return chunks
+    if isinstance(payload, Sequence) and not isinstance(payload, bytes | bytearray):
+        chunks = []
+        for item in payload:
+            chunks.extend(_iter_payload_strings(item))
+        return chunks
+    return []
+
+
 def _flatten_payload_text(payload: Any) -> str:
     """Flatten string fields and nested string collections into searchable text."""
-    if isinstance(payload, str):
-        return payload
-    if isinstance(payload, Mapping):
-        chunks = [_flatten_payload_text(value) for value in payload.values()]
-        return " ".join(chunk for chunk in chunks if chunk)
-    if isinstance(payload, Sequence) and not isinstance(payload, bytes | bytearray):
-        chunks = [_flatten_payload_text(item) for item in payload]
-        return " ".join(chunk for chunk in chunks if chunk)
-    return ""
+    return " ".join(_iter_payload_strings(payload))
 
 
 def _extract_penalty(entry: Mapping[str, Any] | None, key: str) -> float | None:

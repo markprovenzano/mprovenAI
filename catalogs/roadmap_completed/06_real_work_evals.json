@@ -210,7 +210,7 @@
       "status": "completed",
       "branch_name": "feat/oss-pattern-scout-and-self-onboarding-hardening",
       "pr_ref": "#178",
-      "merged_commit": null,
+      "merged_commit": "9d1fdce",
       "objective": "Scout vetted open-source repositories, Google research repositories from notebooks, and legacy repository patterns, confirm license and security fit, and wrap adopted capabilities behind adapters/ and catalogs/tools.json.",
       "deliverables": [
         "Structured read-only adopt-before-build workflow under adapters/oss_scout.py and adapters/oss_scout_parts/ (assessment.py, sources.py, pipeline.py) recording SPDX license fit, untrusted prompt-injection and secret/PII security fit via adapters/sandbox.py, dry-run Draft 2020-12 planned-tool previews via adapters/ingest_parts/, and optional staged proposals strictly outside catalogs/ with catalogs_mutated=False.",

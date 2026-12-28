@@ -101,14 +101,37 @@ def is_local_onboard_request(req: ModelOnboardRequest) -> bool:
     )
 
 
+def _slug_parts(raw: str) -> list[str]:
+    return [part for part in _slugify(raw).split("_") if part]
+
+
+def _trim_prefix_parts(model_parts: list[str], prov_parts: list[str], *, prefix: str) -> list[str]:
+    parts = list(model_parts)
+    while len(parts) > 1 and parts[0] == prefix:
+        parts.pop(0)
+    if prov_parts and len(parts) > len(prov_parts) and parts[: len(prov_parts)] == prov_parts:
+        return parts[len(prov_parts) :]
+    if prov_parts and len(parts) > 1 and parts[0] in {prov_parts[0], prov_parts[-1]}:
+        return parts[1:]
+    return parts
+
+
 def _derive_slot_id(req: ModelOnboardRequest, *, is_local: bool) -> str:
     if explicit := _clean_opt(req.slot_id):
         return explicit
-    prov_slug, model_slug = _slugify(req.provider), _slugify(req.upstream_model)
     prefix = "local" if is_local else "cloud"
-    if not is_local and prov_slug and not model_slug.startswith(prov_slug):
-        return f"{prefix}_{prov_slug}_{model_slug}"
-    return f"{prefix}_{model_slug or prov_slug or 'slot'}"
+    prov_parts = _trim_prefix_parts(_slug_parts(req.provider), [], prefix=prefix)
+    raw_up = req.upstream_model.strip()
+    if raw_up.lower().startswith("models/"):
+        raw_up = raw_up[len("models/") :].strip()
+    model_parts = _slug_parts(raw_up)
+    if is_local:
+        cleaned = _trim_prefix_parts(model_parts, [], prefix="local")
+        body = "_".join([] if cleaned == ["local"] else cleaned) or "_".join(prov_parts) or "slot"
+        return f"local_{body}"
+    cleaned_model = _trim_prefix_parts(model_parts, prov_parts, prefix="cloud")
+    combined = [*prov_parts, *([] if cleaned_model == ["cloud"] else cleaned_model)]
+    return f"cloud_{'_'.join(combined)}" if combined else "cloud_slot"
 
 
 def _align_secret_ref_backend(secret_ref: str | None, secret_backend: str | None) -> str | None:

@@ -133,6 +133,15 @@ def validate_staged_docs(
     return errors
 
 
+def _disambiguate_slot_id(base_id: str, seen_ids: set[str]) -> str:
+    if base_id not in seen_ids:
+        return base_id
+    idx = 2
+    while f"{base_id}_{idx}" in seen_ids:
+        idx += 1
+    return f"{base_id}_{idx}"
+
+
 def stage_batch_candidates(
     ws: Path,
     eligible: Sequence[Mapping[str, Any]],
@@ -168,8 +177,17 @@ def stage_batch_candidates(
             },
         )
         entry, is_local = synthesize_model_entry(req, working_models)
-        slot_id = str(entry["model_id"])
-        cand_errs = [f"model_id {slot_id!r} collides in batch"] if slot_id in seen_ids else []
+        base_slot_id = str(entry["model_id"])
+        slot_id = _disambiguate_slot_id(base_slot_id, seen_ids)
+        if slot_id != base_slot_id:
+            entry["model_id"] = slot_id
+            if isinstance(entry.get("quota_bucket_key"), str) and base_slot_id in str(
+                entry["quota_bucket_key"]
+            ):
+                entry["quota_bucket_key"] = str(entry["quota_bucket_key"]).replace(
+                    base_slot_id, slot_id
+                )
+        cand_errs: list[str] = []
         seen_ids.add(slot_id)
         working_models.append(entry)
         first_shard = select_target_model_shard(ws, is_local=is_local, provider=req.provider)
