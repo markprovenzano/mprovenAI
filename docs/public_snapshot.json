@@ -2,7 +2,7 @@
   "catalog_counts": {
     "gates": 57,
     "input_formats": 5,
-    "models": 26,
+    "models": 29,
     "output_formats": 7,
     "roles": 10,
     "skills": 23,
@@ -17,9 +17,9 @@
     "golden_trajectories_total": 11,
     "unit_test_count": 710
   },
-  "commit_sha": "9f9d81f",
-  "generated_at_utc": "2026-12-28T20:05:07Z",
-  "pr_number": 189,
+  "commit_sha": "9b11bb8",
+  "generated_at_utc": "2026-12-28T20:24:14Z",
+  "pr_number": 191,
   "release_tag": "v0.1.0",
   "schema_version": "1.0.0",
   "verified_eval_summary": {
