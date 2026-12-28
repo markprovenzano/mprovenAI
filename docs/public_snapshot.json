@@ -6,7 +6,7 @@
     "output_formats": 7,
     "roles": 10,
     "skills": 23,
-    "tools": 34
+    "tools": 35
   },
   "ci_surface": {
     "coverage_pct": 88.0,
@@ -15,11 +15,11 @@
     "gate_ratchet_total": 2,
     "golden_trajectories_passed": 11,
     "golden_trajectories_total": 11,
-    "unit_test_count": 675
+    "unit_test_count": 685
   },
-  "commit_sha": "5a97e03",
-  "generated_at_utc": "2026-12-28T01:12:42Z",
-  "pr_number": 176,
+  "commit_sha": "9d1fdce",
+  "generated_at_utc": "2026-12-28T02:49:40Z",
+  "pr_number": 178,
   "release_tag": "v0.1.0",
   "schema_version": "1.0.0",
   "verified_eval_summary": {
