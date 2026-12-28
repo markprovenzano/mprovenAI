@@ -9,6 +9,9 @@ import unittest
 from pathlib import Path
 from typing import Any
 
+from adapters.ingest_parts.companion_synth import synthesize_model_onboarding_profile
+from adapters.ingest_parts.companions import _dump_compact_json
+
 from mprovenAI.harness.catalog_hygiene import (
     audit_catalog_hygiene,
     iter_catalog_source_files,
@@ -104,3 +107,40 @@ class TestCatalogLineRatchet(unittest.TestCase):
         report = audit_catalog_hygiene(Path("."))
         self.assertEqual(report["errors"], [])
         self.assertEqual(report["oversized_catalogs"], [])
+
+    def test_onboarding_profiles_bound_covers_compact_warehouse_companions(self) -> None:
+        """Compact warehouse companion writes stay inside the live onboarding_profiles cap."""
+        meta, meta_err = load_catalog_payload(Path("catalogs/meta.json"))
+        self.assertIsNone(meta_err)
+        assert meta is not None
+        registry = {
+            str(item.get("catalog_file")): item
+            for item in meta.get("catalog_registry", [])
+            if isinstance(item, dict)
+        }
+        curation = registry["onboarding_profiles.json"]["curation_policy"]
+        max_lines = int(curation["max_recommended_lines"])
+        profiles_doc, profiles_err = load_catalog_payload(Path("catalogs/onboarding_profiles.json"))
+        self.assertIsNone(profiles_err)
+        assert profiles_doc is not None
+        extras = [
+            synthesize_model_onboarding_profile(
+                {
+                    "model_id": f"synth_warehouse_companion_{idx}",
+                    "provider": "synth_cloud",
+                    "adapter_type": "openai_compatible",
+                    "endpoint_url": "https://example.invalid/v1",
+                    "upstream_model": f"synth-warehouse-{idx}",
+                    "secret_ref": "secret://local_env/workspace/synth_api_key",
+                    "privacy_tier": "cloud_zero_retention",
+                }
+            )
+            for idx in range(3)
+        ]
+        rewritten = {
+            **profiles_doc,
+            "profiles": [*list(profiles_doc.get("profiles") or ()), *extras],
+        }
+        compact_lines = len((_dump_compact_json(rewritten) + "\n").splitlines())
+        self.assertLessEqual(compact_lines, max_lines)
+        self.assertEqual(catalog_line_cap_check(Path(".")), [])

@@ -386,11 +386,11 @@
       "allow_retirement": false,
       "onboarding_status": "active",
       "curation_policy": {
-        "max_recommended_lines": 500,
+        "max_recommended_lines": 700,
         "max_recommended_entries": 50,
         "split_strategy": "split_by_domain_category",
         "overlap_watch_targets": ["onboarding_presets.json", "models.json", "secrets.json"],
-        "split_plan_note": "Partition centralized onboarding profiles by entity_catalog once onboarded entity counts exceed curation bounds."
+        "split_plan_note": "Keep compact warehouse companion writes inside the 700-line bound, then partition centralized onboarding profiles by entity_catalog through the folder-capable catalog loader once a source file approaches that bound."
       },
       "entry_onboarding_requirements": {
         "require_schema_validation": true,
