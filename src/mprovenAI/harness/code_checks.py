@@ -9,6 +9,7 @@ import subprocess
 from pathlib import Path
 
 from mprovenAI.harness.code_check_rules.anti_hardcoding import (
+    ADAPTER_MODEL_BRAND_PATTERNS,
     CATALOG_LOADER_NAMES,
     LIVE_MODEL_NAME_PATTERNS,
     SYNTHETIC_FIXTURE_PREFIXES,
@@ -27,6 +28,7 @@ from mprovenAI.harness.code_check_rules.complexity_and_security import (
     module_size_cap_check,
     static_security_scan,
 )
+from mprovenAI.harness.code_check_rules.curation_cap_ratchet import curation_cap_ratchet_check
 from mprovenAI.harness.code_check_rules.model_readiness import (
     LOCAL_ENDPOINT_REQUIRED_ADAPTERS,
     VALID_MODEL_ADAPTER_TYPES,
@@ -56,8 +58,13 @@ from mprovenAI.harness.code_check_rules.secrets_and_pii import (
 from mprovenAI.harness.code_check_rules.secrets_and_pii import (
     secret_scan_repository as _secret_scan_repository,
 )
+from mprovenAI.harness.code_check_rules.sprawl_and_doc_budget import (
+    count_package_modules,
+    package_sprawl_and_doc_budget_check,
+)
 
 __all__ = [
+    "ADAPTER_MODEL_BRAND_PATTERNS",
     "CATALOG_LOADER_NAMES",
     "CATALOG_STATIC_KNOB_SUFFIXES",
     "FIRST_PARTY_ROOTS",
@@ -79,12 +86,15 @@ __all__ = [
     "catalog_static_knob_ratchet_check",
     "check_model_slot_readiness",
     "complexity_cap_check",
+    "count_package_modules",
+    "curation_cap_ratchet_check",
     "dev_preflight_check",
     "find_fallback_chain_issues",
     "lockfile_and_dependency_check",
     "model_activation_check",
     "module_boundary_check",
     "module_size_cap_check",
+    "package_sprawl_and_doc_budget_check",
     "sandbox_boundary_check",
     "scan_text_for_pii",
     "scan_text_for_secrets",

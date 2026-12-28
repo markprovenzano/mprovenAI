@@ -3,12 +3,18 @@
 from __future__ import annotations
 
 import json
-import os
-import tempfile
 from collections.abc import Mapping, Sequence
 from pathlib import Path
 from typing import Any
 
+from adapters.ingest_parts.companion_shards import (
+    MODEL_CAPABILITIES_CATALOG,
+    ONBOARDING_PROFILES_CATALOG,
+    atomic_write_compact_json,
+    dump_compact_json,
+    select_capability_shard,
+    select_onboarding_profile_shard,
+)
 from adapters.ingest_parts.companion_synth import (
     synthesize_model_capability_record,
     synthesize_model_onboarding_profile,
@@ -18,9 +24,8 @@ from mprovenAI.harness.gates import negative_framing_detector, stateful_drift_de
 from mprovenAI.harness.runtime_policy import scan_payload_sensitive_data
 from mprovenAI.harness.validate import load_schema, validate_payload
 
-MODEL_CAPABILITIES_CATALOG = "model_capabilities.json"
-ONBOARDING_PROFILES_CATALOG = "onboarding_profiles.json"
-_MAX_INLINE_LIST_CHARS = 108
+_dump_compact_json = dump_compact_json
+_atomic_write_compact_json = atomic_write_compact_json
 
 
 def _validate_companion_record(
@@ -182,113 +187,95 @@ def summarize_planned_companions(
     return summary
 
 
-def _is_scalar_json(item: Any) -> bool:
-    """Return True for JSON primitive values."""
-    return isinstance(item, str | int | float | bool) or item is None
-
-
-def _dump_compact_list(items: list[Any], indent: int) -> str:
-    """Serialize a JSON list inline when short and scalar-only, else multi-line."""
-    if not items:
-        return "[]"
-    if all(_is_scalar_json(item) for item in items):
-        inline = "[" + ", ".join(json.dumps(item, ensure_ascii=False) for item in items) + "]"
-        if len(inline) <= _MAX_INLINE_LIST_CHARS:
-            return inline
-    pad, inner = " " * indent, " " * (indent + 2)
-    rendered = [f"{inner}{_dump_compact_json(item, indent + 2)}" for item in items]
-    return "[\n" + ",\n".join(rendered) + f"\n{pad}]"
-
-
-def _dump_compact_json(value: Any, indent: int = 0) -> str:
-    """Serialize JSON with 2-space indent while keeping short scalar arrays on one line."""
-    if isinstance(value, list):
-        return _dump_compact_list(value, indent)
-    if isinstance(value, dict):
-        if not value:
-            return "{}"
-        pad, inner = " " * indent, " " * (indent + 2)
-        entries = [
-            f"{inner}{json.dumps(str(k), ensure_ascii=False)}: {_dump_compact_json(v, indent + 2)}"
-            for k, v in value.items()
-        ]
-        return "{\n" + ",\n".join(entries) + f"\n{pad}" + "}"
-    return json.dumps(value, ensure_ascii=False)
-
-
-def _atomic_write_compact_json(target_path: Path, payload: Mapping[str, Any]) -> None:
-    """Atomically write compact-formatted UTF-8 JSON to ``target_path``."""
-    target_path.parent.mkdir(parents=True, exist_ok=True)
-    serialized = _dump_compact_json(dict(payload)) + "\n"
-    fd, tmp_name = tempfile.mkstemp(prefix=".ingest_", suffix=".tmp", dir=str(target_path.parent))
-    tmp_path = Path(tmp_name)
-    try:
-        with os.fdopen(fd, "w", encoding="utf-8", newline="\n") as handle:
-            handle.write(serialized)
-        os.replace(tmp_path, target_path)
-    except Exception:
-        tmp_path.unlink(missing_ok=True)
-        raise
+def _load_shard_doc(path: Path, collection_key: str) -> dict[str, Any]:
+    """Load an existing shard JSON document or initialize an empty collection."""
+    if not path.is_file():
+        return {collection_key: []}
+    parsed = json.loads(path.read_text(encoding="utf-8"))
+    return dict(parsed) if isinstance(parsed, Mapping) else {collection_key: []}
 
 
 def _append_missing_capabilities(
     workspace_root: Path, additions: Sequence[Mapping[str, Any]]
-) -> str | None:
-    """Append missing ``model_capabilities`` rows atomically and return relative path if written."""
-    cap_path = workspace_root / "catalogs" / MODEL_CAPABILITIES_CATALOG
-    cap_doc = json.loads(cap_path.read_text(encoding="utf-8"))
-    existing = list(cap_doc.get("model_capabilities", []))
-    existing_ids = {
-        str(item.get("model_id") or "").strip() for item in existing if isinstance(item, Mapping)
-    }
-    to_add = [dict(rec) for rec in additions if str(rec["model_id"]) not in existing_ids]
+) -> list[str]:
+    """Append missing ``model_capabilities`` rows into domain shards and return written paths."""
+    cap_ids, _prof_keys, _prof_ids, errors = _load_existing_companion_keys(workspace_root)
+    if errors:
+        return []
+    to_add: list[dict[str, Any]] = []
+    for rec in additions:
+        mid = str(rec.get("model_id") or "").strip()
+        if mid and mid not in cap_ids:
+            cap_ids.add(mid)
+            to_add.append(dict(rec))
     if not to_add:
-        return None
-    _atomic_write_compact_json(cap_path, {**cap_doc, "model_capabilities": [*existing, *to_add]})
-    return cap_path.relative_to(workspace_root).as_posix()
+        return []
+    by_shard: dict[Path, list[dict[str, Any]]] = {}
+    extra_lines: dict[Path, int] = {}
+    for rec in to_add:
+        first = select_capability_shard(workspace_root, rec)
+        target = select_capability_shard(
+            workspace_root, rec, projected_extra_lines=extra_lines.get(first, 0)
+        )
+        by_shard.setdefault(target, []).append(rec)
+        extra_lines[target] = extra_lines.get(target, 0) + len(dump_compact_json(rec).splitlines())
+    written: list[str] = []
+    for shard_path, records in by_shard.items():
+        doc = _load_shard_doc(shard_path, "model_capabilities")
+        existing = list(doc.get("model_capabilities", []))
+        atomic_write_compact_json(shard_path, {**doc, "model_capabilities": [*existing, *records]})
+        written.append(shard_path.relative_to(workspace_root).as_posix())
+    return written
 
 
 def _append_missing_profiles(
     workspace_root: Path, additions: Sequence[Mapping[str, Any]]
-) -> str | None:
-    """Append missing onboarding_profiles rows atomically and return path if written."""
-    prof_path = workspace_root / "catalogs" / ONBOARDING_PROFILES_CATALOG
-    prof_doc = json.loads(prof_path.read_text(encoding="utf-8"))
-    existing = list(prof_doc.get("profiles", []))
-    existing_keys = {
-        (str(item.get("entity_catalog") or "").strip(), str(item.get("entity_id") or "").strip())
-        for item in existing
-        if isinstance(item, Mapping)
-    }
-    existing_pids = {
-        str(item.get("profile_id") or "").strip() for item in existing if isinstance(item, Mapping)
-    }
-    to_add = [
-        dict(rec)
-        for rec in additions
-        if (str(rec["entity_catalog"]), str(rec["entity_id"])) not in existing_keys
-        and str(rec["profile_id"]) not in existing_pids
-    ]
+) -> list[str]:
+    """Append missing ``onboarding_profiles`` rows into domain shards and return written paths."""
+    _cap_ids, prof_keys, prof_ids, errors = _load_existing_companion_keys(workspace_root)
+    if errors:
+        return []
+    to_add: list[dict[str, Any]] = []
+    for rec in additions:
+        key = (
+            str(rec.get("entity_catalog") or "").strip(),
+            str(rec.get("entity_id") or "").strip(),
+        )
+        pid = str(rec.get("profile_id") or "").strip()
+        if pid and key not in prof_keys and pid not in prof_ids:
+            prof_keys.add(key)
+            prof_ids.add(pid)
+            to_add.append(dict(rec))
     if not to_add:
-        return None
-    _atomic_write_compact_json(prof_path, {**prof_doc, "profiles": [*existing, *to_add]})
-    return prof_path.relative_to(workspace_root).as_posix()
+        return []
+    by_shard: dict[Path, list[dict[str, Any]]] = {}
+    extra_lines: dict[Path, int] = {}
+    for rec in to_add:
+        first = select_onboarding_profile_shard(workspace_root, rec)
+        target = select_onboarding_profile_shard(
+            workspace_root, rec, projected_extra_lines=extra_lines.get(first, 0)
+        )
+        by_shard.setdefault(target, []).append(rec)
+        extra_lines[target] = extra_lines.get(target, 0) + len(dump_compact_json(rec).splitlines())
+    written: list[str] = []
+    for shard_path, records in by_shard.items():
+        doc = _load_shard_doc(shard_path, "profiles")
+        existing = list(doc.get("profiles", []))
+        atomic_write_compact_json(shard_path, {**doc, "profiles": [*existing, *records]})
+        written.append(shard_path.relative_to(workspace_root).as_posix())
+    return written
 
 
 def write_model_companions_atomically(
     workspace_root: Path,
     plan: Mapping[str, Sequence[Mapping[str, Any]]],
 ) -> list[str]:
-    """Atomically append missing synthesized companion records into companion catalogs."""
+    """Atomically append missing synthesized companion records into companion shards."""
     written: list[str] = []
-    if (cap_additions := plan.get(MODEL_CAPABILITIES_CATALOG, ())) and (
-        rel := _append_missing_capabilities(workspace_root, cap_additions)
-    ):
-        written.append(rel)
-    if (prof_additions := plan.get(ONBOARDING_PROFILES_CATALOG, ())) and (
-        rel := _append_missing_profiles(workspace_root, prof_additions)
-    ):
-        written.append(rel)
+    if cap_additions := plan.get(MODEL_CAPABILITIES_CATALOG, ()):
+        written.extend(_append_missing_capabilities(workspace_root, cap_additions))
+    if prof_additions := plan.get(ONBOARDING_PROFILES_CATALOG, ()):
+        written.extend(_append_missing_profiles(workspace_root, prof_additions))
     return written
 
 
@@ -296,6 +283,8 @@ __all__ = [
     "MODEL_CAPABILITIES_CATALOG",
     "ONBOARDING_PROFILES_CATALOG",
     "plan_model_companion_additions",
+    "select_capability_shard",
+    "select_onboarding_profile_shard",
     "summarize_planned_companions",
     "synthesize_model_capability_record",
     "synthesize_model_onboarding_profile",

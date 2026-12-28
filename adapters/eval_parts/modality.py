@@ -55,8 +55,6 @@ def _candidate_profile_paths(catalogs_dir: Path | None) -> list[Path]:
 def load_non_chat_modality_patterns(catalogs_dir: Path | None = None) -> dict[str, str]:
     """Load declarative ``non_chat_modality_patterns`` from ``onboarding_profiles.json``."""
     for path in _candidate_profile_paths(catalogs_dir):
-        if not path.is_file():
-            continue
         payload, err = load_catalog_payload(path)
         if err is None and isinstance(payload, Mapping):
             raw_map = payload.get("non_chat_modality_patterns")
@@ -74,8 +72,6 @@ def load_non_chat_modality_patterns(catalogs_dir: Path | None = None) -> dict[st
 def load_non_chat_model_patterns(catalogs_dir: Path | None = None) -> tuple[str, ...]:
     """Load declarative ``non_chat_model_patterns`` from ``catalogs/onboarding_profiles.json``."""
     for path in _candidate_profile_paths(catalogs_dir):
-        if not path.is_file():
-            continue
         payload, err = load_catalog_payload(path)
         if err is None and isinstance(payload, Mapping):
             raw = payload.get("non_chat_model_patterns")

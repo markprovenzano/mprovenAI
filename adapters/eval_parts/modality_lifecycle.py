@@ -32,7 +32,6 @@ FALLBACK_NON_CHAT_PATTERNS: tuple[str, ...] = (
     "embed",
     "embedding",
     "rerank",
-    "whisper",
     "tts",
     "stt",
     "transcribe",
@@ -80,13 +79,11 @@ FALLBACK_NON_CHAT_MODALITY_PATTERNS: dict[str, str] = {
     "text-to-image": "image_video",
     "-image-": "image_video",
     "-image": "image_video",
-    "nano-banana": "image_video",
     "video": "image_video",
     "ocr": "image_video",
     "parse-": "document_parsing",
     "-parse": "document_parsing",
     "docparse": "document_parsing",
-    "riva-translate": "translation",
     "-translate": "translation",
     "translate-": "translation",
     "translation": "translation",
@@ -106,8 +103,6 @@ def load_modality_eval_harnesses(
 ) -> dict[str, dict[str, str]]:
     """Load declarative ``modality_eval_harnesses`` from ``onboarding_profiles.json``."""
     for path in _candidate_paths(catalogs_dir):
-        if not path.is_file():
-            continue
         payload, err = load_catalog_payload(path)
         raw_map = (
             payload.get("modality_eval_harnesses")

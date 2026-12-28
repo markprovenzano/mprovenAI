@@ -1,18 +1,22 @@
-"""Bounded parallel unittest shards, coverage combine, and quiet check execution helpers."""
+"""Bounded parallel unittest shards, timeout guards, coverage combine, and quiet execution."""
 
 from __future__ import annotations
 
+import inspect
 import os
 import re
 import subprocess
+import sys
 import tempfile
 import time
 from collections.abc import Callable, Mapping, Sequence
-from concurrent.futures import ThreadPoolExecutor
+from concurrent.futures import ThreadPoolExecutor, as_completed
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any
+from typing import Any, TextIO
 
+DEFAULT_SHARD_TIMEOUT_SECONDS = 300  # safety-invariant: prevent hung Windows test shard worker
+SHARD_TIMEOUT_EXIT_CODE = 124  # safety-invariant: standard POSIX timeout exit code
 _RAN_COUNT_RE = re.compile(r"Ran\s+(\d+)\s+tests?\s+in\s+[0-9.]+s")
 _RAN_TESTS_RE = re.compile(r"Ran\s+\d+\s+tests?\s+in\s+[0-9.]+s")
 _TOTAL_COV_RE = re.compile(r"^TOTAL\s+.*?(\d+%)\s*$", re.MULTILINE)
@@ -88,7 +92,11 @@ def summarize_output_tail(name: str, stdout: str, stderr: str) -> str:
 
 
 def default_runner(
-    argv: Sequence[str], cwd: Path, env: Mapping[str, str]
+    argv: Sequence[str],
+    cwd: Path,
+    env: Mapping[str, str],
+    *,
+    timeout: float | None = None,
 ) -> subprocess.CompletedProcess[str]:
     return subprocess.run(
         list(argv),
@@ -100,6 +108,7 @@ def default_runner(
         encoding="utf-8",
         errors="replace",
         check=False,
+        timeout=timeout,
     )
 
 
@@ -165,16 +174,79 @@ def _coverage_env(base_env: Mapping[str, str], coverage_file: Path) -> dict[str,
     return env
 
 
+def _runner_accepts_timeout(runner: Callable[..., Any]) -> bool:
+    try:
+        params = inspect.signature(runner).parameters
+    except (TypeError, ValueError):
+        return False
+    return "timeout" in params or any(
+        p.kind == inspect.Parameter.VAR_KEYWORD for p in params.values()
+    )
+
+
+def _as_text(raw: Any) -> str:
+    if isinstance(raw, bytes):
+        return raw.decode("utf-8", errors="replace")
+    return str(raw) if raw else ""
+
+
+@dataclass(frozen=True)
+class _ShardResult:
+    index: int
+    cov_path: Path
+    modules: tuple[str, ...]
+    elapsed: float
+    timed_out: bool
+    proc: subprocess.CompletedProcess[str]
+
+
 def _run_one_shard(
     job: tuple[int, Sequence[str]],
     ctx: Mapping[str, Any],
-) -> tuple[Path, subprocess.CompletedProcess[str]]:
+) -> _ShardResult:
     index, shard = job
-    tmp_dir = Path(str(ctx["tmp_dir"]))
-    cov_path = tmp_dir / f".coverage.worker{index}"
-    argv = (str(ctx["python_exe"]), "-m", "coverage", "run", "-m", "unittest", "-q", *shard)
+    mods = tuple(shard)
+    total = int(ctx["total_shards"])
+    timeout_s = float(ctx["shard_timeout"])
+    cov_path = Path(str(ctx["tmp_dir"])) / f".coverage.worker{index}"
+    argv = (str(ctx["python_exe"]), "-m", "coverage", "run", "-m", "unittest", "-q", *mods)
     runner = ctx["runner"]
-    return cov_path, runner(argv, Path(str(ctx["repo_root"])), _coverage_env(ctx["env"], cov_path))
+    started = time.monotonic()
+    try:
+        if _runner_accepts_timeout(runner):
+            proc = runner(
+                argv,
+                Path(str(ctx["repo_root"])),
+                _coverage_env(ctx["env"], cov_path),
+                timeout=timeout_s,
+            )
+        else:
+            proc = runner(argv, Path(str(ctx["repo_root"])), _coverage_env(ctx["env"], cov_path))
+    except subprocess.TimeoutExpired as exc:
+        elapsed = round(time.monotonic() - started, 2)
+        header = (
+            f"TIMEOUT shard {index + 1}/{total} after {timeout_s:.0f}s; modules: {', '.join(mods)}"
+        )
+        stderr = "\n".join(part for part in (header, _as_text(exc.stderr).strip()) if part)
+        proc = subprocess.CompletedProcess(
+            list(argv), SHARD_TIMEOUT_EXIT_CODE, _as_text(exc.stdout), stderr
+        )
+        return _ShardResult(index, cov_path, mods, elapsed, True, proc)
+    return _ShardResult(index, cov_path, mods, round(time.monotonic() - started, 2), False, proc)
+
+
+def _format_shard_progress(result: _ShardResult, total: int) -> str:
+    label = f"[shard {result.index + 1}/{total}]"
+    if result.timed_out:
+        return f"{label} TIMEOUT ({result.elapsed:.2f}s) -- {', '.join(result.modules)}"
+    if result.proc.returncode == 0:
+        match = _RAN_COUNT_RE.search(f"{result.proc.stdout}\n{result.proc.stderr}")
+        detail = f"{match.group(1)} tests" if match else f"{len(result.modules)} modules"
+        return f"{label} PASS ({result.elapsed:.2f}s) -- {detail}"
+    return (
+        f"{label} FAIL (exit {result.proc.returncode}, {result.elapsed:.2f}s) -- "
+        f"{', '.join(result.modules)}"
+    )
 
 
 def run_parallel_coverage_tests(  # noqa: PLR0913
@@ -186,8 +258,11 @@ def run_parallel_coverage_tests(  # noqa: PLR0913
     workers: int,
     runner: CommandRunner,
     modules: Sequence[str] | None = None,
+    shard_timeout_seconds: float = DEFAULT_SHARD_TIMEOUT_SECONDS,
+    emit_progress: bool = True,
+    progress_stream: TextIO | None = None,
 ) -> subprocess.CompletedProcess[str]:
-    """Run coverage-backed unittest shards, combine them, and enforce ``fail_under``."""
+    """Run bounded parallel unittest shards with timeouts, live progress, and coverage combine."""
     shard_modules = partition_test_modules(modules or discover_test_modules(repo_root), workers)
     if not shard_modules:
         return subprocess.CompletedProcess(
@@ -197,34 +272,42 @@ def run_parallel_coverage_tests(  # noqa: PLR0913
     stdout_parts: list[str] = []
     stderr_parts: list[str] = []
     ran_total = 0
+    stream = progress_stream or sys.stdout
+    timeout_s = max(1.0, float(shard_timeout_seconds))
     with tempfile.TemporaryDirectory(prefix="mproven-cov-") as tmp:
-        tmp_dir = Path(tmp)
         jobs = list(enumerate(shard_modules))
         shard_ctx: dict[str, Any] = {
             "python_exe": python_exe,
             "repo_root": repo_root,
             "env": env,
             "runner": runner,
-            "tmp_dir": tmp_dir,
+            "tmp_dir": Path(tmp),
+            "shard_timeout": timeout_s,
+            "total_shards": len(jobs),
         }
+        shard_results: list[_ShardResult] = []
         with ThreadPoolExecutor(max_workers=len(jobs)) as pool:
-            shard_results = list(pool.map(lambda item: _run_one_shard(item, shard_ctx), jobs))
-        coverage_files = [path for path, _proc in shard_results]
-        for _path, proc in shard_results:
+            futures = [pool.submit(_run_one_shard, job, shard_ctx) for job in jobs]
+            for fut in as_completed(futures):
+                result = fut.result()
+                shard_results.append(result)
+                if emit_progress:
+                    print(_format_shard_progress(result, len(jobs)), file=stream, flush=True)
+        shard_results.sort(key=lambda item: item.index)
+        coverage_files = [item.cov_path for item in shard_results]
+        for item in shard_results:
+            proc = item.proc
             stdout_parts.extend([proc.stdout] if proc.stdout else [])
             stderr_parts.extend([proc.stderr] if proc.stderr else [])
             if match := _RAN_COUNT_RE.search(f"{proc.stdout}\n{proc.stderr}"):
                 ran_total += int(match.group(1))
             if proc.returncode != 0:
-                combined = "\n".join(
-                    part for part in (*stdout_parts, *stderr_parts) if part.strip()
-                )
+                combined = "\n".join(p for p in (*stdout_parts, *stderr_parts) if p.strip())
                 args = list(proc.args) if proc.args else [python_exe]
                 return subprocess.CompletedProcess(
                     args, int(proc.returncode), "\n".join(stdout_parts), combined
                 )
-        combine_env = dict(env)
-        combine_env["COVERAGE_FILE"] = str(repo_root / ".coverage")
+        combine_env = {**dict(env), "COVERAGE_FILE": str(repo_root / ".coverage")}
         combine_proc = runner(
             (python_exe, "-m", "coverage", "combine", "--keep", *[str(p) for p in coverage_files]),
             repo_root,
@@ -239,13 +322,10 @@ def run_parallel_coverage_tests(  # noqa: PLR0913
         )
     elapsed = max(0.01, time.monotonic() - started)
     summary = f"Ran {ran_total} tests in {elapsed:.2f}s\n"
-    stdout = "\n".join(part for part in (summary, report_proc.stdout, combine_proc.stdout) if part)
-    stderr = "\n".join(part for part in (report_proc.stderr, combine_proc.stderr) if part)
+    stdout = "\n".join(p for p in (summary, report_proc.stdout, combine_proc.stdout) if p)
+    stderr = "\n".join(p for p in (report_proc.stderr, combine_proc.stderr) if p)
     return subprocess.CompletedProcess(
-        [python_exe, "-m", "coverage", "report"],
-        int(report_proc.returncode),
-        stdout,
-        stderr,
+        [python_exe, "-m", "coverage", "report"], int(report_proc.returncode), stdout, stderr
     )
 
 
@@ -258,6 +338,8 @@ def run_parallel_tests_check(  # noqa: PLR0913
     workers: int,
     runner: CommandRunner | None = None,
     scrub_env: Callable[[Mapping[str, str]], dict[str, str]] | None = None,
+    shard_timeout_seconds: float = DEFAULT_SHARD_TIMEOUT_SECONDS,
+    emit_progress: bool = True,
 ) -> CheckOutcome:
     """Run bounded parallel coverage shards with live override variables scrubbed."""
     exec_fn = runner or default_runner
@@ -270,6 +352,8 @@ def run_parallel_tests_check(  # noqa: PLR0913
         fail_under=fail_under,
         workers=workers,
         runner=exec_fn,
+        shard_timeout_seconds=shard_timeout_seconds,
+        emit_progress=emit_progress,
     )
     elapsed = round(time.monotonic() - started, 2)
     if proc.returncode != 0:
@@ -300,6 +384,8 @@ def execute_check_specs(  # noqa: PLR0913
     workers: int,
     serial_tests: bool,
     scrub_env: Callable[[Mapping[str, str]], dict[str, str]],
+    shard_timeout_seconds: float = DEFAULT_SHARD_TIMEOUT_SECONDS,
+    emit_progress: bool = True,
 ) -> list[CheckOutcome]:
     """Run selected checks, using parallel coverage shards for the full tests check."""
     use_parallel_tests = (not serial_tests) and runner is None
@@ -335,6 +421,8 @@ def execute_check_specs(  # noqa: PLR0913
                     workers=workers,
                     runner=None,
                     scrub_env=scrub_env,
+                    shard_timeout_seconds=shard_timeout_seconds,
+                    emit_progress=emit_progress,
                 )
             )
             continue

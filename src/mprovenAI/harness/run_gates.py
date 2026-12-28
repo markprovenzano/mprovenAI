@@ -106,6 +106,8 @@ from mprovenAI.harness.gate_runners.scope_and_text import (
     HISTORY_PAYLOAD_KEYS,
     TEXT_DETECTORS,
     _run_anti_hardcoding_gate,
+    _run_curation_cap_ratchet_gate,
+    _run_package_sprawl_and_doc_budget_gate,
     _run_projected_prompt_history_gate,
     _run_regex_exclusion_gate,
     _run_uncataloged_policy_cap_gate,
@@ -209,6 +211,8 @@ GATE_RUNNERS: dict[str, GateRunner] = {
     "model_activation_gate": _run_model_activation_gate,
     "harness_topology_parity_check": _run_harness_topology_parity_gate,
     "catalog_onboarding_and_retention_gate": _run_catalog_onboarding_and_retention_gate,
+    "curation_cap_ratchet_gate": _run_curation_cap_ratchet_gate,
+    "package_sprawl_and_doc_budget_gate": _run_package_sprawl_and_doc_budget_gate,
     "roadmap_archiving_gate": _run_roadmap_archiving_gate,
     "catalog_normalization_gate": _run_catalog_normalization_gate,
 }

@@ -2,10 +2,11 @@
 
 from __future__ import annotations
 
-import json
 from collections.abc import Mapping, Sequence
 from pathlib import Path
 from typing import Any
+
+from mprovenAI.harness.catalog_hygiene import load_catalog_payload
 
 from .namespace import live_contract
 
@@ -22,14 +23,9 @@ _CAPABILITY_LABEL_KEYS = (
 
 
 def _read_optional_json_dict(path: Path) -> Mapping[str, Any] | None:
-    """Read an optional UTF-8 JSON object from disk, returning None when absent or malformed."""
-    if not path.is_file():
-        return None
-    try:
-        parsed = json.loads(path.read_text(encoding="utf-8"))
-    except (OSError, json.JSONDecodeError):
-        return None
-    return parsed if isinstance(parsed, Mapping) else None
+    """Read an optional single-file or sharded UTF-8 JSON catalog object from disk."""
+    parsed, err = load_catalog_payload(path)
+    return parsed if err is None and isinstance(parsed, Mapping) else None
 
 
 def _extract_catalog_list(

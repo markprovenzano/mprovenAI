@@ -23,6 +23,7 @@ from adapters.triage_parts.publish_git import default_apply
 
 from mprovenAI.harness.catalog_hygiene import (
     audit_catalog_hygiene,
+    iter_catalog_source_files,
     load_catalog_payload,
     validate_catalog_normalization,
 )
@@ -98,11 +99,11 @@ class TestIngestModelCompanions(unittest.TestCase):
         batch = {"models": [_local_muse_glimmer_candidate()]}
         with tempfile.TemporaryDirectory() as tmp_dir:
             root = _copy_catalog_workspace(tmp_dir)
-            cap_path = root / "catalogs" / "model_capabilities.json"
-            prof_path = root / "catalogs" / "onboarding_profiles.json"
+            cap_files = iter_catalog_source_files(root / "catalogs" / "model_capabilities.json")
+            prof_files = iter_catalog_source_files(root / "catalogs" / "onboarding_profiles.json")
             planned_shard = root / "catalogs" / "models" / PLANNED_SHARD_FILENAME
-            before_cap = cap_path.read_bytes()
-            before_prof = prof_path.read_bytes()
+            before_cap = {p: p.read_bytes() for p in cap_files}
+            before_prof = {p: p.read_bytes() for p in prof_files}
             before_shard = planned_shard.read_bytes() if planned_shard.exists() else None
 
             report = ingest_candidate_batch(
@@ -119,8 +120,8 @@ class TestIngestModelCompanions(unittest.TestCase):
                     "onboarding_profiles.json": [f"models:{_SYNTH_LOCAL_MODEL_ID}"],
                 },
             )
-            self.assertEqual(cap_path.read_bytes(), before_cap)
-            self.assertEqual(prof_path.read_bytes(), before_prof)
+            self.assertEqual({p: p.read_bytes() for p in cap_files}, before_cap)
+            self.assertEqual({p: p.read_bytes() for p in prof_files}, before_prof)
             after_shard = planned_shard.read_bytes() if planned_shard.exists() else None
             self.assertEqual(after_shard, before_shard)
 
@@ -146,17 +147,16 @@ class TestIngestModelCompanions(unittest.TestCase):
                 set(report["written_files"]),
                 {
                     f"catalogs/models/{PLANNED_SHARD_FILENAME}",
-                    "catalogs/model_capabilities.json",
-                    "catalogs/onboarding_profiles.json",
+                    "catalogs/model_capabilities/01_local_capabilities.json",
+                    "catalogs/onboarding_profiles/03_local_model_profiles.json",
                 },
             )
 
-            cap_doc = json.loads(
-                (root / "catalogs/model_capabilities.json").read_text(encoding="utf-8")
-            )
-            prof_doc = json.loads(
-                (root / "catalogs/onboarding_profiles.json").read_text(encoding="utf-8")
-            )
+            cap_doc, c_err = load_catalog_payload(root / "catalogs/model_capabilities.json")
+            prof_doc, p_err = load_catalog_payload(root / "catalogs/onboarding_profiles.json")
+            self.assertIsNone(c_err)
+            self.assertIsNone(p_err)
+            assert cap_doc is not None and prof_doc is not None
             for doc, schema_rel in (
                 (cap_doc, "catalogs/schemas/model_capabilities.json"),
                 (prof_doc, "catalogs/schemas/onboarding_profiles.json"),
@@ -261,12 +261,11 @@ class TestIngestModelCompanions(unittest.TestCase):
             }
             self.assertEqual(write_model_companions_atomically(root, direct_plan), [])
 
-            cap_doc = json.loads(
-                (root / "catalogs" / "model_capabilities.json").read_text(encoding="utf-8")
-            )
-            prof_doc = json.loads(
-                (root / "catalogs" / "onboarding_profiles.json").read_text(encoding="utf-8")
-            )
+            cap_doc, c_err = load_catalog_payload(root / "catalogs" / "model_capabilities.json")
+            prof_doc, p_err = load_catalog_payload(root / "catalogs" / "onboarding_profiles.json")
+            self.assertIsNone(c_err)
+            self.assertIsNone(p_err)
+            assert cap_doc is not None and prof_doc is not None
             cap_matches = [
                 row
                 for row in cap_doc["model_capabilities"]
@@ -283,10 +282,12 @@ class TestIngestModelCompanions(unittest.TestCase):
 
         with tempfile.TemporaryDirectory() as tmp_dir:
             root = _copy_catalog_workspace(tmp_dir)
-            cap_path = root / "catalogs" / "model_capabilities.json"
-            cap_doc = json.loads(cap_path.read_text(encoding="utf-8"))
-            cap_doc["model_capabilities"].append(synthesize_model_capability_record(candidate))
-            cap_path.write_text(json.dumps(cap_doc, indent=2) + "\n", encoding="utf-8")
+            cap_path = root / "catalogs" / "model_capabilities" / "01_local_capabilities.json"
+            partial_cap_doc = json.loads(cap_path.read_text(encoding="utf-8"))
+            partial_cap_doc["model_capabilities"].append(
+                synthesize_model_capability_record(candidate)
+            )
+            cap_path.write_text(json.dumps(partial_cap_doc, indent=2) + "\n", encoding="utf-8")
 
             dry = ingest_candidate_batch(batch, workspace_root=root, apply=False)
             self.assertEqual(dry["status"], "validated")
@@ -296,8 +297,11 @@ class TestIngestModelCompanions(unittest.TestCase):
             )
             applied = ingest_candidate_batch(batch, workspace_root=root, apply=True)
             self.assertEqual(applied["status"], "applied")
-            self.assertNotIn("catalogs/model_capabilities.json", applied["written_files"])
-            self.assertIn("catalogs/onboarding_profiles.json", applied["written_files"])
+            self.assertFalse(any("model_capabilities" in p for p in applied["written_files"]))
+            self.assertIn(
+                "catalogs/onboarding_profiles/03_local_model_profiles.json",
+                applied["written_files"],
+            )
             self.assertEqual(validate_catalog_normalization(root), [])
 
     def test_cloud_model_companion_synthesis_and_module_caps(self) -> None:
@@ -309,10 +313,16 @@ class TestIngestModelCompanions(unittest.TestCase):
                 {"models": [cloud_entry]}, workspace_root=root, apply=True
             )
             self.assertEqual(report["status"], "applied", report)
-            self.assertEqual(validate_catalog_normalization(root), [])
-            prof_doc = json.loads(
-                (root / "catalogs" / "onboarding_profiles.json").read_text(encoding="utf-8")
+            self.assertIn(
+                "catalogs/model_capabilities/02_cloud_capabilities.json", report["written_files"]
             )
+            self.assertIn(
+                "catalogs/onboarding_profiles/04_cloud_model_profiles.json", report["written_files"]
+            )
+            self.assertEqual(validate_catalog_normalization(root), [])
+            prof_doc, p_err = load_catalog_payload(root / "catalogs" / "onboarding_profiles.json")
+            self.assertIsNone(p_err)
+            assert prof_doc is not None
             prof = next(
                 row
                 for row in prof_doc["profiles"]
@@ -326,6 +336,7 @@ class TestIngestModelCompanions(unittest.TestCase):
 
         checked = [
             Path("adapters/ingest_parts/companions.py"),
+            Path("adapters/ingest_parts/companion_shards.py"),
             Path("adapters/ingest_parts/companion_synth.py"),
             Path(__file__),
         ]

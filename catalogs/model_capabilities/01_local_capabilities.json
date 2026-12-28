@@ -1,0 +1,100 @@
+{
+  "model_capabilities": [
+    {
+      "model_id": "local_gpu_default",
+      "runtime_class": "local_ollama",
+      "provider_family": "ollama",
+      "workflow_roles": ["drafter", "routine_executor", "code_reviewer", "fallback_responder"],
+      "strengths": ["private_local", "code_generation", "structured_json"],
+      "speed_tier": "balanced",
+      "cost_profile": "zero_local",
+      "schema_maturity": "provisional"
+    },
+    {
+      "model_id": "local_cpu_fast",
+      "runtime_class": "local_ollama",
+      "provider_family": "ollama",
+      "workflow_roles": ["drafter", "routine_executor"],
+      "strengths": ["private_local", "low_latency", "compact_handoff"],
+      "speed_tier": "fast",
+      "cost_profile": "zero_local",
+      "schema_maturity": "provisional"
+    },
+    {
+      "model_id": "local_vllm_high_throughput",
+      "runtime_class": "local_vllm",
+      "provider_family": "vllm",
+      "workflow_roles": ["drafter", "routine_executor", "code_reviewer"],
+      "strengths": ["private_local", "high_throughput", "structured_json"],
+      "speed_tier": "fast",
+      "cost_profile": "zero_local",
+      "schema_maturity": "provisional"
+    },
+    {
+      "model_id": "local_openai_compatible_workstation",
+      "runtime_class": "local_openai_compatible",
+      "provider_family": "local_openai_compatible",
+      "workflow_roles": ["drafter", "routine_executor"],
+      "strengths": ["private_local", "openai_compatible"],
+      "speed_tier": "balanced",
+      "cost_profile": "zero_local",
+      "schema_maturity": "provisional"
+    },
+    {
+      "model_id": "local_gpu_reasoning",
+      "runtime_class": "local_ollama",
+      "provider_family": "ollama",
+      "workflow_roles": ["mismatch_checker", "code_reviewer", "high_stakes_reasoner", "fallback_responder"],
+      "strengths": ["private_local", "extended_reasoning", "mismatch_detection"],
+      "speed_tier": "deliberate",
+      "cost_profile": "zero_local",
+      "schema_maturity": "provisional"
+    },
+    {
+      "model_id": "mod-muse-glimmer-15-30b",
+      "runtime_class": "local_ollama",
+      "provider_family": "ollama",
+      "workflow_roles": [
+        "drafter",
+        "routine_executor",
+        "code_reviewer",
+        "mismatch_checker",
+        "high_stakes_reasoner",
+        "long_context_synthesizer",
+        "fallback_responder"
+      ],
+      "strengths": [
+        "private_local",
+        "structured_json",
+        "multimodal_vision",
+        "code_generation",
+        "extended_reasoning",
+        "long_context_synthesis",
+        "compact_handoff"
+      ],
+      "speed_tier": "deliberate",
+      "cost_profile": "zero_local",
+      "schema_maturity": "provisional"
+    },
+    {
+      "model_id": "local_gpu_devstral_24b",
+      "runtime_class": "local_ollama",
+      "provider_family": "ollama",
+      "workflow_roles": ["drafter", "routine_executor", "code_reviewer", "fallback_responder"],
+      "strengths": ["private_local", "structured_json", "code_generation", "compact_handoff"],
+      "speed_tier": "balanced",
+      "cost_profile": "zero_local",
+      "schema_maturity": "provisional"
+    },
+    {
+      "model_id": "local_gpu_gpt_oss_20b",
+      "runtime_class": "local_ollama",
+      "provider_family": "ollama",
+      "workflow_roles": ["drafter", "routine_executor", "code_reviewer", "fallback_responder"],
+      "strengths": ["private_local", "structured_json", "code_generation", "compact_handoff"],
+      "speed_tier": "balanced",
+      "cost_profile": "zero_local",
+      "schema_maturity": "provisional"
+    }
+  ]
+}

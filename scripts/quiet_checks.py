@@ -21,6 +21,7 @@ if str(_REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(_REPO_ROOT))
 
 from scripts.quiet_checks_parallel import (  # noqa: E402
+    DEFAULT_SHARD_TIMEOUT_SECONDS,
     CheckOutcome,
     CheckSpec,
     default_runner,
@@ -214,6 +215,7 @@ def build_arg_parser() -> argparse.ArgumentParser:
     parser.add_argument("--fast", action="store_true")
     parser.add_argument("--serial", action="store_true")
     parser.add_argument("--workers", type=int, default=0)
+    parser.add_argument("--shard-timeout", type=int, default=DEFAULT_SHARD_TIMEOUT_SECONDS)
     parser.add_argument("--json", action="store_true", dest="json_output")
     return parser
 
@@ -266,6 +268,8 @@ def main(
         workers=workers,
         serial_tests=bool(args.serial) or fast or bool(targets),
         scrub_env=scrub_live_env_overrides,
+        shard_timeout_seconds=float(args.shard_timeout),
+        emit_progress=not bool(args.json_output),
     )
     total_elapsed = round(time.monotonic() - started, 2)
     if args.json_output:

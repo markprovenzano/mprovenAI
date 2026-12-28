@@ -297,6 +297,56 @@
               "eval_benchmarks_catalog": { "type": "string", "minLength": 1 }
             }
           },
+          "curation_cap_ratchet_policy": {
+            "type": "object",
+            "description": "Optional declarative cap-ratchet policy locking operational catalog line ceilings, module line caps, empty grandfathered caps, and static-knob baseline ceilings.",
+            "additionalProperties": false,
+            "required": [
+              "default_max_catalog_lines_ceiling",
+              "max_file_lines_ceiling",
+              "static_knob_baseline_ceiling"
+            ],
+            "properties": {
+              "default_max_catalog_lines_ceiling": { "type": "integer", "minimum": 1 },
+              "catalog_line_cap_ceilings": {
+                "type": "object",
+                "additionalProperties": { "type": "integer", "minimum": 1 }
+              },
+              "max_file_lines_ceiling": { "type": "integer", "minimum": 1 },
+              "static_knob_baseline_ceiling": { "type": "integer", "minimum": 0 },
+              "require_empty_grandfathered_line_caps": { "type": "boolean" },
+              "require_empty_grandfathered_catalog_line_caps": { "type": "boolean" }
+            }
+          },
+          "sprawl_and_doc_budget_policy": {
+            "type": "object",
+            "description": "Optional declarative small-model context guardrail bounding Python modules per package and single-paragraph character lengths in core docs.",
+            "additionalProperties": false,
+            "required": [
+              "package_roots",
+              "max_modules_per_package",
+              "doc_budget_targets",
+              "max_doc_paragraph_chars"
+            ],
+            "properties": {
+              "package_roots": {
+                "type": "array",
+                "minItems": 1,
+                "items": { "type": "string", "minLength": 1 }
+              },
+              "max_modules_per_package": { "type": "integer", "minimum": 1 },
+              "grandfathered_package_module_caps": {
+                "type": "object",
+                "additionalProperties": { "type": "integer", "minimum": 1 }
+              },
+              "doc_budget_targets": {
+                "type": "array",
+                "minItems": 1,
+                "items": { "type": "string", "minLength": 1 }
+              },
+              "max_doc_paragraph_chars": { "type": "integer", "minimum": 100 }
+            }
+          },
           "schema_maturity": {
             "type": "string",
             "enum": ["stable", "provisional"]

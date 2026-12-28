@@ -46,6 +46,7 @@ from adapters.transport_parts.constants import HttpTransportResponse
 from adapters.transport_parts.invoke_flow import invoke
 from adapters.transport_parts.status import classify_http_status_error
 
+from mprovenAI.harness.catalog_hygiene import load_catalog_payload
 from mprovenAI.harness.gates import negative_framing_detector
 from mprovenAI.harness.validate import load_schema, validate_payload
 
@@ -551,9 +552,9 @@ class TestDeclarativeModalityTagging(unittest.TestCase):
 
     def test_schema_and_live_catalog_modality_classification(self) -> None:
         schema = load_schema(Path("catalogs/schemas/onboarding_profiles.json"))
-        live_profiles = json.loads(
-            Path("catalogs/onboarding_profiles.json").read_text(encoding="utf-8")
-        )
+        live_profiles, p_err = load_catalog_payload(Path("catalogs/onboarding_profiles.json"))
+        self.assertIsNone(p_err)
+        assert live_profiles is not None
         self.assertEqual(validate_payload(live_profiles, schema), [])
         # Backwards compatibility: omitting non_chat_modality_patterns remains schema-valid.
         legacy_only = {"non_chat_model_patterns": ["audio"], "profiles": []}
@@ -605,8 +606,11 @@ class TestDeclarativeModalityTagging(unittest.TestCase):
             root = Path(tmp)
             catalogs = root / "catalogs"
             catalogs.mkdir(parents=True, exist_ok=True)
+            live_profiles, p_err = load_catalog_payload(Path("catalogs/onboarding_profiles.json"))
+            self.assertIsNone(p_err)
+            assert live_profiles is not None
             (catalogs / "onboarding_profiles.json").write_text(
-                Path("catalogs/onboarding_profiles.json").read_text(encoding="utf-8"),
+                json.dumps(live_profiles),
                 encoding="utf-8",
             )
             (catalogs / "models_retired.json").write_text(
