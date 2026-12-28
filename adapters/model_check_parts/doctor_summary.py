@@ -243,6 +243,7 @@ def format_doctor_summary(  # noqa: PLR0913
     show_paused: bool = False,
     show_watchlist: bool = False,
     show_deferred: bool = False,
+    show_discovered: bool = False,
     show_compute_cloud: bool = False,
     routing_feedback: Mapping[str, Any] | None = None,
 ) -> str:
@@ -271,7 +272,9 @@ def format_doctor_summary(  # noqa: PLR0913
         *_format_deferred_lines(redacted, show_deferred=show_deferred),
         f"Slots needing attention: {', '.join(attention) if attention else 'none'}",
     ]
-    if disc_line := format_provider_discovery_line(redacted.get("provider_model_discovery")):
+    if disc_line := format_provider_discovery_line(
+        redacted.get("provider_model_discovery"), show_discovered=show_discovered
+    ):
         lines.append(disc_line)
     if ctx_advisory := str(redacted.get("ollama_context_advisory") or "").strip():
         lines.append(ctx_advisory)

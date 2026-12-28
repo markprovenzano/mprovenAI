@@ -32,7 +32,9 @@ from .provider_cache import (
 )
 from .provider_probe_helpers import (
     active_backend_ids,
-    collect_accounted_and_retired,
+    collect_cataloged_and_retired,
+    load_warehouse_evaluated_keys,
+    load_watchlisted_and_excluded_keys,
     resolve_secret_for_slot,
     rewrite_secret_backend,
     select_active_cloud_providers,
@@ -44,19 +46,16 @@ DEFAULT_SAMPLE_NEW_MODELS = 5
 DEFAULT_CLOUD_PROBE_TIMEOUT_SECONDS = 5  # safety-invariant: bounded cloud listing probe timeout
 
 
-def _extract_probe_models_and_meta(
-    result: Any,
-) -> tuple[list[str], dict[str, dict[str, Any]]]:
+def _extract_probe_models_and_meta(result: Any) -> tuple[list[str], dict[str, dict[str, Any]]]:
     if not isinstance(result, Mapping):
         return [], {}
-    raw_models = result.get("discovered_models")
+    raw_m, raw_meta = result.get("discovered_models"), result.get("discovered_model_metadata")
     models = (
-        list(dict.fromkeys(str(m).strip() for m in raw_models if str(m).strip()))
-        if isinstance(raw_models, list)
+        list(dict.fromkeys(str(m).strip() for m in raw_m if str(m).strip()))
+        if isinstance(raw_m, list)
         else []
     )
-    raw_meta = result.get("discovered_model_metadata")
-    meta_map = (
+    meta = (
         {
             str(k).strip(): dict(v)
             for k, v in raw_meta.items()
@@ -65,7 +64,7 @@ def _extract_probe_models_and_meta(
         if isinstance(raw_meta, Mapping)
         else {}
     )
-    return models, meta_map
+    return models, meta
 
 
 def _probe_cloud_provider(  # noqa: PLR0913
@@ -163,6 +162,10 @@ def _resolve_provider_entry(
     return fresh, "live", False, None, True
 
 
+def _sum_row_int(rows: Sequence[Mapping[str, Any]], key: str) -> int:
+    return sum(int(r.get(key) or 0) for r in rows)
+
+
 def _build_discovery_report(
     resolved_cache: Path | None,
     rows: Sequence[Mapping[str, Any]],
@@ -188,12 +191,17 @@ def _build_discovery_report(
         "providers_checked": len(rows),
         "cache_hits": cache_hits,
         "probed_live": probed_live,
-        "total_new_models": sum(int(r["new_count"]) for r in rows),
-        "total_reappeared_retired": sum(int(r["reappeared_retired_count"]) for r in rows),
+        "total_discovered_models": _sum_row_int(rows, "discovered_count"),
+        "total_cataloged_models": _sum_row_int(rows, "cataloged_count"),
+        "total_retired_models": _sum_row_int(rows, "retired_count"),
+        "total_deferred_non_chat_models": _sum_row_int(rows, "deferred_non_chat_count"),
+        "total_watchlisted_or_excluded_models": _sum_row_int(rows, "watchlisted_or_excluded_count"),
+        "total_already_evaluated_models": _sum_row_int(rows, "already_evaluated_count"),
+        "total_untested_chat_candidates": _sum_row_int(rows, "untested_chat_count"),
+        "total_new_models": _sum_row_int(rows, "new_count"),
+        "total_reappeared_retired": _sum_row_int(rows, "reappeared_retired_count"),
         "reappeared_retired_models": reappeared_rows,
-        "partial_listings_rejected": sum(
-            int(bool(r.get("partial_listing_rejected"))) for r in rows
-        ),
+        "partial_listings_rejected": _sum_row_int(rows, "partial_listing_rejected"),
         "providers": list(rows),
         "catalogs_mutated": False,
     }
@@ -218,8 +226,11 @@ def discover_cloud_provider_models(  # noqa: PLR0913
     timeout_seconds: int = DEFAULT_CLOUD_PROBE_TIMEOUT_SECONDS,
     environment: str = "local",
     preferred_secret_backend: str | None = None,
+    watchlist_path: Path | str | None = None,
+    explore_state_path: Path | str | None = None,
+    analytics_db_path: Path | str | None = None,
 ) -> dict[str, Any]:
-    """Discover new unaccounted cloud upstream models using a redacted 24h TTL cache."""
+    """Discover cloud upstream models partitioned cleanly across mutually exclusive buckets."""
     root = workspace_root or Path(".")
     resolved_cache = resolve_provider_cache_path(cache_path, workspace_root=root)
     retired = (
@@ -228,9 +239,14 @@ def discover_cloud_provider_models(  # noqa: PLR0913
         else (root / "catalogs" / "models_retired.json")
     )
     entries = _normalize_model_entries(models_catalog)
-    accounted_map, retired_map = collect_accounted_and_retired(
+    cataloged_map, retired_map = collect_cataloged_and_retired(
         entries, onboarding_profiles_map, retired
     )
+    wl_excl = load_watchlisted_and_excluded_keys(
+        root, watchlist_path=watchlist_path, explore_state_path=explore_state_path
+    )
+    evaluated = load_warehouse_evaluated_keys(root, analytics_db_path=analytics_db_path)
+    cat_dir = root / "catalogs"
     cache_doc = load_provider_models_cache(resolved_cache)
     cached_providers = dict(cache_doc.get("providers") or {})
     probe_ctx: dict[str, Any] = {
@@ -248,32 +264,37 @@ def discover_cloud_provider_models(  # noqa: PLR0913
         "probe_transport": probe_transport,
         "preferred_secret_backend": preferred_secret_backend,
     }
-    rows: list[dict[str, Any]] = []
-    cache_hits, probed_live, mutated = 0, 0, False
+    rows, cache_hits, probed_live, mutated = [], 0, 0, False
     for target in select_active_cloud_providers(entries, slot_diagnostics):
         resolved = _resolve_provider_entry(target, cached_providers, probe_ctx)
         if resolved is None:
             continue
         entry_data, source, partial_rejected, partial_note, did_mutate = resolved
-        cache_hits += int(source == "cache")
-        probed_live += int(source != "cache")
+        cache_hits, probed_live = (
+            cache_hits + int(source == "cache"),
+            probed_live + int(source != "cache"),
+        )
         mutated = mutated or did_mutate
         prov = target[0]
+        cat_set, ret_set = cataloged_map.get(prov, set()), retired_map.get(prov, set())
         rows.append(
             build_provider_summary(
                 prov,
                 entry_data,
                 source=source,
-                accounted=accounted_map.get(prov, set()),
-                retired=retired_map.get(prov, set()),
+                accounted=cat_set | ret_set,
+                cataloged=cat_set,
+                retired=ret_set,
+                watchlisted_or_excluded=wl_excl,
+                evaluated=evaluated,
+                catalogs_dir=cat_dir if cat_dir.is_dir() else None,
                 sample_limit=sample_limit,
                 partial_rejected=partial_rejected,
                 partial_note=partial_note,
             )
         )
     if mutated:
-        cache_doc["ttl_seconds"] = max(1, int(ttl_seconds))
-        cache_doc["providers"] = cached_providers
+        cache_doc.update({"ttl_seconds": max(1, int(ttl_seconds)), "providers": cached_providers})
         save_provider_models_cache(resolved_cache, cache_doc)
     return _build_discovery_report(
         resolved_cache,
@@ -293,13 +314,15 @@ def maybe_discover_cloud_models(
     """Run cloud ``/models`` discovery on live CLI runs or when explicitly opted in for tests."""
     if opts.get("discover_cloud_models") is False:
         return None
-    keys = (
-        "discover_cloud_models",
-        "refresh_models",
-        "provider_cache_path",
-        "cloud_probe_transport",
+    explicit = any(
+        opts.get(k) not in {None, False}
+        for k in (
+            "discover_cloud_models",
+            "refresh_models",
+            "provider_cache_path",
+            "cloud_probe_transport",
+        )
     )
-    explicit = any(opts.get(k) not in {None, False} for k in keys)
     if "unittest" in sys.modules and not explicit:
         return None
     return discover_cloud_provider_models(
@@ -314,6 +337,9 @@ def maybe_discover_cloud_models(
         clock=opts.get("clock"),
         environment=str(opts.get("environment") or "local"),
         preferred_secret_backend=opts.get("preferred_secret_backend"),
+        watchlist_path=opts.get("watchlist_path"),
+        explore_state_path=opts.get("explore_state_path"),
+        analytics_db_path=opts.get("analytics_db_path"),
     )
 
 

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import sqlite3
 from collections.abc import Mapping, Sequence
 from pathlib import Path
 from typing import Any
@@ -13,8 +14,29 @@ from adapters.transport_parts.endpoint_vars import (
     normalize_endpoint_secret_vars,
 )
 
+from .model_watchlist import (
+    active_watchlist_keys,
+    load_model_watchlist,
+    resolve_model_watchlist_path,
+)
 from .provider_cache import norm_model_key, read_retired_by_provider
 from .slots import _slot_default_upstream_model, is_paused_slot
+
+
+def collect_cataloged_and_retired(
+    entries: Sequence[Mapping[str, Any]],
+    profiles_map: Mapping[tuple[str, str], Mapping[str, Any]] | None,
+    retired_path: Path,
+) -> tuple[dict[str, set[str]], dict[str, set[str]]]:
+    """Collect normalized cataloged (excluding retired) and retired upstream IDs per provider."""
+    retired = read_retired_by_provider(retired_path)
+    cataloged: dict[str, set[str]] = {}
+    for entry in entries:
+        prov = str(entry.get("provider") or "").strip()
+        up = _slot_default_upstream_model(entry, profiles_map) if prov else None
+        if prov and up:
+            cataloged.setdefault(prov, set()).add(norm_model_key(up))
+    return cataloged, retired
 
 
 def collect_accounted_and_retired(
@@ -22,15 +44,72 @@ def collect_accounted_and_retired(
     profiles_map: Mapping[tuple[str, str], Mapping[str, Any]] | None,
     retired_path: Path,
 ) -> tuple[dict[str, set[str]], dict[str, set[str]]]:
-    """Collect normalized accounted and retired upstream model IDs per provider."""
-    retired = read_retired_by_provider(retired_path)
+    """Collect normalized accounted (cataloged + retired) and retired upstream IDs per provider."""
+    cataloged, retired = collect_cataloged_and_retired(entries, profiles_map, retired_path)
     accounted: dict[str, set[str]] = {p: set(ids) for p, ids in retired.items()}
-    for entry in entries:
-        prov = str(entry.get("provider") or "").strip()
-        up = _slot_default_upstream_model(entry, profiles_map) if prov else None
-        if prov and up:
-            accounted.setdefault(prov, set()).add(norm_model_key(up))
+    for prov, ids in cataloged.items():
+        accounted.setdefault(prov, set()).update(ids)
     return accounted, retired
+
+
+def load_watchlisted_and_excluded_keys(
+    workspace_root: Path,
+    *,
+    watchlist_path: Path | str | None = None,
+    explore_state_path: Path | str | None = None,
+) -> set[tuple[str, str]]:
+    """Read outage watchlist and runtime exclusions read-only as ``(provider_lower, model_key)``."""
+    from adapters.eval_parts.explore_state import (  # noqa: PLC0415
+        load_explore_state,
+        resolve_explore_state_path,
+    )
+    from adapters.eval_parts.runtime_exclusions import (  # noqa: PLC0415
+        active_runtime_exclusion_keys,
+    )
+
+    out: set[tuple[str, str]] = set()
+    wl_path = resolve_model_watchlist_path(watchlist_path, workspace_root=workspace_root)
+    for prov, up in active_watchlist_keys(load_model_watchlist(wl_path)):
+        out.add((prov.strip().lower(), norm_model_key(up)))
+    es_path = resolve_explore_state_path(explore_state_path, workspace_root=workspace_root)
+    for prov, up in active_runtime_exclusion_keys(load_explore_state(es_path)):
+        out.add((prov.strip().lower(), norm_model_key(up)))
+    return out
+
+
+def load_warehouse_evaluated_keys(
+    workspace_root: Path,
+    *,
+    analytics_db_path: Path | str | None = None,
+) -> set[tuple[str, str]]:
+    """Read evaluated ``(provider_lower, model_key)`` pairs read-only from eval warehouse."""
+    from .model_onboard_warehouse import resolve_onboard_warehouse_path  # noqa: PLC0415
+
+    db_path = resolve_onboard_warehouse_path(workspace_root, analytics_db_path)
+    if db_path is None:
+        return set()
+    try:
+        conn = sqlite3.connect(f"file:{db_path.resolve().as_posix()}?mode=ro", uri=True)
+    except sqlite3.Error:
+        return set()
+    out: set[tuple[str, str]] = set()
+    try:
+        for sql in (
+            "SELECT provider, upstream_model FROM v_model_behavior_dossier WHERE trial_count > 0",
+            "SELECT provider, upstream_model FROM dim_models",
+        ):
+            try:
+                rows = conn.execute(sql).fetchall()
+                for prov, up in rows:
+                    p_key, u_key = str(prov or "").strip().lower(), norm_model_key(str(up or ""))
+                    if p_key and p_key != "unspecified" and u_key:
+                        out.add((p_key, u_key))
+                break
+            except sqlite3.Error:
+                continue
+    finally:
+        conn.close()
+    return out
 
 
 def rewrite_secret_backend(secret_ref: str | None, backend: str | None) -> str | None:
@@ -164,9 +243,61 @@ def slot_health_paths(slot: Mapping[str, Any]) -> tuple[str, ...]:
     return ("/models", "/v1/models")
 
 
+def partition_discovered_models(  # noqa: PLR0913
+    provider: str,
+    discovered: Sequence[str],
+    meta_map: Mapping[str, Any],
+    *,
+    cataloged: set[str],
+    retired: set[str],
+    watchlisted_or_excluded: set[tuple[str, str]],
+    evaluated: set[tuple[str, str]],
+    catalogs_dir: Path | None,
+) -> dict[str, list[str]]:
+    """Partition discovered upstream IDs into mutually exclusive accounting buckets."""
+    from adapters.eval_parts.modality import classify_model_modality  # noqa: PLC0415
+
+    prov_l = provider.strip().lower()
+    buckets: dict[str, list[str]] = {
+        "cataloged": [],
+        "retired": [],
+        "deferred_non_chat": [],
+        "watchlisted_or_excluded": [],
+        "already_evaluated": [],
+        "untested_chat_candidates": [],
+    }
+    for mid in discovered:
+        key = norm_model_key(mid)
+        if key in cataloged:
+            buckets["cataloged"].append(mid)
+        elif key in retired:
+            buckets["retired"].append(mid)
+        else:
+            raw_meta = meta_map.get(mid.lower()) or meta_map.get(mid)
+            mod = classify_model_modality(
+                mid,
+                provider,
+                model_metadata=raw_meta if isinstance(raw_meta, Mapping) else None,
+                catalogs_dir=catalogs_dir,
+            )
+            if mod != "chat":
+                buckets["deferred_non_chat"].append(mid)
+            elif (prov_l, key) in watchlisted_or_excluded:
+                buckets["watchlisted_or_excluded"].append(mid)
+            elif (prov_l, key) in evaluated:
+                buckets["already_evaluated"].append(mid)
+            else:
+                buckets["untested_chat_candidates"].append(mid)
+    return buckets
+
+
 __all__ = [
     "active_backend_ids",
     "collect_accounted_and_retired",
+    "collect_cataloged_and_retired",
+    "load_warehouse_evaluated_keys",
+    "load_watchlisted_and_excluded_keys",
+    "partition_discovered_models",
     "resolve_secret_for_slot",
     "rewrite_secret_backend",
     "select_active_cloud_providers",

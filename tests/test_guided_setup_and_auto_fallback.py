@@ -569,6 +569,7 @@ class GuidedSetupAndAutoFallbackTests(unittest.TestCase):
             secret_resolver=registry,
             auto_probe=True,
             preferred_secret_backend="os_keyring",
+            allow_same_family=True,
             probe_transport=_offline_probe,
             http_transport=lambda _u, _h, _b, _t: next(res_iter),
         )

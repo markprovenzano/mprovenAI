@@ -48,10 +48,11 @@ def load_routing_feedback(
 
 def _fresh_feedback(feedback: Mapping[str, Any] | None, now: float | None) -> dict[str, Any] | None:
     moment = time.time() if now is None else float(now)
-    ok = isinstance(feedback, Mapping) and feedback_is_fresh(
+    if isinstance(feedback, Mapping) and feedback_is_fresh(
         feedback, moment, feedback_max_age_seconds()
-    )
-    return dict(feedback) if ok and isinstance(feedback, Mapping) else None
+    ):
+        return dict(feedback)
+    return None
 
 
 def rank_candidates_with_feedback(  # noqa: PLR0913
@@ -119,13 +120,10 @@ def resolve_feedback_for_run(  # noqa: PLR0913
     if (
         path is None
         and auto_probe
-        and drafter_slot_id is None
-        and checker_slot_id is None
         and (loaded := load_routing_feedback(None, default_path=default_path)) is not None
     ):
         return _fresh_feedback(loaded, None)
-    if path is None:
-        path = isolated_default_feedback_path(default_path)
+    path = isolated_default_feedback_path(default_path) if path is None else path
     return (
         None if path is None else _fresh_feedback(load_routing_feedback(path, default_path), None)
     )
@@ -146,6 +144,7 @@ def select_slots_with_feedback(  # noqa: PLR0913
     expected_batch_size: int = 1,
     analytics_db_path: Path | str | None = None,
     calibration_path: Path | str | None = None,
+    allow_same_family: bool = False,
     now: float | None = None,
 ) -> tuple[str, str, dict[str, Any]] | None:
     """Select drafter and checker slots via closed-loop warehouse, calibration, and feedback."""
@@ -185,6 +184,7 @@ def select_slots_with_feedback(  # noqa: PLR0913
         active=active,
         quota_state=quota_state,
         role_meta_fn=feedback_role_meta,
+        allow_same_family=allow_same_family,
         **kw,
     )
 

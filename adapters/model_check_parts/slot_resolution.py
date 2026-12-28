@@ -1,9 +1,4 @@
-"""Catalog-driven dynamic drafter and checker slot resolution.
-
-Resolves explicit or dynamically discovered catalog slots using ``models.json``,
-``model_capabilities.json``, and ``routers.json`` with zero hardcoded model IDs,
-provider names, or static slot allowlists.
-"""
+"""Catalog-driven dynamic drafter and checker slot resolution."""
 
 from __future__ import annotations
 
@@ -15,6 +10,7 @@ from typing import Any
 from mprovenAI.harness.routing import resolve_router_entry, select_route
 
 from .feedback_routing import load_routing_feedback, select_slots_with_feedback
+from .model_lineage import evaluate_slot_pair_diversity
 from .namespace import live_model_check
 from .routing_signals import (
     cooled_slot_ids,
@@ -25,16 +21,16 @@ from .routing_signals import (
 
 
 def _extract_catalog_entries(
-    catalog: Mapping[str, Any] | Sequence[Mapping[str, Any]] | None,
-    collection_key: str,
+    catalog: Mapping[str, Any] | Sequence[Mapping[str, Any]] | None, collection_key: str
 ) -> list[dict[str, Any]]:
-    """Normalize a catalog root mapping or sequence into a list of entry dicts."""
-    if catalog is None:
-        return []
-    raw = catalog.get(collection_key, []) if isinstance(catalog, Mapping) else list(catalog)
-    if not isinstance(raw, list):
-        return []
-    return [dict(item) for item in raw if isinstance(item, Mapping)]
+    raw = (
+        catalog.get(collection_key, [])
+        if isinstance(catalog, Mapping)
+        else (list(catalog) if catalog is not None else [])
+    )
+    return (
+        [dict(item) for item in raw if isinstance(item, Mapping)] if isinstance(raw, list) else []
+    )
 
 
 def _candidate_ids_for_role(
@@ -45,25 +41,14 @@ def _candidate_ids_for_role(
     model_capabilities: Mapping[str, Any] | Sequence[Mapping[str, Any]] | None,
     onboarding_profiles: Mapping[str, Any] | Sequence[Mapping[str, Any]] | None,
 ) -> list[str]:
-    """Discover cataloged model IDs tagged for ``workflow_role`` and optional tier."""
     list_slots = live_model_check("list_model_slots_by_capability")
+    kw = {"model_capabilities": model_capabilities, "onboarding_profiles": onboarding_profiles}
     slots = list_slots(
-        models_catalog,
-        workflow_role=workflow_role,
-        delegation_tier=delegation_tier,
-        model_capabilities=model_capabilities,
-        onboarding_profiles=onboarding_profiles,
+        models_catalog, workflow_role=workflow_role, delegation_tier=delegation_tier, **kw
     )
     if not slots and delegation_tier is not None:
-        slots = list_slots(
-            models_catalog,
-            workflow_role=workflow_role,
-            model_capabilities=model_capabilities,
-            onboarding_profiles=onboarding_profiles,
-        )
-    return [
-        str(item["model_id"]).strip() for item in slots if str(item.get("model_id", "")).strip()
-    ]
+        slots = list_slots(models_catalog, workflow_role=workflow_role, **kw)
+    return [sid for item in slots if (sid := _model_slot_id(item))]
 
 
 def _model_slot_id(model: Mapping[str, Any]) -> str:
@@ -78,24 +63,33 @@ def _without_blocked(
     return opened or list(pool)
 
 
-def _filter_models_pool(
+def _diverse_candidates(
+    pool: Sequence[Mapping[str, Any]],
+    exclude_id: str | None,
+    drafter_entry: Mapping[str, Any] | None,
+    allow_same_family: bool,
+) -> list[Mapping[str, Any]]:
+    distinct = [m for m in pool if _model_slot_id(m) != exclude_id]
+    if drafter_entry is not None and not allow_same_family:
+        return [m for m in distinct if not evaluate_slot_pair_diversity(drafter_entry, m)]
+    return distinct or list(pool)
+
+
+def _filter_models_pool(  # noqa: PLR0913
     models: Sequence[Mapping[str, Any]],
     candidate_ids: Sequence[str],
     *,
     exclude_id: str | None = None,
     blocked_ids: Collection[str] = (),
+    drafter_entry: Mapping[str, Any] | None = None,
+    allow_same_family: bool = False,
 ) -> list[Mapping[str, Any]]:
-    """Select ordered candidate models while preferring distinct slots when requested."""
-    if candidate_ids:
-        allowed = {str(item).strip() for item in candidate_ids}
-        base_pool = [model for model in models if _model_slot_id(model) in allowed]
-    else:
-        base_pool = list(models)
-    pool = _without_blocked(base_pool, blocked_ids)
-    if exclude_id is None:
+    allowed = {str(item).strip() for item in candidate_ids}
+    base = [m for m in models if _model_slot_id(m) in allowed] if allowed else list(models)
+    pool = _without_blocked(base, blocked_ids)
+    if exclude_id is None and drafter_entry is None:
         return pool
-    distinct = [model for model in pool if _model_slot_id(model) != exclude_id]
-    return distinct or pool
+    return _diverse_candidates(pool, exclude_id, drafter_entry, allow_same_family)
 
 
 def _route_slot_from_pool(  # noqa: PLR0913
@@ -108,12 +102,21 @@ def _route_slot_from_pool(  # noqa: PLR0913
     allowed_model_statuses: Collection[str],
     exclude_id: str | None = None,
     blocked_ids: Collection[str] = (),
+    drafter_entry: Mapping[str, Any] | None = None,
+    allow_same_family: bool = False,
 ) -> tuple[str, dict[str, Any]]:
     """Route one eligible slot from ``models`` using catalog rules and readiness."""
     pool = _filter_models_pool(
-        models, candidate_ids, exclude_id=exclude_id, blocked_ids=blocked_ids
+        models,
+        candidate_ids,
+        exclude_id=exclude_id,
+        blocked_ids=blocked_ids,
+        drafter_entry=drafter_entry,
+        allow_same_family=allow_same_family,
     )
     if not pool:
+        if drafter_entry is not None and not allow_same_family:
+            return "", {"model_id": "", "selection_mode": "blocked_distinct_family"}
         raise ValueError("models catalog contains zero eligible slots for dynamic resolution")
 
     if router is not None:
@@ -151,27 +154,16 @@ def _route_slot_from_pool(  # noqa: PLR0913
 
 
 def _resolve_active_router(
-    routers_catalog: Mapping[str, Any] | Sequence[Mapping[str, Any]] | None,
-    router_id: str | None,
+    routers_catalog: Mapping[str, Any] | Sequence[Mapping[str, Any]] | None, router_id: str | None
 ) -> Mapping[str, Any] | None:
-    """Resolve the active catalog router entry when a routers catalog is supplied."""
     routers = _extract_catalog_entries(routers_catalog, "routers")
-    if not routers:
-        return None
-    entry, _err = resolve_router_entry(routers, router_id)
-    return entry
+    return resolve_router_entry(routers, router_id)[0] if routers else None
 
 
 def _build_explicit_summary(
-    slot_id: str,
-    models: Sequence[Mapping[str, Any]],
-    router_id: str | None,
+    slot_id: str, models: Sequence[Mapping[str, Any]], router_id: str | None
 ) -> dict[str, Any]:
-    """Build routing provenance metadata for an explicitly requested slot ID."""
-    matched = next(
-        (m for m in models if str(m.get("model_id", "")).strip() == slot_id),
-        None,
-    )
+    matched = next((m for m in models if _model_slot_id(m) == slot_id), None)
     return {
         "model_id": slot_id,
         "selection_mode": "explicit",
@@ -201,6 +193,8 @@ def _resolve_single_role(  # noqa: PLR0913
     allowed_model_statuses: Collection[str],
     exclude_id: str | None = None,
     blocked_ids: Collection[str] = (),
+    drafter_entry: Mapping[str, Any] | None = None,
+    allow_same_family: bool = False,
 ) -> tuple[str, dict[str, Any]]:
     """Resolve one explicit or catalog-routed slot for ``workflow_role``."""
     clean_explicit = _clean_optional_str(explicit_slot_id)
@@ -223,7 +217,23 @@ def _resolve_single_role(  # noqa: PLR0913
         allowed_model_statuses=allowed_model_statuses,
         exclude_id=exclude_id,
         blocked_ids=() if clean_explicit is not None else blocked_ids,
+        drafter_entry=drafter_entry,
+        allow_same_family=allow_same_family,
     )
+
+
+def _checker_goal_map(
+    goal_map: Mapping[str, Any], checker_goal: Mapping[str, Any] | None
+) -> dict[str, Any]:
+    return (
+        dict(checker_goal)
+        if isinstance(checker_goal, Mapping)
+        else {k: v for k, v in goal_map.items() if k != "delegation_tier"}
+    )
+
+
+def _slot_by_id(models: Sequence[Mapping[str, Any]], slot_id: str) -> Mapping[str, Any] | None:
+    return next((m for m in models if _model_slot_id(m) == slot_id), None)
 
 
 def resolve_drafter_and_checker_slots(  # noqa: PLR0913
@@ -241,6 +251,7 @@ def resolve_drafter_and_checker_slots(  # noqa: PLR0913
     allowed_model_statuses: Collection[str] = ("active", "planned"),
     prefer_distinct_checker: bool = True,
     blocked_slot_ids: Collection[str] = (),
+    allow_same_family: bool = False,
 ) -> tuple[str, str, dict[str, Any]]:
     """Resolve drafter and mismatch-checker slot IDs dynamically from catalog metadata."""
     models = _extract_catalog_entries(models_catalog, "models")
@@ -249,49 +260,35 @@ def resolve_drafter_and_checker_slots(  # noqa: PLR0913
     router = _resolve_active_router(routers_catalog, router_id)
     active_router_id = str(router["router_id"]) if isinstance(router, Mapping) else router_id
     goal_map = dict(goal) if isinstance(goal, Mapping) else {}
-    eff_checker_goal = (
-        dict(checker_goal)
-        if isinstance(checker_goal, Mapping)
-        else {k: v for k, v in goal_map.items() if k != "delegation_tier"}
-    )
-
+    shared: dict[str, Any] = {
+        "models_catalog": models_catalog,
+        "models": models,
+        "router": router,
+        "active_router_id": active_router_id,
+        "model_capabilities": model_capabilities,
+        "onboarding_profiles": onboarding_profiles,
+        "usage_snapshot": usage_snapshot,
+        "allowed_model_statuses": allowed_model_statuses,
+        "blocked_ids": blocked_slot_ids,
+    }
     resolved_drafter, drafter_meta = _resolve_single_role(
-        explicit_slot_id=drafter_slot_id,
-        workflow_role="drafter",
-        models_catalog=models_catalog,
-        models=models,
-        router=router,
-        active_router_id=active_router_id,
-        goal_map=goal_map,
-        model_capabilities=model_capabilities,
-        onboarding_profiles=onboarding_profiles,
-        usage_snapshot=usage_snapshot,
-        allowed_model_statuses=allowed_model_statuses,
-        blocked_ids=blocked_slot_ids,
+        explicit_slot_id=drafter_slot_id, workflow_role="drafter", goal_map=goal_map, **shared
     )
+    drafter_entry = _slot_by_id(models, resolved_drafter)
+    need_distinct = prefer_distinct_checker or not allow_same_family
     resolved_checker, checker_meta = _resolve_single_role(
         explicit_slot_id=checker_slot_id,
         workflow_role="mismatch_checker",
-        models_catalog=models_catalog,
-        models=models,
-        router=router,
-        active_router_id=active_router_id,
-        goal_map=eff_checker_goal,
-        model_capabilities=model_capabilities,
-        onboarding_profiles=onboarding_profiles,
-        usage_snapshot=usage_snapshot,
-        allowed_model_statuses=allowed_model_statuses,
-        exclude_id=resolved_drafter if prefer_distinct_checker else None,
-        blocked_ids=blocked_slot_ids,
+        goal_map=_checker_goal_map(goal_map, checker_goal),
+        exclude_id=resolved_drafter if need_distinct else None,
+        drafter_entry=None if allow_same_family else drafter_entry,
+        allow_same_family=allow_same_family,
+        **shared,
     )
     return (
         resolved_drafter,
         resolved_checker,
-        {
-            "router_id": active_router_id,
-            "drafter": drafter_meta,
-            "checker": checker_meta,
-        },
+        {"router_id": active_router_id, "drafter": drafter_meta, "checker": checker_meta},
     )
 
 
@@ -310,6 +307,7 @@ def resolve_slots_with_optional_feedback(  # noqa: PLR0913
     routing_feedback_path: Path | str | None = None,
     task_domain: str | None = None,
     loaded_local_models: Collection[str] | None = None,
+    allow_same_family: bool = False,
     now: float | None = None,
 ) -> tuple[str, str, dict[str, Any]]:
     """Use fresh feedback and open quota slots, else delegate to catalog slot routing."""
@@ -330,6 +328,7 @@ def resolve_slots_with_optional_feedback(  # noqa: PLR0913
         quota_state=state,
         task_domain=domain,
         loaded_local_models=loaded_local_models,
+        allow_same_family=allow_same_family,
         now=moment,
     ):
         drafter, checker, meta = fb_pick
@@ -343,6 +342,7 @@ def resolve_slots_with_optional_feedback(  # noqa: PLR0913
         usage_snapshot=usage_snapshot,
         prefer_distinct_checker=prefer_distinct_checker,
         blocked_slot_ids=cooled,
+        allow_same_family=allow_same_family,
         **resolver_kwargs,
     )
     summary["routing_feedback_applied"] = False

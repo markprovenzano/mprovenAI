@@ -9,6 +9,7 @@ on:
 permissions:
   contents: read
   pull-requests: read
+  id-token: write
 
 jobs:
   gates-and-tests:
@@ -47,5 +48,6 @@ jobs:
         uses: codecov/codecov-action@v7
         with:
           files: ./coverage.xml
+          use_oidc: true
           token: ${{ secrets.CODECOV_TOKEN }}
           fail_ci_if_error: false

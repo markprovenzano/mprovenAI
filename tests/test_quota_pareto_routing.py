@@ -41,7 +41,8 @@ def _run(slot: str, passed: bool, latency: int, cost: float = 0.0) -> dict[str, 
 def _model(slot_id: str, bucket: str) -> dict[str, Any]:
     return {
         "model_id": slot_id,
-        "provider": "catalog_provider",
+        "provider": f"prov_{slot_id}",
+        "upstream_model": f"model-{slot_id}",
         "endpoint_url": "https://api.example.test/v1",
         "secret_ref": "secret://local_env/workspace/example_key",
         "quota_bucket_key": bucket,
@@ -82,13 +83,14 @@ def _quota_state() -> dict[str, Any]:
     }
 
 
-def _resolve(
+def _resolve(  # noqa: PLR0913
     models: list[dict[str, Any]],
     *,
     feedback: dict[str, Any] | None = None,
     quota_state: dict[str, Any] | None = None,
     quota_state_path: Path | None = None,
     routing_feedback_path: Path | None = None,
+    allow_same_family: bool = False,
 ) -> tuple[str, str, dict[str, Any]]:
     return resolve_slots_with_optional_feedback(
         drafter_slot_id=None,
@@ -105,6 +107,7 @@ def _resolve(
         quota_state=quota_state,
         quota_state_path=quota_state_path,
         routing_feedback_path=routing_feedback_path,
+        allow_same_family=allow_same_family,
         now=_NOW,
     )
 
@@ -229,7 +232,9 @@ class LiveRoutingSignalTests(unittest.TestCase):
 
     def test_bucket_cooldown_skips_a_slot_before_catalog_fallback(self) -> None:
         models = [_model("hot", "bucket-hot"), _model("speedy", "bucket-open")]
-        drafter, checker, meta = _resolve(models, quota_state=_quota_state())
+        drafter, checker, meta = _resolve(
+            models, quota_state=_quota_state(), allow_same_family=True
+        )
         self.assertEqual(drafter, "speedy")
         self.assertEqual(checker, "speedy")
         self.assertTrue(meta["quota_cooldowns_applied"])

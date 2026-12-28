@@ -3,7 +3,7 @@
 [![License: Apache-2.0](https://img.shields.io/badge/License-Apache--2.0-blue.svg)](LICENSE)
 [![Python 3.11+](https://img.shields.io/badge/Python-3.11%2B-3776AB.svg)](pyproject.toml)
 [![CI: gates-and-tests](https://github.com/markprovenzano/mprovenAI/actions/workflows/gates.yml/badge.svg?branch=main)](https://github.com/markprovenzano/mprovenAI/actions/workflows/gates.yml)
-[![Codecov](https://codecov.io/gh/markprovenzano/mprovenAI/graph/badge.svg)](https://codecov.io/gh/markprovenzano/mprovenAI)
+[![Coverage](https://img.shields.io/badge/Coverage-88.0%25-2ea44f.svg)](https://codecov.io/gh/markprovenzano/mprovenAI)
 [![Release v0.1.0](https://img.shields.io/badge/Release-v0.1.0-2ea44f.svg)](https://github.com/markprovenzano/mprovenAI/releases/tag/v0.1.0)
 
 Companion public repos: [markprovenzano/zero-token-gates](https://github.com/markprovenzano/zero-token-gates) · [markprovenzano/paired-canary-bench](https://github.com/markprovenzano/paired-canary-bench)
@@ -27,7 +27,7 @@ flowchart LR
 ## Current Status
 
 <!-- BEGIN_REFLECT_STATUS -->
-Derived from `catalogs/gates.json`: catalogs/gates.json (gates): 45 active, 11 planned (56 total).
+Derived from `catalogs/gates.json`: catalogs/gates.json (gates): 46 active, 11 planned (57 total).
 Derived from `docs/public_snapshot.json` (`v0.1.0`, commit `a63d9bc`): 45/56 active gates, 698 unit tests, 88.0% coverage, 11/11 golden trajectories, 2/2 gate-ratchet canaries promotable, 1,366 verified eval runs.
 <!-- END_REFLECT_STATUS -->
 

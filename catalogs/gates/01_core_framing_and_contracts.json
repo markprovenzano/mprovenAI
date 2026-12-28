@@ -302,6 +302,34 @@
         "eval_benchmarks_catalog": "catalogs/eval_benchmarks.json"
       },
       "description": "Validates gap-crossing review records and shadow-mode pass/fail canary ceilings ahead of promoting a model-resolved rule into a blocking deterministic gate."
+    },
+    {
+      "check_id": "distinct_model_family_gate",
+      "gate_type": "python_check",
+      "execution_phase": "pre_call",
+      "blocking": true,
+      "target_scope": [
+        "drafter_checker_pair",
+        "catalogs/eval_benchmarks.json",
+        "adapters/model_check_parts/gate_loop.py",
+        "adapters/model_check_parts/reviewer_diversity.py",
+        "adapters/model_check_parts/feedback_routing.py",
+        "adapters/pipeline_parts/routing.py"
+      ],
+      "command_template": "python -m mprovenAI.harness.run_gates",
+      "on_fail_action": "block_step",
+      "max_gate_retries": 0,
+      "catalog_ref": "catalogs/eval_benchmarks.json",
+      "rl_penalty_weight": -1.5,
+      "applies_to_harnesses": [
+        "all"
+      ],
+      "provenance": {
+        "origin": "core"
+      },
+      "schema_maturity": "stable",
+      "status": "active",
+      "description": "Enforces distinct canonical provider and distinct canonical model family between Drafter and Checker on a single job unless explicit opt-in is provided."
     }
   ]
 }

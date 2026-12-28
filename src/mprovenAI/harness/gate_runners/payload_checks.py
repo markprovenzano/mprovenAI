@@ -4,6 +4,10 @@ from collections.abc import Callable, Mapping
 from pathlib import Path
 from typing import Any
 
+from mprovenAI.harness.code_checks import (
+    distinct_model_family_check,
+    distinct_model_family_wiring_check,
+)
 from mprovenAI.harness.gate_runners import OUTPUT_FORMATS_CATALOG_PATH, TOOLS_CATALOG_PATH
 from mprovenAI.harness.gate_runners.catalog_and_code import runtime_secret_redaction_check
 from mprovenAI.harness.gate_runners.ci_and_cli import (
@@ -132,6 +136,7 @@ PAYLOAD_CHECK_REGISTRY: dict[str, Callable[[dict[str, Any]], bool]] = {
     "disagreeable_crawl_check": disagreeable_crawl_check,
     "multi_source_pipeline_check": multi_source_pipeline_check,
     "gate_ratchet_check": gate_ratchet_review_check,
+    "distinct_model_family_gate": lambda payload: bool(distinct_model_family_check(payload)),
     "runtime_secret_redaction_gate": runtime_secret_redaction_check,
 }
 
@@ -222,3 +227,70 @@ def _run_agnostic_tooling_gate(
             ("missing implementation", {"contract": "type_check"}),
         ],
     )
+
+
+def _run_distinct_model_family_gate(
+    _gate: Mapping[str, Any],
+    base_dir: Path,
+    _failures_path: Path,
+) -> bool:
+    """Verify Drafter/Checker distinct-provider and distinct-family enforcement and wiring."""
+    wiring_errors = distinct_model_family_wiring_check(base_dir)
+    if wiring_errors:
+        print(f"HIT distinct_model_family_gate: {wiring_errors}")
+        return True
+    sample_hit = _run_sample_cases(
+        "distinct_model_family_gate",
+        lambda pair: bool(distinct_model_family_check(pair)),
+        [
+            (
+                "distinct provider and family",
+                {
+                    "drafter_provider": "synth_prov_a",
+                    "drafter_model": "synth-alpha-70b",
+                    "checker_provider": "synth_prov_b",
+                    "checker_model": "synth-beta-20b",
+                },
+            ),
+            (
+                "explicit opt-in",
+                {
+                    "drafter_provider": "synth_prov_a",
+                    "drafter_model": "synth-family-120b",
+                    "checker_provider": "synth_prov_b",
+                    "checker_model": "synth-family:20b",
+                    "allow_same_family": True,
+                },
+            ),
+        ],
+        [
+            (
+                "same family size variants",
+                {
+                    "drafter_provider": "synth_prov_a",
+                    "drafter_model": "synth-org/synth-family-120b",
+                    "checker_provider": "synth_prov_b",
+                    "checker_model": "synth-family:20b",
+                },
+            ),
+            (
+                "same family tier variants",
+                {
+                    "drafter_provider": "synth_prov_a",
+                    "drafter_model": "synth-flash-preview",
+                    "checker_provider": "synth_prov_b",
+                    "checker_model": "synth-flash-lite-preview",
+                },
+            ),
+            (
+                "same canonical provider",
+                {
+                    "drafter_provider": "synth_prov_a",
+                    "drafter_model": "synth-alpha-7b",
+                    "checker_provider": "synth_prov_a",
+                    "checker_model": "synth-beta-7b",
+                },
+            ),
+        ],
+    )
+    return sample_hit

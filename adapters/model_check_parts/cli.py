@@ -184,6 +184,7 @@ def _dispatch_cli_execution(  # noqa: PLR0913
                 checker_overrides=c_ovr,
                 expect_step_decision=bool(args.expect_step_decision or args.expect_json),
                 expect_audit_verdict=bool(args.expect_audit_verdict),
+                allow_same_family=bool(getattr(args, "allow_same_family", False)),
                 auto_probe=args.auto_probe,
                 routing_feedback_path=args.routing_feedback,
                 preferred_secret_backend=args.secret_backend,
@@ -266,6 +267,7 @@ def _run_doctor_cli(
                 show_paused=bool(getattr(args, "show_paused", False)),
                 show_watchlist=bool(getattr(args, "show_watchlist", False)),
                 show_deferred=bool(getattr(args, "show_deferred", False)),
+                show_discovered=bool(getattr(args, "show_discovered", False)),
                 show_compute_cloud=bool(getattr(args, "compute_cloud", False)),
             )
         )
@@ -343,5 +345,5 @@ def main(argv: Sequence[str] | None = None) -> int:
     if args.json_output:
         print(json_mod.dumps(report, indent=2, sort_keys=True))
     else:
-        print(format_model_check_summary(report))
+        print(format_model_check_summary(report, verbose=bool(getattr(args, "verbose", False))))
     return 0 if report["status"] == "ok" else 1

@@ -100,7 +100,11 @@ class ModelHealthTests(unittest.TestCase):
             def _probe(_slot: Mapping[str, Any]) -> Sequence[str]:
                 return ["replacement-upstream"]
 
-            dry = maintain_model_slots(self._request(root, apply=False), probe_fn=_probe)
+            dry = maintain_model_slots(
+                self._request(root, apply=False),
+                probe_fn=_probe,
+                local_discovery={"any_reachable": False, "discovered_models": []},
+            )
             self.assertEqual(dry["status"], "dry_run")
             self.assertFalse(dry["catalogs_mutated"])
             self.assertEqual(shard.read_bytes(), before)
@@ -110,7 +114,11 @@ class ModelHealthTests(unittest.TestCase):
                 dry["proposals"][0]["suggested_upstream_models"], ["replacement-upstream"]
             )
 
-            applied = maintain_model_slots(self._request(root, apply=True), probe_fn=_probe)
+            applied = maintain_model_slots(
+                self._request(root, apply=True),
+                probe_fn=_probe,
+                local_discovery={"any_reachable": False, "discovered_models": []},
+            )
             self.assertEqual(applied["status"], "applied")
             self.assertTrue(applied["catalogs_mutated"])
             updated = json.loads(shard.read_text(encoding="utf-8"))
@@ -135,7 +143,9 @@ class ModelHealthTests(unittest.TestCase):
                 encoding="utf-8",
             )
             report = maintain_model_slots(
-                self._request(root, apply=True, schema=schema), probe_fn=lambda _slot: []
+                self._request(root, apply=True, schema=schema),
+                probe_fn=lambda _slot: [],
+                local_discovery={"any_reachable": False, "discovered_models": []},
             )
             self.assertEqual(report["status"], "blocked")
             self.assertFalse(report["catalogs_mutated"])

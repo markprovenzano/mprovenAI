@@ -57,15 +57,14 @@ def is_partial_listing_drop(
     """Return True when a live ``/models`` listing drops >50% below a cached reachable listing."""
     if not isinstance(previous_entry, Mapping) or not previous_entry.get("reachable"):
         return False
-    prev_models = previous_entry.get("discovered_models")
-    if not isinstance(prev_models, list) or not prev_models:
+    prev = previous_entry.get("discovered_models")
+    if not isinstance(prev, list) or not prev:
         return False
     if not fresh_entry.get("reachable"):
         return True
-    fresh_models = fresh_entry.get("discovered_models")
-    fresh_count = len(fresh_models) if isinstance(fresh_models, list) else 0
-    drop_ratio = (len(prev_models) - fresh_count) / float(len(prev_models))
-    return drop_ratio > max_drop_ratio
+    fresh = fresh_entry.get("discovered_models")
+    fresh_n = len(fresh) if isinstance(fresh, list) else 0
+    return ((len(prev) - fresh_n) / float(len(prev))) > max_drop_ratio
 
 
 def resolve_provider_cache_path(
@@ -153,14 +152,24 @@ def is_cache_entry_fresh(cached: Any, *, endpoint: str, now_epoch: float, ttl_se
     return -_CLOCK_SKEW_TOLERANCE_SECONDS <= age < max(1, int(ttl_seconds))
 
 
-def _format_provider_highlight(row: Any) -> str | None:
-    if not isinstance(row, Mapping) or int(row.get("new_count") or 0) <= 0:
+def _format_provider_breakdown_row(row: Any) -> str | None:
+    if not isinstance(row, Mapping):
         return None
     prov = str(row.get("provider") or "provider")
-    raw_sample = row.get("sample_new_models")
+    disc = int(row.get("discovered_count") or 0)
+    cat = int(row.get("cataloged_count") or 0)
+    nc = int(row.get("deferred_non_chat_count") or 0)
+    excl = int(row.get("watchlisted_or_excluded_count") or 0)
+    ev = int(row.get("already_evaluated_count") or 0)
+    untested = int(row.get("untested_chat_count", row.get("new_count") or 0))
+    raw_sample = row.get("sample_untested_chat_models", row.get("sample_new_models"))
     sample = [str(s) for s in raw_sample[:3]] if isinstance(raw_sample, list) else []
-    suffix = f" ({', '.join(sample)})" if sample else ""
-    return f"{prov}: {int(row['new_count'])}{suffix}"
+    tail = f" [sample: {', '.join(sample)}]" if sample else ""
+    excl_part = f", {excl} excluded" if excl > 0 else ""
+    return (
+        f"  - {prov}: {disc} discovered ({cat} cataloged, {nc} deferred non-chat"
+        f"{excl_part}, {ev} evaluated, {untested} untested chat){tail}"
+    )
 
 
 def _format_reappeared_clause(rows: Sequence[Any], total_reappeared: int) -> str:
@@ -186,32 +195,56 @@ def _format_partial_guard_clause(discovery: Mapping[str, Any]) -> str:
     return f"; partial-listing guard retained cache for {rejected} provider(s)"
 
 
-def format_provider_discovery_line(discovery: Mapping[str, Any] | None) -> str | None:
-    """Render one compact affirmative summary line for cloud ``/models`` discovery diffs."""
-    if not isinstance(discovery, Mapping):
-        return None
-    checked = int(discovery.get("providers_checked") or 0)
-    if checked <= 0:
-        return None
-    total_new = int(discovery.get("total_new_models") or 0)
+def _extract_provider_rows(discovery: Mapping[str, Any]) -> Sequence[Any]:
     raw_rows = discovery.get("providers")
-    rows = (
-        raw_rows if isinstance(raw_rows, Sequence) and not isinstance(raw_rows, str | bytes) else ()
+    if isinstance(raw_rows, Sequence) and not isinstance(raw_rows, str | bytes):
+        return raw_rows
+    return ()
+
+
+def _discovery_totals(discovery: Mapping[str, Any], rows: Sequence[Any]) -> tuple[int, ...]:
+    total_disc = int(
+        discovery.get("total_discovered_models")
+        or sum(int(r.get("discovered_count") or 0) for r in rows if isinstance(r, Mapping))
     )
+    return (
+        total_disc,
+        int(discovery.get("total_cataloged_models") or 0),
+        int(discovery.get("total_deferred_non_chat_models") or 0),
+        int(discovery.get("total_watchlisted_or_excluded_models") or 0),
+        int(discovery.get("total_already_evaluated_models") or 0),
+        int(
+            discovery.get("total_untested_chat_candidates", discovery.get("total_new_models") or 0)
+        ),
+    )
+
+
+def format_provider_discovery_line(
+    discovery: Mapping[str, Any] | None, *, show_discovered: bool = False
+) -> str | None:
+    """Render compact one-line cloud discovery accounting or expanded per-provider breakdown."""
+    if (
+        not isinstance(discovery, Mapping)
+        or (checked := int(discovery.get("providers_checked") or 0)) <= 0
+    ):
+        return None
+    rows = _extract_provider_rows(discovery)
+    total_disc, total_cat, total_nc, total_excl, total_eval, total_untested = _discovery_totals(
+        discovery, rows
+    )
+    excl_bit = f", {total_excl} watchlisted/excluded" if total_excl > 0 else ""
     extra = _format_reappeared_clause(
         rows, int(discovery.get("total_reappeared_retired") or 0)
     ) + _format_partial_guard_clause(discovery)
-    if total_new <= 0:
-        return (
-            f"Cloud /models discovery (24h cache): 0 new unaccounted models "
-            f"across {checked} provider(s){extra}"
-        )
-    highlights = [h for row in rows if (h := _format_provider_highlight(row))]
-    detail = f" -- {'; '.join(highlights)}" if highlights else ""
-    return (
-        f"Cloud /models discovery (24h cache): {total_new} new unaccounted model(s) "
-        f"across {checked} provider(s){detail}{extra}"
+    header = (
+        f"Cloud discovery (24h cache): {total_disc} discovered ({total_cat} cataloged, "
+        f"{total_nc} deferred non-chat{excl_bit}, {total_eval} evaluated, "
+        f"{total_untested} untested chat) across {checked} provider(s){extra}"
     )
+    if not show_discovered:
+        return f"{header} — pass --show-discovered for breakdown"
+    details = [line for row in rows if (line := _format_provider_breakdown_row(row))]
+    return "\n".join([header, *details]) if details else header
 
 
 def build_provider_summary(  # noqa: PLR0913
@@ -224,20 +257,47 @@ def build_provider_summary(  # noqa: PLR0913
     sample_limit: int,
     partial_rejected: bool = False,
     partial_note: str | None = None,
+    cataloged: set[str] | None = None,
+    watchlisted_or_excluded: set[tuple[str, str]] | None = None,
+    evaluated: set[tuple[str, str]] | None = None,
+    catalogs_dir: Path | None = None,
 ) -> dict[str, Any]:
-    """Summarize one provider discovery row including new and reappeared retired models."""
+    """Summarize one provider discovery row partitioned into mutually exclusive buckets."""
+    from .provider_probe_helpers import partition_discovered_models  # noqa: PLC0415
+
     raw = entry.get("discovered_models")
     discovered = [str(m).strip() for m in raw if str(m).strip()] if isinstance(raw, list) else []
-    new_models = [mid for mid in discovered if norm_model_key(mid) not in accounted]
+    cat_set = set(cataloged) if cataloged is not None else (set(accounted) - set(retired))
+    raw_meta = entry.get("discovered_model_metadata")
+    meta_map = raw_meta if isinstance(raw_meta, Mapping) else {}
+    buckets = partition_discovered_models(
+        provider,
+        discovered,
+        meta_map,
+        cataloged=cat_set,
+        retired=retired,
+        watchlisted_or_excluded=watchlisted_or_excluded or set(),
+        evaluated=evaluated or set(),
+        catalogs_dir=catalogs_dir,
+    )
+    untested = buckets["untested_chat_candidates"]
     reappeared = [mid for mid in discovered if norm_model_key(mid) in retired]
+    sample = untested[: max(1, int(sample_limit))]
     row: dict[str, Any] = {
         "provider": provider,
         "endpoint_url": entry.get("endpoint_url"),
         "source": source,
         "reachable": bool(entry.get("reachable")),
         "discovered_count": len(discovered),
-        "new_count": len(new_models),
-        "sample_new_models": new_models[: max(1, int(sample_limit))],
+        "cataloged_count": len(buckets["cataloged"]),
+        "retired_count": len(buckets["retired"]),
+        "deferred_non_chat_count": len(buckets["deferred_non_chat"]),
+        "watchlisted_or_excluded_count": len(buckets["watchlisted_or_excluded"]),
+        "already_evaluated_count": len(buckets["already_evaluated"]),
+        "untested_chat_count": len(untested),
+        "sample_untested_chat_models": sample,
+        "new_count": len(untested),
+        "sample_new_models": sample,
         "reappeared_retired": reappeared,
         "reappeared_retired_count": len(reappeared),
         "partial_listing_rejected": partial_rejected,

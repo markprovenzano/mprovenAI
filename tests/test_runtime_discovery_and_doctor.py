@@ -446,6 +446,7 @@ class RuntimeDiscoveryAndDoctorTests(unittest.TestCase):
             onboarding_profiles={"profiles": []},
             secret_resolver=registry,
             prefer_distinct_checker=False,
+            allow_same_family=True,
             http_transport=lambda _u, _h, _b, _t: next(responses),
         )
         self.assertEqual(loop_report["status"], "ok")

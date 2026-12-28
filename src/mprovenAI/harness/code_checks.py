@@ -29,6 +29,12 @@ from mprovenAI.harness.code_check_rules.complexity_and_security import (
     static_security_scan,
 )
 from mprovenAI.harness.code_check_rules.curation_cap_ratchet import curation_cap_ratchet_check
+from mprovenAI.harness.code_check_rules.distinct_model_family import (
+    canonical_model_family,
+    distinct_model_family_check,
+    distinct_model_family_wiring_check,
+    is_same_model_family,
+)
 from mprovenAI.harness.code_check_rules.model_readiness import (
     LOCAL_ENDPOINT_REQUIRED_ADAPTERS,
     VALID_MODEL_ADAPTER_TYPES,
@@ -83,13 +89,17 @@ __all__ = [
     "VALID_MODEL_ADAPTER_TYPES",
     "VALID_PRIVACY_TIERS",
     "anti_hardcoding_check",
+    "canonical_model_family",
     "catalog_static_knob_ratchet_check",
     "check_model_slot_readiness",
     "complexity_cap_check",
     "count_package_modules",
     "curation_cap_ratchet_check",
     "dev_preflight_check",
+    "distinct_model_family_check",
+    "distinct_model_family_wiring_check",
     "find_fallback_chain_issues",
+    "is_same_model_family",
     "lockfile_and_dependency_check",
     "model_activation_check",
     "module_boundary_check",

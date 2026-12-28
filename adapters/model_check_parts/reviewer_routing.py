@@ -180,11 +180,13 @@ def _pick_diverse_reviewers(  # noqa: PLR0913
     require_distinct_provider: bool,
     require_distinct_pool: bool,
     require_distinct_lineage: bool = True,
+    require_distinct_family: bool = True,
+    allow_same_family: bool = False,
     drafter_upstream: str | None = None,
     default_upstreams: Mapping[str, str] | None = None,
     explicit_checker_slot_id: str | None = None,
 ) -> list[dict[str, Any]]:
-    """Delegate greedy provider, pool, and canonical-lineage diverse selection."""
+    """Delegate greedy provider, pool, lineage, and canonical-family diverse selection."""
     return pick_diverse_reviewers(
         ranked_ids,
         by_id,
@@ -195,6 +197,8 @@ def _pick_diverse_reviewers(  # noqa: PLR0913
         require_distinct_provider=require_distinct_provider,
         require_distinct_pool=require_distinct_pool,
         require_distinct_lineage=require_distinct_lineage,
+        require_distinct_family=require_distinct_family,
+        allow_same_family=allow_same_family,
         drafter_upstream=drafter_upstream,
         default_upstreams=default_upstreams,
         explicit_checker_slot_id=explicit_checker_slot_id,
@@ -248,6 +252,8 @@ def select_cross_provider_reviewers(  # noqa: PLR0913
     require_distinct_provider: bool = True,
     require_distinct_pool: bool = True,
     require_distinct_lineage: bool = True,
+    require_distinct_family: bool = True,
+    allow_same_family: bool = False,
     drafter_upstream: str | None = None,
     task_domain: str | None = None,
     explicit_checker_slot_id: str | None = None,
@@ -302,6 +308,8 @@ def select_cross_provider_reviewers(  # noqa: PLR0913
         require_distinct_provider=require_distinct_provider,
         require_distinct_pool=require_distinct_pool,
         require_distinct_lineage=require_distinct_lineage,
+        require_distinct_family=require_distinct_family,
+        allow_same_family=allow_same_family,
         drafter_upstream=drafter_upstream,
         default_upstreams=default_upstreams,
         explicit_checker_slot_id=explicit_checker_slot_id,

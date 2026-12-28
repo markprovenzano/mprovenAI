@@ -37,8 +37,14 @@ def _chat(content: str) -> adapters.HttpTransportResponse:
 def _models() -> dict[str, Any]:
     raw, err = load_catalog_payload(Path("catalogs/models.json"))
     assert err is None and isinstance(raw, Mapping)
-    base = {**raw["models"][0], "upstream_model": "syn", "status": "active", "fallback_chain": []}
-    return {"models": [{**base, "model_id": "syn_d"}, {**base, "model_id": "syn_c"}]}
+    b = {**raw["models"][0], "upstream_model": "alpha-v1", "status": "active", "fallback_chain": []}
+    c = {**b, "model_id": "syn_c", "provider": "s_c", "privacy_tier": "cloud_zero_retention"}
+    c.update(
+        endpoint_url="https://c.invalid/v1/chat/completions",
+        secret_ref=None,
+        upstream_model="beta-v1",
+    )
+    return {"models": [{**b, "model_id": "syn_d"}, c]}
 
 
 def _verdict(verdict: str, agreed: bool, summary: str, mm: list[str] | None = None) -> str:

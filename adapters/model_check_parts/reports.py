@@ -262,7 +262,9 @@ def _format_totals_line(redacted: Mapping[str, Any]) -> str | None:
     return f"Totals: {lat}ms, {in_tok + out_tok} tok ({in_tok}in/{out_tok}out), ${cost:.4f}"
 
 
-def format_model_check_summary(report: Mapping[str, Any], *, max_excerpt_chars: int = 240) -> str:
+def format_model_check_summary(
+    report: Mapping[str, Any], *, max_excerpt_chars: int = 240, verbose: bool = False
+) -> str:
     """Render a concise, secret/PII-redacted plain-English model-check summary card."""
     redacted = dict(redact_payload_values(report, redact_pii=True))
     status = str(redacted.get("status", "unknown"))
@@ -293,7 +295,9 @@ def format_model_check_summary(report: Mapping[str, Any], *, max_excerpt_chars: 
         lines.append(f"Trajectory log: {traj}")
     lines.extend(card_routing_and_errors(redacted))
     lines.extend(format_budget_summary_lines(redacted.get("budget_guardrails")))
-    lines.extend(format_quota_governor_lines(redacted.get("quota_governor")))
+    lines.extend(
+        format_quota_governor_lines(redacted.get("quota_governor"), collapse_idle=not verbose)
+    )
     lines.append("Run with --json for full redacted JSON output.")
     return "\n".join(lines)
 

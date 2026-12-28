@@ -72,6 +72,7 @@ class ShardedGateLoopRollbackAndCliTests(unittest.TestCase):
             models_catalog=None,
             routers_catalog=None,
             secrets_catalog=None,
+            allow_same_family=True,
             http_transport=lambda _u, _h, _b, _t: next(replies),
         )
         self.assertEqual((report["status"], report["agreement_status"]), ("ok", "agreed"))

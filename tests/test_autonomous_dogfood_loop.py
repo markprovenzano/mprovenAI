@@ -40,27 +40,26 @@ def _synthetic_models_catalog() -> dict[str, Any]:
     """Build a local-only two-slot catalog derived from ``catalogs/models.json``."""
     raw, _err = load_catalog_payload(Path("catalogs/models.json"))
     assert isinstance(raw, Mapping)
-    template = dict(raw["models"][0])
-    template.update(upstream_model="synthetic-model", status="active", fallback_chain=[])
-    return {
-        "models": [
-            {**template, "model_id": "synthetic_drafter"},
-            {**template, "model_id": "synthetic_checker"},
-        ]
+    t = {**raw["models"][0], "upstream_model": "alpha-v1", "status": "active", "fallback_chain": []}
+    c = {
+        **t,
+        "model_id": "synthetic_checker",
+        "provider": "s_c",
+        "privacy_tier": "cloud_zero_retention",
     }
+    c.update(
+        endpoint_url="https://c.invalid/v1/chat/completions",
+        secret_ref=None,
+        upstream_model="beta-v1",
+    )
+    return {"models": [{**t, "model_id": "synthetic_drafter"}, c]}
 
 
 def _mock_http_chat(content: str) -> HttpTransportResponse:
     """Return a synthetic OpenAI-compatible JSON chat completion HTTP response."""
-    body = json.dumps(
-        {
-            "choices": [{"message": {"content": content}}],
-            "usage": {"prompt_tokens": 24, "completion_tokens": 16},
-        }
-    )
-    return HttpTransportResponse(
-        status_code=200, body=body, headers={"Content-Type": "application/json"}
-    )
+    usage = {"prompt_tokens": 24, "completion_tokens": 16}
+    body = json.dumps({"choices": [{"message": {"content": content}}], "usage": usage})
+    return HttpTransportResponse(200, body, {"Content-Type": "application/json"})
 
 
 def _checker_reply(agreement: str, summary: str, *, passed: bool = True) -> Any:

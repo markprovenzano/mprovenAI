@@ -39,6 +39,10 @@ CLI_BOOL_FLAGS: tuple[tuple[str, str], ...] = (
         "--show-deferred",
         "Show deferred_modality holding pen models and required eval harnesses in --doctor.",
     ),
+    (
+        "--show-discovered",
+        "Show per-provider cloud discovery accounting breakdown in --doctor.",
+    ),
     ("--refresh-models", "Refresh the 24h cloud provider /models discovery cache in --doctor."),
     ("--compute-cloud", "Render the read-only Compute Cloud Bench summary in --doctor."),
     ("--setup", "Run interactive catalog-driven guided setup for local runtimes and secrets."),
@@ -51,6 +55,14 @@ CLI_BOOL_FLAGS: tuple[tuple[str, str], ...] = (
     (
         "--expect-audit-verdict",
         "Require strict AuditVerdict JSON from the mismatch checker in --gate-loop.",
+    ),
+    (
+        "--allow-same-family",
+        "Explicitly opt in to same-provider or same-model-family Drafter/Checker pairing.",
+    ),
+    (
+        "--verbose",
+        "Show full Quota governor pool and bucket lines even when zero pools are cooling.",
     ),
 )
 CLI_STRING_FLAGS: tuple[tuple[str, str | None, str], ...] = (

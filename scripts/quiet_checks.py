@@ -28,8 +28,14 @@ from scripts.quiet_checks_parallel import (  # noqa: E402
     default_worker_count,
     execute_check_specs,
     format_report,
+    run_parallel_coverage_tests,
 )
 from scripts.quiet_checks_parallel import run_check as _run_check_impl  # noqa: E402
+from scripts.quiet_checks_timings import (  # noqa: E402
+    DEFAULT_TEST_TIMINGS_PATH,
+    format_profile_table,
+    load_test_timings,
+)
 
 DEFAULT_FAIL_UNDER = 80
 _MIN_PORCELAIN_LINE_LEN = 4
@@ -216,6 +222,7 @@ def build_arg_parser() -> argparse.ArgumentParser:
     parser.add_argument("--serial", action="store_true")
     parser.add_argument("--workers", type=int, default=0)
     parser.add_argument("--shard-timeout", type=int, default=DEFAULT_SHARD_TIMEOUT_SECONDS)
+    parser.add_argument("--profile-tests", action="store_true")
     parser.add_argument("--json", action="store_true", dest="json_output")
     return parser
 
@@ -233,6 +240,45 @@ def _select_check_names(args: argparse.Namespace) -> list[str]:
     return names
 
 
+def _run_profile_tests(  # noqa: PLR0913
+    root: Path,
+    python_exe: str,
+    env: Mapping[str, str],
+    *,
+    workers: int,
+    fail_under: int,
+    shard_timeout: float,
+    json_output: bool,
+    runner: CommandRunner | None,
+) -> int:
+    timings_path = root / DEFAULT_TEST_TIMINGS_PATH
+    timings = load_test_timings(timings_path)
+    if not timings:
+        proc = run_parallel_coverage_tests(
+            python_exe=python_exe,
+            repo_root=root,
+            env=scrub_live_env_overrides(env),
+            fail_under=fail_under,
+            workers=workers,
+            runner=runner or default_runner,
+            shard_timeout_seconds=shard_timeout,
+            emit_progress=not json_output,
+            timings_path=timings_path,
+            record_timings=True,
+        )
+        if proc.returncode != 0:
+            print(proc.stderr or proc.stdout)
+            return 1
+        timings = load_test_timings(timings_path)
+    if json_output:
+        ranked = sorted(timings.items(), key=lambda pair: (-float(pair[1]), pair[0]))[:10]
+        payload = {"top_slowest": [{"module": m, "seconds": s} for m, s in ranked]}
+        print(json.dumps(payload, indent=2))
+    else:
+        print(format_profile_table(timings, top_n=10))
+    return 0
+
+
 def main(
     argv: Sequence[str] | None = None,
     *,
@@ -244,6 +290,18 @@ def main(
     root = resolve_repo_root(repo_root)
     python_exe = resolve_python_executable(root)
     env = build_check_env(root)
+    workers = int(args.workers) if int(args.workers) > 0 else default_worker_count()
+    if bool(args.profile_tests):
+        return _run_profile_tests(
+            root,
+            python_exe,
+            env,
+            workers=workers,
+            fail_under=int(args.fail_under),
+            shard_timeout=float(args.shard_timeout),
+            json_output=bool(args.json_output),
+            runner=runner,
+        )
     fast = bool(args.fast)
     targets = list(args.test_target)
     if fast and not targets:
@@ -255,7 +313,6 @@ def main(
         fail_under=int(args.fail_under),
         fast=fast,
     )
-    workers = int(args.workers) if int(args.workers) > 0 else default_worker_count()
     started = time.monotonic()
     outcomes = execute_check_specs(
         specs,
