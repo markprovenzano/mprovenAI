@@ -86,6 +86,21 @@
     "local_provider_prefixes": [
       "local",
       "workstation"
+    ],
+    "family_size_patterns": [
+      "^a?[0-9]+(?:\\.[0-9]+)?[bmkt]$",
+      "^[0-9]+x[0-9]+(?:\\.[0-9]+)?[bm]$",
+      "^e[0-9]+(?:\\.[0-9]+)?[bm]$"
+    ],
+    "family_version_patterns": [
+      "^v?[0-9]+(?:\\.[0-9]+)*$"
+    ],
+    "family_variant_suffix_tokens": [
+      "flash", "lite", "mini", "nano", "micro", "tiny", "small", "medium", "large",
+      "pro", "ultra", "max", "plus", "super", "preview", "vision", "vl", "turbo",
+      "air", "expanse", "versatile", "instant", "fast", "lightning", "reasoning",
+      "coder", "code", "math", "distill", "omni", "sonnet", "haiku", "opus",
+      "spark", "experimental"
     ]
   },
   "local_roster_hygiene_policy": {

@@ -10,52 +10,25 @@ from typing import Any
 
 from adapters.quota_parts.buckets import is_loopback_endpoint
 from mprovenAI.harness.catalog_hygiene import load_catalog_payload
+from mprovenAI.harness.code_check_rules.distinct_model_family import (
+    _DEFAULT_DATE_PATTERNS,
+    _DEFAULT_FAMILY_SIZE_PATTERNS,
+    _DEFAULT_FAMILY_VARIANT_SUFFIXES,
+    _DEFAULT_FAMILY_VERSION_PATTERNS,
+    _DEFAULT_HOST_TIER_SUFFIXES,
+    _DEFAULT_QUANT_PATTERNS,
+    _DEFAULT_TUNING_SUFFIXES,
+    distinct_model_family_check,
+)
+from mprovenAI.harness.code_check_rules.distinct_model_family import (
+    canonical_model_family as _core_canonical_model_family,
+)
+from mprovenAI.harness.code_check_rules.distinct_model_family import (
+    is_same_model_family as _core_is_same_model_family,
+)
 
 DEFAULT_LINEAGE_POLICY_PATH = Path("catalogs/eval_benchmarks.json")
 
-_DEFAULT_HOST_TIER_SUFFIXES: tuple[str, ...] = (
-    "latest",
-    "free",
-    "exacto",
-    "nitro",
-    "floor",
-    "online",
-    "beta",
-    "preview",
-    "exp",
-    "extended",
-    "thinking",
-    "cloud",
-)
-_DEFAULT_TUNING_SUFFIXES: tuple[str, ...] = (
-    "instruct",
-    "it",
-    "chat",
-    "base",
-    "hf",
-    "qat",
-    "turbo",
-    "fp8",
-    "fp16",
-    "bf16",
-    "int4",
-    "int8",
-    "awq",
-    "gptq",
-    "gguf",
-    "ggml",
-)
-_DEFAULT_QUANT_PATTERNS: tuple[str, ...] = (
-    r"^i?q[0-9]+(?:_[a-z0-9]+)*$",
-    r"^f(?:p)?(?:4|8|16|32)$",
-    r"^bf16$",
-)
-_DEFAULT_DATE_PATTERNS: tuple[str, ...] = (
-    r"^(?:19|20)[0-9]{6}$",
-    r"^(?:0[1-9]|1[0-2])-(?:19|20)[0-9]{2}$",
-    r"^(?:19|20)[0-9]{2}-(?:0[1-9]|1[0-2])(?:-[0-3][0-9])?$",
-    r"^(?:0[1-9]|1[0-2])(?:0[1-9]|[12][0-9]|3[01])$",
-)
 _DEFAULT_LOCAL_PREFIXES: tuple[str, ...] = ("local", "workstation")
 _LOCAL_RUNTIME_PROVIDERS: frozenset[str] = frozenset(
     {"local", "local_gpu", "local_cpu", "ollama", "vllm", "llama_cpp", "lm_studio"}
@@ -77,6 +50,13 @@ class ModelLineagePolicy:
         re.compile(pat, re.IGNORECASE) for pat in _DEFAULT_DATE_PATTERNS
     )
     local_provider_prefixes: tuple[str, ...] = _DEFAULT_LOCAL_PREFIXES
+    family_size_patterns: tuple[re.Pattern[str], ...] = tuple(
+        re.compile(pat, re.IGNORECASE) for pat in _DEFAULT_FAMILY_SIZE_PATTERNS
+    )
+    family_version_patterns: tuple[re.Pattern[str], ...] = tuple(
+        re.compile(pat, re.IGNORECASE) for pat in _DEFAULT_FAMILY_VERSION_PATTERNS
+    )
+    family_variant_suffix_tokens: frozenset[str] = frozenset(_DEFAULT_FAMILY_VARIANT_SUFFIXES)
 
 
 def _str_tuple(raw: Any, fallback: Sequence[str]) -> tuple[str, ...]:
@@ -127,6 +107,15 @@ def load_model_lineage_policy(
         ),
         local_provider_prefixes=_str_tuple(
             raw.get("local_provider_prefixes"), _DEFAULT_LOCAL_PREFIXES
+        ),
+        family_size_patterns=_compile_patterns(
+            raw.get("family_size_patterns"), _DEFAULT_FAMILY_SIZE_PATTERNS
+        ),
+        family_version_patterns=_compile_patterns(
+            raw.get("family_version_patterns"), _DEFAULT_FAMILY_VERSION_PATTERNS
+        ),
+        family_variant_suffix_tokens=frozenset(
+            _str_tuple(raw.get("family_variant_suffix_tokens"), _DEFAULT_FAMILY_VARIANT_SUFFIXES)
         ),
     )
 
@@ -205,6 +194,85 @@ def resolve_slot_lineage(
     return normalize_model_lineage(upstream or None, explicit_lineage=explicit, policy=policy)
 
 
+def canonical_model_family(
+    upstream_model: str | None,
+    *,
+    explicit_family: str | None = None,
+    policy: ModelLineagePolicy | None = None,
+) -> str:
+    """Normalize an upstream model ID into its canonical model family stem."""
+    pol = policy or load_model_lineage_policy()
+    return _core_canonical_model_family(upstream_model, explicit_family=explicit_family, policy=pol)
+
+
+def is_same_model_family(
+    left_upstream: str | None,
+    right_upstream: str | None,
+    *,
+    policy: ModelLineagePolicy | None = None,
+) -> bool:
+    """Return True when two upstream model IDs share a canonical model family."""
+    pol = policy or load_model_lineage_policy()
+    return _core_is_same_model_family(left_upstream, right_upstream, policy=pol)
+
+
+def resolve_slot_family(
+    model: Mapping[str, Any] | None,
+    *,
+    upstream_override: str | None = None,
+    default_upstreams: Mapping[str, str] | None = None,
+    policy: ModelLineagePolicy | None = None,
+) -> str:
+    """Resolve canonical model family for a catalog slot with optional runtime override."""
+    entry = model if isinstance(model, Mapping) else {}
+    explicit = str(entry.get("model_family") or "").strip() or None
+    slot_id = str(entry.get("model_id") or "").strip()
+    upstream = (
+        (upstream_override or "").strip()
+        or str(entry.get("upstream_model") or "").strip()
+        or str((default_upstreams or {}).get(slot_id) or "").strip()
+    )
+    return canonical_model_family(upstream or None, explicit_family=explicit, policy=policy)
+
+
+def evaluate_slot_pair_diversity(  # noqa: PLR0913
+    drafter_model: Mapping[str, Any] | None,
+    checker_model: Mapping[str, Any] | None,
+    *,
+    drafter_upstream: str | None = None,
+    checker_upstream: str | None = None,
+    allow_same_family: bool = False,
+    policy: ModelLineagePolicy | None = None,
+) -> list[str]:
+    """Run ``distinct_model_family_gate`` on a resolved Drafter/Checker slot pair."""
+    d_map = drafter_model if isinstance(drafter_model, Mapping) else {}
+    c_map = checker_model if isinstance(checker_model, Mapping) else {}
+    d_prov = canonical_provider_key(
+        str(d_map.get("provider") or ""),
+        slot_id=str(d_map.get("model_id") or "") or None,
+        endpoint_url=str(d_map.get("endpoint_url") or "") or None,
+        policy=policy,
+    )
+    c_prov = canonical_provider_key(
+        str(c_map.get("provider") or ""),
+        slot_id=str(c_map.get("model_id") or "") or None,
+        endpoint_url=str(c_map.get("endpoint_url") or "") or None,
+        policy=policy,
+    )
+    d_up = (drafter_upstream or "").strip() or str(d_map.get("upstream_model") or "").strip()
+    c_up = (checker_upstream or "").strip() or str(c_map.get("upstream_model") or "").strip()
+    return distinct_model_family_check(
+        {
+            "drafter_provider": d_prov,
+            "checker_provider": c_prov,
+            "drafter_model": d_up or str(d_map.get("model_id") or "").strip(),
+            "checker_model": c_up or str(c_map.get("model_id") or "").strip(),
+            "allow_same_family": bool(allow_same_family),
+        },
+        policy=policy or load_model_lineage_policy(),
+    )
+
+
 def is_local_runtime_host(
     provider: str | None,
     *,
@@ -258,11 +326,15 @@ def derive_runtime_host(
 __all__ = [
     "DEFAULT_LINEAGE_POLICY_PATH",
     "ModelLineagePolicy",
+    "canonical_model_family",
     "canonical_provider_key",
     "derive_runtime_host",
+    "evaluate_slot_pair_diversity",
     "is_local_runtime_host",
+    "is_same_model_family",
     "is_same_model_lineage",
     "load_model_lineage_policy",
     "normalize_model_lineage",
+    "resolve_slot_family",
     "resolve_slot_lineage",
 ]

@@ -278,7 +278,7 @@ class RetryIsolationAndCanaryHardeningTests(unittest.TestCase):
                 include_reviewer_canaries=True,
                 models_catalog=_synth_models(),
                 secrets_catalog={"adapters": []},
-                doctor_runner=lambda *_a, **_k: _doctor_for(["synth_alpha_1"]),
+                doctor_runner=lambda *_a, **_k: _doctor_for(["synth_alpha_1", "synth_beta_1"]),
                 http_transport=fake_http,
                 trajectory_log_path=trace_log,
             )
@@ -540,7 +540,7 @@ class ScopeSplitBaselinesAndTraceRegressionTests(unittest.TestCase):
                 explicit_slots=["synth_alpha_1"],
                 models_catalog=_synth_models(),
                 secrets_catalog={"adapters": []},
-                doctor_runner=lambda *_a, **_k: _doctor_for(["synth_alpha_1"]),
+                doctor_runner=lambda *_a, **_k: _doctor_for(["synth_alpha_1", "synth_beta_1"]),
                 gate_loop_runner=fake_loop,
                 trajectory_log_path=trace_path,
             )

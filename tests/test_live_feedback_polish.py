@@ -52,22 +52,19 @@ def _ok_sb(_a: Sequence[str], _c: Path, _e: Mapping[str, str], _t: float) -> San
 def _two_slot_models() -> dict[str, Any]:
     raw, err = load_catalog_payload(Path("catalogs/models.json"))
     assert err is None and isinstance(raw, Mapping)
-    base = {**raw["models"][0], "upstream_model": "syn", "status": "active", "fallback_chain": []}
-    return {"models": [{**base, "model_id": "syn_d"}, {**base, "model_id": "syn_c"}]}
+    b = {**raw["models"][0], "upstream_model": "a", "status": "active", "fallback_chain": []}
+    c = {**b, "model_id": "syn_c", "provider": "s_c", "privacy_tier": "cloud_zero_retention"}
+    c["endpoint_url"], c["secret_ref"], c["upstream_model"] = "https://c.invalid/v1", None, "b"
+    return {"models": [{**b, "model_id": "syn_d"}, c]}
 
 
 def _verdict(verdict: str, agreed: bool, summary: str, **extra: Any) -> str:
-    payload = {
-        "verdict": verdict,
-        "agreed": agreed,
-        "mismatches": extra.get("mismatches", []),
-        "unverified_claims": [],
-        "scope_violations": [],
-        "blocking_gate_ids": extra.get("blocking_gate_ids", []),
-        "confidence": 0.92,
-        "plain_english_summary": summary,
-    }
-    return json.dumps(payload)
+    d: dict[str, Any] = {"verdict": verdict, "agreed": agreed, "confidence": 0.92}
+    d.update(plain_english_summary=summary, unverified_claims=[], scope_violations=[])
+    d.update(
+        mismatches=extra.get("mismatches", []), blocking_gate_ids=extra.get("blocking_gate_ids", [])
+    )
+    return json.dumps(d)
 
 
 def _rep(path: str, old_text: str, new_text: str) -> dict[str, Any]:

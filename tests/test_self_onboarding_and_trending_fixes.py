@@ -350,6 +350,8 @@ class TestOnboardModelHardeningAndWarehousePR(unittest.TestCase):
             ws = Path(tmp)
             db_path = self._setup_warehouse_workspace(ws)
 
+            grad_shard = ws / "catalogs" / "models" / "05_graduated_cloud_slots.json"
+            grad_before = grad_shard.read_bytes() if grad_shard.is_file() else None
             cap_files = sorted((ws / "catalogs" / "model_capabilities").glob("*.json"))
             prof_files = sorted((ws / "catalogs" / "onboarding_profiles").glob("*.json"))
             cap_before = {p: p.read_bytes() for p in cap_files}
@@ -366,7 +368,10 @@ class TestOnboardModelHardeningAndWarehousePR(unittest.TestCase):
             self.assertEqual(rolled["status"], "blocked")
             self.assertTrue(rolled["rolled_back"])
             self.assertFalse(rolled["catalogs_mutated"])
-            self.assertFalse((ws / "catalogs/models/05_graduated_cloud_slots.json").exists())
+            if grad_before is None:
+                self.assertFalse(grad_shard.exists())
+            else:
+                self.assertEqual(grad_shard.read_bytes(), grad_before)
             self.assertEqual({p: p.read_bytes() for p in cap_files}, cap_before)
             self.assertEqual({p: p.read_bytes() for p in prof_files}, prof_before)
 

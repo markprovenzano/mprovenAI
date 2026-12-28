@@ -71,7 +71,19 @@ def _synthetic_models_catalog() -> dict[str, Any]:
         "allowed_harness_types": ["dev", "prod"],
         "status": "active",
     }
-    return {"models": [{**base, "model_id": "s_drafter"}, {**base, "model_id": "s_checker"}]}
+    return {
+        "models": [
+            {**base, "model_id": "s_drafter", "upstream_model": "alpha-v1"},
+            {
+                **base,
+                "model_id": "s_checker",
+                "provider": "synth_cloud",
+                "privacy_tier": "cloud_zero_retention",
+                "endpoint_url": "https://checker.invalid/v1/chat/completions",
+                "upstream_model": "beta-v1",
+            },
+        ]
+    }
 
 
 def _mock_chat(content: str) -> HttpTransportResponse:

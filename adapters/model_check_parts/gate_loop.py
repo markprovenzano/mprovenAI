@@ -38,10 +38,7 @@ from .verdict_repair import effective_distinct_checker as _effective_distinct_ch
 def _load_optional_catalog(
     supplied: Mapping[str, Any] | Sequence[Mapping[str, Any]] | None, default_path: Path
 ) -> Mapping[str, Any] | Sequence[Mapping[str, Any]] | None:
-    """Return ``supplied`` catalog or load ``default_path`` from a file or shard directory."""
-    if supplied is not None:
-        return supplied
-    return _load_optional_json_catalog(default_path)
+    return supplied if supplied is not None else _load_optional_json_catalog(default_path)
 
 
 def _resolve_loop_harness_profile(
@@ -66,6 +63,30 @@ def _resolve_loop_harness_profile(
         "default_router_id": "deterministic_rule_router",
         "rl_tuning": {"policy_mode": "deterministic_only", "reward_weights": weights},
     }
+
+
+def _apply_diversity_gate_hits(
+    gate_summary: dict[str, Any],
+    diversity_hits: Sequence[str],
+    agreement_status: str,
+    agreement_summary: str,
+) -> tuple[str, str]:
+    if not diversity_hits:
+        return agreement_status, agreement_summary
+    gate_summary["checks_run"].append("distinct_model_family_gate")
+    gate_summary["hits"].extend(
+        {
+            "gate_id": "distinct_model_family_gate",
+            "failure_id": "distinct_model_family_violation",
+            "detail": str(detail),
+        }
+        for detail in diversity_hits
+    )
+    gate_summary["hit_count"] = len(gate_summary["hits"])
+    gate_summary["passed"] = False
+    if "distinct_model_family_violation" not in gate_summary["failure_ids"]:
+        gate_summary["failure_ids"].append("distinct_model_family_violation")
+    return "blocked", f"distinct_model_family_gate blocked checker invocation: {diversity_hits[0]}"
 
 
 def _merge_attempted_models(metrics: dict[str, Any], attempted_models: Sequence[str]) -> None:
@@ -156,6 +177,7 @@ def run_drafter_checker_gate_loop(  # noqa: PLR0913
     env_getter: Callable[[str], str | None] | None = None,
     allowed_model_statuses: Collection[str] = ("active", "planned"),
     prefer_distinct_checker: bool = True,
+    allow_same_family: bool = False,
     telemetry_callback: Callable[[dict[str, Any]], None] | None = None,
     trajectory_log_path: Path | str | None = None,
     harnesses_catalog_path: Path = DEFAULT_HARNESSES_CATALOG_PATH,
@@ -216,6 +238,7 @@ def run_drafter_checker_gate_loop(  # noqa: PLR0913
         "env_getter": env_getter,
         "allowed_model_statuses": allowed_model_statuses,
         "prefer_distinct_checker": prefer_distinct_checker,
+        "allow_same_family": bool(allow_same_family),
         "http_transport": http_transport,
         "probe_transport": probe_transport,
         "environment": environment,
@@ -225,8 +248,12 @@ def run_drafter_checker_gate_loop(  # noqa: PLR0913
         usage_snapshot, loaded_models, execution_ctx
     )
     execution_ctx["resolved_secret_backends"] = resolved_secret_backends
-    effective_distinct = _effective_distinct_checker(
-        prefer_distinct_checker, checker_slot_id, auto_probed, working_usage
+    effective_distinct = (
+        _effective_distinct_checker(
+            prefer_distinct_checker, checker_slot_id, auto_probed, working_usage
+        )
+        if allow_same_family
+        else True
     )
     active_feedback = resolve_feedback_for_run(
         routing_feedback=routing_feedback,
@@ -246,6 +273,7 @@ def run_drafter_checker_gate_loop(  # noqa: PLR0913
         prefer_distinct_checker=effective_distinct,
         resolver_kwargs={key: execution_ctx[key] for key in _RESOLVER_CTX_KEYS},
         loaded_local_models=execution_ctx.get("loaded_local_models"),
+        allow_same_family=bool(allow_same_family),
     )
     routing_summary["usage_snapshot_auto_probed"] = auto_probed
     if resolved_secret_backends:
@@ -280,6 +308,12 @@ def run_drafter_checker_gate_loop(  # noqa: PLR0913
     )
     agreement_status, agreement_summary = classify_checker_agreement(
         drafter, checker, gate_summary, strict_audit_verdict=expect_audit_verdict
+    )
+    agreement_status, agreement_summary = _apply_diversity_gate_hits(
+        gate_summary,
+        list(execution_outcome.get("diversity_gate_hits") or ()),
+        agreement_status,
+        agreement_summary,
     )
     metrics = build_metrics_rollup(drafter, checker)
     _merge_attempted_models(metrics, execution_outcome["attempted_models"])

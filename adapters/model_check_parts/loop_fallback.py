@@ -15,6 +15,7 @@ from .slot_resolution import resolve_slots_with_optional_feedback
 from .verdict_repair import (
     RoleAttemptHooks,
     run_role_with_bounded_verdict_repair,
+    select_initial_checker_with_diversity,
 )
 from .verdict_repair import clone_usage_snapshot as _clone_usage_snapshot
 from .verdict_repair import extract_models_list as _extract_models_list
@@ -68,8 +69,9 @@ def _resolve_live_usage_snapshot(
     unpinned = probe_options["drafter_slot_id"] is None and probe_options["checker_slot_id"] is None
     if not (probe_options["auto_probe"] or (probe_options["probe_first"] and unpinned)):
         return None, False, {}
-    doctor_kwargs = {key: probe_options[key] for key in _PROBE_DOCTOR_KEYS}
-    doctor_report = _onboarding_mod.run_runtime_doctor(loaded_models, **doctor_kwargs)
+    doctor_report = _onboarding_mod.run_runtime_doctor(
+        loaded_models, **{key: probe_options[key] for key in _PROBE_DOCTOR_KEYS}
+    )
     if isinstance(probe_options, dict):
         probe_options["resolved_local_models"] = dict(
             doctor_report.get("resolved_local_models") or {}
@@ -107,10 +109,18 @@ def _apply_secret_backend_override(
         resolved_secret_backends if isinstance(resolved_secret_backends, Mapping) else {}
     )
     target_backend = explicit or str(discovered_map.get(slot_id) or "").strip()
-    if not target_backend:
-        return role_overrides
-    entries = _extract_models_list(loaded_models)
-    matched = next((e for e in entries if str(e.get("model_id", "")).strip() == slot_id), None)
+    matched = (
+        next(
+            (
+                e
+                for e in _extract_models_list(loaded_models)
+                if str(e.get("model_id", "")).strip() == slot_id
+            ),
+            None,
+        )
+        if target_backend
+        else None
+    )
     declared_ref = str(matched.get("secret_ref") or "").strip() if matched else ""
     if not declared_ref:
         return role_overrides
@@ -118,23 +128,27 @@ def _apply_secret_backend_override(
         parsed = parse_secret_ref(declared_ref)
     except ValueError:
         return role_overrides
-    rewritten = f"secret://{target_backend}/{parsed.scope}/{parsed.key_name}"
-    return {**(role_overrides or {}), "secret_ref": rewritten}
+    return {
+        **(role_overrides or {}),
+        "secret_ref": f"secret://{target_backend}/{parsed.scope}/{parsed.key_name}",
+    }
 
 
 def is_recoverable_slot_failure(report: Mapping[str, Any] | None) -> bool:
     """Return True when a failed slot report carries a recoverable status or availability error."""
-    if not isinstance(report, Mapping) or report.get("status") == "ok":
-        return False
-    error = report.get("error")
-    if not isinstance(error, Mapping):
+    error = report.get("error") if isinstance(report, Mapping) else None
+    if (
+        not isinstance(report, Mapping)
+        or report.get("status") == "ok"
+        or not isinstance(error, Mapping)
+    ):
         return False
     failure_id = str(error.get("failure_id") or "").strip()
     if failure_id in _FAST_FAIL_FAILURE_IDS:
         return False
-    status_code = error.get("status_code")
-    if isinstance(status_code, int) and not isinstance(status_code, bool) and status_code > 0:
-        return status_code in RECOVERABLE_HTTP_STATUS_CODES
+    code = error.get("status_code")
+    if isinstance(code, int) and not isinstance(code, bool) and code > 0:
+        return code in RECOVERABLE_HTTP_STATUS_CODES
     return failure_id in _TRANSPORT_FAILURE_IDS
 
 
@@ -143,9 +157,7 @@ def mark_slot_degraded(
 ) -> dict[str, Any] | None:
     """Return a copied ``usage_snapshot`` with ``slot_id`` marked ``degraded``."""
     updated = _clone_usage_snapshot(usage_snapshot)
-    if updated is None:
-        return None
-    models = updated.setdefault("models", [])
+    models = updated.setdefault("models", []) if updated is not None else None
     if not isinstance(models, list):
         return updated
     for entry in models:
@@ -162,7 +174,6 @@ def _filter_remaining_models(
     excluded_ids: set[str],
     usage_snapshot: Mapping[str, Any] | None,
 ) -> tuple[Mapping[str, Any] | list[Mapping[str, Any]] | None, int]:
-    """Filter ``loaded_models`` to remaining non-failed healthy candidates."""
     entries = _extract_models_list(loaded_models)
     if not entries:
         return None, 0
@@ -177,10 +188,9 @@ def _filter_remaining_models(
     ]
     if not remaining:
         return None, 0
-    filtered: Mapping[str, Any] | list[Mapping[str, Any]] = (
-        {"models": remaining} if isinstance(loaded_models, Mapping) else remaining
+    return ({"models": remaining} if isinstance(loaded_models, Mapping) else remaining), len(
+        remaining
     )
-    return filtered, len(remaining)
 
 
 def _resolve_next_candidate(
@@ -194,7 +204,12 @@ def _resolve_next_candidate(
     if remaining_catalog is None:
         return None
     is_drafter = role == "drafter"
-    distinct = False if is_drafter else bool(ctx["prefer_distinct_checker"]) and remaining_count > 1
+    allow_same = bool(ctx.get("allow_same_family", False))
+    distinct = (
+        False
+        if is_drafter
+        else (not allow_same or (bool(ctx["prefer_distinct_checker"]) and remaining_count > 1))
+    )
     next_drafter, next_checker, summary = resolve_slots_with_optional_feedback(
         drafter_slot_id=None if is_drafter else state.get("active_drafter_id"),
         checker_slot_id=None,
@@ -205,8 +220,12 @@ def _resolve_next_candidate(
         prefer_distinct_checker=distinct,
         resolver_kwargs={key: ctx[key] for key in _RESOLVER_CTX_KEYS},
         loaded_local_models=ctx.get("loaded_local_models"),
+        allow_same_family=allow_same,
     )
-    return (next_drafter, summary["drafter"]) if is_drafter else (next_checker, summary["checker"])
+    picked = (
+        (next_drafter, summary["drafter"]) if is_drafter else (next_checker, summary["checker"])
+    )
+    return picked if picked[0] else None
 
 
 def _effective_role_overrides(slot_id: str, role: str, ctx: Mapping[str, Any]) -> dict[str, Any]:
@@ -219,28 +238,26 @@ def _effective_role_overrides(slot_id: str, role: str, ctx: Mapping[str, Any]) -
         ctx["resolved_secret_backends"],
     )
     ovr = dict(effective) if isinstance(effective, Mapping) else {}
-    local_ep = (ctx.get("resolved_local_endpoints") or {}).get(slot_id)
-    local_mod = (ctx.get("resolved_local_models") or {}).get(slot_id)
-    if local_ep and not ovr.get("endpoint_url"):
-        ovr["endpoint_url"] = local_ep
-    if local_mod and not ovr.get("upstream_model"):
-        ovr["upstream_model"] = local_mod
+    for key, ctx_key in (
+        ("endpoint_url", "resolved_local_endpoints"),
+        ("upstream_model", "resolved_local_models"),
+    ):
+        if not ovr.get(key) and (val := (ctx.get(ctx_key) or {}).get(slot_id)):
+            ovr[key] = val
     return ovr
 
 
 def _invoke_role_slot(
     slot_id: str, role: str, prompt_text: str, input_payload: str, ctx: Mapping[str, Any]
 ) -> dict[str, Any]:
-    """Invoke one cataloged slot with auto-handed-off or overridden ``secret_ref``."""
     ovr = _effective_role_overrides(slot_id, role, ctx)
     is_drafter = role == "drafter"
-    expect_key = "expect_step_decision" if is_drafter else "expect_audit_verdict"
     audit_system = drafter_audit_system(prompt_text) if is_drafter else None
-    extra_check_kw: dict[str, Any] = {}
-    if ovr.get("max_output_tokens") is not None:
-        extra_check_kw["max_output_tokens_override"] = ovr["max_output_tokens"]
-    if ovr.get("timeout_seconds") is not None:
-        extra_check_kw["timeout_seconds_override"] = ovr["timeout_seconds"]
+    extra = {
+        f"{k}_override": ovr[k]
+        for k in ("max_output_tokens", "timeout_seconds")
+        if ovr.get(k) is not None
+    }
     return dict(
         live_model_check("run_model_check")(
             slot_id,
@@ -249,14 +266,17 @@ def _invoke_role_slot(
             role=role,
             models_catalog=ctx["loaded_models"],
             secrets_catalog=ctx["secrets_catalog"],
-            system_instruction=(
-                audit_system if is_drafter else ctx.get("checker_system_instruction")
+            system_instruction=audit_system
+            if is_drafter
+            else ctx.get("checker_system_instruction"),
+            expect_json=bool(
+                ctx.get("expect_step_decision" if is_drafter else "expect_audit_verdict", False)
+                or audit_system
             ),
-            expect_json=bool(ctx.get(expect_key, False) or audit_system),
             enable_fault_attribution=bool(ctx.get("enable_fault_attribution", True)),
             extra_headers=ovr.get("extra_headers"),
             user_agent=ovr.get("user_agent"),
-            **extra_check_kw,
+            **extra,
             **{
                 f"{k}_override": ovr.get(k)
                 for k in ("endpoint_url", "upstream_model", "secret_ref")
@@ -269,42 +289,10 @@ def _invoke_role_slot(
 def _run_role_with_failover(
     role: str, initial_slot: str, state: dict[str, Any], ctx: Mapping[str, Any]
 ) -> tuple[str, dict[str, Any]]:
-    """Run one role with reactive failover and one bounded AuditVerdict repair."""
-    return run_role_with_bounded_verdict_repair(
-        role,
-        initial_slot,
-        state,
-        ctx,
-        RoleAttemptHooks(
-            invoke_slot=_invoke_role_slot,
-            resolve_next=_resolve_next_candidate,
-            recoverable=is_recoverable_slot_failure,
-            degrade=mark_slot_degraded,
-        ),
+    hooks = RoleAttemptHooks(
+        _invoke_role_slot, _resolve_next_candidate, is_recoverable_slot_failure, mark_slot_degraded
     )
-
-
-def _select_initial_checker(
-    initial_checker: str, state: dict[str, Any], ctx: Mapping[str, Any]
-) -> str:
-    """Refresh unpinned checker selection when drafter failover altered remaining healthy slots."""
-    if ctx["checker_slot_id"] is not None:
-        return initial_checker
-    _, remaining_count = _filter_remaining_models(
-        ctx["loaded_models"],
-        excluded_ids=state["failed_slots"],
-        usage_snapshot=state["working_usage"],
-    )
-    needs_distinct = bool(ctx["prefer_distinct_checker"]) and remaining_count > 1
-    if initial_checker not in state["failed_slots"] and not (
-        initial_checker == state.get("active_drafter_id") and needs_distinct
-    ):
-        return initial_checker
-    refreshed = _resolve_next_candidate("mismatch_checker", state, ctx)
-    if refreshed is None:
-        return initial_checker
-    selected_checker, state["routing"]["checker"] = refreshed
-    return selected_checker
+    return run_role_with_bounded_verdict_repair(role, initial_slot, state, ctx, hooks)
 
 
 def execute_drafter_and_checker_with_failover(
@@ -328,20 +316,32 @@ def execute_drafter_and_checker_with_failover(
     active_drafter, drafter_report = _run_role_with_failover("drafter", initial_drafter, state, ctx)
     state["active_drafter_id"] = active_drafter
     checker_report: dict[str, Any] | None = None
+    diversity_hits: list[str] = []
     if drafter_report.get("status") == "ok":
-        checker_slot = _select_initial_checker(initial_checker, state, ctx)
-        draft_hdr = (
-            f"Draft output ({drafter_report['model_id']} / {drafter_report['upstream_model']}):"
+        checker_slot, diversity_hits = select_initial_checker_with_diversity(
+            initial_checker,
+            drafter_report,
+            state,
+            ctx,
+            overrides_fn=_effective_role_overrides,
+            next_candidate_fn=_resolve_next_candidate,
         )
-        state["checker_input"] = (
-            f"Original prompt:\n{str(ctx['prompt']).strip()}\n\n"
-            f"Original input:\n{str(ctx['input_text']).strip()}\n\n"
-            f"{draft_hdr}\n{drafter_report['output_text']}"
-        )
-        _, checker_report = _run_role_with_failover("mismatch_checker", checker_slot, state, ctx)
+        if not diversity_hits:
+            hdr = (
+                f"Draft output ({drafter_report['model_id']} / {drafter_report['upstream_model']}):"
+            )
+            state["checker_input"] = (
+                f"Original prompt:\n{str(ctx['prompt']).strip()}\n\n"
+                f"Original input:\n{str(ctx['input_text']).strip()}\n\n"
+                f"{hdr}\n{drafter_report['output_text']}"
+            )
+            _, checker_report = _run_role_with_failover(
+                "mismatch_checker", checker_slot, state, ctx
+            )
     return {
         "drafter": drafter_report,
         "mismatch_checker": checker_report,
+        "diversity_gate_hits": diversity_hits,
         "routing": state["routing"],
         "usage_snapshot": state["working_usage"],
         "attempted_models": state["attempted_models"],

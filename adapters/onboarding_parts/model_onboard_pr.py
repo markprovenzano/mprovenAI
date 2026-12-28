@@ -2,8 +2,10 @@
 
 from __future__ import annotations
 
+import io
 import tempfile
 from collections.abc import Callable, Mapping, Sequence
+from contextlib import redirect_stderr, redirect_stdout
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
@@ -190,13 +192,32 @@ def open_warehouse_graduation_pr(  # noqa: PLR0913
     }
 
 
+def _nonempty_lines(text: str) -> list[str]:
+    return [ln.strip() for ln in text.splitlines() if ln.strip()]
+
+
+def _emit_gate_runner_output(exit_code: int, out_text: str, err_text: str) -> list[str]:
+    out_lines = _nonempty_lines(out_text)
+    if exit_code == 0:
+        passed = sum(1 for ln in out_lines if ln.startswith("PASS "))
+        print(f"Deterministic gates: {passed} passed (0 hits)")
+        return []
+    combined = (*out_lines, *_nonempty_lines(err_text))
+    hits = [ln for ln in combined if ln.startswith("HIT ") or not ln.startswith("PASS ")]
+    hits = hits or [f"run_gates exited with status {exit_code}"]
+    print("\n".join(hits))
+    return hits
+
+
 def _default_gates_runner(workspace: Path) -> list[str]:
-    exit_code = run_gates_from_catalog(
-        gates_path=workspace / "catalogs" / "gates.json",
-        failures_path=workspace / "catalogs" / "failures.json",
-        base_dir=workspace,
-    )
-    return [] if exit_code == 0 else [f"run_gates exited with status {exit_code}"]
+    out_buf, err_buf = io.StringIO(), io.StringIO()
+    with redirect_stdout(out_buf), redirect_stderr(err_buf):
+        exit_code = run_gates_from_catalog(
+            gates_path=workspace / "catalogs" / "gates.json",
+            failures_path=workspace / "catalogs" / "failures.json",
+            base_dir=workspace,
+        )
+    return _emit_gate_runner_output(exit_code, out_buf.getvalue(), err_buf.getvalue())
 
 
 def apply_and_maybe_open_pr(  # noqa: PLR0913

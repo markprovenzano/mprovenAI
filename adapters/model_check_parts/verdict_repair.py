@@ -6,6 +6,7 @@ from collections.abc import Callable, Mapping, Sequence
 from typing import Any, NamedTuple
 
 from .budget_hook import record_role_call_budget
+from .model_lineage import evaluate_slot_pair_diversity
 from .verdict import validate_audit_verdict
 
 InvokeSlot = Callable[[str, str, str, str, Mapping[str, Any]], dict[str, Any]]
@@ -278,3 +279,64 @@ def effective_distinct_checker(
         sum(1 for m in extract_models_list(usage_snapshot) if m.get("health_status") == "healthy")
         > 1
     )
+
+
+def evaluate_loop_pair_diversity(
+    drafter_report: Mapping[str, Any],
+    checker_slot: str,
+    loaded_models: Mapping[str, Any] | Sequence[Mapping[str, Any]] | None,
+    *,
+    checker_upstream: str | None = None,
+    allow_same_family: bool = False,
+) -> list[str]:
+    """Run ``distinct_model_family_gate`` before invoking a mismatch checker in the loop."""
+    if allow_same_family:
+        return []
+    if not checker_slot:
+        return [
+            "distinct_model_family_gate: zero distinct-provider and distinct-family "
+            "checker slots are available; pass --allow-same-family to opt in"
+        ]
+    by_id = {str(e.get("model_id") or "").strip(): e for e in extract_models_list(loaded_models)}
+    d_id = str(drafter_report.get("model_id") or "").strip()
+    return evaluate_slot_pair_diversity(
+        by_id.get(d_id, {"model_id": d_id, "provider": drafter_report.get("provider")}),
+        by_id.get(checker_slot, {"model_id": checker_slot}),
+        drafter_upstream=str(drafter_report.get("upstream_model") or "") or None,
+        checker_upstream=checker_upstream,
+    )
+
+
+def select_initial_checker_with_diversity(  # noqa: PLR0913
+    initial_checker: str,
+    drafter_report: Mapping[str, Any],
+    state: dict[str, Any],
+    ctx: Mapping[str, Any],
+    *,
+    overrides_fn: Callable[[str, str, Mapping[str, Any]], dict[str, Any]],
+    next_candidate_fn: Callable[
+        [str, dict[str, Any], Mapping[str, Any]], tuple[str, dict[str, Any]] | None
+    ],
+) -> tuple[str, list[str]]:
+    """Verify Drafter/Checker diversity before invoking checker; reroute once when unpinned."""
+
+    def _hits(slot: str) -> list[str]:
+        c_ovr = overrides_fn(slot, "mismatch_checker", ctx) if slot else {}
+        return evaluate_loop_pair_diversity(
+            drafter_report,
+            slot,
+            ctx["loaded_models"],
+            checker_upstream=str(c_ovr.get("upstream_model") or "") or None,
+            allow_same_family=bool(ctx.get("allow_same_family", False)),
+        )
+
+    hits = _hits(initial_checker)
+    if ctx["checker_slot_id"] is not None or (
+        not hits and initial_checker not in state["failed_slots"]
+    ):
+        return initial_checker, hits
+    refreshed = next_candidate_fn("mismatch_checker", state, ctx)
+    if refreshed is None:
+        return initial_checker, hits
+    selected_checker, state["routing"]["checker"] = refreshed
+    return selected_checker, _hits(selected_checker)

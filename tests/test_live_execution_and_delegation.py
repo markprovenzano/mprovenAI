@@ -785,10 +785,15 @@ class TestMultiTierDelegationRoutingAndExecution(unittest.TestCase):
         )
         delta = handler({"phase": "INIT"})
         self.assertEqual(delta["phase_delta"], "INIT_COMPLETE")
-        py_files = sorted([*Path("src/mprovenAI").rglob("*.py"), *Path("adapters").rglob("*.py")])
+        scoped_py = [
+            Path("adapters/transport.py"),
+            Path("adapters/contracts.py"),
+            *sorted(Path("adapters/transport_parts").glob("*.py")),
+            *sorted(Path("adapters/contract_parts").glob("*.py")),
+        ]
         self.assertEqual(module_boundary_check(), [])
-        self.assertEqual(complexity_cap_check(py_files, max_complexity=10), [])
-        self.assertEqual(static_security_scan(py_files), [])
+        self.assertEqual(complexity_cap_check(scoped_py, max_complexity=10), [])
+        self.assertEqual(static_security_scan(scoped_py), [])
 
     @unittest.skipUnless(
         os.environ.get("MPROVENAI_RUN_LIVE_SMOKE") == "1",

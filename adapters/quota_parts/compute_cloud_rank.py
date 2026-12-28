@@ -8,6 +8,7 @@ from typing import Any
 
 from adapters.model_check_parts.model_lineage import (
     canonical_provider_key,
+    is_same_model_family,
     is_same_model_lineage,
 )
 from adapters.model_check_parts.routing_signals import index_feedback_slots
@@ -151,39 +152,76 @@ def attach_feedback_compute_cloud_meta(  # noqa: PLR0913
     return meta
 
 
-def select_distinct_feedback_checker(
-    drafter: str, ranked: Sequence[str], by_id: Mapping[str, Mapping[str, Any]]
-) -> str:
-    """Pick a checker with distinct canonical provider and lineage when available."""
-    d_entry = by_id.get(drafter, {})
-    d_prov = canonical_provider_key(
-        str(d_entry.get("provider") or ""),
-        slot_id=drafter,
-        endpoint_url=str(d_entry.get("endpoint_url") or "") or None,
+def _slot_canonical_provider(slot_id: str, by_id: Mapping[str, Mapping[str, Any]]) -> str:
+    entry = by_id.get(slot_id, {})
+    return canonical_provider_key(
+        str(entry.get("provider") or ""),
+        slot_id=slot_id,
+        endpoint_url=str(entry.get("endpoint_url") or "") or None,
     )
-    d_up = str(d_entry.get("upstream_model") or "").strip() or None
+
+
+def _is_distinct_provider(
+    drafter_prov: str, cid: str, by_id: Mapping[str, Mapping[str, Any]]
+) -> bool:
+    c_prov = _slot_canonical_provider(cid, by_id)
+    return not (drafter_prov and c_prov and c_prov == drafter_prov)
+
+
+def _is_distinct_family(
+    drafter_up: str | None, cid: str, by_id: Mapping[str, Mapping[str, Any]]
+) -> bool:
+    return not is_same_model_family(
+        drafter_up, str(by_id.get(cid, {}).get("upstream_model") or "") or None
+    )
+
+
+def _is_distinct_lineage(
+    drafter_up: str | None, cid: str, by_id: Mapping[str, Mapping[str, Any]]
+) -> bool:
+    return not is_same_model_lineage(
+        drafter_up, str(by_id.get(cid, {}).get("upstream_model") or "") or None
+    )
+
+
+def _first_matching_slot(others: Sequence[str], preds: Sequence[Any]) -> str:
+    for pred in preds:
+        for cid in others:
+            if pred(cid):
+                return cid
+    return ""
+
+
+def select_distinct_feedback_checker(
+    drafter: str,
+    ranked: Sequence[str],
+    by_id: Mapping[str, Mapping[str, Any]],
+    *,
+    allow_same_family: bool = False,
+) -> str:
+    """Pick a checker with distinct canonical provider and model family unless opted in."""
+    d_prov = _slot_canonical_provider(drafter, by_id)
+    d_up = str(by_id.get(drafter, {}).get("upstream_model") or "").strip() or None
     others = [c for c in ranked if c != drafter]
     if not others:
-        return drafter
+        return drafter if allow_same_family else ""
 
-    def _diff_prov(cid: str) -> bool:
-        c_entry = by_id.get(cid, {})
-        c_prov = canonical_provider_key(
-            str(c_entry.get("provider") or ""),
-            slot_id=cid,
-            endpoint_url=str(c_entry.get("endpoint_url") or "") or None,
+    def _both(cid: str) -> bool:
+        return _is_distinct_provider(d_prov, cid, by_id) and _is_distinct_family(d_up, cid, by_id)
+
+    preds: tuple[Any, ...] = (
+        (
+            _both,
+            lambda c: _is_distinct_family(d_up, c, by_id),
+            lambda c: _is_distinct_lineage(d_up, c, by_id),
+            lambda c: _is_distinct_provider(d_prov, c, by_id),
         )
-        return bool(d_prov and c_prov != d_prov)
-
-    def _diff_lin(cid: str) -> bool:
-        return not is_same_model_lineage(
-            d_up, str(by_id.get(cid, {}).get("upstream_model") or "") or None
-        )
-
-    for pred in (lambda c: _diff_prov(c) and _diff_lin(c), _diff_lin, _diff_prov):
-        if match := next((c for c in others if pred(c)), ""):
-            return match
-    return others[0]
+        if allow_same_family
+        else (_both,)
+    )
+    if match := _first_matching_slot(others, preds):
+        return match
+    return others[0] if allow_same_family else ""
 
 
 def has_closed_loop_signals(
@@ -216,12 +254,17 @@ def build_feedback_selection_meta(  # noqa: PLR0913
     expected_batch_size: int = 1,
     analytics_db_path: Path | str | None = None,
     calibration_path: Path | str | None = None,
+    allow_same_family: bool = False,
 ) -> tuple[str, str, dict[str, Any]]:
     """Resolve drafter/checker pair and assemble compute-cloud enriched router metadata."""
     d_pin, c_pin = (drafter_slot_id or "").strip(), (checker_slot_id or "").strip()
     drafter = d_pin or ranked[0]
-    other = select_distinct_feedback_checker(drafter, ranked, by_id)
-    checker = c_pin or (other if prefer_distinct_checker else ranked[0])
+    other = select_distinct_feedback_checker(
+        drafter, ranked, by_id, allow_same_family=allow_same_family
+    )
+    checker = c_pin or (
+        other if prefer_distinct_checker else (ranked[0] if allow_same_family else other)
+    )
     meta = {
         "router_id": "empirical_feedback_router",
         "routing_feedback_applied": True,

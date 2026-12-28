@@ -81,6 +81,18 @@
         "local_provider_prefixes": {
           "type": "array",
           "items": { "type": "string", "minLength": 1 }
+        },
+        "family_size_patterns": {
+          "type": "array",
+          "items": { "type": "string", "minLength": 1 }
+        },
+        "family_version_patterns": {
+          "type": "array",
+          "items": { "type": "string", "minLength": 1 }
+        },
+        "family_variant_suffix_tokens": {
+          "type": "array",
+          "items": { "type": "string", "minLength": 1 }
         }
       }
     },

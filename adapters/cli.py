@@ -81,6 +81,7 @@ def _add_doctor(verbs: Any) -> None:
     parser.add_argument("--show-watchlist", action="store_true")
     parser.add_argument("--probe-watchlist", action="store_true")
     parser.add_argument("--show-deferred", action="store_true")
+    parser.add_argument("--show-discovered", action="store_true")
     parser.add_argument("--refresh-models", action="store_true")
     parser.add_argument("--compute-cloud", action="store_true")
     _add_no_prompt(parser)
@@ -92,6 +93,8 @@ def _add_check(verbs: Any) -> None:
     parser = verbs.add_parser("check", help="Run one unpinned drafter and checker gate loop.")
     parser.add_argument("prompt", help="Plain-English prompt.")
     parser.add_argument("--secret-backend", default=None, metavar="ADAPTER_ID")
+    parser.add_argument("--allow-same-family", action="store_true")
+    parser.add_argument("--verbose", action="store_true")
     _add_no_prompt(parser)
     _add_json_flag(parser)
 
@@ -143,6 +146,8 @@ def doctor_argv(args: argparse.Namespace) -> list[str]:
         argv.append("--probe-watchlist")
     if getattr(args, "show_deferred", False):
         argv.append("--show-deferred")
+    if getattr(args, "show_discovered", False):
+        argv.append("--show-discovered")
     if getattr(args, "refresh_models", False):
         argv.append("--refresh-models")
     if getattr(args, "compute_cloud", False):
@@ -165,6 +170,10 @@ def check_argv(args: argparse.Namespace) -> list[str]:
     ]
     if getattr(args, "secret_backend", None):
         argv.extend(["--secret-backend", str(args.secret_backend)])
+    if getattr(args, "allow_same_family", False):
+        argv.append("--allow-same-family")
+    if getattr(args, "verbose", False):
+        argv.append("--verbose")
     if args.json_output:
         argv.append("--json")
     return argv
@@ -214,6 +223,10 @@ def build_argv(args: argparse.Namespace) -> list[str]:
         argv.append("--dry-run")
     if getattr(args, "secret_backend", None):
         argv.extend(["--secret-backend", str(args.secret_backend)])
+    if getattr(args, "allow_same_family", False):
+        argv.append("--allow-same-family")
+    if getattr(args, "verbose", False):
+        argv.append("--verbose")
     if args.json_output:
         argv.append("--json")
     return argv

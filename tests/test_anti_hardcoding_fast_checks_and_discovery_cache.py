@@ -337,9 +337,13 @@ class ProviderModelsDiscoveryCacheTests(unittest.TestCase):
 
             line = format_provider_discovery_line(fourth)
             assert line is not None
-            self.assertIn("2 new unaccounted model(s) across 1 provider(s)", line)
-            self.assertIn("provider_alpha: 2 (alpha/brand-new-a, alpha/brand-new-b)", line)
+            self.assertIn("2 untested chat) across 1 provider(s)", line)
+            self.assertIn("--show-discovered", line)
             self.assertEqual(negative_framing_detector(line), [])
+            expanded = format_provider_discovery_line(fourth, show_discovered=True)
+            assert expanded is not None
+            self.assertIn("provider_alpha:", expanded)
+            self.assertIn("alpha/brand-new-a, alpha/brand-new-b", expanded)
 
     def test_doctor_maintain_cli_and_roadmap_hygiene_integration(self) -> None:
         args_doc = build_unified_cli_parser().parse_args(["doctor", "--refresh-models"])
@@ -371,8 +375,9 @@ class ProviderModelsDiscoveryCacheTests(unittest.TestCase):
             )
             self.assertEqual(doc["provider_model_discovery"]["total_new_models"], 1)
             card = format_doctor_summary(doc)
-            self.assertIn("Cloud /models discovery (24h cache):", card)
-            self.assertIn("alpha/fresh-x", card)
+            self.assertIn("Cloud discovery (24h cache):", card)
+            self.assertIn("--show-discovered", card)
+            self.assertIn("alpha/fresh-x", format_doctor_summary(doc, show_discovered=True))
             self.assertEqual(negative_framing_detector(card), [])
 
             cat_dir = root / "catalogs" / "models"
@@ -390,7 +395,7 @@ class ProviderModelsDiscoveryCacheTests(unittest.TestCase):
             )
             self.assertEqual(maint["provider_model_discovery"]["cache_hits"], 1)
             maint_card = format_model_health_summary(maint)
-            self.assertIn("Cloud /models discovery (24h cache):", maint_card)
+            self.assertIn("Cloud discovery (24h cache):", maint_card)
             self.assertEqual(negative_framing_detector(maint_card), [])
 
         completed, completed_err = load_catalog_payload(Path("catalogs/roadmap_completed.json"))

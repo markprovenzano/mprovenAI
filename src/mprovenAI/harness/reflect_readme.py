@@ -9,6 +9,7 @@ File relationships are read dynamically from catalogs/file_relationships.json.
 from __future__ import annotations
 
 import json
+import re
 from collections.abc import Mapping
 from pathlib import Path
 from typing import Any
@@ -22,6 +23,12 @@ CATALOG = Path("catalogs/file_relationships.json")
 DEFAULT_PUBLIC_SNAPSHOT_PATH = Path("docs/public_snapshot.json")
 STATUS_START_MARKER = "<!-- BEGIN_REFLECT_STATUS -->"
 STATUS_END_MARKER = "<!-- END_REFLECT_STATUS -->"
+_COVERAGE_BADGE_RE = re.compile(
+    r"\[!\[(?:Codecov|Coverage)\]\([^)]+\)\]\([^)]+\)",
+    re.IGNORECASE,
+)
+_COV_GREEN_FLOOR = 80.0
+_COV_YELLOW_FLOOR = 60.0
 
 
 def load_relationships(catalog_path: Path = CATALOG) -> list[dict[str, Any]]:
@@ -65,6 +72,30 @@ def _format_coverage(raw: Any) -> str:
     if isinstance(raw, int | float) and not isinstance(raw, bool):
         return f"{float(raw):.1f}% coverage"
     return "coverage pending"
+
+
+def render_coverage_badge(snapshot_path: Path = DEFAULT_PUBLIC_SNAPSHOT_PATH) -> str | None:
+    """Build a verified Shields.io coverage badge from ``docs/public_snapshot.json``."""
+    if not snapshot_path.is_file():
+        return None
+    try:
+        data = json.loads(snapshot_path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError):
+        return None
+    raw_ci = data.get("ci_surface") if isinstance(data, Mapping) else None
+    cov = raw_ci.get("coverage_pct") if isinstance(raw_ci, Mapping) else None
+    if not isinstance(cov, int | float) or isinstance(cov, bool):
+        return None
+    pct = float(cov)
+    color = (
+        "2ea44f"
+        if pct >= _COV_GREEN_FLOOR
+        else ("dfb317" if pct >= _COV_YELLOW_FLOOR else "lightgrey")
+    )
+    return (
+        f"[![Coverage](https://img.shields.io/badge/Coverage-{pct:.1f}%25-{color}.svg)]"
+        "(https://codecov.io/gh/markprovenzano/mprovenAI)"
+    )
 
 
 def summarize_public_snapshot(
@@ -135,13 +166,16 @@ def write_target(
     summary: str,
     *,
     snapshot_summary: str | None = None,
+    coverage_badge: str | None = None,
 ) -> None:
-    """Refresh the derived status block in-place or write the structured README template."""
+    """Refresh the derived status block and coverage badge in-place, or write README template."""
     status_block = render_status_block(source_name, summary, snapshot_summary=snapshot_summary)
     if target.is_file():
         existing = target.read_text(encoding="utf-8")
         updated = _replace_marked_status(existing, status_block)
         if updated is not None:
+            if coverage_badge and _COVERAGE_BADGE_RE.search(updated):
+                updated = _COVERAGE_BADGE_RE.sub(coverage_badge, updated, count=1)
             target.write_text(updated, encoding="utf-8")
             return
 
@@ -200,7 +234,14 @@ def apply_reflection(
     snapshot_summary = (
         summarize_public_snapshot(snapshot_path) if snapshot_path is not None else None
     )
-    write_target(Path(target), source, summary, snapshot_summary=snapshot_summary)
+    coverage_badge = render_coverage_badge(snapshot_path) if snapshot_path is not None else None
+    write_target(
+        Path(target),
+        source,
+        summary,
+        snapshot_summary=snapshot_summary,
+        coverage_badge=coverage_badge,
+    )
     print(f"Wrote {target}: {summary}")
     return True
 

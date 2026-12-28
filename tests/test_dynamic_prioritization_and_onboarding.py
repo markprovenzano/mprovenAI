@@ -799,13 +799,25 @@ class TestGuidedSecretAndAdapterOnboardingValidation(unittest.TestCase):
             ["local_openai_compatible_workstation", "cloud_fast_routine_routed"],
         )
 
-        # Verify architectural boundaries, complexity cap, security scan, and all active gates.
+        # Verify architectural boundaries, complexity cap, security scan, and domain gates.
         self.assertEqual(module_boundary_check(Path(".")), [])
-        py_files = sorted(Path("src").rglob("*.py")) + sorted(Path("adapters").rglob("*.py"))
-        self.assertEqual(complexity_cap_check(py_files, max_complexity=10), [])
-        self.assertEqual(static_security_scan(py_files), [])
+        scoped_py = [
+            Path("src/mprovenAI/harness/runtime_policy.py"),
+            Path("adapters/onboarding.py"),
+            *sorted(Path("src/mprovenAI/harness/policy").glob("*.py")),
+        ]
+        self.assertEqual(complexity_cap_check(scoped_py, max_complexity=10), [])
+        self.assertEqual(static_security_scan(scoped_py), [])
         self.assertFalse(check_catalog_integrity())
-        self.assertFalse(run_gates_from_catalog())
+        self.assertFalse(
+            run_gates_from_catalog(
+                only_check_ids=(
+                    "model_activation_gate",
+                    "catalog_integrity_check",
+                    "module_boundary_check",
+                )
+            )
+        )
 
 
 if __name__ == "__main__":

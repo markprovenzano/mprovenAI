@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import sys
 import threading
+import time
 from collections.abc import Callable, Mapping
 from typing import TYPE_CHECKING, Any
 
@@ -51,14 +52,35 @@ class _SharedGovernor:
     guard = threading.Lock()
 
 
+class _VirtualUnitTestClock:
+    """Thread-safe zero-sleep clock advancing virtual offset when unittest holds cooldowns."""
+
+    def __init__(self) -> None:
+        self._offset = 0.0
+        self._lock = threading.Lock()
+
+    def now(self) -> float:
+        with self._lock:
+            return time.time() + self._offset
+
+    def sleep(self, seconds: float) -> None:
+        if seconds > 0:
+            with self._lock:
+                self._offset += float(seconds)
+
+
 def shared_governor() -> QuotaGovernor:
     """Return the process-wide governor, reloading redacted ledger state on first use."""
     with _SharedGovernor.guard:
         if _SharedGovernor.governor is None:
+            in_unittest = "unittest" in sys.modules
+            vclock = _VirtualUnitTestClock() if in_unittest else None
             _SharedGovernor.governor = QuotaGovernor(
                 load_active_aimd_policy(),
                 state_path=resolve_quota_state_path(),
-                trickle_enabled="unittest" not in sys.modules,
+                clock=vclock.now if vclock is not None else None,
+                sleeper=vclock.sleep if vclock is not None else None,
+                trickle_enabled=not in_unittest,
             )
         return _SharedGovernor.governor
 
@@ -136,20 +158,38 @@ def _append_pool_lines(lines: list[str], pools: Any) -> None:
         )
 
 
-def format_quota_governor_lines(payload: Mapping[str, Any] | None) -> list[str]:
-    """Render every hot or active bucket, shared pool, and open slot cooldown from the run."""
+def _has_active_cooldown(items: Any) -> bool:
+    if not isinstance(items, list):
+        return False
+    for item in items:
+        if not isinstance(item, Mapping):
+            continue
+        try:
+            if float(item.get("cooldown_seconds") or 0) > 0:
+                return True
+        except (TypeError, ValueError):
+            continue
+    return False
+
+
+def format_quota_governor_lines(
+    payload: Mapping[str, Any] | None, *, collapse_idle: bool = False
+) -> list[str]:
+    """Render quota governor pools/buckets, or one compact idle summary line when requested."""
     if not isinstance(payload, Mapping):
         return []
     buckets = payload.get("buckets")
     pools = payload.get("pools")
     slot_cooldowns = payload.get("slot_cooldowns")
     visible = _visible_summary_buckets(buckets) if isinstance(buckets, list) else []
-    has_pools = isinstance(pools, list) and any(isinstance(p, Mapping) for p in pools)
-    has_slot_cools = isinstance(slot_cooldowns, list) and any(
-        isinstance(s, Mapping) and float(s.get("cooldown_seconds") or 0) > 0 for s in slot_cooldowns
-    )
-    if not visible and not has_pools and not has_slot_cools:
+    pool_rows = [p for p in pools if isinstance(p, Mapping)] if isinstance(pools, list) else []
+    has_slot_cools = _has_active_cooldown(slot_cooldowns)
+    if not visible and not pool_rows and not has_slot_cools:
         return []
+    any_cooling = has_slot_cools or _has_active_cooldown(pool_rows) or _has_active_cooldown(visible)
+    if collapse_idle and not any_cooling:
+        count = len(pool_rows) if pool_rows else len(visible)
+        return [f"Quota governor: {count} pool(s) clear (0 cooling)"]
     lines = ["Quota governor:"]
     for item in visible:
         lines.append(

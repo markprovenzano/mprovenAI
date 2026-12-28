@@ -166,9 +166,8 @@ class TestPausedVariantsAndDynamicRouting(unittest.TestCase):
         self.assertFalse(rep["catalogs_mutated"])
         self.assertIn("ca[meta/llama-3.3-70b-instruct]", rep["summary"]["by_slot"])
         self.assertIn("cb[gemma-4]", eval_sweep.format_actionable_scoreboard(rep))
-        ov = dict(seen)
-        self.assertEqual(ov["ca"]["upstream_model"], "meta/llama-3.3-70b-instruct")
-        self.assertEqual(ov["cb"]["upstream_model"], "gemma-4")
+        self.assertEqual(dict(seen)["ca"]["upstream_model"], "meta/llama-3.3-70b-instruct")
+        self.assertEqual(dict(seen)["cb"]["upstream_model"], "gemma-4")
 
     def test_http_402_fault_attribution_and_digest_429_parity(self) -> None:
         e402 = transport.classify_http_status_error(402, model_id="paid", safe_detail="credits")
@@ -190,8 +189,7 @@ class TestPausedVariantsAndDynamicRouting(unittest.TestCase):
         m_cat, _ = catalog_hygiene.load_catalog_payload(Path("catalogs/models.json"))
         assert m_cat is not None
         with tempfile.TemporaryDirectory() as tmp:
-            lp = Path(tmp) / "traj.jsonl"
-            r429 = transport.HttpTransportResponse(429, "limit", {})
+            lp, r429 = Path(tmp) / "traj.jsonl", transport.HttpTransportResponse(429, "limit", {})
             res = model_check.run_drafter_checker_gate_loop(
                 "JSON.",
                 "INIT",
@@ -247,6 +245,7 @@ class TestPausedVariantsAndDynamicRouting(unittest.TestCase):
                 usage_snapshot=usage,
                 routing_feedback_path=fp,
                 expect_audit_verdict=True,
+                allow_same_family=True,
                 http_transport=lambda *_a: next(calls),
             )
             self.assertTrue(out["routing_feedback_applied"])
@@ -261,7 +260,7 @@ class TestPausedVariantsAndDynamicRouting(unittest.TestCase):
             p = [{"path": "a.txt", "action": "replace", "old_text": "hi", "new_text": "yo"}]
             dr = {"plan": "ok", "patches": p, "routing_feedback_applied": True}
             co: dict[str, Any] = {"status": "ok", "agreement_status": "agreed"}
-            co.update({"gates": {"passed": True}, "routing": {"routing_feedback_applied": True}})
+            co.update(gates={"passed": True}, routing={"routing_feedback_applied": True})
             df = dogfood.run_dogfood_builder_loop(
                 "Edit.",
                 ws,

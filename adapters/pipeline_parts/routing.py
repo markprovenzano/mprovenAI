@@ -8,7 +8,11 @@ from pathlib import Path
 from typing import Any
 
 from adapters.model_check_parts.constants import DEFAULT_HARNESSES_CATALOG_PATH
-from adapters.model_check_parts.model_lineage import normalize_model_lineage
+from adapters.model_check_parts.model_lineage import (
+    canonical_model_family,
+    canonical_provider_key,
+    normalize_model_lineage,
+)
 from adapters.model_check_parts.reviewer_routing import (
     resolve_reviewer_policy,
     select_cross_provider_reviewers,
@@ -28,6 +32,7 @@ from adapters.quota_parts.compute_cloud_signals import (
     warehouse_signals,
 )
 from mprovenAI.harness.catalog_hygiene import load_catalog_payload
+from mprovenAI.harness.code_check_rules.distinct_model_family import distinct_model_family_check
 
 _DEFAULT_SLA_LATENCY_MS = 15000
 _DEFAULT_SLA_COST_USD = 0.5
@@ -100,6 +105,47 @@ def load_warehouse_slot_signals(analytics_db_path: Path | str | None) -> dict[st
     }
 
 
+def _filter_diverse_reviewers(
+    drafter_id: str,
+    drafter_up: str | None,
+    reviewers: Sequence[dict[str, Any]],
+    by_id: Mapping[str, Mapping[str, Any]],
+    *,
+    allow_same_family: bool,
+) -> list[dict[str, Any]]:
+    """Enforce ``distinct_model_family_gate`` and attach lineage/family metadata."""
+    d_entry = by_id[drafter_id]
+    d_prov = canonical_provider_key(
+        str(d_entry.get("provider") or ""),
+        slot_id=drafter_id,
+        endpoint_url=str(d_entry.get("endpoint_url") or "") or None,
+    )
+    valid: list[dict[str, Any]] = []
+    for rev in reviewers:
+        sid = str(rev.get("slot_id") or "")
+        rev_slot = by_id.get(sid, {})
+        rev_up = str(rev_slot.get("upstream_model") or "")
+        rev_prov = canonical_provider_key(
+            str(rev_slot.get("provider") or ""),
+            slot_id=sid or None,
+            endpoint_url=str(rev_slot.get("endpoint_url") or "") or None,
+        )
+        if distinct_model_family_check(
+            {
+                "drafter_provider": d_prov,
+                "checker_provider": rev_prov,
+                "drafter_model": drafter_up or drafter_id,
+                "checker_model": rev_up or sid,
+                "allow_same_family": allow_same_family,
+            }
+        ):
+            continue
+        rev["canonical_lineage"] = normalize_model_lineage(rev_up or None)
+        rev["canonical_family"] = canonical_model_family(rev_up or None)
+        valid.append(rev)
+    return valid
+
+
 def _admit_ready_slots(
     ready_clean: Sequence[str],
     by_id: Mapping[str, Mapping[str, Any]],
@@ -146,6 +192,7 @@ def select_pipeline_route(  # noqa: PLR0913
     harnesses_catalog_path: Path | None = None,
     quota_state: Mapping[str, Any] | None = None,
     loaded_local_models: Collection[str] | None = None,
+    allow_same_family: bool = False,
     now: float | None = None,
 ) -> dict[str, Any]:
     """Select an admitted drafter and canonical-lineage diverse reviewers from live telemetry."""
@@ -229,20 +276,23 @@ def select_pipeline_route(  # noqa: PLR0913
         require_distinct_provider=bool(reviewer_pol["require_distinct_provider"]),
         require_distinct_pool=bool(reviewer_pol["require_distinct_pool"]),
         require_distinct_lineage=bool(reviewer_pol["require_distinct_lineage"]),
+        require_distinct_family=not allow_same_family,
+        allow_same_family=allow_same_family,
         drafter_upstream=drafter_up,
         task_domain=task_domain,
         loaded_local_models=loaded_local_models,
         now=moment,
     )
-    for rev in reviewers:
-        rev_up = str(by_id.get(str(rev.get("slot_id") or ""), {}).get("upstream_model") or "")
-        rev["canonical_lineage"] = normalize_model_lineage(rev_up or None)
+    valid_reviewers = _filter_diverse_reviewers(
+        drafter_id, drafter_up, reviewers, by_id, allow_same_family=allow_same_family
+    )
     dec = decisions[drafter_id]
     return {
         **base,
         "admitted": True,
         "drafter_slot_id": drafter_id,
         "drafter_lineage": normalize_model_lineage(drafter_up),
+        "drafter_family": canonical_model_family(drafter_up),
         "drafter_decision": {
             "reason": dec.reason,
             "quota_source": dec.quota_source,
@@ -251,7 +301,7 @@ def select_pipeline_route(  # noqa: PLR0913
             "recommended_timeout_seconds": dec.recommended_timeout_seconds,
         },
         "ranked_candidates": ranked,
-        "reviewers": reviewers,
+        "reviewers": valid_reviewers,
         "recommended_skills": recommended_skills_for_slot(drafter_id, feedback),
         "headroom_ratio": round(float(headroom.get(drafter_id, 1.0)), 4),
         "lineage_host_alternatives": lineage_alts,

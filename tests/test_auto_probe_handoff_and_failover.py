@@ -71,6 +71,7 @@ def _synthetic_catalog_and_caps() -> tuple[dict[str, Any], dict[str, Any]]:
         {
             **base,
             "model_id": mid,
+            "provider": f"synthetic_cloud_{mid.rsplit('_', 1)[-1]}",
             "endpoint_url": ep,
             "upstream_model": f"{mid}-upstream",
             "secret_ref": f"secret://local_env/workspace/{key_name}",
@@ -256,7 +257,9 @@ class AutoProbeHandoffAndFailoverTests(unittest.TestCase):
             )
 
         report = self._run_auto_loop(
-            _bitwarden_registry(self.secrets_catalog, bw_two), transport_404
+            _bitwarden_registry(self.secrets_catalog, bw_two),
+            transport_404,
+            allow_same_family=True,
         )
         self.assertEqual(report["status"], "ok")
         self.assertEqual(report["agreement_status"], "agreed")
