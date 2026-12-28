@@ -314,14 +314,17 @@ Keep raw credentials outside the batch and record only `secret://` logical refer
 - `workspace-text-search`
 - `xenon`
 
-### models (26)
+### models (29)
 
 - `cloud_cloudflare_workers_ai`
+- `cloud_cohere_command_a_vision_07_2025`
 - `cloud_cohere_compat`
 - `cloud_fast_routine_routed`
 - `cloud_gemini_flash_lite`
 - `cloud_gemini_free`
 - `cloud_gemini_hydrogen`
+- `cloud_google_gemini_3_1_flash_lite_preview`
+- `cloud_google_gemini_3_flash_preview`
 - `cloud_groq_fast`
 - `cloud_long_context_synthesis`
 - `cloud_mistral_free`
