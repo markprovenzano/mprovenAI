@@ -165,14 +165,11 @@ def load_model_family_policy(
     if not isinstance(raw, Mapping):
         return ModelFamilyPolicy()
     sep = str(raw.get("namespace_separator") or "/").strip() or "/"
+    t_set = lambda key, fb: frozenset(_str_tuple(raw.get(key), fb))  # noqa: E731
     return ModelFamilyPolicy(
         namespace_separator=sep,
-        host_tier_suffixes=frozenset(
-            _str_tuple(raw.get("host_tier_suffixes"), _DEFAULT_HOST_TIER_SUFFIXES)
-        ),
-        tuning_suffix_tokens=frozenset(
-            _str_tuple(raw.get("tuning_suffix_tokens"), _DEFAULT_TUNING_SUFFIXES)
-        ),
+        host_tier_suffixes=t_set("host_tier_suffixes", _DEFAULT_HOST_TIER_SUFFIXES),
+        tuning_suffix_tokens=t_set("tuning_suffix_tokens", _DEFAULT_TUNING_SUFFIXES),
         quantization_patterns=_compile_patterns(
             raw.get("quantization_patterns"), _DEFAULT_QUANT_PATTERNS
         ),
@@ -185,8 +182,8 @@ def load_model_family_policy(
         family_version_patterns=_compile_patterns(
             raw.get("family_version_patterns"), _DEFAULT_FAMILY_VERSION_PATTERNS
         ),
-        family_variant_suffix_tokens=frozenset(
-            _str_tuple(raw.get("family_variant_suffix_tokens"), _DEFAULT_FAMILY_VARIANT_SUFFIXES)
+        family_variant_suffix_tokens=t_set(
+            "family_variant_suffix_tokens", _DEFAULT_FAMILY_VARIANT_SUFFIXES
         ),
     )
 
@@ -200,10 +197,8 @@ def _strip_trailing_date(text: str, patterns: Sequence[re.Pattern[str]]) -> str:
 
 
 def _is_family_noise_token(token: str, pol: Any) -> bool:
-    if (
-        token in pol.host_tier_suffixes
-        or token in pol.tuning_suffix_tokens
-        or token in pol.family_variant_suffix_tokens
+    if token in (
+        pol.host_tier_suffixes | pol.tuning_suffix_tokens | pol.family_variant_suffix_tokens
     ):
         return True
     groups = (
@@ -245,18 +240,12 @@ def canonical_model_family(
     parts = _expand_family_tokens(raw_tokens, pol)
     if not parts:
         return raw_tokens[0]
-    kept = [parts[0]]
-    for part in parts[1:]:
-        if not _is_family_noise_token(part, pol):
-            kept.append(part)
+    kept = [parts[0], *(p for p in parts[1:] if not _is_family_noise_token(p, pol))]
     return "-".join(kept)
 
 
 def is_same_model_family(
-    left_upstream: str | None,
-    right_upstream: str | None,
-    *,
-    policy: Any | None = None,
+    left_upstream: str | None, right_upstream: str | None, *, policy: Any | None = None
 ) -> bool:
     """Return True when two model IDs resolve to the same non-empty canonical family."""
     pol = policy or load_model_family_policy()
@@ -269,12 +258,10 @@ def _pair_field(payload: Mapping[str, Any], role: str, keys: Sequence[str]) -> s
     nested = payload.get(role)
     if isinstance(nested, Mapping):
         for key in keys:
-            val = str(nested.get(key) or "").strip()
-            if val:
+            if val := str(nested.get(key) or "").strip():
                 return val
     for key in keys:
-        val = str(payload.get(f"{role}_{key}") or "").strip()
-        if val:
+        if val := str(payload.get(f"{role}_{key}") or "").strip():
             return val
     return ""
 

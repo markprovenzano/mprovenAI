@@ -22,6 +22,7 @@ REMINDER = (
 )
 _AUTOMATION_KEYS = ("CI", "GITHUB_ACTIONS", "GITLAB_CI", "BUILD_BUILDID", "PYTEST_CURRENT_TEST")
 _FALSE_FLAGS = frozenset({"", "0", "false", "no"})
+_BUILTIN_INPUT = input
 Notice = Callable[[str], None]
 UnlockRunner = Callable[[Sequence[str]], BitwardenCommandResult]
 
@@ -147,6 +148,8 @@ def offer_bitwarden_unlock(  # noqa: PLR0913
     notice: Notice = print,
 ) -> bool:
     """Offer one unlock prompt and store a session token on ``environ`` when supplied."""
+    if input_fn in {input, _BUILTIN_INPUT} and "unittest" in sys.modules:
+        return False
     catalog = (
         secrets_catalog
         if secrets_catalog is not None

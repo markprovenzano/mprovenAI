@@ -10,7 +10,9 @@ from typing import Any
 from adapters.ingest_parts.companion_shards import (
     MODEL_CAPABILITIES_CATALOG,
     ONBOARDING_PROFILES_CATALOG,
+    count_shard_entries,
     dump_compact_json,
+    read_catalog_curation_caps,
     select_capability_shard,
     select_onboarding_profile_shard,
 )
@@ -24,63 +26,109 @@ from mprovenAI.harness.validate import load_schema, validate_payload
 
 _PROVIDER_SCOPED_SHARDS: dict[str, str] = {"nvidia_nim": "04_nvidia_nim_candidate_slots.json"}
 _DEFAULT_MAX_SHARD_LINES = 700
+_DEFAULT_MAX_SHARD_ENTRIES = 30
 _ENTRY_LINE_RESERVE = 80
 
 
-def _models_max_shard_lines(workspace: Path) -> int:
-    meta_path = workspace / "catalogs" / "meta.json"
-    if not meta_path.is_file():
-        return _DEFAULT_MAX_SHARD_LINES
-    try:
-        meta = json.loads(meta_path.read_text(encoding="utf-8"))
-    except (OSError, json.JSONDecodeError):
-        return _DEFAULT_MAX_SHARD_LINES
-    for entry in meta.get("catalog_registry") or ():
-        if isinstance(entry, Mapping) and entry.get("catalog_file") == "models.json":
-            cur = entry.get("curation_policy")
-            if isinstance(cur, Mapping) and isinstance(cur.get("max_recommended_lines"), int):
-                return int(cur["max_recommended_lines"])
-    return _DEFAULT_MAX_SHARD_LINES
+def _has_model_shard_headroom(  # noqa: PLR0913
+    path: Path,
+    *,
+    max_lines: int,
+    max_entries: int,
+    projected_extra_lines: int = 0,
+    projected_extra_entries: int = 0,
+) -> bool:
+    current_lines = len(path.read_text(encoding="utf-8").splitlines()) if path.is_file() else 0
+    if (current_lines + projected_extra_lines + _ENTRY_LINE_RESERVE) > max_lines:
+        return False
+    current_entries = count_shard_entries(path, "models")
+    return (current_entries + projected_extra_entries + 1) <= max_entries
 
 
-def _has_line_headroom(path: Path, *, max_lines: int, projected_extra_lines: int = 0) -> bool:
-    current = len(path.read_text(encoding="utf-8").splitlines()) if path.is_file() else 0
-    return (current + projected_extra_lines + _ENTRY_LINE_RESERVE) <= max_lines
+def _preferred_model_shards(is_local: bool, provider: str | None) -> tuple[tuple[str, ...], str]:
+    prov = (provider or "").strip().lower()
+    if is_local:
+        return (
+            "02_workstation_and_direct_slots.json",
+            "01_core_slots.json",
+        ), "graduated_local_slots"
+    if scoped := _PROVIDER_SCOPED_SHARDS.get(prov):
+        return (scoped,), "graduated_cloud_slots"
+    return ("03_cloud_provider_slots.json",), "graduated_cloud_slots"
 
 
-def select_target_model_shard(
+def _candidate_model_shard_fits(  # noqa: PLR0913
+    candidate: Path,
+    *,
+    require_existing: bool,
+    caps: tuple[int, int],
+    projected_extra_lines: int,
+    projected_extra_entries: int,
+    projected_lines_by_path: Mapping[Path, int] | None,
+    projected_entries_by_path: Mapping[Path, int] | None,
+) -> bool:
+    if require_existing and not candidate.is_file():
+        return False
+    extra_l = projected_extra_lines + (
+        projected_lines_by_path.get(candidate, 0) if projected_lines_by_path else 0
+    )
+    extra_e = projected_extra_entries + (
+        projected_entries_by_path.get(candidate, 0) if projected_entries_by_path else 0
+    )
+    if not candidate.is_file() and extra_l == 0 and extra_e == 0:
+        return True
+    return _has_model_shard_headroom(
+        candidate,
+        max_lines=caps[0],
+        max_entries=caps[1],
+        projected_extra_lines=extra_l,
+        projected_extra_entries=extra_e,
+    )
+
+
+def select_target_model_shard(  # noqa: PLR0913
     workspace: Path,
     *,
     is_local: bool,
     provider: str | None = None,
     projected_extra_lines: int = 0,
+    projected_extra_entries: int = 0,
+    projected_lines_by_path: Mapping[Path, int] | None = None,
+    projected_entries_by_path: Mapping[Path, int] | None = None,
 ) -> Path:
-    """Choose a provider-appropriate ``catalogs/models/`` shard with line-cap headroom."""
+    """Choose a provider-appropriate ``catalogs/models/`` shard with line and entry headroom."""
     models_dir = workspace / "catalogs" / "models"
     if not models_dir.is_dir():
         return workspace / "catalogs" / "models.json"
-    max_lines = _models_max_shard_lines(workspace)
-    prov = (provider or "").strip().lower()
-    preferred: tuple[str, ...]
-    if is_local:
-        preferred = ("02_workstation_and_direct_slots.json", "01_core_slots.json")
-        overflow_suffix = "graduated_local_slots"
-    elif scoped := _PROVIDER_SCOPED_SHARDS.get(prov):
-        preferred = (scoped,)
-        overflow_suffix = "graduated_cloud_slots"
-    else:
-        preferred = ("03_cloud_provider_slots.json",)
-        overflow_suffix = "graduated_cloud_slots"
+    caps = read_catalog_curation_caps(
+        workspace,
+        "models.json",
+        default_lines=_DEFAULT_MAX_SHARD_LINES,
+        default_entries=_DEFAULT_MAX_SHARD_ENTRIES,
+    )
+    preferred, overflow_suffix = _preferred_model_shards(is_local, provider)
     for name in preferred:
         candidate = models_dir / name
-        if candidate.is_file() and _has_line_headroom(
-            candidate, max_lines=max_lines, projected_extra_lines=projected_extra_lines
+        if _candidate_model_shard_fits(
+            candidate,
+            require_existing=True,
+            caps=caps,
+            projected_extra_lines=projected_extra_lines,
+            projected_extra_entries=projected_extra_entries,
+            projected_lines_by_path=projected_lines_by_path,
+            projected_entries_by_path=projected_entries_by_path,
         ):
             return candidate
     for idx in range(5, 99):
         candidate = models_dir / f"{idx:02d}_{overflow_suffix}.json"
-        if not candidate.is_file() or _has_line_headroom(
-            candidate, max_lines=max_lines, projected_extra_lines=projected_extra_lines
+        if _candidate_model_shard_fits(
+            candidate,
+            require_existing=False,
+            caps=caps,
+            projected_extra_lines=projected_extra_lines,
+            projected_extra_entries=projected_extra_entries,
+            projected_lines_by_path=projected_lines_by_path,
+            projected_entries_by_path=projected_entries_by_path,
         ):
             return candidate
     return models_dir / f"98_{overflow_suffix}.json"
@@ -164,17 +212,19 @@ def _disambiguate_slot_id(base_id: str, seen_ids: set[str]) -> str:
 
 def _stage_record_to_shard(
     staged_docs: dict[Path, dict[str, Any]],
-    shard_added: dict[Path, int],
+    shard_counts: tuple[dict[Path, int], dict[Path, int]],
     target_shard: Path,
     collection_key: str,
     record: Mapping[str, Any],
 ) -> None:
-    """Append one record onto a staged shard document and update projected line count."""
+    """Append one record onto a staged shard document and update line and entry counts."""
+    shard_added_lines, shard_added_entries = shard_counts
     sdoc = staged_docs.setdefault(target_shard, load_json_doc(target_shard, collection_key))
     sdoc[collection_key] = [*list(sdoc.get(collection_key) or ()), dict(record)]
-    shard_added[target_shard] = shard_added.get(target_shard, 0) + len(
+    shard_added_lines[target_shard] = shard_added_lines.get(target_shard, 0) + len(
         dump_compact_json(dict(record)).splitlines()
     )
+    shard_added_entries[target_shard] = shard_added_entries.get(target_shard, 0) + 1
 
 
 def stage_batch_candidates(
@@ -189,7 +239,8 @@ def stage_batch_candidates(
 
     schemas_dir = ws / "catalogs" / "schemas"
     staged_docs: dict[Path, dict[str, Any]] = {}
-    shard_added: dict[Path, int] = {}
+    shard_lines: dict[Path, int] = {}
+    shard_entries: dict[Path, int] = {}
     seen_ids = {str(e.get("model_id") or "").strip() for e in existing_models}
     working_models = list(existing_models)
     preview_rows, batch_errors = [], []
@@ -220,26 +271,36 @@ def stage_batch_candidates(
         cand_errs: list[str] = []
         seen_ids.add(slot_id)
         working_models.append(entry)
-        first_shard = select_target_model_shard(ws, is_local=is_local, provider=req.provider)
         target_shard = select_target_model_shard(
             ws,
             is_local=is_local,
             provider=req.provider,
-            projected_extra_lines=shard_added.get(first_shard, 0),
+            projected_lines_by_path=shard_lines,
+            projected_entries_by_path=shard_entries,
         )
-        _stage_record_to_shard(staged_docs, shard_added, target_shard, "models", entry)
+        _stage_record_to_shard(
+            staged_docs, (shard_lines, shard_entries), target_shard, "models", entry
+        )
         cap_rec = synthesize_model_capability_record(entry)
-        first_cap = select_capability_shard(ws, cap_rec)
         cap_shard = select_capability_shard(
-            ws, cap_rec, projected_extra_lines=shard_added.get(first_cap, 0)
+            ws,
+            cap_rec,
+            projected_lines_by_path=shard_lines,
+            projected_entries_by_path=shard_entries,
         )
-        _stage_record_to_shard(staged_docs, shard_added, cap_shard, "model_capabilities", cap_rec)
+        _stage_record_to_shard(
+            staged_docs, (shard_lines, shard_entries), cap_shard, "model_capabilities", cap_rec
+        )
         prof_rec = synthesize_model_onboarding_profile(entry)
-        first_prof = select_onboarding_profile_shard(ws, prof_rec)
         prof_shard = select_onboarding_profile_shard(
-            ws, prof_rec, projected_extra_lines=shard_added.get(first_prof, 0)
+            ws,
+            prof_rec,
+            projected_lines_by_path=shard_lines,
+            projected_entries_by_path=shard_entries,
         )
-        _stage_record_to_shard(staged_docs, shard_added, prof_shard, "profiles", prof_rec)
+        _stage_record_to_shard(
+            staged_docs, (shard_lines, shard_entries), prof_shard, "profiles", prof_rec
+        )
         cand_errs.extend(
             validate_catalog_doc({"models": [entry]}, schemas_dir / "models.json", slot_id)
         )
