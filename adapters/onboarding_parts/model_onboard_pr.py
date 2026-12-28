@@ -11,6 +11,10 @@ from pathlib import Path
 from typing import Any
 
 from adapters.ingest_parts.companions import _atomic_write_compact_json
+from adapters.ingest_parts.contract_export import (
+    CONTRACT_RELATIVE_PATH,
+    write_ingestion_contract,
+)
 from adapters.promote_parts.pr_boundary import (
     DEFAULT_REPO,
     CommandRunner,
@@ -220,6 +224,17 @@ def _default_gates_runner(workspace: Path) -> list[str]:
     return _emit_gate_runner_output(exit_code, out_buf.getvalue(), err_buf.getvalue())
 
 
+def refresh_ingestion_contract_if_present(ws: Path) -> str | None:
+    """Regenerate ``docs/INGESTION_CONTRACT.md`` when present, returning its path if changed."""
+    contract_path = ws / CONTRACT_RELATIVE_PATH
+    if not contract_path.is_file():
+        return None
+    before_bytes = contract_path.read_bytes()
+    write_ingestion_contract(ws)
+    after_bytes = contract_path.read_bytes()
+    return CONTRACT_RELATIVE_PATH.as_posix() if after_bytes != before_bytes else None
+
+
 def apply_and_maybe_open_pr(  # noqa: PLR0913
     ws: Path,
     staged_docs: Mapping[Path, dict[str, Any]],
@@ -234,11 +249,17 @@ def apply_and_maybe_open_pr(  # noqa: PLR0913
     clock: Callable[[], datetime] | None,
 ) -> tuple[list[str], bool, list[str], dict[str, Any] | None]:
     """Write staged docs atomically, verify deterministic gates, roll back on hit, or open PR."""
-    snapshot = snapshot_files(list(staged_docs.keys()))
+    contract_path = ws / CONTRACT_RELATIVE_PATH
+    snapshot_paths = list(staged_docs.keys())
+    if contract_path.is_file():
+        snapshot_paths.append(contract_path)
+    snapshot = snapshot_files(snapshot_paths)
     written: list[str] = []
     for path, doc in staged_docs.items():
         _atomic_write_compact_json(path, doc)
         written.append(rel_posix(path, ws))
+    if refreshed := refresh_ingestion_contract_if_present(ws):
+        written.append(refreshed)
     if not open_pr:
         return written, False, [], None
     gate_hits = list((gates_runner or _default_gates_runner)(ws))
@@ -262,6 +283,7 @@ __all__ = [
     "GatesRunner",
     "apply_and_maybe_open_pr",
     "open_warehouse_graduation_pr",
+    "refresh_ingestion_contract_if_present",
     "render_warehouse_pr_body",
     "restore_snapshot",
     "snapshot_files",

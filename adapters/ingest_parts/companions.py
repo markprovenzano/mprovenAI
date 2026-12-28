@@ -212,13 +212,17 @@ def _append_missing_capabilities(
         return []
     by_shard: dict[Path, list[dict[str, Any]]] = {}
     extra_lines: dict[Path, int] = {}
+    extra_entries: dict[Path, int] = {}
     for rec in to_add:
-        first = select_capability_shard(workspace_root, rec)
         target = select_capability_shard(
-            workspace_root, rec, projected_extra_lines=extra_lines.get(first, 0)
+            workspace_root,
+            rec,
+            projected_lines_by_path=extra_lines,
+            projected_entries_by_path=extra_entries,
         )
         by_shard.setdefault(target, []).append(rec)
         extra_lines[target] = extra_lines.get(target, 0) + len(dump_compact_json(rec).splitlines())
+        extra_entries[target] = extra_entries.get(target, 0) + 1
     written: list[str] = []
     for shard_path, records in by_shard.items():
         doc = _load_shard_doc(shard_path, "model_capabilities")
@@ -250,13 +254,17 @@ def _append_missing_profiles(
         return []
     by_shard: dict[Path, list[dict[str, Any]]] = {}
     extra_lines: dict[Path, int] = {}
+    extra_entries: dict[Path, int] = {}
     for rec in to_add:
-        first = select_onboarding_profile_shard(workspace_root, rec)
         target = select_onboarding_profile_shard(
-            workspace_root, rec, projected_extra_lines=extra_lines.get(first, 0)
+            workspace_root,
+            rec,
+            projected_lines_by_path=extra_lines,
+            projected_entries_by_path=extra_entries,
         )
         by_shard.setdefault(target, []).append(rec)
         extra_lines[target] = extra_lines.get(target, 0) + len(dump_compact_json(rec).splitlines())
+        extra_entries[target] = extra_entries.get(target, 0) + 1
     written: list[str] = []
     for shard_path, records in by_shard.items():
         doc = _load_shard_doc(shard_path, "profiles")

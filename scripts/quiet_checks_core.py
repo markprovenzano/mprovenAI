@@ -68,6 +68,7 @@ def default_runner(
         cwd=str(cwd),
         env=dict(env),
         shell=False,
+        stdin=subprocess.DEVNULL,
         capture_output=True,
         text=True,
         encoding="utf-8",

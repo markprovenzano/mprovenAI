@@ -104,7 +104,7 @@ def load_test_timings(path: Path) -> dict[str, float]:
         parsed = json.loads(path.read_text(encoding="utf-8"))
     except (OSError, json.JSONDecodeError):
         return {}
-    raw = parsed.get("modules") if isinstance(parsed, Mapping) else parsed
+    raw = parsed["modules"] if isinstance(parsed, Mapping) and "modules" in parsed else parsed
     if not isinstance(raw, Mapping):
         return {}
     out: dict[str, float] = {}
@@ -196,6 +196,7 @@ def detect_coverage_core_args(
                 cwd=str(repo_root),
                 env=dict(env),
                 shell=False,
+                stdin=subprocess.DEVNULL,
                 capture_output=True,
                 text=True,
                 check=False,

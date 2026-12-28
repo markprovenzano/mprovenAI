@@ -166,6 +166,41 @@ def _audit_catalog_entries_hygiene(
     return errors
 
 
+def _max_shard_entry_count(source_files: Sequence[Path], collection_key: str) -> int:
+    """Return the maximum single-shard collection entry count across shard files."""
+    max_count = 0
+    for src in source_files:
+        shard_data, err = _read_json_dict(src)
+        if err is None and shard_data is not None:
+            raw = shard_data.get(collection_key)
+            if isinstance(raw, list):
+                max_count = max(max_count, len(raw))
+    return max_count
+
+
+def _measure_catalog_size(
+    cat_path: Path,
+    data: Mapping[str, Any],
+    collection_key: Any,
+) -> tuple[int, list[Any], int, int]:
+    """Return ``(max_lines, entries, total_entries, bounded_entries)`` for one catalog."""
+    source_files = iter_catalog_source_files(cat_path)
+    lines = max(
+        (len(src.read_text(encoding="utf-8").splitlines()) for src in source_files),
+        default=0,
+    )
+    raw_entries = data.get(collection_key, []) if isinstance(collection_key, str) else []
+    entries = raw_entries if isinstance(raw_entries, list) else []
+    total_entries = len(entries)
+    is_sharded = len(source_files) > 1 or (bool(source_files) and source_files[0] != cat_path)
+    bounded_entries = (
+        _max_shard_entry_count(source_files, collection_key)
+        if is_sharded and isinstance(collection_key, str)
+        else total_entries
+    )
+    return lines, entries, total_entries, bounded_entries
+
+
 def _audit_single_registered_catalog(  # noqa: PLR0913
     catalog_file: str,
     reg_entry: Mapping[str, Any],
@@ -202,14 +237,9 @@ def _audit_single_registered_catalog(  # noqa: PLR0913
     if read_err is not None or data is None:
         return [*errors, read_err or f"missing {cat_path}"], None, {"catalog_file": catalog_file}
 
-    source_files = iter_catalog_source_files(cat_path)
-    lines = max(
-        (len(src.read_text(encoding="utf-8").splitlines()) for src in source_files),
-        default=0,
+    lines, entries, total_entry_count, bounded_entry_count = _measure_catalog_size(
+        cat_path, data, reg_entry.get("collection_key")
     )
-    collection_key = reg_entry.get("collection_key")
-    entries = data.get(collection_key, []) if isinstance(collection_key, str) else []
-    entry_count = len(entries) if isinstance(entries, list) else 0
     errors.extend(
         _audit_catalog_entries_hygiene(
             catalog_file,
@@ -222,7 +252,7 @@ def _audit_single_registered_catalog(  # noqa: PLR0913
     oversized_info, size_errors = _evaluate_curation_size_bounds(
         catalog_file,
         lines=lines,
-        entry_count=entry_count,
+        entry_count=bounded_entry_count,
         curation=curation,
     )
     errors.extend(size_errors)
@@ -230,7 +260,7 @@ def _audit_single_registered_catalog(  # noqa: PLR0913
         "catalog_file": catalog_file,
         "retention_class": retention_class,
         "lines": lines,
-        "entries": entry_count,
+        "entries": total_entry_count,
     }
     return errors, oversized_info, metrics
 

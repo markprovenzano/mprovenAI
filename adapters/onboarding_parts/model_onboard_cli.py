@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import argparse
 import json
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from pathlib import Path
 from typing import Any
 
@@ -21,9 +21,15 @@ from adapters.ingest_parts.companion_synth import (
     synthesize_model_capability_record,
     synthesize_model_onboarding_profile,
 )
+from adapters.ingest_parts.contract_export import CONTRACT_RELATIVE_PATH
 from mprovenAI.harness.catalog_hygiene import load_catalog_payload
 from mprovenAI.harness.runtime_policy import redact_payload_values
 
+from .model_onboard_pr import (
+    refresh_ingestion_contract_if_present,
+    restore_snapshot,
+    snapshot_files,
+)
 from .model_onboard_shards import (
     load_json_doc,
     rel_posix,
@@ -72,6 +78,26 @@ def _resolve_request_with_priors(
         eval_priors_override=priors,
     )
     return enriched, True
+
+
+def _apply_staged_writes(ws: Path, staged: Sequence[tuple[Path, dict[str, Any]]]) -> list[str]:
+    """Write staged catalog shards atomically and refresh ``docs/INGESTION_CONTRACT.md``."""
+    contract_path = ws / CONTRACT_RELATIVE_PATH
+    snap_paths = [path for path, _doc in staged]
+    if contract_path.is_file():
+        snap_paths.append(contract_path)
+    snapshot = snapshot_files(snap_paths)
+    written: list[str] = []
+    try:
+        for path, doc in staged:
+            _atomic_write_compact_json(path, doc)
+            written.append(rel_posix(path, ws))
+        if refreshed := refresh_ingestion_contract_if_present(ws):
+            written.append(refreshed)
+    except Exception:
+        restore_snapshot(snapshot)
+        raise
+    return written
 
 
 def onboard_model_slot(request: ModelOnboardRequest) -> dict[str, Any]:
@@ -125,11 +151,7 @@ def onboard_model_slot(request: ModelOnboardRequest) -> dict[str, Any]:
         errors.extend(validate_catalog_doc(updated, schema_p, label))
         staged.append((path, updated))
 
-    written: list[str] = []
-    if request.apply and not errors:
-        for path, doc in staged:
-            _atomic_write_compact_json(path, doc)
-            written.append(rel_posix(path, ws))
+    written = _apply_staged_writes(ws, staged) if request.apply and not errors else []
     status = "blocked" if errors else ("applied" if written else "dry_run")
     report: dict[str, Any] = {
         "status": status,
@@ -263,6 +285,7 @@ def add_onboard_model_parser(verbs: Any) -> None:
     )
     parser.add_argument("--apply", action="store_true", help="Write validated catalogs atomically.")
     parser.add_argument("--workspace", default=".", metavar="PATH")
+    parser.add_argument("--no-prompt", action="store_true")
     parser.add_argument("--json", action="store_true", dest="json_output")
 
 

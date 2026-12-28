@@ -393,7 +393,9 @@ class TestMaintainTraceWiringAndRecency(unittest.TestCase):
                 patch(f"{mod}.inspect_local_ollama_roster_hygiene", return_value=None),
                 redirect_stdout(buf),
             ):
-                rc = run_unified_cli(["maintain", "--workspace", str(root), "--json"])
+                rc = run_unified_cli(
+                    ["maintain", "--workspace", str(root), "--no-prompt", "--json"]
+                )
             self.assertEqual(rc, 0)
             payload = json.loads(buf.getvalue())
             self.assertFalse(payload["catalogs_mutated"])
@@ -406,7 +408,8 @@ class TestMaintainTraceWiringAndRecency(unittest.TestCase):
             outcomes[sb]["failure_counts"] = {"provider_timeout": 3}
             (root / "ledger" / "routing_feedback.json").write_text(json.dumps(fb), encoding="utf-8")
             rep = maintain_model_slots(
-                ModelHealthRequest(workspace_root=root, repeat_threshold=1, now=now_dt.timestamp())
+                ModelHealthRequest(workspace_root=root, repeat_threshold=1, now=now_dt.timestamp()),
+                local_discovery={"any_reachable": False, "discovered_models": []},
             )
             self.assertEqual(rep["proposals"], [])
             self.assertGreaterEqual(rep["repeat_threshold"], 2)
