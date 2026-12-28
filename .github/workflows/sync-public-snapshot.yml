@@ -42,6 +42,9 @@ jobs:
           path = Path("docs/public_snapshot.json")
           prior = json.loads(path.read_text(encoding="utf-8")) if path.is_file() else {}
           Path("/tmp/prior_snapshot.json").write_text(json.dumps(prior), encoding="utf-8")
+          readme_path = Path("README.md")
+          prior_readme = readme_path.read_text(encoding="utf-8") if readme_path.is_file() else ""
+          Path("/tmp/prior_readme.md").write_text(prior_readme, encoding="utf-8")
           PY
           SHORT_SHA="$(git rev-parse --short HEAD)"
           PR_NUM="$(git log -1 --pretty=%s | sed -n 's/.*(#\([0-9][0-9]*\)).*/\1/p')"
@@ -54,6 +57,7 @@ jobs:
             EXPORT_ARGS+=(--pr-number "${PR_NUM}")
           fi
           python -m adapters.eval_sweep "${EXPORT_ARGS[@]}"
+          python -m mprovenAI.harness.reflect_readme
           python - <<'PY'
           import json
           import os
@@ -62,11 +66,22 @@ jobs:
           prior = json.loads(Path("/tmp/prior_snapshot.json").read_text(encoding="utf-8"))
           current = json.loads(Path("docs/public_snapshot.json").read_text(encoding="utf-8"))
           keys = ("catalog_counts", "ci_surface", "verified_eval_summary")
-          changed = any(prior.get(k) != current.get(k) for k in keys)
+          snapshot_changed = any(prior.get(k) != current.get(k) for k in keys)
+          prior_readme = (
+              Path("/tmp/prior_readme.md").read_text(encoding="utf-8")
+              if Path("/tmp/prior_readme.md").is_file()
+              else ""
+          )
+          current_readme = (
+              Path("README.md").read_text(encoding="utf-8")
+              if Path("README.md").is_file()
+              else ""
+          )
+          changed = snapshot_changed or (prior_readme != current_readme)
           with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as fh:
               fh.write(f"changed={'true' if changed else 'false'}\n")
           PY
-      - name: Open or update pull request when public snapshot changed
+      - name: Open or update pull request when public snapshot or README changed
         if: steps.refresh.outputs.changed == 'true'
         env:
           GH_TOKEN: ${{ secrets.PORTFOLIO_DISPATCH_TOKEN || secrets.GITHUB_TOKEN }}
@@ -75,8 +90,8 @@ jobs:
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git checkout -B "${BRANCH}"
-          git add docs/public_snapshot.json
-          git commit -m "chore: refresh sanitized docs/public_snapshot.json"
+          git add docs/public_snapshot.json README.md
+          git commit -m "chore: refresh sanitized docs/public_snapshot.json and README.md"
           git push --force-with-lease origin "${BRANCH}"
           if gh pr list --head "${BRANCH}" --state open --json number --jq '.[0].number' | grep -q '[0-9]'; then
             echo "Updated existing sync-public-snapshot pull request."
@@ -84,8 +99,8 @@ jobs:
             gh pr create \
               --base main \
               --head "${BRANCH}" \
-              --title "chore: refresh sanitized docs/public_snapshot.json" \
-              --body "Automated sanitized public snapshot refresh preserving verified eval summary."
+              --title "chore: refresh sanitized docs/public_snapshot.json and README.md" \
+              --body "Automated sanitized public snapshot and README.md status refresh preserving verified eval summary."
           fi
       - name: Notify portfolio repository when dispatch token is configured
         env:
