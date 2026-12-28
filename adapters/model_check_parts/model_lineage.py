@@ -54,6 +54,7 @@ _DEFAULT_DATE_PATTERNS: tuple[str, ...] = (
     r"^(?:19|20)[0-9]{6}$",
     r"^(?:0[1-9]|1[0-2])-(?:19|20)[0-9]{2}$",
     r"^(?:19|20)[0-9]{2}-(?:0[1-9]|1[0-2])(?:-[0-3][0-9])?$",
+    r"^(?:0[1-9]|1[0-2])(?:0[1-9]|[12][0-9]|3[01])$",
 )
 _DEFAULT_LOCAL_PREFIXES: tuple[str, ...] = ("local", "workstation")
 _LOCAL_RUNTIME_PROVIDERS: frozenset[str] = frozenset(

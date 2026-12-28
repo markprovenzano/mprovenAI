@@ -1,7 +1,7 @@
 """Thin plain-English entrypoint for ``python -m adapters.cli``.
 
 Verbs: ``doctor``, ``check``, ``ingest``, ``build``, ``maintain``, ``onboard-model``,
-``discover-trending``, and ``triage``.
+``discover-trending``, ``scout-oss``, and ``triage``.
 Existing ``adapters.*`` module CLIs stay available.
 """
 
@@ -27,6 +27,7 @@ from adapters.onboarding_parts.model_onboard_cli import (
     add_onboard_model_parser,
     handle_onboard_model,
 )
+from adapters.oss_scout import add_scout_oss_parser, handle_scout_oss
 from adapters.secret_parts.unlock_prompt import offer_bitwarden_unlock
 from adapters.trending_model_scout import (
     add_discover_trending_parser,
@@ -52,12 +53,13 @@ def build_unified_cli_parser() -> argparse.ArgumentParser:
     _add_maintain(verbs)
     add_onboard_model_parser(verbs)
     add_discover_trending_parser(verbs)
+    add_scout_oss_parser(verbs)
     add_triage_parser(verbs)
     return parser
 
 
 _LIVE_UNLOCK_VERBS = frozenset(
-    {"doctor", "check", "triage", "build", "maintain", "discover-trending"}
+    {"doctor", "check", "triage", "build", "maintain", "discover-trending", "scout-oss"}
 )
 
 
@@ -279,6 +281,7 @@ def _default_handlers() -> dict[str, Handler]:
         "maintain": _handle_maintain,
         "onboard-model": handle_onboard_model,
         "discover-trending": handle_discover_trending,
+        "scout-oss": handle_scout_oss,
         "triage": handle_triage,
     }
 

@@ -1,4 +1,4 @@
-"""Pure model-slot synthesis and target-shard selection for ``adapters.cli onboard-model``."""
+"""Pure model-slot synthesis and provider-aware shard selection for ``onboard-model``."""
 
 from __future__ import annotations
 
@@ -8,6 +8,10 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 from urllib import parse as urllib_parse
+
+from adapters.contracts import parse_secret_ref
+
+from .model_onboard_shards import select_target_model_shard
 
 _SLUG_RE = re.compile(r"[^a-z0-9]+")
 _LOCAL_PROVIDERS: frozenset[str] = frozenset(
@@ -23,7 +27,6 @@ _LOCAL_PROVIDERS: frozenset[str] = frozenset(
     }
 )
 _LOOPBACK_HOSTS: frozenset[str] = frozenset({"localhost", "127.0.0.1", "::1", "0.0.0.0"})
-_SHARD_HEADROOM_LINES = 620
 _LOCAL_BOUNDS: dict[str, Any] = {
     "context_window": 32768,
     "max_input_tokens": 28672,
@@ -69,10 +72,13 @@ class ModelOnboardRequest:
     slot_id: str | None = None
     endpoint_url: str | None = None
     secret_ref: str | None = None
+    secret_backend: str | None = None
     privacy_tier: str | None = None
     tier: str | None = None
     apply: bool = False
     workspace_root: Path = Path(".")
+    analytics_db_path: Path | str | None = None
+    eval_priors_override: Mapping[str, Any] | None = None
 
 
 def _slugify(raw: str) -> str:
@@ -105,6 +111,45 @@ def _derive_slot_id(req: ModelOnboardRequest, *, is_local: bool) -> str:
     return f"{prefix}_{model_slug or prov_slug or 'slot'}"
 
 
+def _align_secret_ref_backend(secret_ref: str | None, secret_backend: str | None) -> str | None:
+    ref, backend = _clean_opt(secret_ref), _clean_opt(secret_backend)
+    if ref is None or backend is None:
+        return ref
+    try:
+        parsed = parse_secret_ref(ref)
+    except ValueError:
+        return ref
+    return f"secret://{backend}/{parsed.scope}/{parsed.key_name}"
+
+
+def _select_same_provider_sibling(
+    existing_models: Sequence[Mapping[str, Any]], provider: str
+) -> Mapping[str, Any] | None:
+    target = provider.strip().lower()
+    matches = [
+        e
+        for e in existing_models
+        if isinstance(e, Mapping) and str(e.get("provider") or "").strip().lower() == target
+    ]
+    if not matches:
+        return None
+    rank = {"active": 0, "planned": 1, "paused": 2}
+    matches.sort(key=lambda e: rank.get(str(e.get("status") or "").strip().lower(), 3))
+    return matches[0]
+
+
+def _resolve_adapter_type(prov: str, sibling: Mapping[str, Any] | None, *, is_local: bool) -> str:
+    if is_local:
+        if prov == "vllm":
+            return "vllm"
+        return (
+            "ollama"
+            if prov in {"ollama", "local_gpu", "local_cpu", "local"}
+            else "openai_compatible"
+        )
+    return (_clean_opt(sibling.get("adapter_type")) if sibling else None) or "openai_compatible"
+
+
 def _resolve_transport_defaults(
     req: ModelOnboardRequest, sibling: Mapping[str, Any] | None, *, is_local: bool
 ) -> tuple[str | None, str | None, str]:
@@ -116,23 +161,38 @@ def _resolve_transport_defaults(
         ep = "http://localhost:8000/v1" if prov == "vllm" else "http://localhost:11434/v1"
     sref = _clean_opt(req.secret_ref)
     if sref is None and not is_local:
-        sref = (_clean_opt(sibling.get("secret_ref")) if sibling else None) or (
-            f"secret://local_env/workspace/{_slugify(prov) or 'provider'}_api_key"
+        backend = _clean_opt(req.secret_backend)
+        sib_ref = _clean_opt(sibling.get("secret_ref")) if sibling else None
+        prov_key = _slugify(prov) or "provider"
+        sref = (
+            _align_secret_ref_backend(sib_ref, backend)
+            if sib_ref is not None
+            else f"secret://{backend or 'local_env'}/workspace/{prov_key}_api_key"
         )
-    if is_local:
-        if prov == "vllm":
-            adapter_type = "vllm"
-        elif prov in {"ollama", "local_gpu", "local_cpu", "local"}:
-            adapter_type = "ollama"
-        else:
-            adapter_type = "openai_compatible"
-    else:
-        sib_adapter = _clean_opt(sibling.get("adapter_type")) if sibling else None
-        adapter_type = sib_adapter or "openai_compatible"
-    return ep, sref, adapter_type
+    return ep, sref, _resolve_adapter_type(prov, sibling, is_local=is_local)
 
 
-def _slot_profile_bounds(*, is_local: bool, tier: str) -> dict[str, Any]:
+def _build_eval_priors(override: Mapping[str, Any] | None) -> dict[str, Any]:
+    priors: dict[str, Any] = {
+        "schema_adherence_rate": 0.9,
+        "gate_pass_rate": 0.85,
+        "sample_count": 0,
+        "last_evaluated_at": None,
+    }
+    if not isinstance(override, Mapping):
+        return priors
+    if isinstance(override.get("gate_pass_rate"), int | float):
+        priors["gate_pass_rate"] = round(min(1.0, max(0.0, float(override["gate_pass_rate"]))), 4)
+    if isinstance(override.get("sample_count"), int):
+        priors["sample_count"] = max(0, int(override["sample_count"]))
+    if override.get("last_evaluated_at") is not None:
+        priors["last_evaluated_at"] = _clean_opt(override.get("last_evaluated_at"))
+    return priors
+
+
+def _slot_profile_bounds(
+    *, is_local: bool, tier: str, eval_priors_override: Mapping[str, Any] | None = None
+) -> dict[str, Any]:
     base = _LOCAL_BOUNDS if is_local else _CLOUD_BOUNDS
     return {
         "supports_structured_outputs": True,
@@ -148,25 +208,45 @@ def _slot_profile_bounds(*, is_local: bool, tier: str) -> dict[str, Any]:
         "top_p": 1.0,
         "stop_sequences": [],
         "capabilities": ["code_generation", "json_schema_strict", "compact_handoff"],
-        "eval_priors": {
-            "schema_adherence_rate": 0.9,
-            "gate_pass_rate": 0.85,
-            "sample_count": 0,
-            "last_evaluated_at": None,
-        },
+        "eval_priors": _build_eval_priors(eval_priors_override),
         **{k: (dict(v) if isinstance(v, Mapping) else v) for k, v in base.items()},
     }
 
 
-def _slot_auth_and_health(*, is_local: bool, adapter_type: str) -> dict[str, Any]:
-    return {
-        "api_path": "/chat/completions",
-        "health_paths": ["/v1/models", "/api/tags"] if adapter_type == "ollama" else ["/models"],
-        "auth_header": None if is_local else "Authorization",
-        "auth_scheme": None if is_local else "Bearer",
-        "user_agent": "mprovenAI/0.1.0 (catalog-transport)",
-        "default_headers": {"Accept": "application/json"},
-    }
+def _inherit_quota_and_headers(entry: dict[str, Any], sibling: Mapping[str, Any]) -> None:
+    if isinstance(sibling.get("quota_policy"), Mapping):
+        entry["quota_policy"] = dict(sibling["quota_policy"])
+    for key in ("rpm_limit", "tpm_limit"):
+        if sibling.get(key) is not None:
+            entry[key] = sibling[key]
+    if isinstance(sibling.get("default_headers"), Mapping):
+        entry["default_headers"] = {**entry["default_headers"], **dict(sibling["default_headers"])}
+
+
+def _apply_sibling_inheritance(
+    entry: dict[str, Any],
+    sibling: Mapping[str, Any] | None,
+    *,
+    slot_id: str,
+    secret_backend: str | None,
+) -> None:
+    if not isinstance(sibling, Mapping):
+        return
+    if pool_key := _clean_opt(sibling.get("quota_pool_key")):
+        entry["quota_pool_key"] = pool_key
+    if bucket_key := _clean_opt(sibling.get("quota_bucket_key")):
+        sib_id = _clean_opt(sibling.get("model_id"))
+        entry["quota_bucket_key"] = (
+            bucket_key.replace(sib_id, slot_id) if sib_id and sib_id in bucket_key else bucket_key
+        )
+    if disc_url := _clean_opt(sibling.get("models_discovery_url")):
+        entry["models_discovery_url"] = disc_url
+    if isinstance(sibling.get("endpoint_secret_vars"), Mapping):
+        entry["endpoint_secret_vars"] = {
+            str(k): (_align_secret_ref_backend(str(v), secret_backend) or str(v))
+            for k, v in sibling["endpoint_secret_vars"].items()
+        }
+    _inherit_quota_and_headers(entry, sibling)
 
 
 def _delegation_for_tier(tier: str) -> str:
@@ -182,14 +262,7 @@ def synthesize_model_entry(
     is_local = is_local_onboard_request(req)
     prov, upstream = req.provider.strip(), req.upstream_model.strip()
     slot_id = _derive_slot_id(req, is_local=is_local)
-    sibling = next(
-        (
-            e
-            for e in existing_models
-            if str(e.get("provider") or "").strip().lower() == prov.lower()
-        ),
-        None,
-    )
+    sibling = _select_same_provider_sibling(existing_models, prov)
     existing_ids = {
         str(e.get("model_id") or "").strip() for e in existing_models if isinstance(e, Mapping)
     }
@@ -211,9 +284,16 @@ def synthesize_model_entry(
         "adapter_type": adapter_type,
         "endpoint_url": endpoint_url,
         "upstream_model": upstream,
-        **_slot_auth_and_health(is_local=is_local, adapter_type=adapter_type),
+        "api_path": "/chat/completions",
+        "health_paths": ["/v1/models", "/api/tags"] if adapter_type == "ollama" else ["/models"],
+        "auth_header": None if is_local else "Authorization",
+        "auth_scheme": None if is_local else "Bearer",
+        "user_agent": "mprovenAI/0.1.0 (catalog-transport)",
+        "default_headers": {"Accept": "application/json"},
         "fallback_chain": fallback,
-        **_slot_profile_bounds(is_local=is_local, tier=tier),
+        **_slot_profile_bounds(
+            is_local=is_local, tier=tier, eval_priors_override=req.eval_priors_override
+        ),
         "tier": tier,
         "privacy_tier": privacy_tier,
         "allowed_harness_types": ["dev", "prod", "review", "council"],
@@ -226,34 +306,10 @@ def synthesize_model_entry(
             "normalized capability labels and onboarding profile."
         ),
     }
-    if sibling and isinstance(sibling.get("endpoint_secret_vars"), Mapping):
-        entry["endpoint_secret_vars"] = dict(sibling["endpoint_secret_vars"])
-    return entry, is_local
-
-
-def select_target_model_shard(workspace: Path, *, is_local: bool) -> Path:
-    """Choose an existing ``catalogs/models/`` shard with line-cap headroom."""
-    models_dir = workspace / "catalogs" / "models"
-    if not models_dir.is_dir():
-        return workspace / "catalogs" / "models.json"
-    preferred = (
-        ("02_workstation_and_direct_slots.json", "01_core_slots.json", "99_planned_candidates.json")
-        if is_local
-        else (
-            "03_cloud_provider_slots.json",
-            "04_nvidia_nim_candidate_slots.json",
-            "02_workstation_and_direct_slots.json",
-        )
+    _apply_sibling_inheritance(
+        entry, sibling, slot_id=slot_id, secret_backend=_clean_opt(req.secret_backend)
     )
-    for name in preferred:
-        candidate = models_dir / name
-        if (
-            candidate.is_file()
-            and len(candidate.read_text(encoding="utf-8").splitlines()) <= _SHARD_HEADROOM_LINES
-        ):
-            return candidate
-    existing = sorted(models_dir.glob("*.json"))
-    return existing[-1] if existing else (models_dir / "99_planned_candidates.json")
+    return entry, is_local
 
 
 __all__ = [

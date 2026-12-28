@@ -103,31 +103,6 @@
       }
     },
     {
-      "slice_id": "oss-pattern-scout-and-adapter-adoption",
-      "epic": "catalog-ingestion",
-      "title": "OSS Pattern Scout and Adapter Adoption",
-      "status": "planned",
-      "objective": "Scout vetted open-source repositories, Google research repositories from notebooks, and legacy repository patterns, confirm license and security fit, and wrap adopted capabilities behind adapters/ and catalogs/tools.json.",
-      "deliverables": [
-        "A structured adopt-before-build workflow that records license and security fit for each scouted candidate.",
-        "Adopted capabilities wrapped behind adapters/ and catalogs/tools.json."
-      ],
-      "dependencies": ["modular-catalog-ingestion-pipeline"],
-      "exit_criteria": [
-        "Scouted candidates record license and security fit before any capability lands behind adapters/ and catalogs/tools.json.",
-        "Local deterministic gates, unit tests, coverage threshold, and pre-commit checks pass."
-      ],
-      "catalog_impacts": ["catalogs/tools.json", "catalogs/meta.json", "catalogs/roadmap.json"],
-      "adaptation_hooks": ["Add further vetted repositories through the same license and security fit record."],
-      "live_models_active": false,
-      "target_model_slots": ["local_cpu_fast"],
-      "priority_signals": {
-        "compounding_leverage": 0.58, "unblocks_count": 0.46, "risk_reduction": 0.52,
-        "readiness": 0.44, "effort_inverse": 0.5, "priority_tier": "near_term",
-        "rationale": "Adopt-before-build scouting follows modular catalog ingestion so vetted repository patterns land behind adapters/ and catalogs/tools.json."
-      }
-    },
-    {
       "slice_id": "offline-rl-policy-tuning",
       "epic": "rl-policy-tuning",
       "title": "Offline RL Policy Tuning and Live Model Cross-Checking",

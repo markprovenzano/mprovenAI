@@ -284,6 +284,71 @@
       },
       "status": "planned",
       "description": "Open-source PII detection and redaction engine protecting projected prompts and exported traces."
+    },
+    {
+      "tool_id": "oss-pattern-scout",
+      "category": "oss_pattern_scouting",
+      "adapter_type": "python_library",
+      "mcp_server": null,
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "repos": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "manifest_input": {
+            "type": "string"
+          },
+          "stage_out": {
+            "type": "string"
+          }
+        }
+      },
+      "output_schema": {
+        "type": "object",
+        "properties": {
+          "status": {
+            "type": "string"
+          },
+          "catalogs_mutated": {
+            "type": "boolean"
+          },
+          "assessments": {
+            "type": "array"
+          }
+        }
+      },
+      "return_truncation_limit": 16384,
+      "mutability": "read_only",
+      "reversible": true,
+      "requires_confirmation": false,
+      "timeout_ms": 30000,
+      "retry_policy": {
+        "max_retries": 0,
+        "backoff_strategy": "none",
+        "base_delay_ms": 0
+      },
+      "cacheable": true,
+      "supports_offline": true,
+      "license": "MIT",
+      "install_hint": "Built-in stdlib adapter module (adapters.oss_scout via python -m adapters.cli scout-oss)",
+      "capability_tags": [
+        "oss_pattern_scouting",
+        "license_fit_review",
+        "security_fit_review",
+        "read_only_inspection"
+      ],
+      "secret_ref": null,
+      "delegation_tier": "specialized_tool",
+      "rate_limit": {
+        "requests_per_minute": 30,
+        "burst_limit": 5
+      },
+      "status": "active",
+      "description": "Read-only stdlib OSS pattern scout evaluating SPDX license fit, untrusted prompt-injection and secret hygiene, and dry-run planned-tool staging behind adapters/ with zero catalog mutation."
     }
   ]
 }
