@@ -233,6 +233,45 @@
       "local_runtime_hint": null,
       "schema_maturity": "provisional",
       "status": "active"
+    },
+    {
+      "profile_id": "models:cloud_cohere_command_a_vision_07_2025",
+      "entity_catalog": "models.json",
+      "entity_id": "cloud_cohere_command_a_vision_07_2025",
+      "entity_kind": "model",
+      "deployment_mode": "cloud_direct",
+      "requires_api_key": true,
+      "endpoint_template": "https://api.cohere.ai/compatibility/v1",
+      "default_upstream_model": "command-a-vision-07-2025",
+      "local_runtime_hint": null,
+      "schema_maturity": "provisional",
+      "status": "active"
+    },
+    {
+      "profile_id": "models:cloud_google_gemini_3_1_flash_lite_preview",
+      "entity_catalog": "models.json",
+      "entity_id": "cloud_google_gemini_3_1_flash_lite_preview",
+      "entity_kind": "model",
+      "deployment_mode": "cloud_direct",
+      "requires_api_key": true,
+      "endpoint_template": "https://generativelanguage.googleapis.com/v1beta/openai",
+      "default_upstream_model": "models/gemini-3.1-flash-lite-preview",
+      "local_runtime_hint": null,
+      "schema_maturity": "provisional",
+      "status": "active"
+    },
+    {
+      "profile_id": "models:cloud_google_gemini_3_flash_preview",
+      "entity_catalog": "models.json",
+      "entity_id": "cloud_google_gemini_3_flash_preview",
+      "entity_kind": "model",
+      "deployment_mode": "cloud_direct",
+      "requires_api_key": true,
+      "endpoint_template": "https://generativelanguage.googleapis.com/v1beta/openai",
+      "default_upstream_model": "models/gemini-3-flash-preview",
+      "local_runtime_hint": null,
+      "schema_maturity": "provisional",
+      "status": "active"
     }
   ]
 }
