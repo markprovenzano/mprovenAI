@@ -233,6 +233,39 @@
             "minimum": 1,
             "description": "Unconditional maximum source line count enforced alongside cyclomatic complexity for each scoped Python module."
           },
+          "static_knob_ratchet_policy": {
+            "type": "object",
+            "description": "Optional declarative Static-Knob Ratchet policy capping numeric routing, cooldown, and timeout threshold keys across policy JSON catalogs alongside explicit hard safety invariants.",
+            "additionalProperties": false,
+            "required": [
+              "knob_key_suffixes",
+              "safety_invariant_keys",
+              "grandfathered_baseline_count",
+              "grandfathered_catalog_keys"
+            ],
+            "properties": {
+              "knob_key_suffixes": {
+                "type": "array",
+                "minItems": 1,
+                "items": { "type": "string", "minLength": 1 }
+              },
+              "safety_invariant_keys": {
+                "type": "array",
+                "items": { "type": "string", "minLength": 1 }
+              },
+              "grandfathered_baseline_count": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "grandfathered_catalog_keys": {
+                "type": "object",
+                "additionalProperties": {
+                  "type": "array",
+                  "items": { "type": "string", "minLength": 1 }
+                }
+              }
+            }
+          },
           "rollout_mode": {
             "type": "string",
             "enum": ["shadow", "blocking"],

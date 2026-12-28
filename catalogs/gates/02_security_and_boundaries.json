@@ -29,7 +29,10 @@
       "execution_phase": "pre_commit",
       "blocking": true,
       "target_scope": [
-        "adapters/**/*.py"
+        "adapters/**/*.py",
+        "catalogs/resilience.json",
+        "catalogs/eval_benchmarks/*.json",
+        "catalogs/routers.json"
       ],
       "command_template": "python -m mprovenAI.harness.run_gates",
       "on_fail_action": "block_commit",
@@ -44,7 +47,91 @@
       },
       "schema_maturity": "stable",
       "status": "active",
-      "description": "Verifies adapter modules derive policy caps, ceilings, concurrencies, cooldowns, timeouts, splits, ratios, shares, thresholds, limits, budgets, priorities, and RPM/RPD bounds dynamically from catalogs or telemetry, or document explicit safety invariants."
+      "static_knob_ratchet_policy": {
+        "knob_key_suffixes": [
+          "_seconds",
+          "_ms",
+          "_threshold",
+          "_cap",
+          "_streak",
+          "_multiplier",
+          "_margin",
+          "_floor",
+          "_ceiling"
+        ],
+        "safety_invariant_keys": [
+          "budget_cap_usd",
+          "circuit_breaker_threshold",
+          "executable_grader_timeout_seconds",
+          "max_adaptive_timeout_seconds",
+          "max_cost_usd",
+          "max_latency_ms",
+          "max_timeout_backoff_seconds",
+          "max_wall_clock_seconds",
+          "min_adaptive_timeout_seconds",
+          "probe_timeout_seconds",
+          "timeout_seconds"
+        ],
+        "grandfathered_baseline_count": 49,
+        "grandfathered_catalog_keys": {
+          "catalogs/resilience.json": [
+            "backoff_schedule_seconds",
+            "base_delay_ms",
+            "daily_header_min_seconds",
+            "daily_quota_cooldown_seconds",
+            "daily_quota_max_cooldown_seconds",
+            "daily_quota_reprobe_interval_seconds",
+            "default_cooldown_seconds",
+            "degraded_model_cooldown_seconds",
+            "maintain_recency_window_seconds",
+            "max_trickle_interval_seconds",
+            "min_headroom_ratio_floor",
+            "multi_429_max_lockout_seconds",
+            "offline_cooldown_seconds",
+            "p95_timeout_headroom_multiplier",
+            "pareto_band_margin",
+            "rate_limit_cooldown_seconds",
+            "repeated_429_max_cooldown_seconds",
+            "repeated_429_min_step_seconds",
+            "repeated_pressure_threshold",
+            "routing_feedback_max_age_seconds",
+            "single_429_max_lockout_seconds",
+            "stale_header_grace_seconds",
+            "sweep_cooldown_skip_seconds",
+            "tight_daily_request_threshold",
+            "tight_rpm_threshold",
+            "timeout_backoff_min_streak",
+            "timeout_rate_degrade_threshold",
+            "variant_quarantine_ttl_seconds"
+          ],
+          "catalogs/routers.json": [
+            "confidence_threshold"
+          ],
+          "catalogs/eval_benchmarks/*.json": [
+            "high_pass_keep_floor",
+            "local_cold_load_swap_fallback_ms",
+            "local_cold_load_timeout_seconds",
+            "local_pass1_fair_unit_cap",
+            "local_untested_case_estimate_ms",
+            "pareto_viability_floor",
+            "pass_rate_floor",
+            "proven_pass_rate_floor",
+            "slot_rate_limit_threshold",
+            "slot_timeout_cooldown_seconds",
+            "slot_timeout_threshold",
+            "slow_lane_latency_p95_ms",
+            "slow_lane_timeout_seconds",
+            "slow_warm_p50_ms_ceiling",
+            "under_sampled_threshold",
+            "variant_rate_limit_threshold",
+            "variant_timeout_threshold",
+            "weak_false_positive_floor",
+            "weak_pass_rate_ceiling",
+            "weak_rubber_stamp_floor"
+          ]
+        }
+      },
+      "description": "Verifies adapter Python modules and policy JSON catalogs derive routing, cooldown, and timeout behavior dynamically from live telemetry or distributions, capping grandfathered catalog knobs under the Static-Knob Ratchet alongside explicit hard safety invariants."
     },
     {
       "check_id": "secret_scan",

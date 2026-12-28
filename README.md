@@ -1,23 +1,22 @@
 # mprovenAI
 
-> [!WARNING]
-> **Active Research / v0.x — Expect Breaking Changes**
+> [!NOTE]
+> **v0.1.0 Public Release (Apache-2.0)**
 >
-> `mprovenAI` is an active, rapidly iterating research system. Schemas, CLI flags, and catalog contracts may change between minor commits as evaluation telemetry and deterministic gates evolve.
+> `mprovenAI` is released under Apache-2.0 and evolves actively as live evaluation telemetry, RL/ML routing calibration, and deterministic gates mature.
 
-mprovenAI is building a catalog-driven, RL-capable, stateless-leaning AI OS for autonomous, multi-model software design and self-improvement. Non-technical end users work through the Prod harness, while the Dev harness governs system development through deterministic zero-token checks. Local GPU models and cloud models draft and cross-check one another inside those checks.
+mprovenAI is a catalog-driven, RL-capable, stateless-leaning dynamic multi-model compute cloud spanning local GPU and cloud pools. For each small slice of work, empirical warehouse telemetry, live quota headroom, and RL/ML reward calibration select the best available models, roles, skills, and tools while deterministic zero-token checks gate every transition. Non-technical users run through the Prod harness, and the Dev harness applies those same checks to system changes.
 
-Every layer — deterministic checks, models, and humans — is treated as fallible. Instead of embedding hardcoded prompts, model IDs, or fragile agent memory inside Python code, mprovenAI stores selectable capabilities in strict Draft 2020-12 JSON catalogs, runs pure context projection from an atomic disk Ledger, isolates external integrations under `adapters/`, and captures schema-validated RL trajectories for constrained future optimization.
+Every layer — deterministic checks, models, and humans — is treated as fallible. Selectable capabilities live in strict Draft 2020-12 JSON catalogs, pure context projection reads from an atomic disk Ledger, external transports and secret stores stay isolated under `adapters/`, and every run captures redacted, schema-validated RL trajectories for continuous calibration.
 
 ## Current Status
 
 <!-- BEGIN_REFLECT_STATUS -->
-Derived from `catalogs/gates.json`: catalogs/gates.json (gates): 41 active, 11 planned (52 total).
+Derived from `catalogs/gates.json`: catalogs/gates.json (gates): 43 active, 11 planned (54 total).
+Derived from `docs/public_snapshot.json` (`v0.1.0`, commit `1b75fdd`): 43/54 active gates, 666 unit tests, 88.0% coverage, 11/11 golden trajectories, 2/2 gate-ratchet canaries promotable, 1,366 verified eval runs.
 <!-- END_REFLECT_STATUS -->
 
-Verified baseline on `main` (`fe961e3`): 99 deterministic gate checks, 480 unit tests, 88% coverage, green CI.
-
-Refresh this derived status block anytime via `PYTHONPATH=src PYTHONUTF8=1 .venv/Scripts/python.exe -m mprovenAI.harness.reflect_readme` (configured by `catalogs/file_relationships.json`).
+Refresh this derived status block anytime via `PYTHONPATH=src PYTHONUTF8=1 .venv/Scripts/python.exe -m mprovenAI.harness.reflect_readme` (reading `catalogs/gates.json` and `docs/public_snapshot.json` via `catalogs/file_relationships.json`).
 
 ## Architectural Direction
 

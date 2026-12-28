@@ -1,4 +1,4 @@
-"""Empirical routing-feedback loader and dynamic candidate ranker for ``--auto-probe``."""
+"""Empirical routing-feedback loader and closed-loop dynamic candidate ranker."""
 
 from __future__ import annotations
 
@@ -9,9 +9,9 @@ from pathlib import Path
 from typing import Any
 
 from adapters.quota_parts.compute_cloud_rank import (
-    attach_feedback_compute_cloud_meta,
+    build_feedback_selection_meta,
+    has_closed_loop_signals,
     rerank_feedback_candidates,
-    select_distinct_feedback_checker,
 )
 
 from .routing_signals import (
@@ -47,12 +47,11 @@ def load_routing_feedback(
 
 
 def _fresh_feedback(feedback: Mapping[str, Any] | None, now: float | None) -> dict[str, Any] | None:
-    if not isinstance(feedback, Mapping):
-        return None
     moment = time.time() if now is None else float(now)
-    if not feedback_is_fresh(feedback, moment, feedback_max_age_seconds()):
-        return None
-    return dict(feedback)
+    ok = isinstance(feedback, Mapping) and feedback_is_fresh(
+        feedback, moment, feedback_max_age_seconds()
+    )
+    return dict(feedback) if ok and isinstance(feedback, Mapping) else None
 
 
 def rank_candidates_with_feedback(  # noqa: PLR0913
@@ -64,9 +63,11 @@ def rank_candidates_with_feedback(  # noqa: PLR0913
     task_domain: str | None = None,
     loaded_local_models: Collection[str] | None = None,
     expected_batch_size: int = 1,
+    analytics_db_path: Path | str | None = None,
+    calibration_path: Path | str | None = None,
     now: float | None = None,
 ) -> list[str]:
-    """Rank candidates by health, Pareto, domain pass rate, VRAM latency, and cooldowns."""
+    """Rank candidates by merged warehouse, calibration, health, VRAM latency, and headroom."""
     clean = list(dict.fromkeys(str(cid).strip() for cid in candidate_ids if str(cid).strip()))
     if not clean:
         return clean
@@ -75,10 +76,9 @@ def rank_candidates_with_feedback(  # noqa: PLR0913
     cooled = (
         cooled_slot_ids(quota_state, models, moment) if isinstance(quota_state, Mapping) else set()
     )
-    skip = active is None and not cooled and loaded_local_models is None
     ordered = (
         clean
-        if skip
+        if (active is None and not cooled and loaded_local_models is None)
         else order_candidates(
             clean,
             active,
@@ -90,7 +90,14 @@ def rank_candidates_with_feedback(  # noqa: PLR0913
         )
     )
     return rerank_feedback_candidates(
-        ordered, models, active, quota_state, loaded_local_models=loaded_local_models
+        ordered,
+        models,
+        active,
+        quota_state,
+        loaded_local_models=loaded_local_models,
+        expected_batch_size=expected_batch_size,
+        analytics_db_path=analytics_db_path,
+        calibration_path=calibration_path,
     )
 
 
@@ -108,22 +115,19 @@ def resolve_feedback_for_run(  # noqa: PLR0913
         return None
     if isinstance(routing_feedback, Mapping):
         return _fresh_feedback(routing_feedback, None)
-    if routing_feedback_path is not None:
-        return _fresh_feedback(
-            load_routing_feedback(routing_feedback_path, default_path=default_path), None
-        )
+    path = routing_feedback_path
     if (
-        auto_probe
+        path is None
+        and auto_probe
         and drafter_slot_id is None
         and checker_slot_id is None
         and (loaded := load_routing_feedback(None, default_path=default_path)) is not None
     ):
         return _fresh_feedback(loaded, None)
-    live_path = isolated_default_feedback_path(default_path)
+    if path is None:
+        path = isolated_default_feedback_path(default_path)
     return (
-        None
-        if live_path is None
-        else _fresh_feedback(load_routing_feedback(live_path, default_path=default_path), None)
+        None if path is None else _fresh_feedback(load_routing_feedback(path, default_path), None)
     )
 
 
@@ -138,17 +142,29 @@ def select_slots_with_feedback(  # noqa: PLR0913
     prefer_distinct_checker: bool = True,
     quota_state: Mapping[str, Any] | None = None,
     task_domain: str | None = None,
+    loaded_local_models: Collection[str] | None = None,
+    expected_batch_size: int = 1,
+    analytics_db_path: Path | str | None = None,
+    calibration_path: Path | str | None = None,
     now: float | None = None,
 ) -> tuple[str, str, dict[str, Any]] | None:
-    """Select drafter and checker slots via empirical feedback ranking when unpinned."""
+    """Select drafter and checker slots via closed-loop warehouse, calibration, and feedback."""
     if drafter_slot_id and checker_slot_id:
-        return None
-    active = _fresh_feedback(feedback, now)
-    if active is None:
         return None
     eligible, by_id = eligible_feedback_slot_ids(
         models_catalog, usage_snapshot, allowed_model_statuses
     )
+    active = _fresh_feedback(feedback, now)
+    if active is None and not has_closed_loop_signals(
+        by_id, analytics_db_path=analytics_db_path, calibration_path=calibration_path
+    ):
+        return None
+    kw: dict[str, Any] = {
+        "loaded_local_models": loaded_local_models,
+        "expected_batch_size": expected_batch_size,
+        "analytics_db_path": analytics_db_path,
+        "calibration_path": calibration_path,
+    }
     ranked = rank_candidates_with_feedback(
         eligible,
         active,
@@ -156,24 +172,21 @@ def select_slots_with_feedback(  # noqa: PLR0913
         models=list(by_id.values()),
         task_domain=task_domain,
         now=now,
+        **kw,
     )
     if not ranked:
         return None
-    d_pin, c_pin = (drafter_slot_id or "").strip(), (checker_slot_id or "").strip()
-    drafter = d_pin or ranked[0]
-    other = select_distinct_feedback_checker(drafter, ranked, by_id)
-    checker = c_pin or (other if prefer_distinct_checker else ranked[0])
-    meta = {
-        "router_id": "empirical_feedback_router",
-        "routing_feedback_applied": True,
-        "feedback_ranked_candidates": ranked,
-        "drafter": feedback_role_meta(drafter, bool(d_pin), by_id.get(drafter, {}), ranked),
-        "checker": feedback_role_meta(checker, bool(c_pin), by_id.get(checker, {}), ranked),
-    }
-    attach_feedback_compute_cloud_meta(
-        meta, drafter=drafter, ranked=ranked, by_id=by_id, active=active, quota_state=quota_state
+    return build_feedback_selection_meta(
+        drafter_slot_id=drafter_slot_id,
+        checker_slot_id=checker_slot_id,
+        prefer_distinct_checker=prefer_distinct_checker,
+        ranked=ranked,
+        by_id=by_id,
+        active=active,
+        quota_state=quota_state,
+        role_meta_fn=feedback_role_meta,
+        **kw,
     )
-    return drafter, checker, meta
 
 
 __all__ = [

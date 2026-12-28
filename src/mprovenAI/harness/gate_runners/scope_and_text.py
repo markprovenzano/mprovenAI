@@ -233,9 +233,14 @@ def _run_uncataloged_policy_cap_gate(
     base_dir: Path,
     _failures_path: Path,
 ) -> bool:
-    """Flag uncataloged module-level numeric policy caps in adapter modules."""
+    """Flag uncataloged static policy caps in adapters and unapproved catalog static knobs."""
     paths = resolve_scope_paths(gate.get("target_scope", []), base_dir=base_dir)
-    findings = uncataloged_policy_cap_check(paths, base_dir=base_dir)
+    ratchet_policy = gate.get("static_knob_ratchet_policy")
+    findings = uncataloged_policy_cap_check(
+        paths,
+        base_dir=base_dir,
+        ratchet_policy=ratchet_policy if isinstance(ratchet_policy, Mapping) else None,
+    )
     if findings:
         print(f"HIT uncataloged_policy_cap_gate: {findings}")
         return True

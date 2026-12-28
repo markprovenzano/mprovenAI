@@ -80,6 +80,7 @@ FALLBACK_NON_CHAT_MODALITY_PATTERNS: dict[str, str] = {
     "text-to-image": "image_video",
     "-image-": "image_video",
     "-image": "image_video",
+    "nano-banana": "image_video",
     "video": "image_video",
     "ocr": "image_video",
     "parse-": "document_parsing",

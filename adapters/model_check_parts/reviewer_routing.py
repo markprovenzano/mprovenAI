@@ -276,6 +276,7 @@ def select_cross_provider_reviewers(  # noqa: PLR0913
         quota_state=quota_state,
         models=models,
         task_domain=task_domain,
+        loaded_local_models=loaded_local_models,
         now=moment,
     )
     d_id = (drafter_slot_id or "").strip()

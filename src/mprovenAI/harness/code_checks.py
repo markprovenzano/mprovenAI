@@ -36,8 +36,10 @@ from mprovenAI.harness.code_check_rules.model_readiness import (
     model_activation_check,
 )
 from mprovenAI.harness.code_check_rules.policy_cap_gate import (
+    CATALOG_STATIC_KNOB_SUFFIXES,
     POLICY_CAP_NAME_RE,
     SAFETY_INVARIANT_MARKER,
+    catalog_static_knob_ratchet_check,
     uncataloged_policy_cap_check,
 )
 from mprovenAI.harness.code_check_rules.preflight import dev_preflight_check
@@ -57,6 +59,7 @@ from mprovenAI.harness.code_check_rules.secrets_and_pii import (
 
 __all__ = [
     "CATALOG_LOADER_NAMES",
+    "CATALOG_STATIC_KNOB_SUFFIXES",
     "FIRST_PARTY_ROOTS",
     "LIVE_MODEL_NAME_PATTERNS",
     "LOCAL_ENDPOINT_REQUIRED_ADAPTERS",
@@ -73,6 +76,7 @@ __all__ = [
     "VALID_MODEL_ADAPTER_TYPES",
     "VALID_PRIVACY_TIERS",
     "anti_hardcoding_check",
+    "catalog_static_knob_ratchet_check",
     "check_model_slot_readiness",
     "complexity_cap_check",
     "dev_preflight_check",
