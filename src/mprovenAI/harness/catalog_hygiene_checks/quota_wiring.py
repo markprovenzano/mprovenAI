@@ -201,6 +201,27 @@ def _check_token_clamping_and_drain_safety(base_dir: Path) -> list[str]:
     return errors
 
 
+def _check_drain_discovery_mode_wiring(base_dir: Path) -> list[str]:
+    rel = "adapters/quota_engine/drain_modes.py"
+    tree, err = _parse(base_dir, rel)
+    if err or tree is None:
+        return [err or f"{rel}: parse failure"]
+    errors: list[str] = []
+    cal = _find_fn(tree, "_default_calibrate")
+    if cal is None or not _call_lines(cal, "run_discovered_calibrate_funnel"):
+        errors.append(
+            f"{rel}::_default_calibrate must route discovered candidates into "
+            "run_discovered_calibrate_funnel"
+        )
+    vc = _find_fn(tree, "_verified_checker")
+    if vc is None or not _uses_str_const(vc, "upstream_model_override"):
+        errors.append(
+            f"{rel}::_verified_checker must evaluate distinct-family diversity "
+            "using upstream_model_override"
+        )
+    return errors
+
+
 def validate_single_quota_authority_wiring(base_dir: Path = Path(".")) -> list[str]:
     """Verify Single Quota Authority, learned token clamping, and drain safety via AST."""
     root = Path(base_dir)
@@ -211,6 +232,7 @@ def validate_single_quota_authority_wiring(base_dir: Path = Path(".")) -> list[s
         *_check_admission_engine_first(root),
         *_check_compute_cloud_bench_authority(root),
         *_check_token_clamping_and_drain_safety(root),
+        *_check_drain_discovery_mode_wiring(root),
     ]
 
 

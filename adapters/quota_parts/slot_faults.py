@@ -255,6 +255,8 @@ def evaluate_cloud_admission_gates(  # noqa: PLR0913
     rem, ckey, scope, qsrc = inspect_cloud_admission(
         governor, leases, ident, policy=policy, daily_scope=DAILY_QUOTA_CAP_SCOPE
     )
+    if quota_engine is not None and scope != "slot_timeout":
+        rem, ckey, scope = 0.0, "", ""
     if policy.hard_cooldown_gate and rem > 0.0:
         reason = "slot_timeout_cooling" if scope == "slot_timeout" else "pool_cooling"
         return AdmissionDecision(

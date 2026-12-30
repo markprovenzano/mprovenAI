@@ -89,18 +89,12 @@ def _base_slot_by_canonical_provider(
     return by_prov
 
 
-def _candidate_lane_item(  # noqa: PLR0913
+def _candidate_lane_item(
     engine: UnifiedQuotaEngine,
     base_slot: Mapping[str, Any],
     candidate_upstream: str,
     eligible_models: Sequence[Mapping[str, Any]],
-    *,
-    started: datetime,
-    eff_stop: datetime,
-    local_tz: tzinfo | None,
-    resolve_budget_fn: BudgetResolver,
-    is_scarce_fn: Callable[..., bool],
-    diverse_checker_fn: Callable[[Mapping[str, Any], Sequence[Mapping[str, Any]]], str | None],
+    ctx: Mapping[str, Any],
 ) -> tuple[str, dict[str, Any]] | None:
     ep = str(base_slot.get("endpoint_url") or "").strip() or None
     canon_prov = canonical_provider_key(
@@ -109,16 +103,15 @@ def _candidate_lane_item(  # noqa: PLR0913
         endpoint_url=ep,
     )
     quota = engine.catalog.resolve(canon_prov, candidate_upstream)
-    if not quota.free_tier_supported:
-        return None
-    budget = resolve_budget_fn(engine, quota, started)
+    started = ctx["started"]
+    budget = ctx["resolve_budget_fn"](engine, quota, started) if quota.free_tier_supported else None
     if budget is None:
         return None
     reset_dt, rem, lim = budget
-    is_scarce = is_scarce_fn(
+    is_scarce = ctx["is_scarce_fn"](
         quota, engine.catalog.scarcity_policy.scarce_rpd_ceiling, current=started
     )
-    if reset_dt is not None and reset_dt < eff_stop:
+    if reset_dt is not None and reset_dt < ctx["eff_stop"]:
         bucket = "expiring"
     elif not is_scarce:
         bucket = "standard"
@@ -142,12 +135,42 @@ def _candidate_lane_item(  # noqa: PLR0913
         "is_scarce_rpd": is_scarce,
         "reset_at_utc": to_iso_utc(reset_dt),
         "reset_countdown_local": format_reset_countdown_local(
-            reset_dt, now=started, local_tz=local_tz
+            reset_dt, now=started, local_tz=ctx["local_tz"]
         ),
-        "checker_slot_id": diverse_checker_fn(pseudo_slot, eligible_models),
+        "checker_slot_id": ctx["diverse_checker_fn"](pseudo_slot, eligible_models),
         "is_discovered_candidate": True,
         "funnel_stage": "screen",
     }
+
+
+def _load_funnel_excluded_warehouse_keys(
+    root: Path, *, analytics_db_path: Path | str | None = None
+) -> set[tuple[str, str]]:
+    """Exclude fully sampled or zero-pass warehouse models while admitting partial passes."""
+    from adapters.onboarding_parts import model_onboard_warehouse as mow  # noqa: PLC0415
+    from adapters.onboarding_parts.model_onboard_exclusions import (  # noqa: PLC0415
+        aggregate_dossier_rows,
+    )
+    from adapters.onboarding_parts.provider_cache import norm_model_key  # noqa: PLC0415
+
+    db_path = mow.resolve_onboard_warehouse_path(root, analytics_db_path)
+    if db_path is None:
+        return set()
+    min_samples, _ = mow.resolve_warehouse_graduation_floors(root)
+    rows = mow._read_dossier_rows(db_path)  # noqa: SLF001
+    excluded: set[tuple[str, str]] = {
+        (str(it["provider"]).strip().lower(), norm_model_key(it["upstream_model"]))
+        for it in aggregate_dossier_rows(rows)
+        if (cnt := int(it.get("sample_count") or 0)) > 0
+        and (cnt >= min_samples or float(it.get("weighted_pass") or 0.0) <= 0.0)
+    }
+    for row in rows:
+        pl = str(row.get("provider") or "").strip().lower()
+        uk = norm_model_key(str(row.get("upstream_model") or ""))
+        canon = canonical_provider_key(pl, slot_id=str(row.get("slot_id") or "") or None) or pl
+        if pl and (canon, uk) in excluded:
+            excluded.add((pl, uk))
+    return excluded
 
 
 def _collect_provider_candidates(  # noqa: PLR0913, PLR0917
@@ -188,18 +211,7 @@ def _collect_provider_candidates(  # noqa: PLR0913, PLR0917
         if dedup_key in seen:
             continue
         seen.add(dedup_key)
-        built = _candidate_lane_item(
-            engine,
-            base_slot,
-            cand,
-            eligible_models,
-            started=ctx["started"],
-            eff_stop=ctx["eff_stop"],
-            local_tz=ctx["local_tz"],
-            resolve_budget_fn=ctx["resolve_budget_fn"],
-            is_scarce_fn=ctx["is_scarce_fn"],
-            diverse_checker_fn=ctx["diverse_checker_fn"],
-        )
+        built = _candidate_lane_item(engine, base_slot, cand, eligible_models, ctx)
         if built is not None:
             (expiring if built[0] == "expiring" else standard).append(built[1])
     return expiring, standard
@@ -229,7 +241,6 @@ def collect_drain_discovery_candidates(  # noqa: PLR0913
     )
     from adapters.onboarding_parts.provider_probe_helpers import (  # noqa: PLC0415
         collect_cataloged_and_retired,
-        load_warehouse_evaluated_keys,
         load_watchlisted_and_excluded_keys,
         partition_discovered_models,
     )
@@ -242,12 +253,10 @@ def collect_drain_discovery_candidates(  # noqa: PLR0913
     if not isinstance(providers_map, Mapping) or not providers_map:
         return [], []
     base_by_prov = _base_slot_by_canonical_provider(eligible_models)
-    retired_path = (
-        Path(retired_models_path)
-        if retired_models_path is not None
-        else (root / "catalogs" / "models_retired.json")
+    ret_p = (
+        Path(retired_models_path) if retired_models_path else root / "catalogs/models_retired.json"
     )
-    cataloged_map, retired_map = collect_cataloged_and_retired(eligible_models, None, retired_path)
+    cataloged_map, retired_map = collect_cataloged_and_retired(eligible_models, None, ret_p)
     cat_dir = root / "catalogs"
     ctx: dict[str, Any] = {
         "cataloged_map": cataloged_map,
@@ -256,7 +265,9 @@ def collect_drain_discovery_candidates(  # noqa: PLR0913
         "wl_excl": load_watchlisted_and_excluded_keys(
             root, watchlist_path=watchlist_path, explore_state_path=explore_state_path
         ),
-        "evaluated": load_warehouse_evaluated_keys(root, analytics_db_path=analytics_db_path),
+        "evaluated": _load_funnel_excluded_warehouse_keys(
+            root, analytics_db_path=analytics_db_path
+        ),
         "cat_dir": cat_dir if cat_dir.is_dir() else None,
         "started": started,
         "eff_stop": eff_stop,

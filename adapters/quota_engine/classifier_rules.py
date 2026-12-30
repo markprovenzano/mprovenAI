@@ -188,38 +188,43 @@ def compute_clamped_max_tokens(
         if lim is None:
             continue
         used = max(0, int(row.get("used_value") or 0))
-        budget = (lim - used) if (0 < used < lim) else lim
+        budget = max(1, lim - used)
         is_output_only = bool(OUTPUT_TOKEN_LIMIT_RE.search(str(row.get("last_429_reason") or "")))
         cap = budget if is_output_only else max(1, budget - est_in)
         tightest = cap if tightest is None else min(tightest, cap)
     return min(req_cap, tightest) if tightest is not None else req_cap
 
 
+def _apply_header_limit(row: dict[str, Any], lim_s: str | None) -> bool:
+    existing = row.get("limit_value")
+    learned = (
+        existing
+        if row.get("source") == "learned_429" and isinstance(existing, int) and existing > 0
+        else None
+    )
+    if not (lim_s and lim_s.isdigit()):
+        return learned is not None
+    hdr_lim = int(lim_s)
+    if learned is not None and learned < hdr_lim:
+        return True
+    row["limit_value"] = hdr_lim
+    return False
+
+
 def update_row_from_header_fields(
     row: dict[str, Any], fields: Mapping[str, str], current: datetime
 ) -> bool:
     """Apply mapped header fields, returning True when a tighter learned_429 cap was kept."""
-    kept_learned = False
-    if (lim_s := fields.get("limit")) and lim_s.isdigit():
-        hdr_lim = int(lim_s)
-        existing = row.get("limit_value")
-        if (
-            row.get("source") == "learned_429"
-            and isinstance(existing, int)
-            and 0 < existing < hdr_lim
-        ):
-            kept_learned = True
-        else:
-            row["limit_value"] = hdr_lim
+    kept_learned = _apply_header_limit(row, fields.get("limit"))
     if (rst_s := fields.get("reset")) and (dt := parse_provider_reset_header(rst_s, now=current)):
         row["reset_at_utc"] = to_iso_utc(dt)
     if (rem_s := fields.get("remaining")) and rem_s.isdigit():
         rem, lim = int(rem_s), row.get("limit_value")
-        if isinstance(lim, int) and lim >= 0:
+        if not kept_learned and isinstance(lim, int) and lim >= 0:
             row["used_value"] = max(0, lim - rem)
         if rem == 0 and row.get("reset_at_utc"):
             row["blocked_until_utc"] = row["reset_at_utc"]
-        elif rem > 0:
+        elif rem > 0 and not kept_learned:
             row["blocked_until_utc"] = None
     return kept_learned
 

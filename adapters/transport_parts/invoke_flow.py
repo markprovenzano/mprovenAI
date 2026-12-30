@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import math
 from collections.abc import Mapping
 from typing import Any
 
@@ -31,7 +32,7 @@ from .status import extract_http_error_detail
 def build_request_payload(adapter: Any, request: ModelInvocationRequest) -> dict[str, Any]:
     """Construct a provider-agnostic JSON completion body with dynamic token-ceiling clamping."""
     system_text = request.system_instruction or adapter._default_system_instruction
-    est_input_tokens = (len(system_text) + len(request.projected_prompt)) // 4
+    est_input_tokens = math.ceil((len(system_text) + len(request.projected_prompt)) / 3)
     effective_max_tokens = clamp_outbound_max_tokens(
         request, estimated_input_tokens=est_input_tokens
     )

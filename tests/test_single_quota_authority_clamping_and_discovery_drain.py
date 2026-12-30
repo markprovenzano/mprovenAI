@@ -4,13 +4,16 @@ from __future__ import annotations
 
 import json
 import shutil
+import sqlite3
 import tempfile
 import unittest
 from collections.abc import Mapping
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
+from unittest.mock import patch
 
+from adapters.analytics_parts.ddl import TABLE_DDL, VIEW_DDL
 from adapters.contracts import AdapterTransportError, build_model_request_from_catalog
 from adapters.onboarding_parts.model_watchlist import save_model_watchlist
 from adapters.onboarding_parts.provider_cache import save_provider_models_cache
@@ -24,10 +27,13 @@ from adapters.quota import (
 from adapters.quota_engine.catalog import load_provider_quotas_catalog
 from adapters.quota_engine.clock_resets import to_iso_utc
 from adapters.quota_engine.compat_bridge import reset_shared_quota_engine
+from adapters.quota_engine.drain_funnel import DiscoveryFunnelState
+from adapters.quota_engine.drain_modes import build_default_drain_job_runner
 from adapters.quota_engine.drain_planner import build_drain_plan, run_drain_session
 from adapters.quota_engine.engine import UnifiedQuotaEngine
 from adapters.quota_engine.sqlite_store import RuntimeStateStore, blank_window_row
 from adapters.quota_parts.admission import TelemetryAdmissionController
+from adapters.quota_parts.buckets import derive_bucket_key, derive_pool_key
 from adapters.quota_parts.compute_cloud_bench import attach_compute_cloud_doctor_report
 from adapters.quota_parts.state import persist_governor_state
 from adapters.transport import GenericCatalogModelAdapter
@@ -37,6 +43,7 @@ from mprovenAI.harness.catalog_hygiene import validate_live_wiring_contracts
 
 _GROQ_EP = "https://api.groq.com/openai/v1"
 _GEM_EP = "https://generativelanguage.googleapis.com/v1beta/openai"
+_CF_EP = "https://api.cloudflare.com/client/v4/accounts/acct/ai/v1"
 _LOCAL_EP = "http://localhost:11434/v1"
 _WIRING_FILES = (
     "adapters/quota.py",
@@ -48,6 +55,7 @@ _WIRING_FILES = (
     "adapters/quota_parts/slot_faults.py",
     "adapters/quota_parts/state.py",
     "adapters/quota_engine/compat_bridge.py",
+    "adapters/quota_engine/drain_modes.py",
     "adapters/quota_engine/drain_planner.py",
     "adapters/quota_engine/drain_runner.py",
     "adapters/transport_parts/invoke_flow.py",
@@ -580,6 +588,18 @@ class TestSingleQuotaAuthorityClampingAndDiscoveryDrain(unittest.TestCase):
                     "except ValueError:",
                     "KeyboardInterrupt",
                 ),
+                (
+                    "adapters/quota_engine/drain_modes.py",
+                    "return run_discovered_calibrate_funnel(",
+                    "return _noop_funnel(",
+                    "run_discovered_calibrate_funnel",
+                ),
+                (
+                    "adapters/quota_engine/drain_modes.py",
+                    '"upstream_model_override"',
+                    '"ignored_override_key"',
+                    "upstream_model_override",
+                ),
             )
             for rel, old, new, needle in mutations:
                 path = root / rel
@@ -589,6 +609,394 @@ class TestSingleQuotaAuthorityClampingAndDiscoveryDrain(unittest.TestCase):
                 hits = "\n".join(validate_live_wiring_contracts(root))
                 self.assertIn(needle, hits, f"Expected {needle!r} hit after mutating {rel}")
                 path.write_text(orig, encoding="utf-8")
+
+    def test_proof1_stage1_transient_503_retries_and_halt_is_not_quality_fast_fail(self) -> None:
+        now = datetime(2026, 12, 30, 12, 0, 0, tzinfo=UTC)
+        eng = self._mem_engine(lambda: now)
+        groq_base = _synth_slot("synth_groq_p1", "groq", _GROQ_EP, "synth_groq_p1_base")
+        models = {"models": [groq_base]}
+
+        # Direct state check: transient failed keeps candidate retryable & unevaluated.
+        fstate = DiscoveryFunnelState()
+        cand_item = {
+            "is_discovered_candidate": True,
+            "funnel_stage": "screen",
+            "provider": "groq",
+            "upstream_model": "synth_flaky_503_chat",
+        }
+        fstate.note_outcome("groq:synth_flaky_503_chat", cand_item, "failed", {}, 2)
+        self.assertNotIn("groq:synth_flaky_503_chat", fstate.fast_failed)
+        self.assertNotIn("groq:synth_flaky_503_chat", fstate.evaluated)
+        prep = fstate.prepare_item(cand_item, "groq:synth_flaky_503_chat", ("rw_a",))
+        self.assertIsNotNone(prep)
+        assert prep is not None
+        self.assertEqual(prep["funnel_stage"], "screen")
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            cache_path = root / "provider_models_cache.json"
+            ret_path = root / "models_retired.json"
+            ret_path.write_text(json.dumps({"retired_models": []}), encoding="utf-8")
+            save_provider_models_cache(
+                cache_path,
+                {
+                    "version": 1,
+                    "ttl_seconds": 86400,
+                    "providers": {
+                        f"groq|{_GROQ_EP}": {
+                            "provider": "groq",
+                            "endpoint_url": _GROQ_EP,
+                            "reachable": True,
+                            "discovered_models": [
+                                "synth_groq_p1_base",
+                                "synth_flaky_503_chat",
+                                "synth_down_503_chat",
+                            ],
+                        }
+                    },
+                },
+            )
+            attempts: dict[str, int] = {}
+            stages_seen: dict[str, list[str]] = {}
+
+            def runner(item: Mapping[str, Any]) -> Mapping[str, Any]:
+                up = str(item["upstream_model"])
+                attempts[up] = attempts.get(up, 0) + 1
+                if item.get("is_discovered_candidate"):
+                    stages_seen.setdefault(up, []).append(str(item.get("funnel_stage") or "screen"))
+                    if up == "synth_flaky_503_chat" and attempts[up] == 1:
+                        return {"succeeded": False, "status_code": 503, "error_body": "HTTP 503"}
+                    if up == "synth_down_503_chat":
+                        return {"succeeded": False, "status_code": 503, "error_body": "HTTP 503"}
+                    return {
+                        "succeeded": True,
+                        "screen_passed": True,
+                        "benchmark_passed": True,
+                        "status_code": 200,
+                        "trials_recorded": 1,
+                    }
+                return {"succeeded": True, "status_code": 200, "trials_recorded": 1}
+
+            summary = run_drain_session(
+                eng,
+                models,
+                mode="calibrate",
+                for_duration="2h",
+                reports_dir=root / "reports",
+                job_runner=runner,
+                warehouse_projector=lambda: {"rows_ingested": 2},
+                provider_cache_path=cache_path,
+                retired_models_path=ret_path,
+                max_iterations=18,
+                now=now,
+            )
+            m = summary["metrics"]
+            # Flaky candidate hit 503 on Wave 1, retried Stage 1 on Wave 2, then reached real_work.
+            self.assertEqual(stages_seen["synth_flaky_503_chat"][:2], ["screen", "screen"])
+            self.assertIn("real_work", stages_seen["synth_flaky_503_chat"][2:])
+            self.assertIn("groq:synth_flaky_503_chat", m["discovered_candidates_evaluated"])
+            self.assertIn("groq:synth_flaky_503_chat", m["discovered_candidates_screen_passed"])
+            self.assertNotIn("groq:synth_flaky_503_chat", m["discovered_candidates_fast_failed"])
+            # Persistently 503 candidate halted after 3 infra errors without quality fast-fail.
+            self.assertEqual(stages_seen["synth_down_503_chat"], ["screen", "screen", "screen"])
+            self.assertIn("groq:synth_down_503_chat", m["infra_halted_models"])
+            self.assertNotIn("groq:synth_down_503_chat", m["discovered_candidates_fast_failed"])
+            self.assertNotIn("groq:synth_down_503_chat", m["discovered_candidates_evaluated"])
+
+    def test_proof2_default_drain_job_runner_verified_checker_uses_override_and_workspace(
+        self,
+    ) -> None:
+        base_slot = _synth_slot(
+            "synth_groq_alpha", "groq", _GROQ_EP, "synth-org/synth-alpha-70b-versatile"
+        )
+        checker_slot = _synth_slot(
+            "synth_cf_alpha",
+            "cloudflare_workers_ai",
+            _CF_EP,
+            "synth-alt/synth-alpha-70b-instruct",
+        )
+        models = {"models": [base_slot, checker_slot]}
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            cat_dir = root / "catalogs"
+            cat_dir.mkdir(parents=True, exist_ok=True)
+            (cat_dir / "eval_benchmarks.json").write_text(
+                json.dumps(
+                    {
+                        "suites": [
+                            {"suite_id": "synth_custom_screen", "status": "active"},
+                            {"suite_id": "synth_custom_rw", "status": "active"},
+                        ],
+                        "cases": [
+                            {
+                                "case_id": "c_screen",
+                                "suite_id": "synth_custom_screen",
+                                "rubric": {"checks": [{"grader": "json_schema"}]},
+                            },
+                            {
+                                "case_id": "c_rw",
+                                "suite_id": "synth_custom_rw",
+                                "rubric": {"checks": [{"grader": "executable_code_patch"}]},
+                            },
+                        ],
+                    }
+                ),
+                encoding="utf-8",
+            )
+            runner = build_default_drain_job_runner(
+                mode="calibrate", models_catalog=models, workspace_root=root
+            )
+            captured: list[dict[str, Any]] = []
+
+            def fake_sweep(**kw: Any) -> dict[str, Any]:
+                captured.append(dict(kw))
+                return {
+                    "runs": [
+                        {
+                            "status": "ok",
+                            "infra_fault": False,
+                            "benchmark_passed": True,
+                            "total_tokens": 40,
+                            "estimated_cost_usd": 0.0,
+                        }
+                    ]
+                }
+
+            diverse_item = {
+                "slot_id": "synth_groq_alpha",
+                "provider": "groq",
+                "upstream_model": "synth-org/synth-beta-32b",
+                "upstream_model_override": "synth-org/synth-beta-32b",
+                "checker_slot_id": "synth_cf_alpha",
+                "is_discovered_candidate": True,
+                "funnel_stage": "screen",
+            }
+            same_family_item = {
+                **diverse_item,
+                "upstream_model": "synth-org/synth-alpha-8b-instant",
+                "upstream_model_override": "synth-org/synth-alpha-8b-instant",
+            }
+            with patch("adapters.eval_sweep.run_eval_sweep", side_effect=fake_sweep):
+                res_ok = runner(diverse_item)
+                runner(same_family_item)
+            self.assertTrue(res_ok["succeeded"])
+            self.assertEqual(len(captured), 2)
+            # Base slot shares alpha family with checker, but beta override is diverse -> kept!
+            self.assertEqual(captured[0]["checker_slot_id"], "synth_cf_alpha")
+            self.assertEqual(captured[0]["variants"], ["synth_groq_alpha=synth-org/synth-beta-32b"])
+            self.assertEqual(captured[0]["suite_id"], "synth_custom_screen")
+            # Override sharing alpha family with checker is still stripped fail-closed.
+            self.assertIsNone(captured[1]["checker_slot_id"])
+
+    def test_proof3_otpm_header_preserves_usage_saturation_clamps_tight_and_ceil3_input(
+        self,
+    ) -> None:
+        clock = [datetime(2026, 12, 30, 16, 0, 0, tzinfo=UTC)]
+        eng = self._mem_engine(lambda: clock[0])
+        reset_shared_quota_engine(eng)
+        slot = _synth_slot(
+            "synth_groq_p3", "groq", _GROQ_EP, "synth_groq_p3_otpm", max_output_tokens=2048
+        )
+        adapter = GenericCatalogModelAdapter.for_openai_compatible_family()
+
+        # Learn tight OTPM limit of 1000 via HTTP 429, then advance past 60s cooldown.
+        eng.record_call_result(
+            slot,
+            status_code=429,
+            error_body=(
+                "Request too large on output tokens per minute (OTPM): Limit 1000, Requested 1743"
+            ),
+            succeeded=False,
+            now=clock[0],
+        )
+        clock[0] += timedelta(seconds=65)
+
+        # 200 OK consumes 400 tokens while provider returns looser total-TPM header (8000 / 7950).
+        looser_hdrs = {
+            "x-ratelimit-limit-tokens": "8000",
+            "x-ratelimit-remaining-tokens": "7950",
+        }
+        eng.record_call_result(
+            slot,
+            status_code=200,
+            headers=looser_hdrs,
+            total_tokens=400,
+            succeeded=True,
+            now=clock[0],
+        )
+        row = eng.store.get_window("groq", "model", "synth_groq_p3_otpm", "tpm")
+        assert row is not None
+        self.assertEqual(
+            (row["limit_value"], row["source"], row["used_value"]), (1000, "learned_429", 400)
+        )
+
+        # Next outbound payload inside the active window clamps to 600 (1000 - 400), not 1000.
+        req = build_model_request_from_catalog(slot, {"phase": "INIT"})
+        self.assertEqual(adapter.build_request_payload(req)["max_tokens"], 600)
+
+        # Saturate window (used=1050 >= lim=1000) with looser header; must NOT snap back to 1000!
+        eng.record_call_result(
+            slot,
+            status_code=200,
+            headers={"x-ratelimit-limit-tokens": "8000", "x-ratelimit-remaining-tokens": "7300"},
+            total_tokens=650,
+            succeeded=True,
+            now=clock[0],
+        )
+        row_sat = eng.store.get_window("groq", "model", "synth_groq_p3_otpm", "tpm")
+        assert row_sat is not None
+        self.assertEqual(row_sat["used_value"], 1050)
+        self.assertEqual(adapter.build_request_payload(req)["max_tokens"], 1)
+
+        # Conservative ceil/3 input estimation on total-TPM learned limit (1000).
+        tpm_slot = _synth_slot(
+            "synth_groq_p3_tpm", "groq", _GROQ_EP, "synth_groq_p3_tpm_m", max_output_tokens=2048
+        )
+        eng.record_call_result(
+            tpm_slot,
+            status_code=429,
+            error_body="Request too large on tokens per minute (TPM): Limit 1000, Requested 1743",
+            succeeded=False,
+            now=clock[0],
+        )
+        clock[0] += timedelta(seconds=65)
+        tpm_req = build_model_request_from_catalog(
+            tpm_slot, {"phase": "INIT"}, system_instruction="a" * 301
+        )
+        tpm_req = type(tpm_req)(**{**tpm_req.__dict__, "projected_prompt": "b" * 600})
+        # 301 + 600 = 901 chars -> ceil(901/3) = 301 -> 1000 - 301 = 699 (not //4 => 775).
+        self.assertEqual(adapter.build_request_payload(tpm_req)["max_tokens"], 699)
+
+        # Parity check: with quota_engine active, legacy governor pool cooldowns are ignored
+        # while slot_timeout cooldowns remain honored.
+        gov = shared_governor()
+        bkey = derive_bucket_key(
+            provider=slot["provider"],
+            endpoint_url=slot["endpoint_url"],
+            secret_ref=None,
+            quota_bucket_key=None,
+        )
+        pkey = derive_pool_key(
+            provider=slot["provider"],
+            endpoint_url=slot["endpoint_url"],
+            secret_ref=None,
+            quota_pool_key=None,
+        )
+        gov.record_pressure(
+            bkey,
+            {"quota_source": "provider_header", "retry_after_seconds": 30},
+            rpm_limit=30,
+            tpm_limit=100000,
+            slot_id=slot["model_id"],
+            pool_key=pkey,
+        )
+        ctrl = TelemetryAdmissionController(
+            governor=gov, quota_engine=eng, clock=clock[0].timestamp
+        )
+        self.assertTrue(ctrl.admit(slot).admitted)
+        gov.record_slot_fault(
+            bkey, slot["model_id"], {"retry_after_seconds": 30}, rpm_limit=30, tpm_limit=100000
+        )
+        dec_to = ctrl.admit(slot)
+        self.assertFalse(dec_to.admitted)
+        self.assertEqual(dec_to.reason, "slot_timeout_cooling")
+
+    def test_proof4_partial_warehouse_candidates_reenter_discovery_funnel(self) -> None:
+        now = datetime(2026, 12, 30, 12, 0, 0, tzinfo=UTC)
+        eng = self._mem_engine(lambda: now)
+        groq_base = _synth_slot("synth_groq_p4", "groq", _GROQ_EP, "synth_groq_cataloged")
+        models = {"models": [groq_base]}
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            db_path = root / "eval_warehouse.sqlite"
+            conn = sqlite3.connect(db_path)
+            try:
+                for stmt in (*TABLE_DDL, *VIEW_DDL):
+                    conn.execute(stmt)
+                seed_models = (
+                    (1, "synth_groq_p4", "groq", "synth_partial_1pass", [(1,)]),
+                    (2, "synth_groq_p4", "groq", "synth_partial_2pass", [(1,), (0,)]),
+                    (3, "synth_groq_p4", "groq", "synth_zero_pass", [(0,), (0,)]),
+                    (4, "synth_groq_p4", "groq", "synth_fully_sampled", [(1,), (1,), (1,)]),
+                    (5, "synth_groq_p4", "groq", "synth_groq_cataloged", [(1,)]),
+                )
+                trial_sk = 1
+                for msk, sid, prov, up, trials in seed_models:
+                    conn.execute(
+                        "INSERT INTO dim_models (model_sk, slot_id, provider, upstream_model, "
+                        "canonical_lineage, runtime_host, provider_listing_hash, quantization, "
+                        "context_window, effective_from_utc, effective_to_utc, is_current) "
+                        "VALUES (?, ?, ?, ?, ?, ?, 'h', 'q', 8192, "
+                        "'2026-12-30T00:00:00Z', NULL, 1)",
+                        (msk, sid, prov, up, up, prov),
+                    )
+                    conn.execute(
+                        "INSERT INTO fact_runs (run_sk, event_hash, run_id, started_at_utc, "
+                        "model_sk, case_sk, status) "
+                        "VALUES (?, ?, ?, '2026-12-30T01:00:00Z', ?, NULL, 'ok')",
+                        (msk, f"run_ev_{msk}", f"run_{msk}", msk),
+                    )
+                    for idx, (passed,) in enumerate(trials, start=1):
+                        conn.execute(
+                            "INSERT INTO fact_trials (trial_sk, event_hash, run_sk, model_sk, "
+                            "case_sk, trial_index, ttft_ms, total_latency_ms, output_tokens, "
+                            "cost_usd, verbosity_ratio, passed, verdict_status, observed_at_utc) "
+                            "VALUES (?, ?, ?, ?, NULL, ?, 10, 100, 30, 0.0, 1.0, ?, 'approved', "
+                            "'2026-12-30T01:00:00Z')",
+                            (trial_sk, f"tr_ev_{trial_sk}", msk, msk, idx, passed),
+                        )
+                        trial_sk += 1
+                conn.commit()
+            finally:
+                conn.close()
+
+            cache_path = root / "provider_models_cache.json"
+            ret_path = root / "models_retired.json"
+            ret_path.write_text(json.dumps({"retired_models": []}), encoding="utf-8")
+            save_provider_models_cache(
+                cache_path,
+                {
+                    "version": 1,
+                    "ttl_seconds": 86400,
+                    "providers": {
+                        f"groq|{_GROQ_EP}": {
+                            "provider": "groq",
+                            "endpoint_url": _GROQ_EP,
+                            "reachable": True,
+                            "discovered_models": [
+                                "synth_partial_1pass",
+                                "synth_partial_2pass",
+                                "synth_zero_pass",
+                                "synth_fully_sampled",
+                                "synth_groq_cataloged",
+                                "synth_brand_new_chat",
+                            ],
+                        }
+                    },
+                },
+            )
+
+            plan = build_drain_plan(
+                eng,
+                models,
+                mode="calibrate",
+                started_at_utc=now,
+                ends_at_utc=now + timedelta(hours=4),
+                provider_cache_path=cache_path,
+                analytics_db_path=db_path,
+                retired_models_path=ret_path,
+            )
+            discovered_names = {
+                r["upstream_model"]
+                for r in (*plan["expiring_first_wave"], *plan["standard_cloud_wave"])
+                if r.get("is_discovered_candidate")
+            }
+            self.assertEqual(
+                discovered_names,
+                {"synth_partial_1pass", "synth_partial_2pass", "synth_brand_new_chat"},
+            )
 
 
 if __name__ == "__main__":

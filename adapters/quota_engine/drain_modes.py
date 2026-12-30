@@ -69,19 +69,31 @@ def _verified_checker(
     )
     if not cid or sid not in by_id or cid not in by_id:
         return cid
-    return None if evaluate_slot_pair_diversity(by_id[sid], by_id[cid]) else cid
+    drafter = by_id[sid]
+    override = str(item.get("upstream_model_override") or "").strip()
+    if override:
+        drafter = {**drafter, "upstream_model": override}
+    return None if evaluate_slot_pair_diversity(drafter, by_id[cid]) else cid
 
 
-def _default_calibrate(
+def _default_calibrate(  # noqa: PLR0913
     item: Mapping[str, Any],
     cid: str | None,
     models: Any,
     backend: str | None,
     trace_log: Path | str | None,
+    *,
+    workspace_root: Path | None = None,
 ) -> dict[str, Any]:
     if isinstance(raw := item.get("is_discovered_candidate"), bool) and raw:
         return run_discovered_calibrate_funnel(
-            item, cid, models, backend, trace_log, default_trace_log=DEFAULT_DRAIN_TRACE_LOG
+            item,
+            cid,
+            models,
+            backend,
+            trace_log,
+            default_trace_log=DEFAULT_DRAIN_TRACE_LOG,
+            workspace_root=workspace_root,
         )
     from adapters.eval_sweep import run_eval_sweep  # noqa: PLC0415
 
@@ -145,12 +157,14 @@ def build_default_drain_job_runner(  # noqa: PLR0913
     preferred_secret_backend: str | None = None,
     no_prompt: bool = False,
     trajectory_log_path: Path | str | None = None,
+    workspace_root: Path | str | None = None,
     eval_hook: Callable[..., Mapping[str, Any]] | None = None,
     work_hook: Callable[..., Mapping[str, Any]] | None = None,
 ) -> DrainJobRunner:
     """Build a mode-aware drain job runner enforcing per-job ``distinct_model_family_gate``."""
     by_id = {str(m["model_id"]).strip(): m for m in _models_seq(models_catalog)}
     clean_mode = str(mode or "mixed").strip().lower()
+    ws_root = Path(workspace_root) if workspace_root is not None else None
 
     def _run(item: Mapping[str, Any]) -> Mapping[str, Any]:
         cid = _verified_checker(item, by_id)
@@ -169,7 +183,12 @@ def build_default_drain_job_runner(  # noqa: PLR0913
                 res.setdefault("trials_recorded", 1 if res.get("succeeded", True) else 0)
                 return res
             return _default_calibrate(
-                item, cid, models_catalog, preferred_secret_backend, trajectory_log_path
+                item,
+                cid,
+                models_catalog,
+                preferred_secret_backend,
+                trajectory_log_path,
+                workspace_root=ws_root,
             )
         if work_hook is not None:
             res = dict(work_hook(item, **hkw))

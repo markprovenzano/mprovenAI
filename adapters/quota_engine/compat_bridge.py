@@ -246,6 +246,7 @@ def handle_drain(args: argparse.Namespace, **overrides: Any) -> int:
             models_catalog=models,
             preferred_secret_backend=getattr(args, "secret_backend", None),
             no_prompt=bool(getattr(args, "no_prompt", False)),
+            workspace_root=overrides.get("workspace_root"),
             eval_hook=eval_hook,
             work_hook=work_hook,
         )

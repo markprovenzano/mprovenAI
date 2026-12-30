@@ -63,6 +63,7 @@ class DiscoveryFunnelState:
     evaluated: set[str] = field(default_factory=set)
     screen_passed: set[str] = field(default_factory=set)
     fast_failed: set[str] = field(default_factory=set)
+    infra_halted: set[str] = field(default_factory=set)
     real_work_idx: dict[str, int] = field(default_factory=dict)
     completed: set[str] = field(default_factory=set)
 
@@ -72,7 +73,7 @@ class DiscoveryFunnelState:
         """Annotate discovered candidates with Stage 1 or Stage 2 funnel metadata, or skip."""
         if not item.get("is_discovered_candidate"):
             return item
-        if key in self.fast_failed or key in self.completed:
+        if key in self.fast_failed or key in self.completed or key in self.infra_halted:
             return None
         if key not in self.screen_passed:
             return {**item, "funnel_stage": "screen", "real_work_suite_id": None}
@@ -90,23 +91,23 @@ class DiscoveryFunnelState:
         res: Mapping[str, Any],
         rw_suite_count: int,
     ) -> None:
-        """Advance or fast-fail a discovered candidate based on its screening/real-work outcome."""
-        if not item.get("is_discovered_candidate") or out not in {"done", "failed", "halted"}:
+        """Advance or fast-fail a discovered candidate without conflating infra faults."""
+        if not item.get("is_discovered_candidate"):
+            return
+        if out == "halted":
+            self.infra_halted.add(mkey)
+            return
+        if out != "done":
             return
         self.evaluated.add(mkey)
         if str(item.get("funnel_stage") or "screen") == "screen":
-            ok = (
-                out == "done"
-                and res.get("screen_passed") is not False
-                and res.get("benchmark_passed") is not False
-            )
-            (self.screen_passed if ok else self.fast_failed).add(mkey)
+            bad = res.get("screen_passed") is False or res.get("benchmark_passed") is False
+            (self.fast_failed if bad else self.screen_passed).add(mkey)
             return
-        if out == "done":
-            nxt = self.real_work_idx.get(mkey, 0) + 1
-            self.real_work_idx[mkey] = nxt
-            if rw_suite_count > 0 and nxt >= rw_suite_count:
-                self.completed.add(mkey)
+        nxt = self.real_work_idx.get(mkey, 0) + 1
+        self.real_work_idx[mkey] = nxt
+        if rw_suite_count > 0 and nxt >= rw_suite_count:
+            self.completed.add(mkey)
 
     def as_metrics(self) -> dict[str, list[str]]:
         """Serialize sorted discovery funnel lists for drain session metrics."""

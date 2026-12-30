@@ -55,20 +55,17 @@ class TelemetryAdmissionController:
         from adapters.quota_engine.compat_bridge import shared_quota_engine  # noqa: PLC0415
 
         self._governor = governor
-        self._quota_engine = (
-            shared_quota_engine() if quota_engine is None else (quota_engine or None)
-        )
-        self._policy = policy or load_admission_policy()
-        self._clock = clock or time.time
-        self._vram_probe_fn = vram_probe_fn
-        self._lock = threading.Lock()
+        use_eng = governor is None or getattr(governor, "_state_path", None) is None
+        default_eng = shared_quota_engine() if use_eng else None
+        self._quota_engine = default_eng if quota_engine is None else (quota_engine or None)
+        self._policy, self._clock = policy or load_admission_policy(), clock or time.time
+        self._vram_probe_fn, self._lock = vram_probe_fn, threading.Lock()
+        self._leases, self._variants = LeaseBook(), VariantQuarantineBook()
         self._loaded_local: set[str] | None = (
             {str(m).strip() for m in loaded_local_models if str(m).strip()}
             if loaded_local_models is not None
             else None
         )
-        self._leases = LeaseBook()
-        self._variants = VariantQuarantineBook()
         self.rolling = RollingOutcomeWindow(window_size=self._policy.rolling_window_size)
         self.rolling.seed_from_telemetry(
             warehouse_signals=warehouse_signals,

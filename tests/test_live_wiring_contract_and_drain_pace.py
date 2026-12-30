@@ -49,6 +49,7 @@ _WIRING_FILES = (
     "adapters/quota_parts/slot_faults.py",
     "adapters/quota_parts/state.py",
     "adapters/quota_engine/compat_bridge.py",
+    "adapters/quota_engine/drain_modes.py",
     "adapters/quota_engine/drain_planner.py",
     "adapters/quota_engine/drain_runner.py",
     "adapters/transport_parts/invoke_flow.py",
