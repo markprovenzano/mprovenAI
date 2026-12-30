@@ -40,21 +40,18 @@ def _window_status(row: Mapping[str, Any], limit: int | None, current: datetime)
     return "open"
 
 
-def _row_from_spec(  # noqa: PLR0913
-    engine: UnifiedQuotaEngine,
+def _build_display_row(  # noqa: PLR0913
+    persisted: Mapping[str, Any],
     *,
-    provider: str,
-    scope_type: str,
-    scope_key: str,
-    spec: QuotaWindowSpec,
+    key: tuple[str, str, str, str],
+    spec: QuotaWindowSpec | None,
     default_tz: str,
     current: datetime,
     local_tz: tzinfo | None,
 ) -> dict[str, Any]:
-    persisted = engine.store.get_window(provider, scope_type, scope_key, spec.window_name) or {}
     used = int(persisted.get("used_value") or 0)
     eff_limit = persisted.get("limit_value")
-    if eff_limit is None:
+    if eff_limit is None and spec is not None:
         eff_limit = spec.limit
     reset_dt = parse_iso_utc(persisted.get("reset_at_utc"))
     blocked_dt = parse_iso_utc(persisted.get("blocked_until_utc"))
@@ -62,22 +59,23 @@ def _row_from_spec(  # noqa: PLR0913
         used, reset_dt = 0, None
     if blocked_dt is not None and current >= blocked_dt:
         blocked_dt = None
-    display_reset = (
-        blocked_dt
-        or reset_dt
-        or next_window_reset_utc(
+    fallback = (
+        next_window_reset_utc(
             spec.reset_policy,
             now=current,
             window_seconds=spec.window_seconds,
             tz_name=spec.timezone or default_tz,
         )
+        if spec is not None
+        else None
     )
+    display_reset = blocked_dt or reset_dt or fallback
     eff_row = {**persisted, "used_value": used, "blocked_until_utc": to_iso_utc(blocked_dt)}
     return {
-        "provider": provider,
-        "scope_type": scope_type,
-        "scope_key": scope_key,
-        "window_name": spec.window_name,
+        "provider": key[0],
+        "scope_type": key[1],
+        "scope_key": key[2],
+        "window_name": key[3],
         "used_value": used,
         "limit_value": eff_limit,
         "reset_at_utc": to_iso_utc(display_reset),
@@ -87,6 +85,21 @@ def _row_from_spec(  # noqa: PLR0913
         "source": str(persisted.get("source") or "catalog_seed"),
         "status": _window_status(eff_row, eff_limit, current),
     }
+
+
+def _row_from_spec(  # noqa: PLR0913
+    engine: UnifiedQuotaEngine,
+    *,
+    key: tuple[str, str, str, str],
+    spec: QuotaWindowSpec,
+    default_tz: str,
+    current: datetime,
+    local_tz: tzinfo | None,
+) -> dict[str, Any]:
+    persisted = engine.store.get_window(*key) or {}
+    return _build_display_row(
+        persisted, key=key, spec=spec, default_tz=default_tz, current=current, local_tz=local_tz
+    )
 
 
 def _append_account_rows(
@@ -99,13 +112,12 @@ def _append_account_rows(
 ) -> None:
     for p in engine.catalog.list_providers():
         for spec in p.account_windows:
-            seen.add((p.provider_id, "account", p.provider_id, spec.window_name))
+            key = (p.provider_id, "account", p.provider_id, spec.window_name)
+            seen.add(key)
             rows.append(
                 _row_from_spec(
                     engine,
-                    provider=p.provider_id,
-                    scope_type="account",
-                    scope_key=p.provider_id,
+                    key=key,
                     spec=spec,
                     default_tz=p.reset_timezone,
                     current=current,
@@ -148,15 +160,21 @@ def _append_model_rows(  # noqa: PLR0913
                 rows.append(
                     _row_from_spec(
                         engine,
-                        provider=quota.provider_id,
-                        scope_type="model",
-                        scope_key=quota.upstream_model,
+                        key=key,
                         spec=spec,
                         default_tz=quota.reset_timezone,
                         current=current,
                         local_tz=local_tz,
                     )
                 )
+
+
+def _extra_row_spec(
+    engine: UnifiedQuotaEngine, provider: str, scope_type: str, scope_key: str, window_name: str
+) -> tuple[QuotaWindowSpec | None, str]:
+    quota = engine.catalog.resolve(provider, None if scope_type == "account" else scope_key)
+    windows = quota.account_windows if scope_type == "account" else quota.model_windows
+    return next((w for w in windows if w.window_name == window_name), None), quota.reset_timezone
 
 
 def _append_extra_persisted_rows(
@@ -172,22 +190,11 @@ def _append_extra_persisted_rows(
         if key in seen:
             continue
         seen.add(key)
-        rdt = parse_iso_utc(p.get("blocked_until_utc")) or parse_iso_utc(p.get("reset_at_utc"))
+        spec, default_tz = _extra_row_spec(engine, *key)
         rows.append(
-            {
-                "provider": key[0],
-                "scope_type": key[1],
-                "scope_key": key[2],
-                "window_name": key[3],
-                "used_value": int(p.get("used_value") or 0),
-                "limit_value": p.get("limit_value"),
-                "reset_at_utc": to_iso_utc(rdt),
-                "reset_countdown_local": format_reset_countdown_local(
-                    rdt, now=current, local_tz=local_tz
-                ),
-                "source": str(p.get("source") or "catalog_seed"),
-                "status": _window_status(p, p.get("limit_value"), current),
-            }
+            _build_display_row(
+                p, key=key, spec=spec, default_tz=default_tz, current=current, local_tz=local_tz
+            )
         )
 
 

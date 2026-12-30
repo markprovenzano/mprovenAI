@@ -2,16 +2,17 @@
 
 from __future__ import annotations
 
-import math
 import re
 from collections.abc import Mapping
-from datetime import UTC, datetime
-from email.utils import parsedate_to_datetime
+from datetime import datetime
 from typing import Any
 
 from adapters.quota_parts.admission_policy import load_admission_policy
 from adapters.quota_parts.policy import AimdPolicy, active_header_patterns
-from adapters.quota_parts.trickle import active_aimd_policy_or_default
+from adapters.quota_parts.trickle import (
+    active_aimd_policy_or_default,
+    seconds_from_header_value,
+)
 from mprovenAI.harness.runtime_policy import redact_sensitive_text
 
 _UNIX_TIMESTAMP_FLOOR = 1_000_000_000
@@ -38,6 +39,17 @@ _DAILY_QUOTA_MARKERS: tuple[str, ...] = (
     "resets tomorrow",
 )
 _DAILY_QUOTA_TOKEN_RE = re.compile(r"\b(?:rpd|tpd)\b", re.IGNORECASE)
+_SHORT_TOKEN_FAULT_RE = re.compile(
+    r"request too large|expected output tokens exceed|output tokens per minute|"
+    r"tokens per minute|\b(?:tpm|otpm)\b|\blimit\s+[0-9][0-9,]*\s*,\s*requested\s+[0-9][0-9,]*",
+    re.IGNORECASE,
+)
+_SHORT_TOKEN_RESET_CAP_SECONDS = 120  # safety-invariant: max token reset on per-request token fault
+
+
+def is_short_token_rate_limit(body: str | None) -> bool:
+    """Return True when a 429 body explicitly names TPM/OTPM or per-request token limits."""
+    return isinstance(body, str) and bool(body.strip()) and bool(_SHORT_TOKEN_FAULT_RE.search(body))
 
 
 def detect_quota_exhaustion_scope(body: str | None) -> str | None:
@@ -97,6 +109,8 @@ def resolve_effective_quota_cap_scope(
     daily_header_min_seconds: float | None = None,
 ) -> str | None:
     """Resolve ``quota_cap_scope``, keeping short provider reset headers out of daily lockouts."""
+    if observation.get("short_token_fault") or is_short_token_rate_limit(body):
+        return None
     if is_short_window_provider_header(
         observation, now=now, daily_header_min_seconds=daily_header_min_seconds
     ):
@@ -127,17 +141,39 @@ def updated_quota_cap_scope(
     return existing
 
 
+def _reset_delay_seconds(val: int | None, now: float) -> float | None:
+    if val is None or val < 0:
+        return None
+    return max(0.0, float(val) - now) if val >= _UNIX_TIMESTAMP_FLOOR else float(val)
+
+
+def _opt_nonneg_retry(observation: Mapping[str, Any]) -> float | None:
+    raw = observation.get("retry_after_seconds")
+    if isinstance(raw, int | float) and not isinstance(raw, bool) and raw >= 0:
+        return float(raw)
+    return None
+
+
 def header_reset_delay(observation: Mapping[str, Any], policy: AimdPolicy, now: float) -> float:
     """Resolve proactive reset wait seconds from live response headers or catalog fallback."""
-    raw_retry = observation.get("retry_after_seconds")
-    if isinstance(raw_retry, int | float) and not isinstance(raw_retry, bool) and raw_retry >= 0:
-        return float(raw_retry)
-    reset_val = _opt_int_val(observation.get("reset_value"))
-    if reset_val is not None and reset_val >= 0:
-        if reset_val >= _UNIX_TIMESTAMP_FLOOR:
-            return max(0.0, float(reset_val) - now)
-        return float(reset_val)
-    return float(policy.default_cooldown_seconds)
+    if (retry_s := _opt_nonneg_retry(observation)) is not None:
+        return retry_s
+    fallback = float(policy.default_cooldown_seconds)
+    rem_req = _opt_int_val(observation.get("remaining_requests"))
+    rem_tok = _opt_int_val(observation.get("remaining_tokens"))
+    rst_tok = _reset_delay_seconds(_opt_int_val(observation.get("reset_tokens_seconds")), now)
+    if observation.get("short_token_fault"):
+        if (
+            rst_tok is not None
+            and rst_tok <= _SHORT_TOKEN_RESET_CAP_SECONDS
+            and (rem_tok is None or rem_tok == 0)
+        ):
+            return rst_tok
+        return fallback
+    if rem_req is not None and rem_req > 0:
+        return rst_tok if (rem_tok == 0 and rst_tok is not None) else fallback
+    reset_s = _reset_delay_seconds(_opt_int_val(observation.get("reset_value")), now)
+    return reset_s if reset_s is not None else fallback
 
 
 def adapted_success_concurrency(
@@ -226,24 +262,22 @@ def sanitize_quota_response_headers(headers: Mapping[str, str] | None) -> dict[s
     }
 
 
+def _metric_suffix(lowered: str, prefix: str, default: str = "other") -> str:
+    if "token" in lowered:
+        return f"{prefix}_tokens"
+    return f"{prefix}_requests" if "request" in lowered else default
+
+
 def _classify_header(name: str) -> str:
     lowered = name.strip().lower()
     if lowered == "retry-after":
         return "retry_after"
     if "reset" in lowered:
-        return "reset"
+        return _metric_suffix(lowered, "reset", default="reset")
     if "remaining" in lowered:
-        return (
-            "remaining_tokens"
-            if "token" in lowered
-            else ("remaining_requests" if "request" in lowered else "other")
-        )
+        return _metric_suffix(lowered, "remaining")
     if "-limit-" in lowered or lowered.endswith("-limit"):
-        return (
-            "limit_tokens"
-            if "token" in lowered
-            else ("limit_requests" if "request" in lowered else "other")
-        )
+        return _metric_suffix(lowered, "limit")
     return "other"
 
 
@@ -257,75 +291,32 @@ def _named_int(headers: Mapping[str, str], classifier: str) -> int | None:
     return None
 
 
-_UNIT_SECONDS = {"ms": 0.001, "s": 1.0, "m": 60.0, "h": 3600.0}
-
-
-def _match_unit(text: str, index: int) -> str | None:
-    for unit in ("ms", "h", "m", "s"):
-        if text.startswith(unit, index):
-            return unit
-    return None
-
-
-def duration_to_seconds(text: str) -> int | None:
-    """Parse a non-negative duration such as ``6s``, ``500ms``, ``1m30s``, or ``2m``."""
-    raw = text.strip().lower()
-    if not raw:
-        return None
-    if raw.isdigit():
-        return int(raw)
-    total = 0.0
-    index = 0
-    saw_unit = False
-    while index < len(raw):
-        start = index
-        while index < len(raw) and raw[index].isdigit():
-            index += 1
-        if index == start or index >= len(raw):
-            return None
-        unit = _match_unit(raw, index)
-        if unit is None:
-            return None
-        total += int(raw[start:index]) * _UNIT_SECONDS[unit]
-        index += len(unit)
-        saw_unit = True
-    if not saw_unit:
-        return None
-    return max(0, math.ceil(total))
-
-
-def _http_date_delay(text: str, now: datetime) -> int | None:
-    try:
-        parsed = parsedate_to_datetime(text)
-    except (TypeError, ValueError, IndexError, OverflowError):
-        return None
-    if parsed.tzinfo is None:
-        parsed = parsed.replace(tzinfo=UTC)
-    current = now if now.tzinfo is not None else now.replace(tzinfo=UTC)
-    return max(0, math.ceil((parsed - current).total_seconds()))
-
-
-def seconds_from_header_value(value: str, *, now: datetime | None = None) -> int | None:
-    """Convert an integer, duration, or HTTP-date header value into whole seconds."""
-    text = value.strip()
-    if not text:
-        return None
-    duration = duration_to_seconds(text)
-    if duration is not None:
-        return duration
-    return _http_date_delay(text, now or datetime.now(UTC))
-
-
 def _named_seconds(
     headers: Mapping[str, str], classifier: str, *, now: datetime | None
 ) -> int | None:
     for name, value in headers.items():
-        if _classify_header(name) != classifier:
-            continue
-        parsed = seconds_from_header_value(value, now=now)
-        if parsed is not None:
+        if (
+            _classify_header(name) == classifier
+            and (parsed := seconds_from_header_value(value, now=now)) is not None
+        ):
             return parsed
     return None
+
+
+def _select_reset_value(
+    rem_req: int | None,
+    rem_tok: int | None,
+    rst_req: int | None,
+    rst_tok: int | None,
+    rst_gen: int | None,
+) -> int | None:
+    if rem_tok == 0 and rst_tok is not None:
+        return rst_tok
+    if rem_req == 0 and rst_req is not None:
+        return rst_req
+    if rst_gen is not None:
+        return rst_gen
+    return rst_req if rst_req is not None else rst_tok
 
 
 def parse_quota_headers(
@@ -336,13 +327,22 @@ def parse_quota_headers(
 ) -> dict[str, Any]:
     """Build a redacted quota observation from headers that match ``patterns``."""
     captured = capture_rate_limit_headers(headers, patterns)
+    rem_req, rem_tok = (
+        _named_int(captured, "remaining_requests"),
+        _named_int(captured, "remaining_tokens"),
+    )
+    rst_req = _named_seconds(captured, "reset_requests", now=now)
+    rst_tok = _named_seconds(captured, "reset_tokens", now=now)
+    rst_gen = _named_seconds(captured, "reset", now=now)
     return {
         "quota_source": "provider_header" if captured else "catalog_fallback",
         "limit_requests": _named_int(captured, "limit_requests"),
         "limit_tokens": _named_int(captured, "limit_tokens"),
-        "remaining_requests": _named_int(captured, "remaining_requests"),
-        "remaining_tokens": _named_int(captured, "remaining_tokens"),
+        "remaining_requests": rem_req,
+        "remaining_tokens": rem_tok,
         "retry_after_seconds": _named_seconds(captured, "retry_after", now=now),
-        "reset_value": _named_seconds(captured, "reset", now=now),
+        "reset_value": _select_reset_value(rem_req, rem_tok, rst_req, rst_tok, rst_gen),
+        "reset_requests_seconds": rst_req,
+        "reset_tokens_seconds": rst_tok,
         "pressure": False,
     }

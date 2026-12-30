@@ -126,9 +126,8 @@ def build_model_request_from_catalog(  # noqa: PLR0913
     endpoint = _optional_clean_str(endpoint_url_override) or _optional_clean_str(
         model_entry.get("endpoint_url")
     )
-    upstream = _optional_clean_str(upstream_model_override) or _optional_clean_str(
-        model_entry.get("upstream_model")
-    )
+    base_upstream = _optional_clean_str(model_entry.get("upstream_model"))
+    upstream = _optional_clean_str(upstream_model_override) or base_upstream
     merged_headers = _merge_header_layers(model_entry, extra_headers)
     prompt = json.dumps(dict(projected_slice), sort_keys=True)
     raw_qp = model_entry.get("quota_policy")
@@ -178,6 +177,7 @@ def build_model_request_from_catalog(  # noqa: PLR0913
         quota_windows=quota_windows,
         quota_bucket_key=_optional_clean_str(model_entry.get("quota_bucket_key")),
         quota_pool_key=_optional_clean_str(model_entry.get("quota_pool_key")),
+        base_upstream_model=base_upstream,
     )
 
 
