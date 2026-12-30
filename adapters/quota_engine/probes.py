@@ -16,7 +16,8 @@ from adapters.quota_engine.clock_resets import (
     to_iso_utc,
     utc_now,
 )
-from adapters.quota_engine.sqlite_store import RuntimeStateStore
+from adapters.quota_engine.drain_modes import is_drain_session_active
+from adapters.quota_engine.sqlite_store import RuntimeStateStore, blank_window_row
 from mprovenAI.harness.runtime_policy import redact_payload_values
 
 if TYPE_CHECKING:
@@ -59,16 +60,11 @@ def _resolve_bearer_secret(
         resolved = resolver.resolve(target_ref, environment="local")
     except (KeyError, PermissionError, ValueError, RuntimeError, OSError):
         return None
-    if isinstance(resolved, SecretValue) and resolved.reveal().strip():
-        return resolved
-    return None
+    return resolved if isinstance(resolved, SecretValue) and resolved.reveal().strip() else None
 
 
 def _is_within_refresh_interval(
-    store: RuntimeStateStore,
-    provider_id: str,
-    min_refresh_seconds: int,
-    current: datetime,
+    store: RuntimeStateStore, provider_id: str, min_refresh_seconds: int, current: datetime
 ) -> bool:
     for row in store.list_windows(provider=provider_id, scope_type="account"):
         if row.get("source") != "live_probe":
@@ -79,12 +75,49 @@ def _is_within_refresh_interval(
     return False
 
 
-def _opt_int(raw: Any) -> int | None:
-    if isinstance(raw, bool) or raw is None:
+def _opt_num(raw: Any, *, as_int: bool = False) -> Any:
+    if isinstance(raw, bool) or not isinstance(raw, int | float):
         return None
-    if isinstance(raw, int | float):
-        return max(0, int(round(float(raw))))
-    return None
+    return max(0, int(round(float(raw)))) if as_int else float(raw)
+
+
+def _existing_active_usage(
+    store: RuntimeStateStore, provider_id: str, window_name: str, current: datetime
+) -> tuple[dict[str, Any], int, str | None]:
+    existing = store.get_window(provider_id, "account", provider_id, window_name) or {}
+    rst = parse_iso_utc(existing.get("reset_at_utc"))
+    if rst is not None and current >= rst:
+        return existing, 0, None
+    return existing, int(existing.get("used_value") or 0), existing.get("reset_at_utc")
+
+
+def _upsert_probe_row(
+    store: RuntimeStateStore,
+    pid: str,
+    wname: str,
+    fields: Mapping[str, Any],
+    current: datetime,
+) -> dict[str, Any]:
+    row = blank_window_row(
+        pid,
+        "account",
+        pid,
+        wname,
+        metric=str(fields.get("metric") or "requests"),
+        limit=fields.get("limit"),
+        now_iso=to_iso_utc(current) or "",
+        source="live_probe",
+    )
+    keys = (
+        "used_value",
+        "reset_at_utc",
+        "blocked_until_utc",
+        "tier_unavailable",
+        "last_429_reason",
+    )
+    row.update({k: fields[k] for k in keys if k in fields})
+    store.upsert_window(row)
+    return row
 
 
 def _persist_openrouter_rpd(
@@ -97,35 +130,35 @@ def _persist_openrouter_rpd(
     rpd_spec = windows_by_name.get("free_rpd")
     if rpd_spec is None:
         return None
-    limit_val = _opt_int(data.get("limit_requests")) or rpd_spec.limit or 50
-    remaining = _opt_int(data.get("limit_remaining_requests"))
-    usage = _opt_int(data.get("usage_daily_requests"))
-    if usage is None and remaining is not None:
-        usage = max(0, limit_val - remaining)
-    if usage is None and bool(data.get("is_free_tier", spec.tier == "free")):
-        usage = _opt_int(data.get("usage_daily")) or 0
-    if usage is None:
-        return None
-    reset_at = next_window_reset_utc(
-        rpd_spec.reset_policy, now=current, tz_name=rpd_spec.timezone or spec.reset_timezone
+    ex, prev_u, prev_r = _existing_active_usage(
+        store, spec.provider_id, rpd_spec.window_name, current
     )
-    row = {
-        "provider": spec.provider_id,
-        "scope_type": "account",
-        "scope_key": spec.provider_id,
-        "window_name": rpd_spec.window_name,
+    r_lim = _opt_num(data.get("limit_requests"), as_int=True)
+    r_rem = _opt_num(data.get("limit_remaining_requests"), as_int=True)
+    r_used = _opt_num(data.get("usage_daily_requests"), as_int=True)
+    lim = r_lim if r_lim is not None else int(ex.get("limit_value") or rpd_spec.limit or 50)
+    used = r_used if r_used is not None else (max(0, lim - r_rem) if r_rem is not None else prev_u)
+    c_lim, c_rem = _opt_num(data.get("limit")), _opt_num(data.get("limit_remaining"))
+    paid_zero = not bool(data.get("is_free_tier", spec.tier == "free")) and (
+        c_rem is not None and c_rem <= 0.0
+    )
+    rst = prev_r or to_iso_utc(
+        next_window_reset_utc(
+            rpd_spec.reset_policy, now=current, tz_name=rpd_spec.timezone or spec.reset_timezone
+        )
+    )
+    fields = {
         "metric": rpd_spec.metric,
-        "limit_value": limit_val,
-        "used_value": usage,
-        "reset_at_utc": to_iso_utc(reset_at),
-        "blocked_until_utc": to_iso_utc(reset_at) if limit_val and usage >= limit_val else None,
-        "source": "live_probe",
-        "tier_unavailable": False,
-        "last_429_reason": None,
-        "updated_at_utc": to_iso_utc(current) or "",
+        "limit": lim,
+        "used_value": used,
+        "reset_at_utc": rst,
+        "blocked_until_utc": rst
+        if ((lim and used >= lim) or paid_zero)
+        else ex.get("blocked_until_utc"),
+        "tier_unavailable": bool(paid_zero and c_lim is not None and c_lim <= 0.0),
+        "last_429_reason": ex.get("last_429_reason"),
     }
-    store.upsert_window(row)
-    return row
+    return _upsert_probe_row(store, spec.provider_id, rpd_spec.window_name, fields, current)
 
 
 def _persist_openrouter_rpm(
@@ -135,57 +168,45 @@ def _persist_openrouter_rpm(
     windows_by_name: Mapping[str, Any],
     current: datetime,
 ) -> dict[str, Any] | None:
-    rate_limit = data.get("rate_limit")
-    if not isinstance(rate_limit, Mapping):
+    rl = data.get("rate_limit")
+    req_lim = _opt_num(rl.get("requests"), as_int=True) if isinstance(rl, Mapping) else None
+    if req_lim is None or req_lim <= 0 or not isinstance(rl, Mapping):
         return None
-    req_lim = _opt_int(rate_limit.get("requests"))
-    if req_lim is None or req_lim <= 0:
-        return None
-    interval_s = parse_duration_seconds(rate_limit.get("interval"))
-    rpm_limit = (
-        int(round(req_lim * (60.0 / interval_s))) if interval_s and interval_s > 0 else req_lim
-    )
+    iv_s = parse_duration_seconds(rl.get("interval"))
+    rpm_lim = int(round(req_lim * (60.0 / iv_s))) if iv_s and iv_s > 0 else req_lim
     rpm_spec = windows_by_name.get("free_rpm")
-    row = {
-        "provider": spec.provider_id,
-        "scope_type": "account",
-        "scope_key": spec.provider_id,
-        "window_name": rpm_spec.window_name if rpm_spec else "free_rpm",
+    wname = rpm_spec.window_name if rpm_spec else "free_rpm"
+    ex, prev_u, prev_r = _existing_active_usage(store, spec.provider_id, wname, current)
+    rst = prev_r or to_iso_utc(
+        next_window_reset_utc("rolling_seconds", now=current, window_seconds=60)
+    )
+    fields = {
         "metric": "requests",
-        "limit_value": rpm_limit,
-        "used_value": 0,
-        "reset_at_utc": to_iso_utc(
-            next_window_reset_utc("rolling_seconds", now=current, window_seconds=60)
-        ),
-        "blocked_until_utc": None,
-        "source": "live_probe",
+        "limit": rpm_lim,
+        "used_value": prev_u,
+        "reset_at_utc": rst,
+        "blocked_until_utc": ex.get("blocked_until_utc"),
         "tier_unavailable": False,
-        "last_429_reason": None,
-        "updated_at_utc": to_iso_utc(current) or "",
+        "last_429_reason": ex.get("last_429_reason"),
     }
-    store.upsert_window(row)
-    return row
+    return _upsert_probe_row(store, spec.provider_id, wname, fields, current)
 
 
 def _persist_openrouter_key_state(
-    store: RuntimeStateStore,
-    spec: ProviderQuotaSpec,
-    payload: Mapping[str, Any],
-    current: datetime,
+    store: RuntimeStateStore, spec: ProviderQuotaSpec, payload: Mapping[str, Any], current: datetime
 ) -> list[dict[str, Any]]:
     data = payload.get("data") if isinstance(payload.get("data"), Mapping) else payload
     if not isinstance(data, Mapping):
         return []
-    windows_by_name = {w.window_name: w for w in spec.account_windows}
-    rows = [
-        row
-        for row in (
-            _persist_openrouter_rpd(store, spec, data, windows_by_name, current),
-            _persist_openrouter_rpm(store, spec, data, windows_by_name, current),
+    wins = {w.window_name: w for w in spec.account_windows}
+    return [
+        r
+        for r in (
+            _persist_openrouter_rpd(store, spec, data, wins, current),
+            _persist_openrouter_rpm(store, spec, data, wins, current),
         )
-        if row is not None
+        if r is not None
     ]
-    return rows
 
 
 def _execute_probe_http(
@@ -210,25 +231,30 @@ def _execute_probe_http(
     headers = merge_http_headers(
         {"Accept": "application/json"}, extra, user_agent=DEFAULT_USER_AGENT
     )
-    resolved_list = (secret,) if secret is not None else ()
+    secs = (secret,) if secret is not None else ()
     try:
-        response = transport(probe_url, headers, max(1, int(timeout_seconds)))
+        resp = transport(probe_url, headers, max(1, int(timeout_seconds)))
     except (AdapterTransportError, OSError, ValueError) as exc:
-        scrubbed = scrub_resolved_secrets(str(exc), resolved_list)
-        return None, None, str(redact_payload_values(scrubbed, redact_pii=True))[:200]
-    code = int(response.status_code)
+        return (
+            None,
+            None,
+            str(redact_payload_values(scrub_resolved_secrets(str(exc), secs), redact_pii=True))[
+                :200
+            ],
+        )
+    code = int(resp.status_code)
     if not (_HTTP_OK_MIN <= code <= _HTTP_OK_MAX):
-        excerpt = scrub_resolved_secrets(response.body[:160], resolved_list)
-        detail = f"HTTP {code}: {excerpt}".strip(": ")
-        return None, code, str(redact_payload_values(detail, redact_pii=True))
+        det = f"HTTP {code}: {scrub_resolved_secrets(resp.body[:160], secs)}".strip(": ")
+        return None, code, str(redact_payload_values(det, redact_pii=True))
     try:
-        parsed = json.loads(response.body)
+        parsed = json.loads(resp.body)
     except (TypeError, json.JSONDecodeError):
         return None, code, "live probe response body is non-JSON"
     if not isinstance(parsed, Mapping):
         return None, code, "live probe response expected JSON object"
-    scrubbed_payload = scrub_resolved_secrets_in_payload(parsed, resolved_list)
-    redacted = redact_payload_values(scrubbed_payload, redact_pii=True)
+    redacted = redact_payload_values(
+        scrub_resolved_secrets_in_payload(parsed, secs), redact_pii=True
+    )
     return (redacted if isinstance(redacted, Mapping) else {}), code, None
 
 
@@ -246,8 +272,7 @@ def probe_provider_live_quota(  # noqa: PLR0913
     force: bool = False,
 ) -> dict[str, Any]:
     """Execute one cataloged zero-token live quota probe and persist ``source='live_probe'``."""
-    probe = spec.live_status_probe
-    current = utc_now(now)
+    probe, current = spec.live_status_probe, utc_now(now)
     if probe is None:
         return {"provider": spec.provider_id, "status": "unsupported", "updated_windows": []}
     if not force and _is_within_refresh_interval(
@@ -263,11 +288,7 @@ def probe_provider_live_quota(  # noqa: PLR0913
             secrets_catalog=secrets_catalog,
         )
         if secret is None:
-            return {
-                "provider": spec.provider_id,
-                "status": "missing_secret",
-                "updated_windows": [],
-            }
+            return {"provider": spec.provider_id, "status": "missing_secret", "updated_windows": []}
     payload, code, err = _execute_probe_http(
         probe.url, secret=secret, http_transport=http_transport, timeout_seconds=timeout_seconds
     )
@@ -308,36 +329,15 @@ def resolve_slot_provider_and_model(
     return prov, str(upstream_model or slot.get("upstream_model") or sid or "").strip()
 
 
-def is_drain_session_active(session: Mapping[str, Any] | None, current: datetime) -> bool:
-    """Return True while ``session`` is running ahead of its wake-buffer cutoff."""
-    if not isinstance(session, Mapping) or str(session.get("status") or "").lower() != "running":
-        return False
-    ends = parse_iso_utc(str(session.get("ends_at_utc") or ""))
-    if ends is None:
-        return True
-    from datetime import timedelta  # noqa: PLC0415
-
-    buf = max(0, int(session.get("wake_buffer_seconds") or 0))
-    return current < (ends - timedelta(seconds=buf))
-
-
 def attach_quota_doctor_report(
     report: dict[str, Any],
     models_catalog: Mapping[str, Any] | None = None,
-    *,
-    engine: Any | None = None,
-    now: datetime | float | int | None = None,
+    **kwargs: Any,
 ) -> dict[str, Any]:
-    """Attach a read-only ``quota_engine`` visibility table onto a doctor report."""
-    from adapters.quota_engine.compat_bridge import shared_quota_engine  # noqa: PLC0415
-    from adapters.quota_engine.report import build_quota_report_payload  # noqa: PLC0415
+    """Attach a read-only ``quota_engine`` visibility table (delegates to ``report.py``)."""
+    from adapters.quota_engine.report import attach_quota_doctor_report as _attach  # noqa: PLC0415
 
-    active_engine = engine or shared_quota_engine()
-    report["quota_engine"] = build_quota_report_payload(
-        active_engine, models_catalog=models_catalog, now=now
-    )
-    report["catalogs_mutated"] = False
-    return report
+    return _attach(report, models_catalog=models_catalog, **kwargs)
 
 
 __all__ = [

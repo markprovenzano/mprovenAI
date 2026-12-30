@@ -5,7 +5,7 @@ from __future__ import annotations
 import argparse
 import json
 import threading
-from collections.abc import Mapping, Sequence
+from collections.abc import Mapping
 from datetime import datetime
 from pathlib import Path
 from typing import Any
@@ -55,27 +55,23 @@ def cached_provider_quotas_catalog() -> ProviderQuotasCatalog:
 
 
 def is_provider_per_model(
-    provider: str | None,
-    *,
-    catalog: ProviderQuotasCatalog | None = None,
+    provider: str | None, *, catalog: ProviderQuotasCatalog | None = None
 ) -> bool:
     """Return True when ``provider`` is declared ``per_model`` or ``unlimited`` in catalog."""
-    cat = catalog or cached_provider_quotas_catalog()
-    spec = cat.get_provider(provider)
+    spec = (catalog or cached_provider_quotas_catalog()).get_provider(provider)
     return spec is not None and spec.limit_scope in {"per_model", "unlimited"}
 
 
 def provider_has_account_wide_windows(
-    provider: str | None,
-    *,
-    catalog: ProviderQuotasCatalog | None = None,
+    provider: str | None, *, catalog: ProviderQuotasCatalog | None = None
 ) -> bool:
     """Return True when ``provider`` enforces shared account-wide quota windows."""
-    cat = catalog or cached_provider_quotas_catalog()
-    spec = cat.get_provider(provider)
-    if spec is None:
-        return True
-    return spec.limit_scope in {"account_wide", "hybrid"} and bool(spec.account_windows)
+    spec = (catalog or cached_provider_quotas_catalog()).get_provider(provider)
+    return (
+        True
+        if spec is None
+        else (spec.limit_scope in {"account_wide", "hybrid"} and bool(spec.account_windows))
+    )
 
 
 def engine_slot_cooldown_detail(  # noqa: PLR0913
@@ -118,10 +114,24 @@ def engine_slot_headroom_and_signal(  # noqa: PLR0913
     return float(sig.get("remaining_ratio", 1.0)), float(sig.get("effective_multiplier", 1.0))
 
 
+def _is_local_slot(slot: Mapping[str, Any] | str) -> bool:
+    if not isinstance(slot, Mapping):
+        return str(slot or "").strip().lower() == "local_gpu"
+    return (
+        canonical_provider_key(
+            str(slot.get("provider") or ""),
+            slot_id=str(slot.get("model_id") or "") or None,
+            endpoint_url=str(slot.get("endpoint_url") or "") or None,
+        )
+        == "local_gpu"
+    )
+
+
 def sync_exchange_to_engine(  # noqa: PLR0913
     slot: Mapping[str, Any] | str,
     *,
     upstream_model: str | None = None,
+    lease_id: str | None = None,
     status_code: int = 200,
     headers: Mapping[str, str] | None = None,
     error_body: str | None = None,
@@ -130,18 +140,12 @@ def sync_exchange_to_engine(  # noqa: PLR0913
     engine: UnifiedQuotaEngine | None = None,
 ) -> dict[str, Any] | None:
     """Mirror a completed cloud HTTP exchange into ``UnifiedQuotaEngine``."""
-    active = engine or shared_quota_engine()
-    if isinstance(slot, Mapping):
-        prov = canonical_provider_key(
-            str(slot.get("provider") or ""),
-            slot_id=str(slot.get("model_id") or "") or None,
-            endpoint_url=str(slot.get("endpoint_url") or "") or None,
-        )
-        if prov == "local_gpu":
-            return None
-    return active.record_call_result(
+    if _is_local_slot(slot):
+        return None
+    return (engine or shared_quota_engine()).record_call_result(
         slot,
         upstream_model=upstream_model,
+        lease_id=lease_id,
         status_code=status_code,
         headers=headers,
         error_body=error_body,
@@ -150,45 +154,122 @@ def sync_exchange_to_engine(  # noqa: PLR0913
     )
 
 
+def _extract_request_int(usage: Mapping[str, Any], *keys: str) -> int:
+    for k in keys:
+        if isinstance(v := usage.get(k), int) and not isinstance(v, bool) and v > 0:
+            return v
+    return 0
+
+
+def extract_response_total_tokens(raw_body: str | None) -> int:
+    """Extract total token usage from an OpenAI or Cloudflare JSON response body."""
+    if not isinstance(raw_body, str) or "usage" not in raw_body:
+        return 0
+    try:
+        parsed = json.loads(raw_body)
+    except (TypeError, ValueError):
+        return 0
+    usage = parsed.get("usage") if isinstance(parsed, Mapping) else None
+    if not isinstance(usage, Mapping) and isinstance(parsed, Mapping):
+        res = parsed.get("result")
+        usage = res.get("usage") if isinstance(res, Mapping) else None
+    if not isinstance(usage, Mapping):
+        return 0
+    return _extract_request_int(usage, "total_tokens") or (
+        _extract_request_int(usage, "prompt_tokens", "input_tokens")
+        + _extract_request_int(usage, "completion_tokens", "output_tokens")
+    )
+
+
+def request_slot_payload(request: Any) -> dict[str, Any]:
+    """Convert a ``ModelInvocationRequest`` into a slot mapping for quota engine calls."""
+    return {
+        "model_id": request.model_id,
+        "provider": request.provider,
+        "endpoint_url": request.endpoint_url,
+        "upstream_model": request.effective_model_name,
+    }
+
+
+def sync_tokens_to_engine(
+    slot: Mapping[str, Any] | str,
+    tokens: int,
+    *,
+    upstream_model: str | None = None,
+    engine: UnifiedQuotaEngine | None = None,
+) -> None:
+    """Account parsed token usage into ``UnifiedQuotaEngine`` without double-counting requests."""
+    if tokens <= 0 or _is_local_slot(slot):
+        return
+    from adapters.quota_engine.probes import resolve_slot_provider_and_model  # noqa: PLC0415
+
+    active = engine or shared_quota_engine()
+    resolved = active.catalog.resolve(*resolve_slot_provider_and_model(slot, upstream_model))
+    active._increment_windows(resolved, count_req=False, tokens=int(tokens), current=active.now())  # noqa: SLF001
+
+
 def add_drain_parser(verbs: Any) -> None:
     """Register the ``drain`` verb on the unified CLI parser."""
     p = verbs.add_parser("drain", help="Plan or execute an offline / sleep window quota drain.")
     p.add_argument("--for", dest="for_duration", default=None, metavar="DURATION")
     p.add_argument("--until", dest="until_clock", default=None, metavar="HH:MM")
-    p.add_argument("--until-reset", action="store_true")
     p.add_argument("--mode", choices=["calibrate", "work", "mixed"], default="mixed")
     p.add_argument("--wake-buffer-minutes", type=int, default=None, metavar="N")
-    p.add_argument("--use-post-reset-budget", action="store_true")
     p.add_argument("--max-cost-usd", type=float, default=None, metavar="USD")
     p.add_argument("--secret-backend", default=None, metavar="ADAPTER_ID")
-    p.add_argument("--no-prompt", action="store_true")
-    p.add_argument("--dry-run", action="store_true")
+    for flag in ("--until-reset", "--use-post-reset-budget", "--no-prompt", "--dry-run"):
+        p.add_argument(flag, action="store_true")
     p.add_argument("--json", action="store_true", dest="json_output")
 
 
-def handle_drain(args: argparse.Namespace) -> int:
+def handle_drain(args: argparse.Namespace, **overrides: Any) -> int:
     """Execute ``python -m adapters.cli drain`` with zero catalog mutation."""
+    from adapters.quota_engine.drain_modes import (  # noqa: PLC0415
+        build_default_drain_job_runner,
+        format_drain_plan,
+    )
     from adapters.quota_engine.drain_planner import run_drain_session  # noqa: PLC0415
-    from adapters.quota_engine.report import format_drain_plan  # noqa: PLC0415
 
-    loaded, _err = load_catalog_payload(DEFAULT_MODELS_CATALOG_PATH)
-    models = loaded if isinstance(loaded, Mapping) else {"models": []}
+    models = overrides.pop("models_catalog", None)
+    if models is None:
+        loaded, _err = load_catalog_payload(DEFAULT_MODELS_CATALOG_PATH)
+        models = loaded if isinstance(loaded, Mapping) else {"models": []}
+    mode = str(getattr(args, "mode", "mixed") or "mixed")
+    dry_run = bool(getattr(args, "dry_run", False))
+    eval_hook = overrides.pop("eval_hook", None)
+    work_hook = overrides.pop("work_hook", None)
+    active_runner = overrides.pop("job_runner", None) or (
+        None
+        if dry_run
+        else build_default_drain_job_runner(
+            mode=mode,
+            models_catalog=models,
+            preferred_secret_backend=getattr(args, "secret_backend", None),
+            no_prompt=bool(getattr(args, "no_prompt", False)),
+            eval_hook=eval_hook,
+            work_hook=work_hook,
+        )
+    )
     result = run_drain_session(
-        shared_quota_engine(),
+        overrides.pop("engine", None) or shared_quota_engine(),
         models,
-        mode=str(getattr(args, "mode", "mixed") or "mixed"),
+        mode=mode,
         for_duration=getattr(args, "for_duration", None),
         until_clock=getattr(args, "until_clock", None),
         until_reset=bool(getattr(args, "until_reset", False)),
         wake_buffer_minutes=getattr(args, "wake_buffer_minutes", None),
         use_post_reset_budget=bool(getattr(args, "use_post_reset_budget", False)),
         max_cost_usd=getattr(args, "max_cost_usd", None),
-        dry_run=bool(getattr(args, "dry_run", False)),
+        dry_run=dry_run,
+        job_runner=active_runner,
+        **overrides,
     )
-    if getattr(args, "json_output", False):
-        print(json.dumps(result, indent=2, sort_keys=True))
-    else:
-        print(format_drain_plan(result))
+    out = (
+        json.dumps(result, indent=2, sort_keys=True)
+        if getattr(args, "json_output", False)
+        else format_drain_plan(result)
+    )
+    print(out)
     return 0
 
 
@@ -251,86 +332,19 @@ def compute_scarcity_signal(  # noqa: PLR0913
     }
 
 
-def run_drain_wave_item(  # noqa: PLR0913
-    engine: UnifiedQuotaEngine,
-    item: Mapping[str, Any],
-    session: Mapping[str, Any],
-    *,
-    current: datetime,
-    post_reset: bool,
-    job_runner: Any,
-    streaks: dict[str, int],
-    max_err: int,
-) -> tuple[str, float]:
-    """Execute one planned drain wave item honoring reset guards, admission, and error caps."""
-    key = f"{item['provider']}:{item['upstream_model']}"
-    if streaks.get(key, 0) >= max_err:
-        return "skip", 0.0
-    rdt = parse_iso_utc(item.get("reset_at_utc"))
-    if not post_reset and rdt is not None and current >= rdt:
-        return "post_reset_skip", 0.0
-    dec = engine.check_admission(
-        item["provider"],
-        item["upstream_model"],
-        stakes="drain",
-        active_drain_session=session,
-        now=current,
-    )
-    if not dec.admitted or job_runner is None:
-        return "skip", 0.0
-    res = job_runner(item)
-    ok = bool(res.get("succeeded", True))
-    engine.record_call_result(
-        item["provider"],
-        item["upstream_model"],
-        status_code=int(res.get("status_code") or (200 if ok else 503)),
-        headers=res.get("headers"),
-        error_body=str(res.get("error_body") or "") if not ok else None,
-        total_tokens=int(res.get("total_tokens") or 0),
-        succeeded=ok,
-        now=current,
-    )
-    if ok:
-        streaks[key] = 0
-        return "done", float(res.get("cost_usd") or 0.0)
-    streaks[key] = streaks.get(key, 0) + 1
-    return ("halted" if streaks[key] >= max_err else "failed"), 0.0
-
-
-def select_eligible_drain_models(
-    models_catalog: Mapping[str, Any] | Sequence[Mapping[str, Any]] | None, max_cost: float
-) -> list[Mapping[str, Any]]:
-    raw = (
-        models_catalog.get("models", []) if isinstance(models_catalog, Mapping) else models_catalog
-    )
-    if not isinstance(raw, Sequence) or isinstance(raw, str | bytes):
-        return []
-    out: list[Mapping[str, Any]] = []
-    for m in raw:
-        if not isinstance(m, Mapping) or not str(m.get("model_id") or "").strip():
-            continue
-        if str(m.get("status") or "").strip().lower() == "paused":
-            continue
-        top_cost = max(
-            float(m.get("cost_per_1m_input") or 0), float(m.get("cost_per_1m_output") or 0)
-        )
-        if max_cost > 0.0 or top_cost <= 0.0:
-            out.append(m)
-    return out
-
-
 __all__ = [
     "add_drain_parser",
     "cached_provider_quotas_catalog",
     "compute_scarcity_signal",
     "engine_slot_cooldown_detail",
     "engine_slot_headroom_and_signal",
+    "extract_response_total_tokens",
     "handle_drain",
     "is_provider_per_model",
     "provider_has_account_wide_windows",
+    "request_slot_payload",
     "reset_shared_quota_engine",
-    "run_drain_wave_item",
-    "select_eligible_drain_models",
     "shared_quota_engine",
     "sync_exchange_to_engine",
+    "sync_tokens_to_engine",
 ]

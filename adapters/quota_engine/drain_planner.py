@@ -19,10 +19,10 @@ from adapters.quota_engine.clock_resets import (
     parse_iso_utc,
     to_iso_utc,
 )
-from adapters.quota_engine.compat_bridge import (
-    add_drain_parser,
-    handle_drain,
-    run_drain_wave_item,
+from adapters.quota_engine.compat_bridge import add_drain_parser, handle_drain
+from adapters.quota_engine.drain_runner import (
+    DrainJobRunner,
+    execute_drain_waves,
     select_eligible_drain_models,
 )
 from adapters.quota_engine.engine import UnifiedQuotaEngine
@@ -30,7 +30,6 @@ from adapters.quota_engine.report import write_morning_brief_file
 from mprovenAI.harness.runtime_policy import redact_payload_values
 
 DEFAULT_DRAIN_REPORTS_DIR = Path("ledger/drain_reports")
-DrainJobRunner = Callable[[Mapping[str, Any]], Mapping[str, Any]]
 _LONG_POLICIES: frozenset[str] = frozenset({"calendar_midnight_tz", "calendar_month_utc"})
 
 
@@ -49,6 +48,42 @@ def _diverse_checker(drafter: Mapping[str, Any], pool: Sequence[Mapping[str, Any
     return None
 
 
+def _pick_budget_window(quota: Any) -> tuple[str, Any, bool] | None:
+    windows = [("account", w) for w in quota.account_windows] + [
+        ("model", w) for w in quota.model_windows
+    ]
+    longs = [(sc, w) for sc, w in windows if w.reset_policy in _LONG_POLICIES and w.limit]
+    pool = longs or [(sc, w) for sc, w in windows if w.limit]
+    if not pool:
+        return None
+    sc, spec = min(pool, key=lambda p: p[1].limit or 10**9)
+    return sc, spec, bool(longs)
+
+
+def _resolve_lane_budget(
+    engine: UnifiedQuotaEngine, quota: Any, current: datetime
+) -> tuple[datetime | None, int, int] | None:
+    picked = _pick_budget_window(quota)
+    if picked is None:
+        return None, 0, 0
+    sc, spec, is_long = picked
+    skey = quota.provider_id if sc == "account" else quota.upstream_model
+    row = engine.store.get_window(quota.provider_id, sc, skey, spec.window_name) or {}
+    if row.get("tier_unavailable"):
+        return None
+    lim = int(row.get("limit_value") or spec.limit or 0)
+    rem = max(0, lim - int(row.get("used_value") or 0))
+    reset_dt = (
+        parse_iso_utc(row.get("reset_at_utc"))
+        or next_window_reset_utc(
+            spec.reset_policy, now=current, tz_name=spec.timezone or quota.reset_timezone
+        )
+        if is_long
+        else None
+    )
+    return reset_dt, rem, lim
+
+
 def _cloud_lane_item(
     engine: UnifiedQuotaEngine,
     slot: Mapping[str, Any],
@@ -62,22 +97,10 @@ def _cloud_lane_item(
     )
     if not quota.free_tier_supported:
         return None
-    windows = [("account", w) for w in quota.account_windows] + [
-        ("model", w) for w in quota.model_windows
-    ]
-    longs = [(sc, w) for sc, w in windows if w.reset_policy in _LONG_POLICIES and w.limit]
-    reset_dt, rem, lim = None, 40, 40
-    if longs:
-        sc, spec = min(longs, key=lambda p: p[1].limit or 10**9)
-        skey = quota.provider_id if sc == "account" else quota.upstream_model
-        row = engine.store.get_window(quota.provider_id, sc, skey, spec.window_name) or {}
-        if row.get("tier_unavailable"):
-            return None
-        lim = int(row.get("limit_value") or spec.limit or 0)
-        rem = max(0, lim - int(row.get("used_value") or 0))
-        reset_dt = parse_iso_utc(row.get("reset_at_utc")) or next_window_reset_utc(
-            spec.reset_policy, now=current, tz_name=spec.timezone or quota.reset_timezone
-        )
+    budget = _resolve_lane_budget(engine, quota, current)
+    if budget is None:
+        return None
+    reset_dt, rem, lim = budget
     lane = (
         f"{quota.provider_id}:{quota.upstream_model}"
         if quota.limit_scope == "per_model"
@@ -191,49 +214,24 @@ def _execute_waves(  # noqa: PLR0913
     clock: Callable[[], datetime] | None = None,
     sleeper: Callable[[float], None] | None = None,
     max_iterations: int | None = None,
+    max_parallel_lanes: int | None = None,
+    single_pass_default: bool = False,
+    warehouse_projector: Callable[[], Mapping[str, Any]] | None = None,
+    trajectory_log_path: Path | str | None = None,
 ) -> dict[str, Any]:
-    del sleeper
-    eff_stop = parse_iso_utc(plan.get("effective_stop_utc")) or parse_iso_utc(
-        plan.get("ends_at_utc")
+    return execute_drain_waves(
+        engine,
+        plan,
+        session,
+        job_runner=job_runner,
+        clock=clock,
+        sleeper=sleeper,
+        max_iterations=max_iterations,
+        max_parallel_lanes=max_parallel_lanes,
+        single_pass_default=single_pass_default,
+        warehouse_projector=warehouse_projector,
+        trajectory_log_path=trajectory_log_path,
     )
-    post_reset = bool(plan.get("use_post_reset_budget"))
-    max_err = int(plan.get("max_consecutive_infra_errors_per_model") or 3)
-    done, skipped, spent = 0, 0, 0.0
-    halted: list[str] = []
-    streaks: dict[str, int] = {}
-    ordered = [
-        *(plan.get("expiring_first_wave") or []),
-        *(plan.get("standard_cloud_wave") or []),
-        *(plan.get("local_lanes") or []),
-    ]
-    cap = len(ordered) if max_iterations is None else max(0, int(max_iterations))
-    now_fn = clock or engine.now
-    for idx, item in enumerate(ordered):
-        current = now_fn()
-        if idx >= cap or (eff_stop is not None and current >= eff_stop):
-            break
-        out, cost = run_drain_wave_item(
-            engine,
-            item,
-            session,
-            current=current,
-            post_reset=post_reset,
-            job_runner=job_runner,
-            streaks=streaks,
-            max_err=max_err,
-        )
-        done += int(out == "done")
-        spent += cost
-        skipped += int(out == "post_reset_skip")
-        if out == "halted":
-            halted.append(f"{item['provider']}:{item['upstream_model']}")
-    return {
-        "jobs_completed": done,
-        "post_reset_skipped": skipped,
-        "infra_halted_models": halted,
-        "estimated_cost_usd": round(spent, 6),
-        "interactive_reserve_restored": True,
-    }
 
 
 def run_drain_session(  # noqa: PLR0913
@@ -253,6 +251,9 @@ def run_drain_session(  # noqa: PLR0913
     clock: Callable[[], datetime] | None = None,
     sleeper: Callable[[float], None] | None = None,
     max_iterations: int | None = None,
+    max_parallel_lanes: int | None = None,
+    warehouse_projector: Callable[[], Mapping[str, Any]] | None = None,
+    trajectory_log_path: Path | str | None = None,
     now: datetime | float | int | None = None,
     local_tz: tzinfo | None = None,
 ) -> dict[str, Any]:
@@ -292,6 +293,13 @@ def run_drain_session(  # noqa: PLR0913
     }
     engine.store.upsert_drain_session(session)
     if not dry_run:
+        single_pass = (
+            job_runner is not None
+            and max_parallel_lanes is None
+            and max_iterations is None
+            and sleeper is None
+            and clock is None
+        )
         try:
             metrics = _execute_waves(
                 engine,
@@ -301,6 +309,10 @@ def run_drain_session(  # noqa: PLR0913
                 clock=clock,
                 sleeper=sleeper,
                 max_iterations=max_iterations,
+                max_parallel_lanes=max_parallel_lanes,
+                single_pass_default=single_pass,
+                warehouse_projector=warehouse_projector,
+                trajectory_log_path=trajectory_log_path,
             )
             session["status"] = "completed"
         except KeyboardInterrupt:

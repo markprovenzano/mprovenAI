@@ -259,13 +259,15 @@ def run_governed_http(
     request: ModelInvocationRequest,
     call: Callable[[], HttpTransportResponse],
 ) -> HttpTransportResponse:
-    """Execute ``call`` through the shared quota governor."""
-    return execute_governed_http(request, call, governor=shared_governor())
+    """Execute ``call`` through the shared quota governor and unified quota engine."""
+    return execute_governed_http(
+        request, call, governor=shared_governor(), quota_engine=shared_quota_engine()
+    )
 
 
 def record_exchange_tokens(request: ModelInvocationRequest, tokens: int) -> None:
-    """Account parsed tokens on the shared governor for catalog-fallback pacing."""
-    note_exchange_tokens(request, tokens, shared_governor())
+    """Account parsed tokens on the shared governor and unified quota engine."""
+    note_exchange_tokens(request, tokens, shared_governor(), quota_engine=shared_quota_engine())
 
 
 __all__ = [

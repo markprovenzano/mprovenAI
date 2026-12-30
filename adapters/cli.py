@@ -145,6 +145,7 @@ _DOCTOR_BOOL_FLAGS: tuple[tuple[str, str], ...] = (
     ("refresh_models", "--refresh-models"),
     ("compute_cloud", "--compute-cloud"),
     ("quota", "--quota"),
+    ("no_prompt", "--no-prompt"),
     ("json_output", "--json"),
 )
 

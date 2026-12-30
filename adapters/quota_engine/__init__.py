@@ -30,6 +30,10 @@ _LAZY_EXPORTS: dict[str, str] = {
         "DEFAULT_DRAIN_REPORTS_DIR DrainJobRunner add_drain_parser build_drain_plan "
         "handle_drain parse_drain_window run_drain_session"
     ),
+    "adapters.quota_engine.drain_runner": (
+        "DEFAULT_DRAIN_TRACE_LOG build_default_drain_job_runner execute_drain_waves "
+        "project_drain_warehouse"
+    ),
     "adapters.quota_engine.engine": "QuotaAdmissionResult UnifiedQuotaEngine",
     "adapters.quota_engine.probes": (
         "DEFAULT_LIVE_PROBE_TIMEOUT_SECONDS probe_provider_live_quota"

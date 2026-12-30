@@ -12,6 +12,7 @@ from mprovenAI.harness.catalog_hygiene import (
     validate_catalog_normalization,
     validate_catalog_onboarding_record,
     validate_harness_topology_parity,
+    validate_provider_quota_control_plane,
     validate_roadmap_archiving,
 )
 from mprovenAI.harness.catalog_hygiene_checks.curation import catalog_line_cap_check
@@ -303,24 +304,21 @@ def _run_catalog_onboarding_and_retention_gate(
 
 
 def _run_roadmap_archiving_gate(
-    gate: Mapping[str, Any],
-    base_dir: Path,
-    _failures_path: Path,
+    gate: Mapping[str, Any], base_dir: Path, _failures_path: Path
 ) -> bool:
     """Verify completed slices reside in roadmap_completed.json with unique IDs and provenance."""
     raw_policy = gate.get("archive_policy")
-    archive_policy = raw_policy if isinstance(raw_policy, Mapping) else None
-    errors = validate_roadmap_archiving(base_dir, archive_policy=archive_policy)
+    errors = validate_roadmap_archiving(
+        base_dir, archive_policy=raw_policy if isinstance(raw_policy, Mapping) else None
+    )
     if errors:
-        print(f"HIT roadmap_archiving_gate: {errors}")
-        return True
+        return _run_error_list_gate("roadmap_archiving_gate", errors)
     active_slices, completed_slices, load_errors = load_roadmap_slices(base_dir)
     if load_errors:
-        print(f"HIT roadmap_archiving_gate: {load_errors}")
-        return True
+        return _run_error_list_gate("roadmap_archiving_gate", load_errors)
     print(
-        f"PASS roadmap_archiving_gate "
-        f"(active={len(active_slices)}, completed={len(completed_slices)})"
+        f"PASS roadmap_archiving_gate (active={len(active_slices)}, "
+        f"completed={len(completed_slices)})"
     )
     return False
 
@@ -333,9 +331,19 @@ def _run_catalog_normalization_gate(
     """Verify catalog normalization, centralized onboarding separation, and foreign-key parity."""
     raw_policy = gate.get("normalization_policy")
     policy = raw_policy if isinstance(raw_policy, Mapping) else None
-    errors = validate_catalog_normalization(base_dir, normalization_policy=policy)
-    if errors:
-        print(f"HIT catalog_normalization_gate: {errors}")
-        return True
-    print("PASS catalog_normalization_gate")
-    return False
+    return _run_error_list_gate(
+        "catalog_normalization_gate",
+        validate_catalog_normalization(base_dir, normalization_policy=policy),
+    )
+
+
+def _run_provider_quota_control_plane_gate(
+    _gate: Mapping[str, Any],
+    base_dir: Path,
+    _failures_path: Path,
+) -> bool:
+    """Verify provider_quotas.json and catalogs/models.json control-plane invariants."""
+    return _run_error_list_gate(
+        "provider_quota_control_plane_gate",
+        validate_provider_quota_control_plane(base_dir),
+    )

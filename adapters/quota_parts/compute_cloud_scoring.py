@@ -8,7 +8,10 @@ from typing import Any
 
 from adapters.model_check_parts.model_lineage import derive_runtime_host, normalize_model_lineage
 from adapters.model_check_parts.vram_routing import effective_expected_latency_ms
-from adapters.quota_engine.compat_bridge import engine_slot_headroom_and_signal
+from adapters.quota_engine.compat_bridge import (
+    engine_slot_headroom_and_signal,
+    shared_quota_engine,
+)
 from adapters.quota_parts.compute_cloud_headroom import index_quota_rows, slot_headroom_ratio
 from adapters.quota_parts.compute_cloud_policy import (
     ComputeCloudRoutingPolicy,
@@ -230,11 +233,10 @@ def _apply_quota_engine_signals(
     quota_engine: Any,
     stakes: str,
 ) -> dict[str, float]:
-    if quota_engine is None:
-        return {}
+    active_engine = quota_engine if quota_engine is not None else shared_quota_engine()
     multipliers: dict[str, float] = {}
     for sid in known:
-        eh, emult = engine_slot_headroom_and_signal(by_id[sid], engine=quota_engine, stakes=stakes)
+        eh, emult = engine_slot_headroom_and_signal(by_id[sid], engine=active_engine, stakes=stakes)
         headroom[sid] = min(headroom[sid], eh)
         multipliers[sid] = emult
     return multipliers

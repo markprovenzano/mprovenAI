@@ -10,6 +10,7 @@ from adapters.quota import peek_slot_cooldown_detail
 from adapters.quota_engine.compat_bridge import (
     engine_slot_cooldown_detail,
     provider_has_account_wide_windows,
+    shared_quota_engine,
 )
 from adapters.quota_parts.buckets import (
     derive_bucket_key,
@@ -96,9 +97,9 @@ def _slot_max_cooldown_seconds(  # noqa: PLR0913
             model, governor=governor, secret_ref_override=alt_sec
         )
         best = max(best, float(rem))
-    if quota_engine is not None:
-        e_rem, _ek, _esc = engine_slot_cooldown_detail(model, engine=quota_engine, now=now)
-        best = max(best, float(e_rem))
+    active_engine = quota_engine if quota_engine is not None else shared_quota_engine()
+    e_rem, _ek, _esc = engine_slot_cooldown_detail(model, engine=active_engine, now=now)
+    best = max(best, float(e_rem))
     return best
 
 

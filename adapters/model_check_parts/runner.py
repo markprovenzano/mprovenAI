@@ -18,6 +18,7 @@ from .fault_attribution import (
     attribute_http_fault,
 )
 from .http_flow import (
+    _check_synthetic_probe_block,
     _decode_check_response,
     _decode_thinking_tokens,
     _execute_http_check,
@@ -147,7 +148,7 @@ def _finalize_http_error(  # noqa: PLR0913
 
 
 def _slot_profile_kwargs(
-    params: Mapping[str, Any],
+    params: Mapping[str, Any], max_tok: int | None, timeout_s: int | None
 ) -> dict[str, Any]:
     keys = (
         "endpoint_url_override",
@@ -159,9 +160,8 @@ def _slot_profile_kwargs(
         "onboarding_profiles",
     )
     kw: dict[str, Any] = {k: params[k] for k in keys}
-    for opt in ("max_output_tokens_override", "timeout_seconds_override"):
-        if params.get(opt) is not None:
-            kw[opt] = params[opt]
+    opts = (("max_output_tokens_override", max_tok), ("timeout_seconds_override", timeout_s))
+    kw.update({k: v for k, v in opts if v is not None})
     return kw
 
 
@@ -187,6 +187,7 @@ def run_model_check(  # noqa: PLR0913
     expect_json: bool = False,
     probe_first: bool = False,
     probe_only: bool = False,
+    is_probe: bool = False,
     output_path: Path | str | None = None,
     http_transport: HttpTransportCallable | None = None,
     probe_transport: HttpProbeCallable | None = None,
@@ -202,7 +203,7 @@ def run_model_check(  # noqa: PLR0913
     loaded_models, _loaded_secrets, active_resolver = _resolve_check_dependencies(
         models_catalog, secrets_catalog, secret_resolver
     )
-    slot_kw = _slot_profile_kwargs(locals())
+    slot_kw = _slot_profile_kwargs(locals(), max_output_tokens_override, timeout_seconds_override)
     slot = live_model_check("resolve_model_slot_profile")(loaded_models, slot_id, **slot_kw)
     adapter = live_model_check("GenericCatalogModelAdapter").for_catalog_models(
         loaded_models,
@@ -280,13 +281,20 @@ def run_model_check(  # noqa: PLR0913
         user_message=user_message,
         expect_json=expect_json,
     )
-    raw_body, latency_ms, err_msg, err_guidance, status_code, err_fid = _execute_http_check(
-        adapter,
-        request,
-        payload=payload,
-        secret_resolver=active_resolver,
-        http_transport=http_transport,
-    )
+    err_msg: str | None
+    err_guidance: str | None
+    err_fid: str | None
+    if blocked := _check_synthetic_probe_block(slot, request, role=role, is_probe=is_probe):
+        err_guidance = "Zero-token GET probes or non-scarce slots preserve daily quota."
+        raw_body, latency_ms, err_msg, status_code, err_fid = "", 0, blocked[0], None, blocked[1]
+    else:
+        raw_body, latency_ms, err_msg, err_guidance, status_code, err_fid = _execute_http_check(
+            adapter,
+            request,
+            payload=payload,
+            secret_resolver=active_resolver,
+            http_transport=http_transport,
+        )
     report["latency_ms"] = latency_ms
     if err_msg is not None:
         return _finalize_http_error(

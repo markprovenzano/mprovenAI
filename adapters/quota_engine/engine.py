@@ -236,6 +236,17 @@ class UnifiedQuotaEngine:
         )
         return lid
 
+    def _window_delta(self, spec: QuotaWindowSpec, *, count_req: bool, tokens: int) -> int:
+        if spec.metric == "requests":
+            return 1 if count_req else 0
+        if spec.metric == "tokens":
+            return tokens
+        if spec.metric == "neurons":
+            if not count_req and tokens <= 0:
+                return 0
+            return max(1, tokens // 10) if tokens > 0 else 1
+        return 0
+
     def _increment_windows(
         self, quota: EffectiveModelQuota, *, count_req: bool, tokens: int, current: datetime
     ) -> dict[tuple[str, str], dict[str, Any]]:
@@ -243,11 +254,7 @@ class UnifiedQuotaEngine:
         rows: dict[tuple[str, str], dict[str, Any]] = {}
         for st, spec in _all_windows(quota):
             row = self._refresh_row(quota, st, spec, current)
-            delta = (
-                1
-                if (spec.metric == "requests" and count_req)
-                else (tokens if spec.metric == "tokens" else 0)
-            )
+            delta = self._window_delta(spec, count_req=count_req, tokens=tokens)
             if delta > 0:
                 row["used_value"] = int(row.get("used_value") or 0) + delta
                 if not row.get("reset_at_utc"):

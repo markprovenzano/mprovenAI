@@ -259,7 +259,13 @@ def _run_doctor_cli(
     if getattr(args, "quota", False):
         import adapters.quota_engine.report as _qrep  # noqa: PLC0415
 
-        _qrep.attach_quota_doctor_report(report, models_catalog)
+        _qrep.attach_quota_doctor_report(
+            report,
+            models_catalog,
+            secrets_catalog=secrets_catalog,
+            preferred_secret_backend=args.secret_backend,
+            no_prompt=bool(getattr(args, "no_prompt", False)),
+        )
     if args.json_output:
         print(json_mod.dumps(report, indent=2, sort_keys=True))
     else:

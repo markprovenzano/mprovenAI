@@ -237,6 +237,27 @@ def _format_watchlist_probe_lines(redacted: Mapping[str, Any]) -> list[str]:
     ]
 
 
+def _append_optional_views(
+    lines: list[str],
+    redacted: Mapping[str, Any],
+    *,
+    show_compute_cloud: bool,
+    show_quota: bool,
+) -> None:
+    if show_compute_cloud:
+        from adapters.quota_parts.compute_cloud import format_compute_cloud_bench  # noqa: PLC0415
+
+        if isinstance(bench := redacted.get("compute_cloud_bench"), Mapping):
+            lines.append(format_compute_cloud_bench(bench))
+    if show_quota:
+        from adapters.quota_engine.report import format_quota_table  # noqa: PLC0415
+
+        if isinstance(qpayload := redacted.get("quota_engine"), Mapping):
+            lines.append(format_quota_table(qpayload))
+    if (show_compute_cloud or show_quota) and not any("Catalogs mutated:" in ln for ln in lines):
+        lines.append("Catalogs mutated: False")
+
+
 def _append_doctor_extras(
     lines: list[str],
     redacted: Mapping[str, Any],
@@ -251,23 +272,13 @@ def _append_doctor_extras(
         lines.append(disc_line)
     if ctx_advisory := str(redacted.get("ollama_context_advisory") or "").strip():
         lines.append(ctx_advisory)
-    next_steps = _clean_str_items(redacted.get("next_steps"))
-    if next_steps:
+    if next_steps := _clean_str_items(redacted.get("next_steps")):
         lines.append(f"Next steps: {next_steps[0]}")
     if saved := str(redacted.get("saved_output_path") or "").strip():
         lines.append(f"Saved report: {saved}")
-    if show_compute_cloud:
-        from adapters.quota_parts.compute_cloud import format_compute_cloud_bench  # noqa: PLC0415
-
-        if isinstance(bench := redacted.get("compute_cloud_bench"), Mapping):
-            lines.append(format_compute_cloud_bench(bench))
-        lines.append("Catalogs mutated: False")
-    if show_quota:
-        from adapters.quota_engine.report import format_quota_table  # noqa: PLC0415
-
-        if isinstance(qpayload := redacted.get("quota_engine"), Mapping):
-            lines.append(format_quota_table(qpayload))
-        lines.append("Catalogs mutated: False")
+    _append_optional_views(
+        lines, redacted, show_compute_cloud=show_compute_cloud, show_quota=show_quota
+    )
 
 
 def format_doctor_summary(  # noqa: PLR0913

@@ -4,7 +4,6 @@ from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
 from datetime import datetime, tzinfo
-from pathlib import Path
 from typing import Any
 
 from adapters.model_check_parts.model_lineage import canonical_provider_key
@@ -15,8 +14,13 @@ from adapters.quota_engine.clock_resets import (
     parse_iso_utc,
     to_iso_utc,
 )
+from adapters.quota_engine.drain_modes import (
+    format_drain_plan,
+    format_morning_brief_markdown,
+    write_morning_brief_file,
+)
 from adapters.quota_engine.engine import UnifiedQuotaEngine
-from adapters.quota_engine.probes import attach_quota_doctor_report
+from adapters.quota_engine.probes import probe_provider_live_quota, resolve_slot_provider_and_model
 from mprovenAI.harness.runtime_policy import redact_payload_values
 
 
@@ -93,17 +97,17 @@ def _append_account_rows(
     current: datetime,
     local_tz: tzinfo | None,
 ) -> None:
-    for pspec in engine.catalog.list_providers():
-        for spec in pspec.account_windows:
-            seen.add((pspec.provider_id, "account", pspec.provider_id, spec.window_name))
+    for p in engine.catalog.list_providers():
+        for spec in p.account_windows:
+            seen.add((p.provider_id, "account", p.provider_id, spec.window_name))
             rows.append(
                 _row_from_spec(
                     engine,
-                    provider=pspec.provider_id,
+                    provider=p.provider_id,
                     scope_type="account",
-                    scope_key=pspec.provider_id,
+                    scope_key=p.provider_id,
                     spec=spec,
-                    default_tz=pspec.reset_timezone,
+                    default_tz=p.reset_timezone,
                     current=current,
                     local_tz=local_tz,
                 )
@@ -129,29 +133,30 @@ def _append_model_rows(  # noqa: PLR0913
     for entry in raw:
         if not isinstance(entry, Mapping) or str(entry.get("status") or "") == "paused":
             continue
-        sid = str(entry.get("model_id") or "").strip()
-        ep = str(entry.get("endpoint_url") or "").strip() or None
+        sid, ep = (
+            str(entry.get("model_id") or "").strip(),
+            str(entry.get("endpoint_url") or "").strip() or None,
+        )
         prov = canonical_provider_key(
             str(entry.get("provider") or ""), slot_id=sid, endpoint_url=ep
         )
         quota = engine.catalog.resolve(prov, str(entry.get("upstream_model") or ""))
         for spec in quota.model_windows:
             key = (quota.provider_id, "model", quota.upstream_model, spec.window_name)
-            if key in seen:
-                continue
-            seen.add(key)
-            rows.append(
-                _row_from_spec(
-                    engine,
-                    provider=quota.provider_id,
-                    scope_type="model",
-                    scope_key=quota.upstream_model,
-                    spec=spec,
-                    default_tz=quota.reset_timezone,
-                    current=current,
-                    local_tz=local_tz,
+            if key not in seen:
+                seen.add(key)
+                rows.append(
+                    _row_from_spec(
+                        engine,
+                        provider=quota.provider_id,
+                        scope_type="model",
+                        scope_key=quota.upstream_model,
+                        spec=spec,
+                        default_tz=quota.reset_timezone,
+                        current=current,
+                        local_tz=local_tz,
+                    )
                 )
-            )
 
 
 def _append_extra_persisted_rows(
@@ -241,100 +246,88 @@ def format_quota_table(payload: Mapping[str, Any]) -> str:
     return "\n".join(lines)
 
 
-def format_drain_plan(summary: Mapping[str, Any]) -> str:
-    """Render a concise redacted summary for ``drain --dry-run`` or completed drain runs."""
-    redacted = dict(redact_payload_values(dict(summary), redact_pii=True))
-    plan = _as_map(redacted.get("budget_plan"))
-    eff_stop = plan.get("effective_stop_utc")
-    wake_m = plan.get("wake_buffer_minutes")
-    max_usd = float(plan.get("max_cost_usd") or 0.0)
-    lines = [
-        "=== Offline / Sleep Window Drain Plan ===",
-        f"Session: {redacted.get('session_id', 'preview')} | Mode: {redacted.get('mode', 'mixed')} "
-        f"| Status: {redacted.get('status', 'dry_run')}",
-        f"Window: {redacted.get('started_at_utc')} -> {redacted.get('ends_at_utc')} "
-        f"(effective cutoff: {eff_stop}, wake buffer: {wake_m}m)",
-        f"Budget guard: max_cost_usd=${max_usd:.2f} | "
-        f"use_post_reset_budget={bool(redacted.get('use_post_reset_budget'))} | "
-        f"interactive_reserve=0% (active)",
-        f"Expiring-first cloud wave: {len(plan.get('expiring_first_wave') or [])} model(s) | "
-        f"Standard cloud wave: {len(plan.get('standard_cloud_wave') or [])} model(s) | "
-        f"Continuous local lanes: {len(plan.get('local_lanes') or [])}",
-    ]
-    for label, key in (
-        ("Wave 1 (expiring before wake)", "expiring_first_wave"),
-        ("Wave 2 (remaining window)", "standard_cloud_wave"),
-    ):
-        wave = plan.get(key)
-        if isinstance(wave, list) and wave:
-            lines.append(f"{label}:")
-            lines.extend(
-                f"  - {i.get('provider')} | {i.get('upstream_model')} | "
-                f"rem={i.get('remaining_requests')}/{i.get('limit_requests')} | "
-                f"reset={i.get('reset_countdown_local')} | lane={i.get('lane_key')}"
-                for i in wave
-                if isinstance(i, Mapping)
-            )
-    if report_path := redacted.get("morning_brief_path"):
-        lines.append(f"Morning Brief: {report_path}")
-    lines.append(f"Catalogs mutated: {bool(redacted.get('catalogs_mutated'))}")
-    return "\n".join(lines)
-
-
-def format_morning_brief_markdown(summary: Mapping[str, Any]) -> str:
-    """Render a redacted Morning Brief Markdown report for ``ledger/drain_reports/``."""
-    redacted = dict(redact_payload_values(dict(summary), redact_pii=True))
-    plan = _as_map(redacted.get("budget_plan"))
-    metrics = _as_map(redacted.get("metrics"))
-    win_start, win_end = redacted.get("started_at_utc"), redacted.get("ends_at_utc")
-    restored = bool(metrics.get("interactive_reserve_restored", True))
-    skipped = int(metrics.get("post_reset_skipped") or 0)
-    cost = float(metrics.get("estimated_cost_usd") or 0.0)
-    lines = [
-        f"# Morning Brief — Drain Session `{redacted.get('session_id', 'session')}`",
-        "",
-        f"- **Status**: `{redacted.get('status', 'completed')}`",
-        f"- **Mode**: `{redacted.get('mode', 'mixed')}`",
-        f"- **Window (UTC)**: `{win_start}` to `{win_end}`",
-        f"- **Effective Wake-Buffer Cutoff (UTC)**: `{plan.get('effective_stop_utc')}`",
-        f"- **Post-Reset Budget Used**: `{bool(redacted.get('use_post_reset_budget'))}`",
-        f"- **Interactive Reserve Restored**: `{restored}`",
-        f"- **Jobs Completed**: `{int(metrics.get('jobs_completed') or 0)}`",
-        f"- **Jobs Skipped (Post-Reset Protected)**: `{skipped}`",
-        f"- **Estimated Cost (USD)**: `${cost:.4f}`",
-        f"- **Catalogs Mutated**: `{bool(redacted.get('catalogs_mutated'))}`",
-        "",
-        "## Planned Cloud Waves",
-        "",
-        "| Wave | Provider | Model | Remaining/Limit | Reset (Local) | Lane |",
-        "| --- | --- | --- | --- | --- | --- |",
-    ]
-    for lbl, k in (("expiring_first", "expiring_first_wave"), ("standard", "standard_cloud_wave")):
-        lines.extend(
-            f"| {lbl} | {i.get('provider')} | {i.get('upstream_model')} | "
-            f"{i.get('remaining_requests')}/{i.get('limit_requests')} | "
-            f"{i.get('reset_countdown_local')} | {i.get('lane_key')} |"
-            for i in (plan.get(k) or [])
-            if isinstance(i, Mapping)
-        )
-    lines.append("")
-    return "\n".join(lines)
-
-
-def write_morning_brief_file(
-    session: Mapping[str, Any], *, reports_dir: Path, catalogs_dir: Path | None = None
-) -> str:
-    """Write a redacted Morning Brief Markdown file strictly outside ``catalogs/``."""
-    resolved = reports_dir.resolve()
-    protected = (catalogs_dir or Path("catalogs")).resolve()
-    if resolved == protected or protected in resolved.parents:
-        raise ValueError("drain reports directory must remain outside catalogs/")
-    resolved.mkdir(parents=True, exist_ok=True)
-    md_file = resolved / f"{session.get('session_id', 'session')}.md"
-    md_file.write_text(
-        format_morning_brief_markdown({**session, "catalogs_mutated": False}), encoding="utf-8"
+def _provider_probe_secret(
+    pid: str, models_catalog: Any, report: Mapping[str, Any], preferred: str | None
+) -> tuple[str | None, str | None]:
+    raw = (
+        models_catalog.get("models", [])
+        if isinstance(models_catalog, Mapping)
+        else (models_catalog or [])
     )
-    return str(md_file)
+    if not isinstance(raw, Sequence) or isinstance(raw, str | bytes):
+        return None, preferred
+    diags = report.get("slot_diagnostics")
+    diag_bk = {
+        str(d.get("model_id") or "").strip(): str(d.get("resolved_secret_backend") or "").strip()
+        for d in (
+            diags if isinstance(diags, Sequence) and not isinstance(diags, str | bytes) else ()
+        )
+        if isinstance(d, Mapping) and str(d.get("resolved_secret_backend") or "").strip()
+    }
+    for entry in raw:
+        if not isinstance(entry, Mapping) or str(entry.get("status") or "") == "paused":
+            continue
+        if resolve_slot_provider_and_model(entry, None)[0] == pid and (
+            sref := str(entry.get("secret_ref") or "").strip()
+        ):
+            return sref, preferred or diag_bk.get(str(entry.get("model_id") or "").strip())
+    return None, preferred
+
+
+def attach_quota_doctor_report(  # noqa: PLR0913
+    report: dict[str, Any],
+    models_catalog: Mapping[str, Any] | None = None,
+    *,
+    engine: Any | None = None,
+    now: datetime | float | int | None = None,
+    secrets_catalog: Mapping[str, Any] | None = None,
+    secret_resolver: Any = None,
+    preferred_secret_backend: str | None = None,
+    http_transport: Any = None,
+    run_live_probes: bool | None = None,
+    no_prompt: bool = False,
+) -> dict[str, Any]:
+    """Attach a read-only ``quota_engine`` visibility table (with live zero-token probes)."""
+    import sys  # noqa: PLC0415
+
+    from adapters.quota_engine.compat_bridge import shared_quota_engine  # noqa: PLC0415
+
+    del no_prompt
+    active = engine or shared_quota_engine()
+    do_probe = (
+        run_live_probes
+        if run_live_probes is not None
+        else (
+            http_transport is not None
+            or ("unittest" not in sys.modules and not report.get("offline_mode"))
+        )
+    )
+    live_probes: list[dict[str, Any]] = []
+    if do_probe:
+        for spec in active.catalog.list_providers():
+            if spec.status != "active" or spec.live_status_probe is None:
+                continue
+            sref, bk = _provider_probe_secret(
+                spec.provider_id, models_catalog, report, preferred_secret_backend
+            )
+            try:
+                res = probe_provider_live_quota(
+                    spec,
+                    store=active.store,
+                    secret_ref=sref,
+                    secret_resolver=secret_resolver,
+                    preferred_secret_backend=bk,
+                    secrets_catalog=secrets_catalog,
+                    http_transport=http_transport,
+                    now=now,
+                )
+            except Exception as exc:  # noqa: BLE001
+                res = {"provider": spec.provider_id, "status": "error", "detail": str(exc)[:160]}
+            live_probes.append(dict(redact_payload_values(res, redact_pii=True)))
+    payload = build_quota_report_payload(active, models_catalog=models_catalog, now=now)
+    payload["live_probes"] = live_probes
+    report["quota_engine"], report["catalogs_mutated"] = payload, False
+    return report
 
 
 __all__ = [
