@@ -84,6 +84,16 @@ def _resolve_lane_budget(
     return reset_dt, rem, lim
 
 
+def _is_scarce_quota(quota: Any, ceiling: int) -> bool:
+    return any(
+        w.reset_policy in _LONG_POLICIES
+        and w.metric == "requests"
+        and (w.limit or 10**9) <= ceiling
+        for w in (*quota.account_windows, *quota.model_windows)
+        if w.limit is not None
+    )
+
+
 def _cloud_lane_item(
     engine: UnifiedQuotaEngine,
     slot: Mapping[str, Any],
@@ -92,20 +102,14 @@ def _cloud_lane_item(
     local_tz: tzinfo | None,
 ) -> dict[str, Any] | None:
     sid = str(slot.get("model_id") or "")
-    quota = engine.catalog.resolve(
-        _slot_provider(slot), str(slot.get("upstream_model") or "").strip()
-    )
-    if not quota.free_tier_supported:
-        return None
-    budget = _resolve_lane_budget(engine, quota, current)
+    up = str(slot.get("upstream_model") or "").strip()
+    quota = engine.catalog.resolve(_slot_provider(slot), up)
+    budget = _resolve_lane_budget(engine, quota, current) if quota.free_tier_supported else None
     if budget is None:
         return None
     reset_dt, rem, lim = budget
-    lane = (
-        f"{quota.provider_id}:{quota.upstream_model}"
-        if quota.limit_scope == "per_model"
-        else quota.provider_id
-    )
+    is_pm = quota.limit_scope == "per_model"
+    lane = f"{quota.provider_id}:{quota.upstream_model}" if is_pm else quota.provider_id
     return {
         "slot_id": sid,
         "provider": quota.provider_id,
@@ -114,6 +118,7 @@ def _cloud_lane_item(
         "lane_key": lane,
         "remaining_requests": rem,
         "limit_requests": lim,
+        "is_scarce_rpd": _is_scarce_quota(quota, engine.catalog.scarcity_policy.scarce_rpd_ceiling),
         "reset_at_utc": to_iso_utc(reset_dt),
         "reset_countdown_local": format_reset_countdown_local(
             reset_dt, now=current, local_tz=local_tz
@@ -150,7 +155,10 @@ def _partition_lanes(
             continue
         item["checker_slot_id"] = _diverse_checker(slot, models)
         rdt = parse_iso_utc(item.get("reset_at_utc"))
-        (expiring if (rdt is not None and rdt < eff_stop) else standard).append(item)
+        if rdt is not None and rdt < eff_stop:
+            expiring.append(item)
+        elif not item.get("is_scarce_rpd"):
+            standard.append(item)
     expiring.sort(key=lambda r: (str(r.get("reset_at_utc") or ""), -int(r["remaining_requests"])))
     standard.sort(key=lambda r: (-int(r["remaining_requests"]), str(r["slot_id"])))
     return local_lanes, expiring, standard

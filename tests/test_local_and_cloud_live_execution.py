@@ -221,9 +221,9 @@ class TestCloudAndLocalLiveReadinessAndSecretRedaction(unittest.TestCase):
         adapter = GenericCatalogModelAdapter.for_catalog_models(models_catalog)
         bundle = validate_model_onboarding_bundle(
             [
-                by_id["local_cpu_fast"],
-                by_id["local_gpu_default"],
-                by_id["local_gpu_reasoning"],
+                by_id["local_ollama_qwen3_8b"],
+                by_id["local_ollama_qwen3_8_27b"],
+                by_id["local_ollama_qwen3_32b"],
                 by_id["cloud_openai_compatible_direct"],
                 by_id["cloud_fast_routine_routed"],
             ],
@@ -236,9 +236,9 @@ class TestCloudAndLocalLiveReadinessAndSecretRedaction(unittest.TestCase):
                 "cloud_fast_routine_routed": "https://api.groq.com/openai/v1",
             },
             upstream_model_overrides={
-                "local_cpu_fast": "qwen3:8b",
-                "local_gpu_default": "qwen2.5:14b",
-                "local_gpu_reasoning": "qwen3:32b",
+                "local_ollama_qwen3_8b": "qwen3:8b",
+                "local_ollama_qwen3_8_27b": "qwen2.5:14b",
+                "local_ollama_qwen3_32b": "qwen3:32b",
             },
             secret_ref_overrides={
                 "cloud_openai_compatible_direct": "secret://bitwarden/workspace/nvidia_nim_api_key",
@@ -291,9 +291,9 @@ class TestCloudAndLocalLiveReadinessAndSecretRedaction(unittest.TestCase):
                 "cloud_openai_compatible_direct": "https://integrate.api.nvidia.com/v1",
             },
             upstream_model_overrides={
-                "local_cpu_fast": "synth-local:8b",
-                "local_gpu_default": "synth-local:14b",
-                "local_gpu_reasoning": "synth-local:32b",
+                "local_ollama_qwen3_8b": "synth-local:8b",
+                "local_ollama_qwen3_8_27b": "synth-local:14b",
+                "local_ollama_qwen3_32b": "synth-local:32b",
                 "cloud_openai_compatible_direct": "meta/llama-3.3-70b-instruct",
             },
             secret_ref_overrides={
@@ -325,7 +325,7 @@ class TestCloudAndLocalLiveReadinessAndSecretRedaction(unittest.TestCase):
                 res_cloud["telemetry_events"][0]["selected_model_id"],
                 "cloud_openai_compatible_direct",
             )
-            self.assertIn("local_gpu_default", res_cloud["attempted_models"])
+            self.assertIn("local_ollama_qwen3_8_27b", res_cloud["attempted_models"])
             self.assertNotIn(nim_key, cloud_fallback_ledger.read_text(encoding="utf-8"))
             self.assertEqual(scan_text_for_secrets(json.dumps(res_cloud)), [])
             self.assertEqual(validate_payload(res_cloud["telemetry_events"][0], traj_schema), [])
@@ -354,7 +354,7 @@ class TestCloudAndLocalLiveReadinessAndSecretRedaction(unittest.TestCase):
             self.assertNotIn("Authorization", calls[-1]["headers"])
             self.assertEqual(
                 res_local_reasoning["telemetry_events"][0]["selected_model_id"],
-                "local_gpu_reasoning",
+                "local_ollama_qwen3_32b",
             )
             self.assertEqual(load_state(local_reasoning_ledger)["phase"], "COMPLETE")
 

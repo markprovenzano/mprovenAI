@@ -197,7 +197,7 @@ class PromptAndSplitTests(unittest.TestCase):
         excerpt = contract_id_excerpt(root)
         schema = contract_schema_excerpt(root)
         self.assertIn("local_vllm_high_throughput", excerpt)
-        self.assertIn("cloud_zai_glm", excerpt)
+        self.assertIn("cloud_zai_glm_4_5_flash", excerpt)
         self.assertIn("Required fields", schema)
         self.assertIn("## Envelope", schema)
         self.assertIn("Positive framing", schema)
@@ -208,7 +208,7 @@ class PromptAndSplitTests(unittest.TestCase):
         repaired = repair_prompt({"skills": [_SKILL]}, ["Add the required skill_id."], schema)
         for prompt in (classify, drafted):
             self.assertIn("local_vllm_high_throughput", prompt)
-            self.assertIn("`cloud_zai_glm`", prompt)
+            self.assertIn("`cloud_zai_glm_4_5_flash`", prompt)
         self.assertIn("Required fields", drafted)
         self.assertIn("Positive framing", repaired)
         self.assertIn("Add the required skill_id.", repaired)

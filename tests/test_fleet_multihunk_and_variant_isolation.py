@@ -19,8 +19,11 @@ from mprovenAI.harness.catalog_hygiene_checks.curation import catalog_line_cap_c
 from mprovenAI.harness.validate import evaluate_step_decision, load_schema, validate_payload
 
 NIM_SLOTS = {
-    "cloud_nvidia_nim_minimax": ("minimaxai/minimax-m3.1-flash", "standard_balanced"),
-    "cloud_nvidia_nim_lightning": ("nvidia/nemotron-3.5-lightning-30b-a3b", "routine_local"),
+    "cloud_nvidia_nim_minimax_m3_1_flash": ("minimaxai/minimax-m3.1-flash", "standard_balanced"),
+    "cloud_nvidia_nim_nemotron_3_5_lightning_30b_a3b": (
+        "nvidia/nemotron-3.5-lightning-30b-a3b",
+        "routine_local",
+    ),
 }
 _ENDPOINT = "https://integrate.api.nvidia.com/v1"
 _SECRET = "secret://local_env/workspace/nvidia_nim_api_key"
@@ -61,7 +64,7 @@ def _traj(slot: str, step: str, status: str, agreement: str) -> dict[str, Any]:
         "failure_ids": [],
         "checker_evaluation": {
             "drafter_model_id": slot,
-            "checker_model_id": "cloud_groq_fast",
+            "checker_model_id": "cloud_groq_openai_gpt_oss_120b",
             "agreement_status": agreement,
             "gate_passed": reviewed,
             "gate_hit_count": 0,
@@ -85,24 +88,26 @@ class FleetMultihunkAndVariantIsolationTests(unittest.TestCase):
         by_id = {item["model_id"]: item for item in models["models"]}
         cap_ids = {item["model_id"] for item in caps["model_capabilities"]}
         profile_ids = {item["entity_id"] for item in profiles["profiles"]}
-        self.assertEqual(by_id["cloud_mistral_free"]["status"], "paused")
+        self.assertEqual(by_id["cloud_mistral_mistral_small_latest"]["status"], "paused")
         for slot_id, (upstream, tier) in NIM_SLOTS.items():
             slot = by_id[slot_id]
             self.assertEqual(slot["endpoint_url"], _ENDPOINT)
             self.assertEqual(slot["secret_ref"], _SECRET)
             self.assertEqual(slot["upstream_model"], upstream)
             self.assertEqual(slot["delegation_tier"], tier)
-            expected = "paused" if slot_id == "cloud_nvidia_nim_minimax" else "planned"
+            expected = "paused" if slot_id == "cloud_nvidia_nim_minimax_m3_1_flash" else "planned"
             self.assertEqual(slot["status"], expected)
             self.assertIn(slot_id, cap_ids)
             self.assertIn(slot_id, profile_ids)
         shard = Path("catalogs/models/04_nvidia_nim_candidate_slots.json")
-        self.assertIn("cloud_nvidia_nim_lightning", shard.read_text(encoding="utf-8"))
+        self.assertIn(
+            "cloud_nvidia_nim_nemotron_3_5_lightning_30b_a3b", shard.read_text(encoding="utf-8")
+        )
         retired = json.loads(Path("catalogs/models_retired.json").read_text(encoding="utf-8"))
         self.assertIsInstance(retired.get("retired_models"), list)
         kept = Path("catalogs/models/03_cloud_provider_slots.json").read_text(encoding="utf-8")
-        self.assertIn("cloud_nvidia_nim_default", kept)
-        self.assertIn("cloud_zai_glm", kept)
+        self.assertIn("cloud_nvidia_nim_nemotron_3_5_super_vl_120b_a12b", kept)
+        self.assertIn("cloud_zai_glm_4_5_flash", kept)
 
     def test_sequential_multihunk_replace_rollback_and_mixed_block(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
@@ -190,7 +195,7 @@ class FleetMultihunkAndVariantIsolationTests(unittest.TestCase):
         self.assertIn("schema_extra_field", legacy_gates["failure_ids"])
 
     def test_variant_digest_keeps_base_slot_pass_rate_isolated(self) -> None:
-        slot = "cloud_nvidia_nim_default"
+        slot = "cloud_nvidia_nim_nemotron_3_5_super_vl_120b_a12b"
         base = _traj(slot, "eval_baseline_structured_handoff", "reviewed", "agreed")
         variant = _traj(slot, "eval_variant_eval_baseline_structured_handoff", "blocked", "blocked")
         schema = load_schema(Path("catalogs/schemas/rl_trajectory_record.json"))

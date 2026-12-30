@@ -67,8 +67,8 @@ class ShardedGateLoopRollbackAndCliTests(unittest.TestCase):
         report = run_drafter_checker_gate_loop(
             "Summarize the workspace contract affirmatively.",
             "Deterministic gates run ahead of state commits.",
-            drafter_slot_id="local_gpu_default",
-            checker_slot_id="local_gpu_reasoning",
+            drafter_slot_id="local_ollama_qwen3_8_27b",
+            checker_slot_id="local_ollama_qwen3_32b",
             models_catalog=None,
             routers_catalog=None,
             secrets_catalog=None,
@@ -76,8 +76,8 @@ class ShardedGateLoopRollbackAndCliTests(unittest.TestCase):
             http_transport=lambda _u, _h, _b, _t: next(replies),
         )
         self.assertEqual((report["status"], report["agreement_status"]), ("ok", "agreed"))
-        self.assertEqual(report["drafter"]["model_id"], "local_gpu_default")
-        self.assertEqual(report["mismatch_checker"]["model_id"], "local_gpu_reasoning")
+        self.assertEqual(report["drafter"]["model_id"], "local_ollama_qwen3_8_27b")
+        self.assertEqual(report["mismatch_checker"]["model_id"], "local_ollama_qwen3_32b")
         self.assertFalse(report["catalogs_mutated"])
         schema = load_schema(RL_TRAJECTORY_SCHEMA_PATH)
         self.assertEqual(validate_payload(report["rl_trajectory_record"], schema), [])
@@ -132,33 +132,26 @@ class ShardedGateLoopRollbackAndCliTests(unittest.TestCase):
             seen_pair.append(kw)
             return {"status": "ok", "catalogs_mutated": False}
 
+        groq_id = "cloud_groq_openai_gpt_oss_120b"
+        local_id = "local_ollama_qwen3_8_27b"
         custom_ref = "secret://os_keyring/workspace/custom_key"
         with (
             patch("adapters.model_check.run_model_check", side_effect=fake_single),
             redirect_stdout(io.StringIO()),
         ):
             rc1 = model_check_cli_main(
-                ["--slot", "cloud_groq_fast", "--secret-backend", "bitwarden", "--prompt", "Hi."]
+                f"--slot {groq_id} --secret-backend bitwarden --prompt Hi.".split()
             )
-            rc2 = model_check_cli_main(
-                f"--slot cloud_groq_fast --secret-backend bitwarden "
-                f"--secret-ref {custom_ref} --prompt Hi.".split()
-            )
+            args2 = ["--slot", groq_id, "--secret-backend", "bitwarden", "--secret-ref", custom_ref]
+            rc2 = model_check_cli_main([*args2, "--prompt", "Hi."])
         self.assertEqual((rc1, rc2), (0, 0))
         bw_ref = "secret://bitwarden/workspace/groq_api_key"
         self.assertEqual(seen_single[0]["secret_ref_override"], bw_ref)
         self.assertEqual(seen_single[1]["secret_ref_override"], custom_ref)
 
-        pair_argv = [
-            "--slot",
-            "local_gpu_default",
-            "--checker-slot",
-            "cloud_groq_fast",
-            "--secret-backend",
-            "bitwarden",
-            "--prompt",
-            "Hi.",
-        ]
+        pair_argv = (
+            f"--slot {local_id} --checker-slot {groq_id} --secret-backend bitwarden --prompt Hi."
+        ).split()
         with (
             patch("adapters.model_check.run_drafter_and_checker", side_effect=fake_pair),
             redirect_stdout(io.StringIO()),
@@ -168,31 +161,30 @@ class ShardedGateLoopRollbackAndCliTests(unittest.TestCase):
         self.assertIsNone(seen_pair[0]["drafter_overrides"]["secret_ref"])
         self.assertEqual(seen_pair[0]["checker_overrides"]["secret_ref"], bw_ref)
         with self.assertRaises(ValueError):
-            model_check_cli_main(["--slot", "cloud_groq_fast", "--secret-backend", "openbao"])
+            model_check_cli_main(["--slot", groq_id, "--secret-backend", "openbao"])
 
     def test_cli_doctor_summary_card_default_and_json_mode(self) -> None:
         """--doctor prints redacted plain-English summary by default and full JSON with --json."""
+        loc_id = "local_ollama_qwen3_8_27b"
+        groq_id = "cloud_groq_openai_gpt_oss_120b"
+        mist_id = "cloud_mistral_mistral_small_latest"
         raw_key, raw_email = "gsk_" + "K" * 30, "ops@example.com"
         doctor_report = {
             "status": "ready_local_and_cloud",
             "ready": True,
-            "ready_slots": ["local_gpu_default", "cloud_groq_fast"],
-            "ready_local_slots": ["local_gpu_default"],
-            "ready_cloud_slots": ["cloud_groq_fast"],
+            "ready_slots": [loc_id, groq_id],
+            "ready_local_slots": [loc_id],
+            "ready_cloud_slots": [groq_id],
             "discovered_local_models": ["fixture-local-model:1"],
             "default_secret_backend": "bitwarden",
             "slot_diagnostics": [
-                {"model_id": "local_gpu_default", "health_status": "healthy", "reason": "ok"},
+                {"model_id": loc_id, "health_status": "healthy", "reason": "ok"},
                 {
                     "model_id": "cloud_openai_compatible_direct",
                     "health_status": "unavailable",
                     "reason": "endpoint unconfigured",
                 },
-                {
-                    "model_id": "cloud_mistral_free",
-                    "health_status": "unavailable",
-                    "reason": "secret unset",
-                },
+                {"model_id": mist_id, "health_status": "unavailable", "reason": "secret unset"},
             ],
             "next_steps": [f"Store key outside Git (leak={raw_key}, contact={raw_email})."],
             "catalogs_mutated": False,
@@ -211,10 +203,10 @@ class ShardedGateLoopRollbackAndCliTests(unittest.TestCase):
         for needle in (
             "Status: ready_local_and_cloud",
             "Default secret backend: bitwarden",
-            "Ready local slots: local_gpu_default",
+            f"Ready local slots: {loc_id}",
             "Discovered local models: fixture-local-model:1",
-            "Ready cloud slots: cloud_groq_fast",
-            "cloud_mistral_free (secret unset)",
+            f"Ready cloud slots: {groq_id}",
+            f"{mist_id} (secret unset)",
             "--json",
         ):
             self.assertIn(needle, plain_text)

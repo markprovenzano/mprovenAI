@@ -18,6 +18,7 @@ from mprovenAI.harness.catalog_hygiene import (
 from mprovenAI.harness.catalog_hygiene_checks.curation import catalog_line_cap_check
 from mprovenAI.harness.code_check_rules.claim_wiring import claim_vs_execution_wiring_check
 from mprovenAI.harness.code_checks import (
+    canonical_model_slot_naming_check,
     complexity_cap_check,
     dev_preflight_check,
     lockfile_and_dependency_check,
@@ -77,51 +78,36 @@ def _run_error_list_gate(check_id: str, errors: list[str]) -> bool:
     return False
 
 
-def _run_secret_scan_gate(
-    _gate: Mapping[str, Any],
-    base_dir: Path,
-    _failures_path: Path,
-) -> bool:
+def _run_secret_scan_gate(_gate: Mapping[str, Any], base_dir: Path, _failures_path: Path) -> bool:
     """Scan repository files for hardcoded secrets and run gitleaks when available."""
     return _run_error_list_gate("secret_scan", secret_scan_repository(base_dir))
 
 
-def _run_lockfile_gate(
-    _gate: Mapping[str, Any],
-    base_dir: Path,
-    _failures_path: Path,
-) -> bool:
+def _run_lockfile_gate(_gate: Mapping[str, Any], base_dir: Path, _failures_path: Path) -> bool:
     """Verify pyproject.toml metadata and confirm src imports match declared dependencies."""
     return _run_error_list_gate("lockfile_check", lockfile_and_dependency_check(base_dir))
 
 
 def _run_module_boundary_gate(
-    _gate: Mapping[str, Any],
-    base_dir: Path,
-    _failures_path: Path,
+    _gate: Mapping[str, Any], base_dir: Path, _failures_path: Path
 ) -> bool:
     """Verify layered import boundaries across projection and harness packages."""
     return _run_error_list_gate("module_boundary_check", module_boundary_check(base_dir))
 
 
 def _run_sandbox_boundary_gate(
-    _gate: Mapping[str, Any],
-    base_dir: Path,
-    _failures_path: Path,
+    _gate: Mapping[str, Any], base_dir: Path, _failures_path: Path
 ) -> bool:
     """Verify active sandbox tool bounds and confirm sandbox modules stay free of unsafe calls."""
     return _run_error_list_gate("sandbox_boundary_check", sandbox_boundary_check(base_dir))
 
 
 def _run_claim_vs_execution_gate(
-    _gate: Mapping[str, Any],
-    base_dir: Path,
-    _failures_path: Path,
+    _gate: Mapping[str, Any], base_dir: Path, _failures_path: Path
 ) -> bool:
     """Verify dogfood claim verification stays wired for zero-token receipt cross-checks."""
     return _run_error_list_gate(
-        "claim_vs_execution_verification",
-        claim_vs_execution_wiring_check(base_dir),
+        "claim_vs_execution_verification", claim_vs_execution_wiring_check(base_dir)
     )
 
 
@@ -259,9 +245,9 @@ def _sample_onboarding_checks(base_dir: Path) -> bool:
     bad_entry = validate_catalog_entry_onboarding(
         {
             "target_catalog": "models.json",
-            "entry_id": "local_gpu_default",
+            "entry_id": "coordination_routed_default",
             "target_status": "planned",
-            "entry_payload": {"model_id": "local_gpu_default"},
+            "entry_payload": {"model_id": "coordination_routed_default"},
             "provenance": {"submitted_by": "developer", "source": "manual_pr"},
             "onboarding_stage": "candidate",
             "schema_maturity": "provisional",
@@ -338,12 +324,18 @@ def _run_catalog_normalization_gate(
 
 
 def _run_provider_quota_control_plane_gate(
-    _gate: Mapping[str, Any],
-    base_dir: Path,
-    _failures_path: Path,
+    _gate: Mapping[str, Any], base_dir: Path, _failures_path: Path
 ) -> bool:
     """Verify provider_quotas.json and catalogs/models.json control-plane invariants."""
     return _run_error_list_gate(
-        "provider_quota_control_plane_gate",
-        validate_provider_quota_control_plane(base_dir),
+        "provider_quota_control_plane_gate", validate_provider_quota_control_plane(base_dir)
+    )
+
+
+def _run_canonical_model_slot_naming_gate(
+    _gate: Mapping[str, Any], base_dir: Path, _failures_path: Path
+) -> bool:
+    """Verify canonical slot naming, slot_kind parity, and collision-free legacy aliases."""
+    return _run_error_list_gate(
+        "canonical_model_slot_naming_gate", canonical_model_slot_naming_check(base_dir)
     )

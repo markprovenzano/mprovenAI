@@ -8,6 +8,7 @@ from typing import Any
 
 from adapters.model_check_parts.fault_classification import is_non_chat_endpoint_error
 from mprovenAI.harness.catalog_hygiene import load_catalog_payload
+from mprovenAI.harness.code_checks import build_legacy_slot_alias_map
 
 INFRA_FAILURE_IDS: frozenset[str] = frozenset(
     {
@@ -161,3 +162,88 @@ def load_excluded_trace_windows(catalogs_dir: Path | None = None) -> list[dict[s
     if chosen is None:
         return []
     return _windows_from_entry(chosen)
+
+
+def _add_slot_meta(  # noqa: PLR0913
+    index: dict[str, dict[str, str]],
+    slot_id: str,
+    provider: str,
+    upstream: str,
+    *,
+    canonical_slot_id: str = "",
+    only_missing: bool = False,
+) -> None:
+    if not slot_id:
+        return
+    meta = index.setdefault(slot_id, {})
+    if provider and (not only_missing or "provider" not in meta):
+        meta["provider"] = provider
+    if upstream and (not only_missing or "upstream_model" not in meta):
+        meta["upstream_model"] = upstream
+    if canonical_slot_id and (not only_missing or "canonical_slot_id" not in meta):
+        meta["canonical_slot_id"] = canonical_slot_id
+
+
+def load_model_slot_index(catalogs_dir: Path | None = None) -> dict[str, dict[str, str]]:
+    """Load read-only slot -> provider/upstream/canonical metadata from model catalogs."""
+    root = catalogs_dir or Path("catalogs")
+    index: dict[str, dict[str, str]] = {}
+    payload, err = load_catalog_payload(root / "models.json")
+    if err is None and isinstance(payload, Mapping) and isinstance(payload.get("models"), list):
+        for entry in payload["models"]:
+            if isinstance(entry, Mapping):
+                mid = _text(entry.get("model_id"))
+                _add_slot_meta(
+                    index,
+                    mid,
+                    _text(entry.get("provider")),
+                    _text(entry.get("upstream_model")),
+                    canonical_slot_id=mid,
+                )
+        for legacy_id, canonical_id in build_legacy_slot_alias_map(payload).items():
+            cmeta = index.get(canonical_id, {})
+            _add_slot_meta(
+                index,
+                legacy_id,
+                cmeta.get("provider", ""),
+                cmeta.get("upstream_model", ""),
+                canonical_slot_id=canonical_id,
+                only_missing=True,
+            )
+    retired_path = root / "models_retired.json"
+    if retired_path.is_file():
+        retired_payload, retired_err = load_catalog_payload(retired_path)
+        if (
+            retired_err is None
+            and isinstance(retired_payload, Mapping)
+            and isinstance(retired_payload.get("retired_models"), list)
+        ):
+            for entry in retired_payload["retired_models"]:
+                if isinstance(entry, Mapping):
+                    _add_slot_meta(
+                        index,
+                        _text(entry.get("slot_id") or entry.get("model_id")),
+                        _text(entry.get("provider")),
+                        _text(entry.get("upstream_model")),
+                        only_missing=True,
+                    )
+    return index
+
+
+def resolve_canonical_slot(
+    slot_id: str,
+    model_slot_index: Mapping[str, Mapping[str, str]] | None,
+    slot_alias_map: Mapping[str, str] | None = None,
+    *,
+    unspecified: str = "unspecified",
+) -> str:
+    """Resolve ``slot_id`` through explicit aliases or ``model_slot_index`` canonical mappings."""
+    if not slot_id or slot_id == unspecified:
+        return slot_id
+    if isinstance(slot_alias_map, Mapping) and (mapped := _text(slot_alias_map.get(slot_id))):
+        return mapped
+    if isinstance(model_slot_index, Mapping) and (
+        mapped := _text(_mapping(model_slot_index.get(slot_id)).get("canonical_slot_id"))
+    ):
+        return mapped
+    return slot_id

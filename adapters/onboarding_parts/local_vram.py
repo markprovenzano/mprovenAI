@@ -269,13 +269,28 @@ def _canonical_local_endpoint(raw: Any) -> str:
     return urllib_parse.urlunsplit((parsed.scheme.lower(), netloc, parsed.path.rstrip("/"), "", ""))
 
 
+def _pick_preferred_local_keeper(
+    members: list[str],
+    by_id: Mapping[str, Mapping[str, Any]],
+    preferred_slot_id: str | None,
+) -> str:
+    if preferred_slot_id:
+        if preferred_slot_id in members:
+            return preferred_slot_id
+        for sid in members:
+            raw_leg = by_id.get(sid, {}).get("legacy_slot_ids")
+            if isinstance(raw_leg, list) and preferred_slot_id in raw_leg:
+                return sid
+    return members[0]
+
+
 def deduplicate_local_slots(
     local_slots: Any,
     *,
     resolved_endpoints: Mapping[str, str],
     resolved_models: Mapping[str, str],
     by_id: Mapping[str, Mapping[str, Any]],
-    preferred_slot_id: str = "local_gpu_default",
+    preferred_slot_id: str | None = None,
 ) -> tuple[list[str], list[dict[str, Any]]]:
     """Deduplicate local slots resolving to identical ``(endpoint_url, upstream_model)`` pairs."""
     groups: dict[tuple[str, str], list[str]] = {}
@@ -291,7 +306,7 @@ def deduplicate_local_slots(
     kept_set: set[str] = set()
     skipped: list[dict[str, Any]] = []
     for members in groups.values():
-        keeper = preferred_slot_id if preferred_slot_id in members else members[0]
+        keeper = _pick_preferred_local_keeper(members, by_id, preferred_slot_id)
         kept_set.add(keeper)
         for sid in members:
             if sid != keeper:

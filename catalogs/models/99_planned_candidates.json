@@ -38,9 +38,10 @@
         "/v1/models",
         "/models"
       ],
+      "legacy_slot_ids": ["mod-muse-glimmer-15-30b"],
       "max_input_tokens": 1044480,
       "max_output_tokens": 4096,
-      "model_id": "mod-muse-glimmer-15-30b",
+      "model_id": "local_ollama_muse_glimmer_1_5",
       "privacy_tier": "local_only",
       "provider": "ollama",
       "quota_policy": {
@@ -53,6 +54,7 @@
       "rpm_limit": 0,
       "schema_maturity": "provisional",
       "secret_ref": null,
+      "slot_kind": "concrete",
       "status": "planned",
       "status_reason": null,
       "stop_sequences": [],

@@ -257,7 +257,7 @@ class LocalSamplingAndOllamaContextAdvisoryTests(unittest.TestCase):
         self.assertIsNone(err)
         assert loaded is not None
         by_id = {m["model_id"]: m for m in loaded["models"]}
-        for sid in ("local_gpu_default", "mod-muse-glimmer-15-30b"):
+        for sid in ("local_ollama_qwen3_8_27b", "local_ollama_muse_glimmer_1_5"):
             entry = by_id[sid]
             self.assertIsInstance(entry["temperature"], int | float)
             self.assertGreater(float(entry["temperature"]), 0.0)

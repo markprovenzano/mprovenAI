@@ -1,9 +1,9 @@
 {
   "profiles": [
     {
-      "profile_id": "models:local_gpu_default",
+      "profile_id": "models:local_ollama_qwen3_8_27b",
       "entity_catalog": "models.json",
-      "entity_id": "local_gpu_default",
+      "entity_id": "local_ollama_qwen3_8_27b",
       "entity_kind": "model",
       "deployment_mode": "local_endpoint",
       "requires_api_key": false,
@@ -15,9 +15,9 @@
       "status": "active"
     },
     {
-      "profile_id": "models:local_cpu_fast",
+      "profile_id": "models:local_ollama_qwen3_8b",
       "entity_catalog": "models.json",
-      "entity_id": "local_cpu_fast",
+      "entity_id": "local_ollama_qwen3_8b",
       "entity_kind": "model",
       "deployment_mode": "local_endpoint",
       "requires_api_key": false,
@@ -57,9 +57,9 @@
       "status": "active"
     },
     {
-      "profile_id": "models:local_gpu_reasoning",
+      "profile_id": "models:local_ollama_qwen3_32b",
       "entity_catalog": "models.json",
-      "entity_id": "local_gpu_reasoning",
+      "entity_id": "local_ollama_qwen3_32b",
       "entity_kind": "model",
       "deployment_mode": "local_endpoint",
       "requires_api_key": false,
@@ -71,9 +71,9 @@
       "status": "active"
     },
     {
-      "profile_id": "models:mod-muse-glimmer-15-30b",
+      "profile_id": "models:local_ollama_muse_glimmer_1_5",
       "entity_catalog": "models.json",
-      "entity_id": "mod-muse-glimmer-15-30b",
+      "entity_id": "local_ollama_muse_glimmer_1_5",
       "entity_kind": "model",
       "deployment_mode": "local_endpoint",
       "requires_api_key": false,
@@ -85,9 +85,9 @@
       "status": "active"
     },
     {
-      "profile_id": "models:local_gpu_devstral_24b",
+      "profile_id": "models:local_ollama_devstral_24b",
       "entity_catalog": "models.json",
-      "entity_id": "local_gpu_devstral_24b",
+      "entity_id": "local_ollama_devstral_24b",
       "entity_kind": "model",
       "deployment_mode": "local_endpoint",
       "requires_api_key": false,
@@ -99,9 +99,9 @@
       "status": "active"
     },
     {
-      "profile_id": "models:local_gpu_gpt_oss_20b",
+      "profile_id": "models:local_ollama_gpt_oss_20b",
       "entity_catalog": "models.json",
-      "entity_id": "local_gpu_gpt_oss_20b",
+      "entity_id": "local_ollama_gpt_oss_20b",
       "entity_kind": "model",
       "deployment_mode": "local_endpoint",
       "requires_api_key": false,

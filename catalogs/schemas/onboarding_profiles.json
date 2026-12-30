@@ -77,7 +77,7 @@
           "profile_id": {
             "type": "string",
             "minLength": 1,
-            "description": "Unique stable identifier for this centralized onboarding profile (for example models:local_gpu_default or secrets:bitwarden)."
+            "description": "Unique stable identifier for this centralized onboarding profile (for example models:local_ollama_qwen3_8_27b or secrets:bitwarden)."
           },
           "entity_catalog": {
             "type": "string",

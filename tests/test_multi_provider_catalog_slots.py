@@ -35,52 +35,64 @@ from mprovenAI.harness.runtime_policy import select_next_roadmap_slice
 from mprovenAI.harness.validate import load_schema, validate_payload
 
 EXPECTED_NEW_SLOTS: dict[str, dict[str, Any]] = {
-    "cloud_gemini_free": {
+    "cloud_google_gemini_3_8_flash": {
         "provider": "google_gemini",
         "endpoint_url": "https://generativelanguage.googleapis.com/v1beta/openai",
         "secret_ref": "secret://local_env/workspace/gemini_api_key",
         "delegation_tier": "standard_balanced",
-        "fallback_chain": ["cloud_nvidia_nim_default", "local_gpu_default"],
+        "fallback_chain": [
+            "cloud_nvidia_nim_nemotron_3_5_super_vl_120b_a12b",
+            "local_ollama_qwen3_8_27b",
+        ],
         "temperature": 0.0,
     },
-    "cloud_openrouter_free": {
+    "cloud_openrouter_free_router": {
         "provider": "openrouter",
         "endpoint_url": "https://openrouter.ai/api/v1",
         "secret_ref": "secret://local_env/workspace/openrouter_api_key",
         "delegation_tier": "standard_balanced",
-        "fallback_chain": ["cloud_nvidia_nim_default", "local_gpu_default"],
+        "fallback_chain": [
+            "cloud_nvidia_nim_nemotron_3_5_super_vl_120b_a12b",
+            "local_ollama_qwen3_8_27b",
+        ],
         "temperature": 0.0,
     },
-    "cloud_mistral_free": {
+    "cloud_mistral_mistral_small_latest": {
         "provider": "mistral",
         "endpoint_url": "https://api.mistral.ai/v1",
         "secret_ref": "secret://local_env/workspace/mistral_api_key",
         "delegation_tier": "routine_local",
-        "fallback_chain": ["cloud_groq_fast", "local_gpu_default"],
+        "fallback_chain": ["cloud_groq_openai_gpt_oss_120b", "local_ollama_qwen3_8_27b"],
         "temperature": 0.0,
     },
-    "cloud_sambanova_fast": {
+    "cloud_sambanova_meta_llama_3_3_70b_instruct": {
         "provider": "sambanova",
         "endpoint_url": "https://api.sambanova.ai/v1",
         "secret_ref": "secret://local_env/workspace/sambanova_api_key",
         "delegation_tier": "routine_local",
-        "fallback_chain": ["cloud_groq_fast", "local_gpu_default"],
+        "fallback_chain": ["cloud_groq_openai_gpt_oss_120b", "local_ollama_qwen3_8_27b"],
         "temperature": 0.0,
     },
-    "cloud_cohere_compat": {
+    "cloud_cohere_command_a_03_2025": {
         "provider": "cohere",
         "endpoint_url": "https://api.cohere.ai/compatibility/v1",
         "secret_ref": "secret://local_env/workspace/cohere_api_key",
         "delegation_tier": "standard_balanced",
-        "fallback_chain": ["cloud_nvidia_nim_default", "local_gpu_default"],
+        "fallback_chain": [
+            "cloud_nvidia_nim_nemotron_3_5_super_vl_120b_a12b",
+            "local_ollama_qwen3_8_27b",
+        ],
         "temperature": 0.0,
     },
-    "cloud_zai_glm": {
+    "cloud_zai_glm_4_5_flash": {
         "provider": "zai",
         "endpoint_url": "https://api.z.ai/api/paas/v4",
         "secret_ref": "secret://local_env/workspace/zai_api_key",
         "delegation_tier": "standard_balanced",
-        "fallback_chain": ["cloud_nvidia_nim_default", "local_gpu_default"],
+        "fallback_chain": [
+            "cloud_nvidia_nim_nemotron_3_5_super_vl_120b_a12b",
+            "local_ollama_qwen3_8_27b",
+        ],
         "temperature": 0.1,
     },
 }
@@ -188,30 +200,36 @@ class TestMultiProviderCatalogSlots(unittest.TestCase):
         by_id = {entry["model_id"]: entry for entry in models_data["models"]}
         profiles_map = load_onboarding_profiles_map()
 
-        groq_slot = by_id["cloud_groq_fast"]
+        groq_slot = by_id["cloud_groq_openai_gpt_oss_120b"]
         self.assertEqual(groq_slot["endpoint_url"], "https://api.groq.com/openai/v1")
         self.assertTrue(groq_slot["upstream_model"])
         self.assertEqual(groq_slot["user_agent"], DEFAULT_USER_AGENT)
         self.assertEqual(groq_slot["default_headers"], {"Accept": "application/json"})
         self.assertEqual(groq_slot["secret_ref"], "secret://local_env/workspace/groq_api_key")
 
-        groq_profile = resolve_model_slot_profile(models_data, "cloud_groq_fast")
+        groq_profile = resolve_model_slot_profile(models_data, "cloud_groq_openai_gpt_oss_120b")
         self.assertEqual(groq_profile["upstream_model"], groq_slot["upstream_model"])
 
         expected_local_model = (
-            by_id["local_gpu_default"].get("upstream_model")
-            or profiles_map[("models.json", "local_gpu_default")]["default_upstream_model"]
+            by_id["local_ollama_qwen3_8_27b"].get("upstream_model")
+            or profiles_map[("models.json", "local_ollama_qwen3_8_27b")]["default_upstream_model"]
         )
         self.assertTrue(expected_local_model)
         with patch.dict(
             "os.environ", {"MPROVENAI_LOCAL_MODEL": "", "MPROVENAI_LOCAL_ENDPOINT": ""}
         ):
-            local_default = resolve_model_slot_profile(models_data, "local_gpu_default")
-        self.assertEqual(local_default["endpoint_url"], by_id["local_gpu_default"]["endpoint_url"])
+            local_default = resolve_model_slot_profile(models_data, "local_ollama_qwen3_8_27b")
+        self.assertEqual(
+            local_default["endpoint_url"], by_id["local_ollama_qwen3_8_27b"]["endpoint_url"]
+        )
         self.assertEqual(local_default["upstream_model"], expected_local_model)
-        self.assertIsNone(by_id["local_gpu_default"]["secret_ref"])
-        self.assertEqual(by_id["local_cpu_fast"]["endpoint_url"], "http://localhost:11434/v1")
-        self.assertEqual(by_id["local_gpu_reasoning"]["endpoint_url"], "http://localhost:11434/v1")
+        self.assertIsNone(by_id["local_ollama_qwen3_8_27b"]["secret_ref"])
+        self.assertEqual(
+            by_id["local_ollama_qwen3_8b"]["endpoint_url"], "http://localhost:11434/v1"
+        )
+        self.assertEqual(
+            by_id["local_ollama_qwen3_32b"]["endpoint_url"], "http://localhost:11434/v1"
+        )
 
         # Raw credentials remain redacted when passed accidentally into secret validation.
         bad_secret = "".join(["gsk_", "R" * 28])

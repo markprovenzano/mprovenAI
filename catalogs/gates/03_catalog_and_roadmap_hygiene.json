@@ -417,6 +417,29 @@
       "schema_maturity": "stable",
       "status": "active",
       "description": "Verifies active model canonical providers resolve in catalogs/provider_quotas.json, per_model and unlimited slots omit quota_pool_key, account_windows align with limit_scope, and calendar_midnight_tz windows declare valid IANA timezones."
+    },
+    {
+      "check_id": "canonical_model_slot_naming_gate",
+      "gate_type": "python_check",
+      "execution_phase": "pre_commit",
+      "blocking": true,
+      "target_scope": [
+        "catalogs/models/*.json"
+      ],
+      "command_template": "python -m mprovenAI.harness.run_gates",
+      "on_fail_action": "block_commit",
+      "max_gate_retries": 0,
+      "catalog_ref": "catalogs/models.json",
+      "rl_penalty_weight": -1.5,
+      "applies_to_harnesses": [
+        "all"
+      ],
+      "provenance": {
+        "origin": "core"
+      },
+      "schema_maturity": "stable",
+      "status": "active",
+      "description": "Enforces canonical <scope>_<provider>_<endpoint_model_slug> naming on concrete model slots, slot_kind parity for templates and meta-routers, and collision-free legacy_slot_ids aliases across catalogs/models/*.json."
     }
   ]
 }

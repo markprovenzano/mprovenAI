@@ -1,7 +1,7 @@
 {
   "model_capabilities": [
     {
-      "model_id": "local_gpu_default",
+      "model_id": "local_ollama_qwen3_8_27b",
       "runtime_class": "local_ollama",
       "provider_family": "ollama",
       "workflow_roles": ["drafter", "routine_executor", "code_reviewer", "fallback_responder"],
@@ -11,7 +11,7 @@
       "schema_maturity": "provisional"
     },
     {
-      "model_id": "local_cpu_fast",
+      "model_id": "local_ollama_qwen3_8b",
       "runtime_class": "local_ollama",
       "provider_family": "ollama",
       "workflow_roles": ["drafter", "routine_executor"],
@@ -41,7 +41,7 @@
       "schema_maturity": "provisional"
     },
     {
-      "model_id": "local_gpu_reasoning",
+      "model_id": "local_ollama_qwen3_32b",
       "runtime_class": "local_ollama",
       "provider_family": "ollama",
       "workflow_roles": ["mismatch_checker", "code_reviewer", "high_stakes_reasoner", "fallback_responder"],
@@ -51,7 +51,7 @@
       "schema_maturity": "provisional"
     },
     {
-      "model_id": "mod-muse-glimmer-15-30b",
+      "model_id": "local_ollama_muse_glimmer_1_5",
       "runtime_class": "local_ollama",
       "provider_family": "ollama",
       "workflow_roles": [
@@ -77,7 +77,7 @@
       "schema_maturity": "provisional"
     },
     {
-      "model_id": "local_gpu_devstral_24b",
+      "model_id": "local_ollama_devstral_24b",
       "runtime_class": "local_ollama",
       "provider_family": "ollama",
       "workflow_roles": ["drafter", "routine_executor", "code_reviewer", "fallback_responder"],
@@ -87,7 +87,7 @@
       "schema_maturity": "provisional"
     },
     {
-      "model_id": "local_gpu_gpt_oss_20b",
+      "model_id": "local_ollama_gpt_oss_20b",
       "runtime_class": "local_ollama",
       "provider_family": "ollama",
       "workflow_roles": ["drafter", "routine_executor", "code_reviewer", "fallback_responder"],

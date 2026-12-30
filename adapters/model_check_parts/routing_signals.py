@@ -16,7 +16,13 @@ from adapters.quota_parts.policy import DEFAULT_RESILIENCE_CATALOG_PATH
 from adapters.quota_parts.slot_faults import slot_fault_key
 from adapters.quota_parts.state import load_quota_state
 
-from .vram_routing import effective_expected_latency_ms, order_candidates_with_vram  # noqa: F401
+from .vram_routing import (
+    domain_rate_with_aliases,
+    effective_expected_latency_ms,  # noqa: F401
+    legacy_ids_for_model,
+    order_candidates_with_vram,
+    resolve_routing_slot_aliases,
+)
 
 RELIABLE_PASS_RATE_FLOOR = 0.85
 ROUTING_FEEDBACK_ENV = "MPROVEN_ROUTING_FEEDBACK_PATH"
@@ -138,36 +144,27 @@ def task_domain_from_goal(goal: Mapping[str, Any] | None) -> str | None:
 
 
 def _until(raw: Mapping[str, Any]) -> float:
-    cool = raw.get("cooldown_until", 0)
-    reset = raw.get("header_reset_until", 0)
-    cool_f = float(cool) if isinstance(cool, int | float) and not isinstance(cool, bool) else 0.0
-    reset_f = (
-        float(reset) if isinstance(reset, int | float) and not isinstance(reset, bool) else 0.0
-    )
-    return max(cool_f, reset_f)
+    cool, reset = raw.get("cooldown_until", 0), raw.get("header_reset_until", 0)
+    return max(_num_float(cool, 0.0), _num_float(reset, 0.0))
 
 
 def _bucket_key(model: Mapping[str, Any]) -> str:
-    endpoint = model.get("endpoint_url")
-    secret = model.get("secret_ref")
-    explicit = model.get("quota_bucket_key")
+    ep, sec, exp = model.get("endpoint_url"), model.get("secret_ref"), model.get("quota_bucket_key")
     return derive_bucket_key(
         provider=str(model.get("provider") or ""),
-        endpoint_url=endpoint if isinstance(endpoint, str) else None,
-        secret_ref=secret if isinstance(secret, str) else None,
-        quota_bucket_key=explicit if isinstance(explicit, str) else None,
+        endpoint_url=ep if isinstance(ep, str) else None,
+        secret_ref=sec if isinstance(sec, str) else None,
+        quota_bucket_key=exp if isinstance(exp, str) else None,
     )
 
 
 def _pool_key(model: Mapping[str, Any]) -> str | None:
-    endpoint = model.get("endpoint_url")
-    secret = model.get("secret_ref")
-    explicit = model.get("quota_pool_key")
+    ep, sec, exp = model.get("endpoint_url"), model.get("secret_ref"), model.get("quota_pool_key")
     return resolve_governor_pool_key(
         provider=str(model.get("provider") or ""),
-        endpoint_url=endpoint if isinstance(endpoint, str) else None,
-        secret_ref=secret if isinstance(secret, str) else None,
-        quota_pool_key=explicit if isinstance(explicit, str) else None,
+        endpoint_url=ep if isinstance(ep, str) else None,
+        secret_ref=sec if isinstance(sec, str) else None,
+        quota_pool_key=exp if isinstance(exp, str) else None,
     )
 
 
@@ -177,9 +174,7 @@ def _row_hot(table: Any, key: str | None, now: float) -> bool:
 
 
 def cooled_slot_ids(
-    state: Mapping[str, Any] | None,
-    models: Sequence[Mapping[str, Any]] | None,
-    now: float,
+    state: Mapping[str, Any] | None, models: Sequence[Mapping[str, Any]] | None, now: float
 ) -> set[str]:
     """Return slot ids whose bucket, shared provider pool, or per-slot cooldown is open."""
     if not isinstance(state, Mapping):
@@ -192,36 +187,51 @@ def cooled_slot_ids(
         if not slot_id:
             continue
         bucket = _bucket_key(model)
+        legacy_hot = any(
+            _row_hot(faults, slot_fault_key(bucket, lid), now)
+            or (slot_id in bucket and _row_hot(buckets, bucket.replace(slot_id, lid), now))
+            for lid in legacy_ids_for_model(model)
+        )
         if (
             _row_hot(buckets, bucket, now)
             or _row_hot(pools, _pool_key(model), now)
             or _row_hot(faults, slot_fault_key(bucket, slot_id), now)
+            or legacy_hot
         ):
             cooled.add(slot_id)
     return cooled
 
 
-def _merge_usage(merged: dict[str, dict[str, Any]], raw_models: Any) -> None:
+def _merge_usage(
+    merged: dict[str, dict[str, Any]], raw_models: Any, aliases: Mapping[str, str]
+) -> None:
     if not isinstance(raw_models, Sequence) or isinstance(raw_models, str | bytes):
         return
     for entry in raw_models:
-        mid = str(entry.get("model_id") or "").strip() if isinstance(entry, Mapping) else ""
-        if mid:
+        raw_mid = str(entry.get("model_id") or "").strip() if isinstance(entry, Mapping) else ""
+        if mid := aliases.get(raw_mid, raw_mid):
             cur = merged.setdefault(mid, {})
             cur.update({k: v for k, v in entry.items() if k not in cur or k == "requests"})
 
 
-def index_feedback_slots(feedback: Mapping[str, Any] | None) -> dict[str, dict[str, Any]]:
-    """Merge slot outcomes with observed usage rows."""
+def index_feedback_slots(
+    feedback: Mapping[str, Any] | None,
+    *,
+    models: Sequence[Mapping[str, Any]] | None = None,
+    alias_map: Mapping[str, str] | None = None,
+) -> dict[str, dict[str, Any]]:
+    """Merge slot outcomes with observed usage rows, resolving legacy slot aliases."""
     if not isinstance(feedback, Mapping):
         return {}
-    merged: dict[str, dict[str, Any]] = {
-        str(k).strip(): dict(v)
-        for k, v in (feedback.get("slot_outcomes") or {}).items()
-        if isinstance(v, Mapping) and str(k).strip()
-    }
+    aliases = resolve_routing_slot_aliases(models, alias_map)
+    merged: dict[str, dict[str, Any]] = {}
+    for k, v in (feedback.get("slot_outcomes") or {}).items():
+        if isinstance(v, Mapping) and (raw_sid := str(k).strip()):
+            sid = aliases.get(raw_sid, raw_sid)
+            if sid not in merged or raw_sid == sid:
+                merged[sid] = dict(v)
     usage = feedback.get("observed_usage")
-    _merge_usage(merged, usage.get("models") if isinstance(usage, Mapping) else None)
+    _merge_usage(merged, usage.get("models") if isinstance(usage, Mapping) else None, aliases)
     return merged
 
 
@@ -246,49 +256,42 @@ def _health_tier(stats: Mapping[str, Any]) -> int:
     return 1 if degraded else 0
 
 
-def quarantined_slot_ids(feedback: Mapping[str, Any] | None) -> set[str]:
-    """Return slot IDs quarantined with zero weight in ``feedback``."""
+def quarantined_slot_ids(
+    feedback: Mapping[str, Any] | None,
+    *,
+    models: Sequence[Mapping[str, Any]] | None = None,
+    alias_map: Mapping[str, str] | None = None,
+) -> set[str]:
+    """Return canonical slot IDs quarantined with zero weight in ``feedback``."""
     if not isinstance(feedback, Mapping):
         return set()
+    aliases = resolve_routing_slot_aliases(models, alias_map)
     found = {
-        str(s).strip()
+        aliases.get(s.strip(), s.strip())
         for s in (feedback.get("quarantined_slots") or ())
         if isinstance(s, str) and s.strip()
     }
-    for sid, stats in index_feedback_slots(feedback).items():
+    for sid, stats in index_feedback_slots(feedback, models=models, alias_map=aliases).items():
         if _health_tier(stats) >= _QUARANTINED_HEALTH_TIER:
             found.add(sid)
     return found
 
 
-def _frontier(feedback: Mapping[str, Any] | None) -> set[str]:
+def _frontier(feedback: Mapping[str, Any] | None, aliases: Mapping[str, str]) -> set[str]:
     if not isinstance(feedback, Mapping):
         return set()
     raw = feedback.get("pareto_frontier")
     if not isinstance(raw, Sequence) or isinstance(raw, str | bytes):
         return set()
-    return {str(item).strip() for item in raw if str(item).strip()}
-
-
-def _domain_rate(feedback: Mapping[str, Any] | None, slot_id: str, domain: str | None) -> float:
-    if not domain or not isinstance(feedback, Mapping):
-        return 0.0
-    scores = feedback.get("domain_scores")
-    slot = scores.get(slot_id) if isinstance(scores, Mapping) else None
-    row = slot.get(domain) if isinstance(slot, Mapping) else None
-    if not isinstance(row, Mapping):
-        return 0.0
-    return _num_float(row.get("pass_rate"), 0.0)
+    return {aliases.get(str(i).strip(), str(i).strip()) for i in raw if str(i).strip()}
 
 
 def _rank_key(
     pair: tuple[int, str],
-    ctx: tuple[
-        Mapping[str, Mapping[str, Any]], set[str], set[str], Mapping[str, Any] | None, str | None
-    ],
+    ctx: tuple[Any, set[str], set[str], Mapping[str, Any] | None, str | None, Mapping[str, str]],
 ) -> tuple[int, int, int, float, int, int, float, int]:
     idx, slot_id = pair
-    slot_map, frontier, cooled, feedback, domain = ctx
+    slot_map, frontier, cooled, feedback, domain, aliases = ctx
     stats = slot_map.get(slot_id)
     if isinstance(stats, Mapping):
         tier = _health_tier(stats)
@@ -301,7 +304,7 @@ def _rank_key(
         int(slot_id in cooled),
         tier,
         int(slot_id not in frontier),
-        -_domain_rate(feedback, slot_id, domain),
+        -domain_rate_with_aliases(feedback, slot_id, domain, aliases),
         reliable,
         reqs,
         -rate,
@@ -320,10 +323,9 @@ def order_candidates(  # noqa: PLR0913
     expected_batch_size: int = 1,
 ) -> list[str]:
     """Rank candidates, dropping cooled/quarantined slots and factoring live VRAM latency."""
-    slot_map = index_feedback_slots(feedback)
-    quarantined = quarantined_slot_ids(feedback)
-    frontier = _frontier(feedback)
-    blocked = cooled | quarantined
+    aliases = resolve_routing_slot_aliases(models)
+    slot_map = index_feedback_slots(feedback, models=models, alias_map=aliases)
+    blocked = cooled | quarantined_slot_ids(feedback, models=models, alias_map=aliases)
     if loaded_local_models is not None:
         return order_candidates_with_vram(
             candidate_ids,
@@ -335,9 +337,8 @@ def order_candidates(  # noqa: PLR0913
             loaded_local_models=loaded_local_models,
             expected_batch_size=expected_batch_size,
             health_tier_fn=_health_tier,
-            domain_rate_fn=_domain_rate,
+            domain_rate_fn=lambda fb, sid, dom: domain_rate_with_aliases(fb, sid, dom, aliases),
         )
-    ctx = (slot_map, frontier, blocked, feedback, task_domain)
+    ctx = (slot_map, _frontier(feedback, aliases), blocked, feedback, task_domain, aliases)
     ordered = [sid for _, sid in sorted(enumerate(candidate_ids), key=lambda p: _rank_key(p, ctx))]
-    opened = [slot_id for slot_id in ordered if slot_id not in blocked]
-    return opened or ordered
+    return [slot_id for slot_id in ordered if slot_id not in blocked] or ordered

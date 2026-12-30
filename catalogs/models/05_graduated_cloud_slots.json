@@ -2,6 +2,7 @@
   "models": [
     {
       "model_id": "cloud_cohere_command_a_vision_07_2025",
+      "slot_kind": "concrete",
       "provider": "cohere",
       "adapter_type": "openai_compatible",
       "endpoint_url": "https://api.cohere.ai/compatibility/v1",
@@ -12,7 +13,7 @@
       "auth_scheme": "Bearer",
       "user_agent": "mprovenAI/0.1.0 (catalog-transport)",
       "default_headers": {"Accept": "application/json"},
-      "fallback_chain": ["local_gpu_default"],
+      "fallback_chain": ["local_ollama_qwen3_8_27b"],
       "supports_structured_outputs": true,
       "supports_tool_calling": true,
       "supports_vision": false,
@@ -58,6 +59,7 @@
     },
     {
       "model_id": "cloud_google_gemini_3_1_flash_lite_preview",
+      "slot_kind": "concrete",
       "provider": "google_gemini",
       "adapter_type": "openai_compatible",
       "endpoint_url": "https://generativelanguage.googleapis.com/v1beta/openai",
@@ -68,7 +70,7 @@
       "auth_scheme": "Bearer",
       "user_agent": "mprovenAI/0.1.0 (catalog-transport)",
       "default_headers": {"Accept": "application/json"},
-      "fallback_chain": ["local_gpu_default"],
+      "fallback_chain": ["local_ollama_qwen3_8_27b"],
       "supports_structured_outputs": true,
       "supports_tool_calling": true,
       "supports_vision": false,
@@ -115,6 +117,7 @@
     },
     {
       "model_id": "cloud_google_gemini_3_flash_preview",
+      "slot_kind": "concrete",
       "provider": "google_gemini",
       "adapter_type": "openai_compatible",
       "endpoint_url": "https://generativelanguage.googleapis.com/v1beta/openai",
@@ -125,7 +128,7 @@
       "auth_scheme": "Bearer",
       "user_agent": "mprovenAI/0.1.0 (catalog-transport)",
       "default_headers": {"Accept": "application/json"},
-      "fallback_chain": ["local_gpu_default"],
+      "fallback_chain": ["local_ollama_qwen3_8_27b"],
       "supports_structured_outputs": true,
       "supports_tool_calling": true,
       "supports_vision": false,

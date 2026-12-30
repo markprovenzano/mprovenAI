@@ -44,7 +44,7 @@ def deduplicate_local_slots(
     resolved_endpoints: Mapping[str, str],
     resolved_models: Mapping[str, str],
     models_catalog: Mapping[str, Any] | Sequence[Mapping[str, Any]],
-    preferred_slot_id: str = "local_gpu_default",
+    preferred_slot_id: str | None = None,
 ) -> tuple[list[str], list[dict[str, Any]]]:
     """Deduplicate local slots resolving to identical ``(endpoint_url, upstream_model)`` pairs."""
     return _deduplicate_local_slots_core(

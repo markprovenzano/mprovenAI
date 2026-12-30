@@ -216,7 +216,7 @@ class TestMultiHostWarehouseExclusionAndAvailability(unittest.TestCase):
                         "2026-12-20T04:00:00Z",
                     ),
                     (
-                        "cloud_groq_fast",
+                        "cloud_groq_openai_gpt_oss_120b",
                         "groq",
                         "synth-retired-dual-32b",
                         "synth-retired-dual-32b",
@@ -226,7 +226,7 @@ class TestMultiHostWarehouseExclusionAndAvailability(unittest.TestCase):
                     ),
                     # Multi-host failover candidates: eligible on groq and cohere
                     (
-                        "cloud_groq_fast",
+                        "cloud_groq_openai_gpt_oss_120b",
                         "groq",
                         "synth-org/synth-dual-20b",
                         "synth-dual-20b",
@@ -235,7 +235,7 @@ class TestMultiHostWarehouseExclusionAndAvailability(unittest.TestCase):
                         "2026-12-21T01:00:00Z",
                     ),
                     (
-                        "cloud_cohere_compat",
+                        "cloud_cohere_command_a_03_2025",
                         "cohere",
                         "synth-retired-dual-32b",
                         "synth-retired-dual-32b",
@@ -245,7 +245,7 @@ class TestMultiHostWarehouseExclusionAndAvailability(unittest.TestCase):
                     ),
                     # Local unification across ollama + local_gpu -> total 5 samples, weighted 0.88
                     (
-                        "local_gpu_default",
+                        "local_ollama_qwen3_8_27b",
                         "ollama",
                         "synth-new-local:14b",
                         "synth-new-local-14b",
@@ -254,7 +254,7 @@ class TestMultiHostWarehouseExclusionAndAvailability(unittest.TestCase):
                         "2026-12-21T03:00:00Z",
                     ),
                     (
-                        "local_gpu_default",
+                        "local_ollama_qwen3_8_27b",
                         "local_gpu",
                         "synth-new-local:14b",
                         "synth-new-local-14b",
@@ -287,7 +287,7 @@ class TestMultiHostWarehouseExclusionAndAvailability(unittest.TestCase):
                 db_path,
                 [
                     (
-                        "local_gpu_default",
+                        "local_ollama_qwen3_8_27b",
                         "ollama",
                         "synth-installed:14b",
                         "synth-installed-14b",
@@ -296,7 +296,7 @@ class TestMultiHostWarehouseExclusionAndAvailability(unittest.TestCase):
                         "2026-12-21T01:00:00Z",
                     ),
                     (
-                        "local_gpu_default",
+                        "local_ollama_qwen3_8_27b",
                         "ollama",
                         "synth-ghost-legacy:latest",
                         "synth-ghost-legacy",
@@ -305,7 +305,7 @@ class TestMultiHostWarehouseExclusionAndAvailability(unittest.TestCase):
                         "2026-12-21T02:00:00Z",
                     ),
                     (
-                        "cloud_groq_fast",
+                        "cloud_groq_openai_gpt_oss_120b",
                         "groq",
                         "synth-cloud-live-70b",
                         "synth-cloud-live-70b",
@@ -314,7 +314,7 @@ class TestMultiHostWarehouseExclusionAndAvailability(unittest.TestCase):
                         "2026-12-21T03:00:00Z",
                     ),
                     (
-                        "cloud_groq_fast",
+                        "cloud_groq_openai_gpt_oss_120b",
                         "groq",
                         "synth-cloud-vanished-70b",
                         "synth-cloud-vanished-70b",
@@ -323,7 +323,7 @@ class TestMultiHostWarehouseExclusionAndAvailability(unittest.TestCase):
                         "2026-12-21T04:00:00Z",
                     ),
                     (
-                        "cloud_gemini_flash_lite",
+                        "cloud_google_gemini_3_5_flash_lite",
                         "google_gemini",
                         "models/synth-alpha-live-3",
                         "synth-alpha-live-3",
@@ -332,7 +332,7 @@ class TestMultiHostWarehouseExclusionAndAvailability(unittest.TestCase):
                         "2026-12-21T05:00:00Z",
                     ),
                     (
-                        "cloud_groq_fast",
+                        "cloud_groq_openai_gpt_oss_120b",
                         "groq",
                         "synth-outage-cooling-20b",
                         "synth-outage-cooling-20b",
@@ -341,7 +341,7 @@ class TestMultiHostWarehouseExclusionAndAvailability(unittest.TestCase):
                         "2026-12-21T06:00:00Z",
                     ),
                     (
-                        "cloud_cohere_compat",
+                        "cloud_cohere_command_a_03_2025",
                         "cohere",
                         "synth-uncached-provider-12b",
                         "synth-uncached-provider-12b",
@@ -455,14 +455,15 @@ class TestBearerFalsePositiveSlotIdsAndReadmePolish(unittest.TestCase):
                 ),
                 is_local=False,
             ),
-            "cloud_synth_orbit_3_flash_preview",
+            "cloud_synth_orbit_orbit_3_flash_preview",
         )
         self.assertEqual(
             _derive_slot_id(
                 ModelOnboardRequest(provider="local_gpu", upstream_model="local/synth-coder:14b"),
                 is_local=True,
+                adapter_type="ollama",
             ),
-            "local_synth_coder_14b",
+            "local_ollama_synth_coder_14b",
         )
         self.assertEqual(
             _derive_slot_id(

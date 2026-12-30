@@ -141,7 +141,7 @@ class TestLocalAndCloudOnboardingReadiness(unittest.TestCase):
 
         # 1. Local Ollama slot passes readiness and opt-in reachability probe.
         local_report = verify_guided_model_onboarding(
-            by_id["local_gpu_default"],
+            by_id["local_ollama_qwen3_8_27b"],
             models_catalog=models_catalog,
             secrets_catalog=secrets_catalog,
             probe_endpoint=True,
@@ -193,7 +193,7 @@ class TestLocalAndCloudOnboardingReadiness(unittest.TestCase):
         adapter = GenericCatalogModelAdapter.for_catalog_models(models_catalog)
         bundle = validate_model_onboarding_bundle(
             [
-                by_id["local_cpu_fast"],
+                by_id["local_ollama_qwen3_8b"],
                 by_id["local_openai_compatible_workstation"],
                 by_id["cloud_fast_routine_routed"],
                 by_id["cloud_reasoning_high_stakes"],
@@ -241,7 +241,7 @@ class TestLocalAndCloudOnboardingReadiness(unittest.TestCase):
         assert models_catalog is not None
         secrets_catalog = json.loads(Path("catalogs/secrets.json").read_text(encoding="utf-8"))
         by_id = {entry["model_id"]: entry for entry in models_catalog["models"]}
-        ollama_slot = by_id["local_gpu_default"]
+        ollama_slot = by_id["local_ollama_qwen3_8_27b"]
 
         # 1. Bare http://localhost:11434 hits /v1/models and builds /v1/chat/completions cleanly.
         seen_urls: list[str] = []
@@ -496,7 +496,7 @@ class TestMultiTierDelegationRoutingAndExecution(unittest.TestCase):
         routers, _ = load_routers_catalog()
         router = next(r for r in routers if r["router_id"] == "deterministic_rule_router")
         custom_local = {
-            **next(m for m in models if m["model_id"] == "local_cpu_fast"),
+            **next(m for m in models if m["model_id"] == "local_ollama_qwen3_8b"),
             "model_id": "local_newly_onboarded_routine",
             "delegation_tier": "routine_local",
             "status": "active",
@@ -507,9 +507,9 @@ class TestMultiTierDelegationRoutingAndExecution(unittest.TestCase):
             "remaining_budget_usd": 20.0,
             "period_budget_usd": 50.0,
             "models": [
-                {"model_id": "local_cpu_fast", "health_status": "unavailable"},
+                {"model_id": "local_ollama_qwen3_8b", "health_status": "unavailable"},
                 {"model_id": "local_openai_compatible_workstation", "health_status": "unavailable"},
-                {"model_id": "local_gpu_default", "health_status": "unavailable"},
+                {"model_id": "local_ollama_qwen3_8_27b", "health_status": "unavailable"},
                 {"model_id": "cloud_fast_routine_routed", "health_status": "unavailable"},
             ],
         }
@@ -549,7 +549,7 @@ class TestMultiTierDelegationRoutingAndExecution(unittest.TestCase):
             self.assertIsNone(strict_err)
             assert strict_dec is not None
             self.assertEqual(strict_dec["selected_model_id"], "cloud_long_context_synthesis")
-            self.assertIn("local_gpu_default", strict_dec["rejected_candidates"])
+            self.assertIn("local_ollama_qwen3_8_27b", strict_dec["rejected_candidates"])
 
     def test_routed_handler_executes_multi_tier_local_and_cloud_steps_with_failover_and_redaction(  # noqa: PLR0915
         self,
@@ -621,8 +621,8 @@ class TestMultiTierDelegationRoutingAndExecution(unittest.TestCase):
                 "cloud_fast_routine_routed": "https://fast-cloud.example.internal/v1",
             },
             upstream_model_overrides={
-                "local_cpu_fast": "synth-local:3b-instruct",
-                "local_gpu_default": "synth-local:14b-instruct",
+                "local_ollama_qwen3_8b": "synth-local:3b-instruct",
+                "local_ollama_qwen3_8_27b": "synth-local:14b-instruct",
                 "cloud_reasoning_high_stakes": "reasoning-tier-v1",
                 "cloud_fast_routine_routed": "fast-cloud-v1",
             },
@@ -635,7 +635,7 @@ class TestMultiTierDelegationRoutingAndExecution(unittest.TestCase):
             unpaused_models_path = root / "models.json"
             unpaused_models_path.write_text(json.dumps(unpaused_models), encoding="utf-8")
 
-            # 1. Routine microstep routes to local_cpu_fast (zero external credentials resolved).
+            # 1. Routine microstep routes to local_ollama_qwen3_8b (zero external credentials).
             routine_ledger = root / "routine.json"
             routine_res = run_step(
                 ledger_path=routine_ledger,
@@ -655,7 +655,7 @@ class TestMultiTierDelegationRoutingAndExecution(unittest.TestCase):
             self.assertEqual(transport_log[-1]["model"], "synth-local:3b-instruct")
             self.assertNotIn("Authorization", transport_log[-1]["headers"])
             self.assertEqual(
-                routine_res["telemetry_events"][0]["selected_model_id"], "local_cpu_fast"
+                routine_res["telemetry_events"][0]["selected_model_id"], "local_ollama_qwen3_8b"
             )
             self.assertEqual(
                 routine_res["telemetry_events"][0]["selected_delegation_tier"],
@@ -720,11 +720,11 @@ class TestMultiTierDelegationRoutingAndExecution(unittest.TestCase):
                 failover_res["telemetry_events"][0]["selected_model_id"],
                 "cloud_fast_routine_routed",
             )
-            self.assertIn("local_cpu_fast", failover_res["attempted_models"])
+            self.assertIn("local_ollama_qwen3_8b", failover_res["attempted_models"])
             self.assertIn("cloud_fast_routine_routed", failover_res["attempted_models"])
             self.assertTrue(usage_updates)
             updated_by_id = {m["model_id"]: m for m in usage_updates[-1]["models"]}
-            self.assertEqual(updated_by_id["local_cpu_fast"]["health_status"], "unavailable")
+            self.assertEqual(updated_by_id["local_ollama_qwen3_8b"]["health_status"], "unavailable")
             self.assertEqual(updated_by_id["cloud_fast_routine_routed"]["health_status"], "healthy")
             self.assertNotIn(synthetic_fast_key, repr(failover_res))
             self.assertEqual(validate_payload(failover_res["telemetry_events"][0], traj_schema), [])
@@ -781,7 +781,7 @@ class TestMultiTierDelegationRoutingAndExecution(unittest.TestCase):
         handler = build_routed_step_handler(
             models_catalog,
             adapter,
-            default_candidate_model_ids=["local_gpu_default"],
+            default_candidate_model_ids=["local_ollama_qwen3_8_27b"],
         )
         delta = handler({"phase": "INIT"})
         self.assertEqual(delta["phase_delta"], "INIT_COMPLETE")
@@ -804,7 +804,7 @@ class TestMultiTierDelegationRoutingAndExecution(unittest.TestCase):
         models_catalog, _err = load_catalog_payload(Path("catalogs/models.json"))
         assert models_catalog is not None
         secrets_catalog = json.loads(Path("catalogs/secrets.json").read_text(encoding="utf-8"))
-        slot_id = os.environ.get("MPROVENAI_LIVE_MODEL_SLOT", "local_gpu_default").strip()
+        slot_id = os.environ.get("MPROVENAI_LIVE_MODEL_SLOT", "local_ollama_qwen3_8_27b").strip()
         upstream = os.environ.get("MPROVENAI_LIVE_UPSTREAM_MODEL", "").strip() or None
         endpoint = os.environ.get("MPROVENAI_LIVE_ENDPOINT_URL", "").strip() or None
         health_path = os.environ.get("MPROVENAI_LIVE_HEALTH_PATH", "").strip() or None

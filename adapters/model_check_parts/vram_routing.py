@@ -3,10 +3,13 @@
 from __future__ import annotations
 
 from collections.abc import Collection, Mapping, Sequence
+from pathlib import Path
 from typing import Any
 
 from adapters.onboarding_parts.local_vram import is_model_loaded_in_vram
 from adapters.quota_parts.buckets import is_loopback_endpoint
+from mprovenAI.harness.catalog_hygiene import load_catalog_payload
+from mprovenAI.harness.code_checks import build_legacy_slot_alias_map
 
 
 def _opt_pos_float(val: Any) -> float | None:
@@ -272,11 +275,60 @@ def feedback_role_meta(
     }
 
 
+def resolve_routing_slot_aliases(
+    models: Sequence[Mapping[str, Any]] | None = None,
+    alias_map: Mapping[str, str] | None = None,
+) -> dict[str, str]:
+    """Build ``{legacy_slot_id: canonical_model_id}`` for feedback and cooldown lookups."""
+    if isinstance(alias_map, Mapping):
+        return {str(k).strip(): str(v).strip() for k, v in alias_map.items() if str(k).strip()}
+    if models is not None:
+        return build_legacy_slot_alias_map(models)
+    payload, err = load_catalog_payload(Path("catalogs/models.json"))
+    return build_legacy_slot_alias_map(payload) if err is None and payload is not None else {}
+
+
+def legacy_ids_for_model(model: Mapping[str, Any]) -> list[str]:
+    """Return stripped ``legacy_slot_ids`` declared on one model catalog entry."""
+    raw = model.get("legacy_slot_ids")
+    if not isinstance(raw, Sequence) or isinstance(raw, str | bytes):
+        return []
+    return [str(x).strip() for x in raw if str(x).strip()]
+
+
+def domain_rate_with_aliases(
+    feedback: Mapping[str, Any] | None,
+    slot_id: str,
+    domain: str | None,
+    aliases: Mapping[str, str] | None = None,
+) -> float:
+    """Resolve per-domain pass rate for ``slot_id``, checking legacy aliases when absent."""
+    if not domain or not isinstance(feedback, Mapping):
+        return 0.0
+    scores = feedback.get("domain_scores")
+    if not isinstance(scores, Mapping):
+        return 0.0
+    slot = scores.get(slot_id)
+    if not isinstance(slot, Mapping) and isinstance(aliases, Mapping):
+        for legacy_id, canon_id in aliases.items():
+            if canon_id == slot_id and isinstance(scores.get(legacy_id), Mapping):
+                slot = scores[legacy_id]
+                break
+    row = slot.get(domain) if isinstance(slot, Mapping) else None
+    if not isinstance(row, Mapping):
+        return 0.0
+    raw = row.get("pass_rate")
+    return float(raw) if isinstance(raw, int | float) and not isinstance(raw, bool) else 0.0
+
+
 __all__ = [
+    "domain_rate_with_aliases",
     "effective_expected_latency_ms",
     "eligible_feedback_slot_ids",
     "feedback_role_meta",
+    "legacy_ids_for_model",
     "order_candidates_with_vram",
     "recommended_skills_for_slot",
+    "resolve_routing_slot_aliases",
     "vram_penalties_for_reviewers",
 ]

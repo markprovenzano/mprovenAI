@@ -16,10 +16,11 @@ from adapters.eval_parts.metrics import extract_run_metric
 from mprovenAI.harness import catalog_hygiene, code_checks, gates, validate
 from mprovenAI.harness.catalog_hygiene_checks.curation import catalog_line_cap_check
 
+_EMPTY_V: dict[str, Any] = dict.fromkeys(
+    ("mismatches", "unverified_claims", "scope_violations", "blocking_gate_ids"), []
+)
 VERDICT: dict[str, Any] = {
-    **dict.fromkeys(
-        ("mismatches", "unverified_claims", "scope_violations", "blocking_gate_ids"), []
-    ),
+    **_EMPTY_V,
     "verdict": "approved",
     "agreed": True,
     "confidence": 0.95,
@@ -70,25 +71,29 @@ class TestPausedVariantsAndDynamicRouting(unittest.TestCase):
         self.assertEqual((e1, e2, e3), (None, None, None))
         assert m_cat is not None and c_cat is not None and p_cat is not None
         schema = validate.load_schema(Path("catalogs/schemas/models.json"))
-        status_enum = schema["properties"]["models"]["items"]["properties"]["status"]["enum"]
-        self.assertIn("paused", status_enum)
-        self.assertEqual(validate.validate_payload(m_cat, schema), [])
-        self.assertEqual(catalog_line_cap_check(Path(".")), [])
-        by_id = {m["model_id"]: m for m in m_cat["models"]}
-        paused = ("cloud_mistral_free", "cloud_sambanova_fast", "local_cpu_fast")
+        st_enum = schema["properties"]["models"]["items"]["properties"]["status"]["enum"]
+        self.assertIn("paused", st_enum)
         self.assertEqual(
-            [by_id[p]["status"] for p in (*paused, "local_gpu_reasoning")], ["paused"] * 4
+            (validate.validate_payload(m_cat, schema), catalog_line_cap_check(Path("."))), ([], [])
         )
-        self.assertNotEqual(by_id["local_gpu_default"]["status"], "paused")
+        by_id = {m["model_id"]: m for m in m_cat["models"]}
+        paused = [
+            "cloud_mistral_mistral_small_latest",
+            "cloud_sambanova_meta_llama_3_3_70b_instruct",
+            "local_ollama_qwen3_8b",
+            "local_ollama_qwen3_32b",
+        ]
+        self.assertEqual([by_id[p]["status"] for p in paused], ["paused"] * 4)
+        self.assertNotEqual(by_id["local_ollama_qwen3_8_27b"]["status"], "paused")
         cap_ids = {c["model_id"] for c in c_cat["model_capabilities"]}
         profs = {p["profile_id"]: p for p in p_cat["profiles"]}
         ep = "https://generativelanguage.googleapis.com/v1beta/openai"
         g_ref = "secret://local_env/workspace/gemini_api_key"
-        paused_gemini = {"cloud_gemini_free", "cloud_gemini_hydrogen"}
-        for sid in ("cloud_gemini_free", "cloud_gemini_hydrogen", "cloud_gemini_flash_lite"):
+        paused_g = {"cloud_google_gemini_3_8_flash", "cloud_google_gemini_4_hydrogen"}
+        for sid in (*paused_g, "cloud_google_gemini_3_5_flash_lite"):
             s = by_id[sid]
             tier = "routine_local" if sid.endswith("flash_lite") else "standard_balanced"
-            self.assertEqual(s["status"], "paused" if sid in paused_gemini else "planned")
+            self.assertEqual(s["status"], "paused" if sid in paused_g else "planned")
             self.assertEqual((bool(s["upstream_model"]), s["delegation_tier"]), (True, tier))
             self.assertEqual((s["endpoint_url"], s["secret_ref"]), (ep, g_ref))
             self.assertIn(sid, cap_ids)
@@ -111,26 +116,22 @@ class TestPausedVariantsAndDynamicRouting(unittest.TestCase):
         doc = onboarding.run_runtime_doctor(
             cat, secrets_catalog=SEC, probe_transport=probe, env_getter=lambda _k: "k"
         )
-        expected = (["loc_on"], ["loc_off", "cld_off"])
-        self.assertEqual((doc["ready_local_slots"], doc["paused_slots"]), expected)
+        self.assertEqual(
+            (doc["ready_local_slots"], doc["paused_slots"]), (["loc_on"], ["loc_off", "cld_off"])
+        )
         self.assertFalse(any("22222" in u for u in probed))
         txt = model_check.format_doctor_summary(doc)
         self.assertTrue("Paused slots: 2 (paused: 2)" in txt and "attention: none" in txt)
         self.assertIn("loc_off [paused]", model_check.format_doctor_summary(doc, show_paused=True))
-
-        def _disc(slots: tuple[str, ...] = ()) -> dict[str, Any]:
-            return eval_sweep.discover_sweep_slots(
-                "all",
-                slots,
-                models_catalog=cat,
-                secrets_catalog=SEC,
-                probe_transport=probe,
-                env_getter=lambda _k: None,
-            )
-
-        d1, d2 = _disc(), _disc(("loc_off",))
-        self.assertEqual((d1["selected_slots"], d2["selected_slots"]), (["loc_on"], ["loc_off"]))
-        self.assertEqual(cat["models"][1]["status"], "paused")
+        kw: dict[str, Any] = {
+            "models_catalog": cat,
+            "secrets_catalog": SEC,
+            "probe_transport": probe,
+            "env_getter": lambda _k: None,
+        }
+        d1 = eval_sweep.discover_sweep_slots("all", (), **kw)["selected_slots"]
+        d2 = eval_sweep.discover_sweep_slots("all", ("loc_off",), **kw)["selected_slots"]
+        self.assertEqual((d1, d2, cat["models"][1]["status"]), (["loc_on"], ["loc_off"], "paused"))
 
     def test_variant_scheduling_override_and_scoreboard_label(self) -> None:
         v = ("ca=meta/llama-3.3-70b-instruct", "cb=gemma-4")
@@ -183,18 +184,18 @@ class TestPausedVariantsAndDynamicRouting(unittest.TestCase):
         self.assertEqual((r_chk["fault_owner"], r_paid["fault_owner"]), ("checker", "drafter"))
         self.assertEqual(r_paid["failure_reason"], "billing_required")
         summ = eval_sweep.summarize_sweep_results([r_ok, r_chk, r_paid])
-        self.assertEqual(summ["by_slot"]["da"]["pass_rate"], 1.0)
         recs = "\n".join(eval_sweep.derive_actionable_recommendations(summ))
-        self.assertIn("[BILLING_REQUIRED]", recs)
+        self.assertTrue(summ["by_slot"]["da"]["pass_rate"] == 1.0 and "[BILLING_REQUIRED]" in recs)
         m_cat, _ = catalog_hygiene.load_catalog_payload(Path("catalogs/models.json"))
         assert m_cat is not None
         with tempfile.TemporaryDirectory() as tmp:
             lp, r429 = Path(tmp) / "traj.jsonl", transport.HttpTransportResponse(429, "limit", {})
+            loc_id = "local_ollama_qwen3_8_27b"
             res = model_check.run_drafter_checker_gate_loop(
                 "JSON.",
                 "INIT",
-                drafter_slot_id="local_gpu_default",
-                checker_slot_id="local_gpu_default",
+                drafter_slot_id=loc_id,
+                checker_slot_id=loc_id,
                 models_catalog=m_cat,
                 expect_audit_verdict=True,
                 trajectory_log_path=lp,
@@ -202,7 +203,7 @@ class TestPausedVariantsAndDynamicRouting(unittest.TestCase):
             )
             self.assertIn("rate_limit_exceeded", res["rl_trajectory_record"]["failure_ids"])
             dig = eval_sweep.digest_trajectory_jsonl(lp)
-            self.assertEqual(dig["summary"]["by_slot"]["local_gpu_default"]["rate_limit_hits"], 1)
+            self.assertEqual(dig["summary"]["by_slot"][loc_id]["rate_limit_hits"], 1)
 
     def test_feedback_routing_rotation_and_invariants(self) -> None:
         u_rows = [{"model_id": "heavy", "requests": 6}, {"model_id": "light", "requests": 1}]
@@ -222,7 +223,7 @@ class TestPausedVariantsAndDynamicRouting(unittest.TestCase):
         self.assertIs(adapters.load_routing_feedback, model_check.load_routing_feedback)
         m_cat, _ = catalog_hygiene.load_catalog_payload(Path("catalogs/models.json"))
         assert m_cat is not None
-        base = next(m for m in m_cat["models"] if m["model_id"] == "local_gpu_default")
+        base = next(m for m in m_cat["models"] if m["model_id"] == "local_ollama_qwen3_8_27b")
         with tempfile.TemporaryDirectory() as tmp:
             fp = Path(tmp) / "routing_feedback.json"
             fp.write_text(json.dumps(fb), encoding="utf-8")
@@ -248,12 +249,13 @@ class TestPausedVariantsAndDynamicRouting(unittest.TestCase):
                 allow_same_family=True,
                 http_transport=lambda *_a: next(calls),
             )
-            self.assertTrue(out["routing_feedback_applied"])
-            self.assertEqual(out["drafter"]["model_id"], "light")
-            self.assertEqual(out["mismatch_checker"]["model_id"], "heavy")
-            summary = model_check.format_model_check_summary(out)
-            self.assertIn("Routing:", summary)
-            self.assertIn("feedback=applied", summary)
+            self.assertEqual(
+                (out["drafter"]["model_id"], out["mismatch_checker"]["model_id"]),
+                ("light", "heavy"),
+            )
+            s = model_check.format_model_check_summary(out)
+            self.assertTrue(out["routing_feedback_applied"] and "Routing:" in s)
+            self.assertIn("feedback=applied", s)
             ws = Path(tmp) / "ws"
             ws.mkdir()
             (ws / "a.txt").write_text("hi\n", encoding="utf-8")
@@ -275,18 +277,14 @@ class TestPausedVariantsAndDynamicRouting(unittest.TestCase):
         self._assert_module_invariants()
 
     def _assert_module_invariants(self) -> None:
-        globs = (
-            *Path("adapters/eval_parts").glob("*.py"),
-            *Path("adapters/model_check_parts").glob("*.py"),
+        a = Path("adapters")
+        extra_s = (
+            "onboarding_parts/discovery.py transport_parts/status.py "
+            "dogfood_parts/context.py dogfood_parts/loop.py"
         )
-        extra = (
-            "onboarding_parts/discovery.py",
-            "transport_parts/status.py",
-            "dogfood_parts/context.py",
-            "dogfood_parts/loop.py",
-        )
+        all_p = [p for d in ("eval_parts", "model_check_parts") for p in (a / d).glob("*.py")]
         touched = [
-            p for p in (*globs, *(Path("adapters") / e for e in extra)) if p.name != "evaluation.py"
+            p for p in (*all_p, *(a / e for e in extra_s.split())) if p.name != "evaluation.py"
         ]
         for path in touched:
             lines = path.read_text(encoding="utf-8").splitlines()

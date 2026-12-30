@@ -339,7 +339,7 @@ class TestCatalogOnboardingAndRetentionProtection(unittest.TestCase):
         dup_entry = validate_catalog_entry_onboarding(
             {
                 "target_catalog": "models.json",
-                "entry_id": "local_gpu_default",
+                "entry_id": "local_ollama_qwen3_8_27b",
                 "target_status": "planned",
                 "entry_payload": models_data["models"][0],
                 "provenance": {"submitted_by": "developer", "source": "manual_pr"},

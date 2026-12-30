@@ -33,7 +33,7 @@
       "catalog_impacts": ["catalogs/memory.json", "catalogs/meta.json", "catalogs/roadmap.json"],
       "adaptation_hooks": ["Keep JSON catalogs as primary authoring files until live catalog and trajectory volume crosses the activation triggers."],
       "live_models_active": false,
-      "target_model_slots": ["local_gpu_default"],
+      "target_model_slots": ["local_ollama_qwen3_8_27b"],
       "activation_triggers": [
         {"metric": "catalog_total_entries", "operator": ">=", "threshold": 500, "rationale": "Promote storage graduation once the combined catalog entry count reaches 500."},
         {"metric": "verified_live_trajectories", "operator": ">=", "threshold": 1000, "rationale": "Promote storage graduation once verified live trajectory volume reaches 1000 records."}
@@ -74,7 +74,7 @@
         "Add Open WebUI and future desktop, browser, or chat frontends declaratively through catalogs/frontends.json and the same Prod harness edge bridge contract."
       ],
       "live_models_active": true,
-      "target_model_slots": ["local_gpu_default", "cloud_nvidia_nim_default", "cloud_groq_fast"],
+      "target_model_slots": ["local_ollama_qwen3_8_27b", "cloud_nvidia_nim_nemotron_3_5_super_vl_120b_a12b", "cloud_groq_openai_gpt_oss_120b"],
       "activation_triggers": [
         {
           "metric": "model_lifecycle_four_state_active",
@@ -122,7 +122,7 @@
       "catalog_impacts": ["catalogs/models.json", "catalogs/model_capabilities.json", "catalogs/routers.json", "catalogs/telemetry.json", "catalogs/gates.json", "catalogs/meta.json"],
       "adaptation_hooks": ["Feed verified multi-provider model_check telemetry into offline contextual bandit evaluation once verified samples cross the activation trigger."],
       "live_models_active": true,
-      "target_model_slots": ["local_gpu_default", "local_gpu_reasoning", "cloud_nvidia_nim_default", "cloud_groq_fast"],
+      "target_model_slots": ["local_ollama_qwen3_8_27b", "local_ollama_qwen3_32b", "cloud_nvidia_nim_nemotron_3_5_super_vl_120b_a12b", "cloud_groq_openai_gpt_oss_120b"],
       "activation_triggers": [
         {"metric": "verified_live_trajectories", "operator": ">=", "threshold": 50, "rationale": "Promote offline RL policy tuning once 50 verified live trajectories are recorded."}
       ],

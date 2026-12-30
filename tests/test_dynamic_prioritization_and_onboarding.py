@@ -432,7 +432,7 @@ class TestExpandedModelToolSkillAndSecretOnboarding(unittest.TestCase):
             **base_cloud,
             "model_id": "cloud_partner_reasoning_slot",
             "secret_ref": "secret://local_env/workspace/partner_reasoning_key",
-            "fallback_chain": ["local_gpu_default"],
+            "fallback_chain": ["local_ollama_qwen3_8_27b"],
             "delegation_tier": "complex_reasoning",
             "status": "planned",
         }

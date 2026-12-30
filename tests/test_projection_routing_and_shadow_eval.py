@@ -762,7 +762,7 @@ class TestShadowEvaluationAndTrajectoryIntegration(unittest.TestCase):
             },
             allowed_model_statuses=("active", "planned"),
         )
-        self.assertEqual(decision["selected_model_id"], "local_gpu_default")
+        self.assertEqual(decision["selected_model_id"], "local_ollama_qwen3_8_27b")
         shadow = decision["shadow_evaluation"]
         assert shadow is not None
         self.assertEqual(shadow["shadow_router_id"], "contextual_bandit_router")
@@ -797,7 +797,7 @@ class TestShadowEvaluationAndTrajectoryIntegration(unittest.TestCase):
             "period_budget_usd": 50.0,
             "quota_headroom_ratio": 0.8,
             "models": [
-                {"model_id": "local_gpu_default", "health_status": "healthy"},
+                {"model_id": "local_ollama_qwen3_8_27b", "health_status": "healthy"},
                 {"model_id": "coordination_routed_default", "health_status": "healthy"},
             ],
         }
