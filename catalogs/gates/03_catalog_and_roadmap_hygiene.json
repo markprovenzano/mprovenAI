@@ -443,11 +443,16 @@
       "target_scope": [
         "adapters/quota.py",
         "adapters/quota_parts/admission.py",
+        "adapters/quota_parts/compute_cloud_bench.py",
         "adapters/quota_parts/compute_cloud_scoring.py",
         "adapters/quota_parts/compute_cloud_signals.py",
+        "adapters/quota_parts/integration.py",
+        "adapters/quota_parts/slot_faults.py",
+        "adapters/quota_parts/state.py",
         "adapters/quota_engine/compat_bridge.py",
         "adapters/quota_engine/drain_planner.py",
         "adapters/quota_engine/drain_runner.py",
+        "adapters/transport_parts/invoke_flow.py",
         "adapters/onboarding_parts/watchlist_probe.py"
       ],
       "command_template": "python -m mprovenAI.harness.run_gates",
@@ -458,7 +463,7 @@
       "provenance": {"origin": "core"},
       "schema_maturity": "stable",
       "status": "active",
-      "description": "Verifies via pure-stdlib AST inspection that shared quota engine defaults, multi-wave drain execution, legacy slot alias resolution, and watchlist secret-backend override handoff stay wired into live adapter entrypoints."
+      "description": "Verifies via pure-stdlib AST inspection that Single Quota Authority (zero ledger/quota_state.json cooldown writes), closed-loop outbound token ceiling clamping, drain expiry refresh and KeyboardInterrupt preservation, multi-wave drain execution, legacy slot alias resolution, and watchlist secret-backend override handoff stay wired into live adapter entrypoints."
     }
   ]
 }

@@ -12,10 +12,10 @@ from typing import Any
 
 from adapters.model_check_parts.model_lineage import canonical_provider_key
 from adapters.quota_engine.catalog import ProviderQuotasCatalog, load_provider_quotas_catalog
-from adapters.quota_engine.clock_resets import (
-    next_window_reset_utc,
-    parse_iso_utc,
+from adapters.quota_engine.classifier_rules import (
+    clamp_request_max_tokens as clamp_outbound_max_tokens,
 )
+from adapters.quota_engine.clock_resets import next_window_reset_utc, parse_iso_utc
 from adapters.quota_engine.engine import UnifiedQuotaEngine
 from mprovenAI.harness.catalog_hygiene import load_catalog_payload
 
@@ -67,10 +67,8 @@ def provider_has_account_wide_windows(
 ) -> bool:
     """Return True when ``provider`` enforces shared account-wide quota windows."""
     spec = (catalog or cached_provider_quotas_catalog()).get_provider(provider)
-    return (
-        True
-        if spec is None
-        else (spec.limit_scope in {"account_wide", "hybrid"} and bool(spec.account_windows))
+    return spec is None or (
+        spec.limit_scope in {"account_wide", "hybrid"} and bool(spec.account_windows)
     )
 
 
@@ -156,7 +154,8 @@ def sync_exchange_to_engine(  # noqa: PLR0913
 
 def _extract_request_int(usage: Mapping[str, Any], *keys: str) -> int:
     for k in keys:
-        if isinstance(v := usage.get(k), int) and not isinstance(v, bool) and v > 0:
+        v = usage.get(k)
+        if isinstance(v, int) and not isinstance(v, bool) and v > 0:
             return v
     return 0
 
@@ -169,10 +168,11 @@ def extract_response_total_tokens(raw_body: str | None) -> int:
         parsed = json.loads(raw_body)
     except (TypeError, ValueError):
         return 0
-    usage = parsed.get("usage") if isinstance(parsed, Mapping) else None
-    if not isinstance(usage, Mapping) and isinstance(parsed, Mapping):
-        res = parsed.get("result")
-        usage = res.get("usage") if isinstance(res, Mapping) else None
+    if not isinstance(parsed, Mapping):
+        return 0
+    usage = parsed.get("usage")
+    if not isinstance(usage, Mapping) and isinstance(res := parsed.get("result"), Mapping):
+        usage = res.get("usage")
     if not isinstance(usage, Mapping):
         return 0
     return _extract_request_int(usage, "total_tokens") or (
@@ -274,11 +274,9 @@ def handle_drain(args: argparse.Namespace, **overrides: Any) -> int:
 
 
 def _ramp_factor(hours: float | None, ramp_hours: float) -> float:
-    return (
-        0.0
-        if (ramp_hours <= 0.0 or hours is None or hours >= ramp_hours)
-        else max(0.0, min(1.0, (ramp_hours - hours) / ramp_hours))
-    )
+    if ramp_hours <= 0.0 or hours is None or hours >= ramp_hours:
+        return 0.0
+    return max(0.0, min(1.0, (ramp_hours - hours) / ramp_hours))
 
 
 def compute_scarcity_signal(  # noqa: PLR0913
@@ -335,6 +333,7 @@ def compute_scarcity_signal(  # noqa: PLR0913
 __all__ = [
     "add_drain_parser",
     "cached_provider_quotas_catalog",
+    "clamp_outbound_max_tokens",
     "compute_scarcity_signal",
     "engine_slot_cooldown_detail",
     "engine_slot_headroom_and_signal",

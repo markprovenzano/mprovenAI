@@ -226,7 +226,6 @@ def _resolve_panel(workspace: Path, request: TriageRequest) -> dict[str, Any]:
         harnesses_catalog_path=workspace / "catalogs" / "harnesses.json",
         harness_id=request.harness_id,
         stakes=request.stakes,
-        quota_state_path=workspace / "ledger" / "quota_state.json",
         routing_feedback_path=workspace / "ledger" / "routing_feedback.json",
     )
 

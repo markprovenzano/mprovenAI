@@ -253,10 +253,19 @@ def reserve_or_delay_permit(  # noqa: PLR0913
     return None
 
 
+def apply_aimd_concurrency_drop(bucket: Any, pool: Any, policy: Any) -> None:
+    """Decrease in-memory AIMD concurrency only; cooldown authority stays in quota engine."""
+    factor, floor = policy.multiplicative_decrease_factor, policy.min_concurrency
+    bucket.concurrency = max(floor, int(bucket.concurrency * factor))
+    if pool is not None:
+        pool.concurrency = max(floor, int(pool.concurrency * factor))
+
+
 __all__ = [
     "QuotaWindowSpec",
     "WindowUsageState",
     "active_pool_rpm_cap",
+    "apply_aimd_concurrency_drop",
     "compute_cooldown_detail",
     "deserialize_window_trackers",
     "expire_stale_headroom_fields",

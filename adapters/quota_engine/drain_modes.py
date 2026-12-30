@@ -9,6 +9,10 @@ from typing import Any
 
 from adapters.model_check_parts.model_lineage import evaluate_slot_pair_diversity
 from adapters.quota_engine.clock_resets import parse_iso_utc
+from adapters.quota_engine.drain_funnel import (
+    append_brief_discovery_sections,
+    run_discovered_calibrate_funnel,
+)
 from mprovenAI.harness.runtime_policy import redact_payload_values
 
 DrainJobRunner = Callable[[Mapping[str, Any]], Mapping[str, Any]]
@@ -59,8 +63,10 @@ def select_eligible_drain_models(
 def _verified_checker(
     item: Mapping[str, Any], by_id: Mapping[str, Mapping[str, Any]]
 ) -> str | None:
-    sid = str(item.get("slot_id") or "").strip()
-    cid = str(item.get("checker_slot_id") or "").strip() or None
+    sid, cid = (
+        str(item.get("slot_id") or "").strip(),
+        str(item.get("checker_slot_id") or "").strip() or None,
+    )
     if not cid or sid not in by_id or cid not in by_id:
         return cid
     return None if evaluate_slot_pair_diversity(by_id[sid], by_id[cid]) else cid
@@ -73,6 +79,10 @@ def _default_calibrate(
     backend: str | None,
     trace_log: Path | str | None,
 ) -> dict[str, Any]:
+    if isinstance(raw := item.get("is_discovered_candidate"), bool) and raw:
+        return run_discovered_calibrate_funnel(
+            item, cid, models, backend, trace_log, default_trace_log=DEFAULT_DRAIN_TRACE_LOG
+        )
     from adapters.eval_sweep import run_eval_sweep  # noqa: PLC0415
 
     rep = run_eval_sweep(
@@ -207,6 +217,8 @@ def format_drain_plan(summary: Mapping[str, Any]) -> str:
         f"Standard cloud wave: {len(plan.get('standard_cloud_wave') or [])} model(s) | "
         f"Continuous local lanes: {len(plan.get('local_lanes') or [])}",
     ]
+    if disc_n := int(plan.get("discovered_candidates_planned") or 0):
+        lines.append(f"Discovery funnel candidates queued: {disc_n} untested chat model(s)")
     for label, key in (
         ("Wave 1 (expiring before wake)", "expiring_first_wave"),
         ("Wave 2 (remaining window)", "standard_cloud_wave"),
@@ -273,6 +285,7 @@ def format_morning_brief_markdown(summary: Mapping[str, Any]) -> str:
         lines.extend(["", "## Calls Consumed", ""])
         lines.extend(f"- Provider `{p}`: `{c}` call(s)" for p, c in sorted(by_prov.items()))
         lines.extend(f"- Model `{m}`: `{c}` call(s)" for m, c in sorted(by_model.items()))
+    append_brief_discovery_sections(lines, metrics)
     lines.extend(
         [
             "",

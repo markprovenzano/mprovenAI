@@ -10,15 +10,13 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
-from adapters.quota import resolve_quota_state_path
 from adapters.quota_parts.buckets import derive_bucket_key, resolve_governor_pool_key
 from adapters.quota_parts.policy import DEFAULT_RESILIENCE_CATALOG_PATH
 from adapters.quota_parts.slot_faults import slot_fault_key
-from adapters.quota_parts.state import load_quota_state
+from adapters.quota_parts.state import empty_quota_state, load_quota_state
 
 from .vram_routing import (
     domain_rate_with_aliases,
-    effective_expected_latency_ms,  # noqa: F401
     legacy_ids_for_model,
     order_candidates_with_vram,
     resolve_routing_slot_aliases,
@@ -95,8 +93,8 @@ def feedback_is_fresh(feedback: Mapping[str, Any] | None, now: float, max_age: f
 
 
 def load_live_quota_state(path: Path | None = None) -> dict[str, Any]:
-    """Load quota state from ``path`` or the isolated resolver path."""
-    return load_quota_state(path if path is not None else resolve_quota_state_path())
+    """Load explicit test quota-state files; retired live quota_state.json stays empty."""
+    return load_quota_state(path) if path is not None else empty_quota_state()
 
 
 def quota_document(

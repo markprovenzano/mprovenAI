@@ -233,12 +233,14 @@ def build_governor_status(
 
 
 def persist_governor_state(
-    state_path: Path,
+    state_path: Path | None,
     buckets: Mapping[str, BucketState],
     pools: Any,
     slots: Any,
 ) -> None:
-    """Atomically persist bucket, shared-pool, and slot-cooldown state."""
+    """Persist explicit test-path state while keeping legacy ``ledger/quota_state.json`` retired."""
+    if state_path is None or state_path.resolve() == DEFAULT_QUOTA_STATE_PATH.resolve():
+        return
     atomic_write_quota_state(
         state_path,
         {
@@ -251,14 +253,16 @@ def persist_governor_state(
 
 
 def restore_governor_state(
-    state_path: Path,
+    state_path: Path | None,
     pools: Any,
     slots: Any,
     min_concurrency: int,
     *,
     now: float | None = None,
 ) -> dict[str, BucketState]:
-    """Restore persisted buckets, shared pools, and slot cooldowns, expiring stale headroom."""
+    """Restore persisted buckets, shared pools, and slot cooldowns when an explicit path is set."""
+    if state_path is None:
+        return {}
     stored = load_quota_state(state_path)
     raw_buckets = stored.get("buckets")
     buckets: dict[str, BucketState] = {}

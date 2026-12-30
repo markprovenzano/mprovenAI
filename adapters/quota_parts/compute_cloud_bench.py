@@ -164,7 +164,10 @@ def _collect_provider_rows(  # noqa: PLR0913
     ready_ids: set[str] | None,
     resolved_local: Mapping[str, str] | None,
     now: float | None,
+    quota_engine: Any = None,
 ) -> dict[str, list[dict[str, Any]]]:
+    from adapters.quota_engine.compat_bridge import engine_slot_headroom_and_signal  # noqa: PLC0415
+
     by_provider: dict[str, list[dict[str, Any]]] = {}
     provider_entry: dict[str, Mapping[str, Any]] = {}
     provider_headroom: dict[str, float] = {}
@@ -183,13 +186,14 @@ def _collect_provider_rows(  # noqa: PLR0913
         wh_stats = lookup_warehouse_signal(warehouse, sid, eff_upstream)
         stats = {**dict(fb_rows.get(sid, {})), **wh_stats}
         headroom = slot_headroom_ratio(entry, quota_rows, leases, now=now)
+        if quota_engine is not None and provider != "local_gpu":
+            eh, _mult = engine_slot_headroom_and_signal(
+                entry, upstream_model=eff_upstream, engine=quota_engine, now=now
+            )
+            headroom = min(headroom, eh)
         by_provider.setdefault(provider, []).append(
             _bench_row(
-                entry,
-                stats=stats,
-                headroom=headroom,
-                policy=policy,
-                upstream_override=up_ovr,
+                entry, stats=stats, headroom=headroom, policy=policy, upstream_override=up_ovr
             )
         )
         provider_entry[provider] = entry
@@ -239,6 +243,7 @@ def build_provider_model_bench(  # noqa: PLR0913
     ready_cloud_slots: Sequence[str] | None = None,
     resolved_local_models: Mapping[str, str] | None = None,
     now: float | None = None,
+    quota_engine: Any = None,
 ) -> dict[str, Any]:
     """Build a redacted per-provider ranked compute-cloud bench from catalogs and telemetry."""
     pol = policy or load_compute_cloud_policy()
@@ -261,6 +266,7 @@ def build_provider_model_bench(  # noqa: PLR0913
         ready_ids=ready_ids,
         resolved_local=resolved_local_models,
         now=now,
+        quota_engine=quota_engine,
     )
     ranked = {
         prov: rank_provider_rows(rows, _bench_cap(pol, by_provider))
@@ -281,17 +287,12 @@ def attach_compute_cloud_doctor_report(
     report: dict[str, Any],
     models_catalog: Mapping[str, Any] | None,
 ) -> dict[str, Any]:
-    """Attach a read-only compute-cloud bench onto a doctor report with catalogs unchanged."""
-    from adapters.quota_parts.state import (  # noqa: PLC0415
-        load_quota_state,
-        resolve_quota_state_path,
-    )
+    """Attach a read-only compute-cloud bench backed by ``UnifiedQuotaEngine``."""
+    from adapters.quota_engine.compat_bridge import shared_quota_engine  # noqa: PLC0415
 
-    quota_path = resolve_quota_state_path()
-    quota_state = load_quota_state(quota_path) if quota_path.is_file() else None
     report["compute_cloud_bench"] = build_provider_model_bench(
         models_catalog=models_catalog,
-        quota_state=quota_state,
+        quota_engine=shared_quota_engine(),
         ready_local_slots=report.get("ready_local_slots"),
         ready_cloud_slots=report.get("ready_cloud_slots"),
         resolved_local_models=report.get("resolved_local_models"),

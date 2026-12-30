@@ -5,13 +5,19 @@ from __future__ import annotations
 import threading
 import time
 from collections.abc import Callable, Mapping, Sequence
-from concurrent.futures import ThreadPoolExecutor
-from dataclasses import dataclass, field
+from concurrent.futures import ThreadPoolExecutor, as_completed
+from dataclasses import dataclass
 from datetime import datetime, timedelta
-from pathlib import Path
 from typing import Any
 
 from adapters.quota_engine.clock_resets import parse_iso_utc
+from adapters.quota_engine.drain_funnel import (
+    DrainWaveState as _WaveState,
+)
+from adapters.quota_engine.drain_funnel import (
+    finalize_drain_metrics,
+    load_real_work_suite_ids,
+)
 from adapters.quota_engine.drain_modes import (
     DEFAULT_DRAIN_TRACE_LOG,
     DrainJobRunner,
@@ -21,51 +27,6 @@ from adapters.quota_engine.drain_modes import (
 )
 from adapters.quota_engine.engine import UnifiedQuotaEngine
 from adapters.quota_parts.trickle import resolve_default_max_concurrency
-
-
-@dataclass
-class _WaveState:
-    done: int = 0
-    skipped: int = 0
-    spent: float = 0.0
-    dispatched: int = 0
-    waves: int = 0
-    conc_batches: int = 0
-    cal_trials: int = 0
-    loc_idx: int = 0
-    prev_local_ts: datetime | None = None
-    halted: list[str] = field(default_factory=list)
-    streaks: dict[str, int] = field(default_factory=dict)
-    by_prov: dict[str, int] = field(default_factory=dict)
-    by_model: dict[str, int] = field(default_factory=dict)
-    resets: set[str] = field(default_factory=set)
-    post_reset_seen: set[str] = field(default_factory=set)
-
-    def note(self, item: Mapping[str, Any], out: str, cost: float, res: Mapping[str, Any]) -> None:
-        if out == "done":
-            self.done += 1
-            self.spent += cost
-            prov, mkey = str(item["provider"]), f"{item['provider']}:{item['upstream_model']}"
-            self.by_prov[prov] = self.by_prov.get(prov, 0) + 1
-            self.by_model[mkey] = self.by_model.get(mkey, 0) + 1
-            self.cal_trials += int(res.get("trials_recorded") or 0)
-        elif out == "halted":
-            self.halted.append(f"{item['provider']}:{item['upstream_model']}")
-
-    def metrics(self, projected: int) -> dict[str, Any]:
-        return {
-            "jobs_completed": self.done,
-            "post_reset_skipped": self.skipped,
-            "infra_halted_models": self.halted,
-            "estimated_cost_usd": round(self.spent, 6),
-            "calls_by_provider": self.by_prov,
-            "calls_by_model": self.by_model,
-            "resets_crossed": sorted(self.resets),
-            "waves_executed": self.waves,
-            "concurrent_batches_executed": self.conc_batches,
-            "warehouse_trials_projected": projected,
-            "interactive_reserve_restored": True,
-        }
 
 
 @dataclass(frozen=True)
@@ -79,6 +40,7 @@ class _WaveCtx:
     job_runner: DrainJobRunner | None
     max_iterations: int | None
     parallel: int
+    real_work_suites: tuple[str, ...] = ()
 
 
 def run_drain_wave_item(  # noqa: PLR0913
@@ -130,6 +92,21 @@ def run_drain_wave_item(  # noqa: PLR0913
         return ("halted" if streaks[key] >= max_err else "failed"), 0.0, res
 
 
+def _is_reset_blocked(
+    ctx: _WaveCtx, item: Mapping[str, Any], key: str, state: _WaveState, cur: datetime
+) -> bool:
+    rdt = parse_iso_utc(item.get("reset_at_utc"))
+    if not rdt or cur < rdt:
+        return False
+    state.resets.add(f"{key}@{item['reset_at_utc']}")
+    if ctx.post_reset:
+        return False
+    if key not in state.post_reset_seen:
+        state.post_reset_seen.add(key)
+        state.skipped += 1
+    return True
+
+
 def _select_cloud(
     ctx: _WaveCtx, items: Sequence[Mapping[str, Any]], state: _WaveState, cur: datetime
 ) -> tuple[list[Mapping[str, Any]], float | None]:
@@ -140,26 +117,22 @@ def _select_cloud(
         key = f"{item['provider']}:{item['upstream_model']}"
         if state.streaks.get(key, 0) >= ctx.max_err:
             continue
-        if (rdt := parse_iso_utc(item.get("reset_at_utc"))) and cur >= rdt:
-            state.resets.add(f"{key}@{item['reset_at_utc']}")
-            if not ctx.post_reset:
-                if key not in state.post_reset_seen:
-                    state.post_reset_seen.add(key)
-                    state.skipped += 1
-                continue
-        lane = str(item.get("lane_key") or key)
+        prepared = state.funnel.prepare_item(item, key, ctx.real_work_suites)
+        if prepared is None or _is_reset_blocked(ctx, prepared, key, state, cur):
+            continue
+        lane = str(prepared.get("lane_key") or key)
         if lane in lanes:
             continue
         dec = ctx.engine.check_admission(
-            item["provider"],
-            item["upstream_model"],
+            prepared["provider"],
+            prepared["upstream_model"],
             stakes="drain",
             active_drain_session=ctx.session,
             now=cur,
         )
         if dec.admitted:
             lanes.add(lane)
-            batch.append(item)
+            batch.append(prepared)
         elif not dec.tier_unavailable and dec.retry_after_seconds > 0:
             min_wait = (
                 dec.retry_after_seconds
@@ -189,10 +162,30 @@ def _pick_batch(
     return batch, wait_s
 
 
-def _dispatch(
+def _dispatch_parallel(
+    ctx: _WaveCtx,
+    batch: Sequence[Mapping[str, Any]],
+    state: _WaveState,
+    one_fn: Callable[[Mapping[str, Any]], tuple[Mapping[str, Any], str, float, Mapping[str, Any]]],
+    rw_n: int,
+) -> None:
+    pool = ThreadPoolExecutor(max_workers=min(ctx.parallel, len(batch)))
+    try:
+        for fut in as_completed([pool.submit(one_fn, it) for it in batch]):
+            item, out, cost, res = fut.result()
+            state.dispatched += 1
+            state.note(item, out, cost, res, rw_suite_count=rw_n)
+    except KeyboardInterrupt:
+        pool.shutdown(wait=False, cancel_futures=True)
+        raise
+    else:
+        pool.shutdown(wait=True)
+
+
+def _dispatch_and_note(
     ctx: _WaveCtx, batch: Sequence[Mapping[str, Any]], state: _WaveState, cur: datetime
-) -> list[tuple[Mapping[str, Any], str, float, Mapping[str, Any]]]:
-    lock = threading.Lock()
+) -> None:
+    lock, rw_n = threading.Lock(), len(ctx.real_work_suites)
 
     def _one(it: Mapping[str, Any]) -> tuple[Mapping[str, Any], str, float, Mapping[str, Any]]:
         out, cost, res = run_drain_wave_item(
@@ -209,9 +202,12 @@ def _dispatch(
         return it, out, cost, res
 
     if ctx.parallel > 1 and len(batch) > 1:
-        with ThreadPoolExecutor(max_workers=min(ctx.parallel, len(batch))) as pool:
-            return [f.result() for f in [pool.submit(_one, it) for it in batch]]
-    return [_one(it) for it in batch]
+        _dispatch_parallel(ctx, batch, state, _one, rw_n)
+        return
+    for it in batch:
+        item, out, cost, res = _one(it)
+        state.dispatched += 1
+        state.note(item, out, cost, res, rw_suite_count=rw_n)
 
 
 def _at_stop(ctx: _WaveCtx, state: _WaveState, cur: datetime) -> bool:
@@ -240,9 +236,7 @@ def _run_multi_wave(
             batch = batch[: max(0, ctx.max_iterations - state.dispatched)]
         state.waves += 1
         state.conc_batches += int(ctx.parallel > 1 and len(batch) > 1)
-        for item, out, cost, res in _dispatch(ctx, batch, state, cur):
-            state.dispatched += 1
-            state.note(item, out, cost, res)
+        _dispatch_and_note(ctx, batch, state, cur)
 
 
 def execute_drain_waves(  # noqa: PLR0913
@@ -255,10 +249,9 @@ def execute_drain_waves(  # noqa: PLR0913
     sleeper: Callable[[float], None] | None = None,
     max_iterations: int | None = None,
     max_parallel_lanes: int | None = None,
-    warehouse_projector: Callable[[], Mapping[str, Any]] | None = None,
-    trajectory_log_path: Path | str | None = None,
+    **post_opts: Any,
 ) -> dict[str, Any]:
-    """Run multi-wave concurrent drain loop honoring wake buffer, resets, and cost caps."""
+    """Run multi-wave drain loop preserving partial metrics and warehouse projection on Ctrl+C."""
     eff_stop = parse_iso_utc(plan.get("effective_stop_utc")) or parse_iso_utc(
         plan.get("ends_at_utc")
     )
@@ -272,6 +265,7 @@ def execute_drain_waves(  # noqa: PLR0913
         job_runner,
         max_iterations,
         max(1, int(max_parallel_lanes or resolve_default_max_concurrency())),
+        load_real_work_suite_ids(post_opts.get("workspace_root")),
     )
     now_fn, sleep_fn, state = clock or engine.now, sleeper or time.sleep, _WaveState()
     tag = lambda k, w: [{**i, "wave": w} for i in (plan.get(k) or []) if isinstance(i, Mapping)]  # noqa: E731
@@ -282,18 +276,14 @@ def execute_drain_waves(  # noqa: PLR0913
     )
     if job_runner is None:
         return state.metrics(0)
-    _run_multi_wave(ctx, waves, state, now_fn, sleep_fn)
-    do_proj = str(plan.get("mode") or "") in {"calibrate", "mixed"} and (
-        state.cal_trials > 0 or warehouse_projector is not None
+    interrupted = False
+    try:
+        _run_multi_wave(ctx, waves, state, now_fn, sleep_fn)
+    except KeyboardInterrupt:
+        interrupted = True
+    return finalize_drain_metrics(
+        plan, state, interrupted=interrupted, opts=post_opts, projector_fn=project_drain_warehouse
     )
-    proj = (
-        project_drain_warehouse(
-            trajectory_log_path=trajectory_log_path, warehouse_projector=warehouse_projector
-        )
-        if do_proj
-        else 0
-    )
-    return state.metrics(proj)
 
 
 __all__ = [

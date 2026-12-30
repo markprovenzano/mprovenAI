@@ -26,7 +26,11 @@ from adapters.quota_parts.headers import (
     parse_quota_headers,
     resolve_effective_quota_cap_scope,
 )
-from adapters.quota_parts.slot_faults import pressure_scope, resolve_fault_slot_id
+from adapters.quota_parts.slot_faults import (
+    pressure_scope,
+    resolve_fault_slot_id,
+    slot_cooldown_lookup_keys,
+)
 from adapters.quota_parts.trickle import resolve_sweep_cooldown_skip_seconds
 
 if TYPE_CHECKING:
@@ -113,6 +117,10 @@ class _ExchangeScope:
         failure_id: str,
         detail: str | None,
     ) -> dict[str, Any] | None:
+        if self._quota_engine is not None and (
+            status_code in {402, 429} or failure_id == "rate_limit_exceeded"
+        ):
+            return self._record(headers, scope="aimd_only", body=detail)
         scope = pressure_scope(status_code, failure_id, detail=detail)
         if scope is None:
             return self.observation
@@ -171,7 +179,7 @@ class _ExchangeScope:
             return None
         patterns = governor.policy.header_name_patterns if governor.policy is not None else ()
         observation = parse_quota_headers(headers, patterns)
-        observation["pressure"] = scope in {"shared", "slot"}
+        observation["pressure"] = scope in {"shared", "slot", "aimd_only"}
         observation["pressure_scope"] = scope
         if observation["pressure"] and is_short_token_rate_limit(body):
             observation["short_token_fault"] = True
@@ -185,6 +193,10 @@ class _ExchangeScope:
     def _store(
         self, governor: QuotaGovernor, observation: dict[str, Any], scope: str
     ) -> dict[str, Any]:
+        if scope == "aimd_only":
+            return governor.note_aimd_pressure(
+                self._bucket_key, observation, **_store_kwargs(self._request, self._pool_key)
+            )
         if scope == "slot":
             return governor.record_slot_fault(
                 self._bucket_key,
@@ -287,27 +299,15 @@ def peek_slot_cooldown_detail(  # noqa: PLR0913
     """Inspect open cooldown returning ``(remaining_seconds, key, scope)``."""
     if governor is None or governor.policy is None:
         return 0.0, "", ""
-    ep = _opt_str(endpoint_url_override) or _opt_str(slot.get("endpoint_url"))
-    if is_loopback_endpoint(ep):
+    keys = slot_cooldown_lookup_keys(
+        slot,
+        secret_ref_override=secret_ref_override,
+        endpoint_url_override=endpoint_url_override,
+        upstream_model_override=upstream_model_override,
+    )
+    if keys is None:
         return 0.0, "", ""
-    sec = _opt_str(secret_ref_override) or _opt_str(slot.get("secret_ref"))
-    prov = str(slot.get("provider") or "").strip()
-    bk = derive_bucket_key(
-        provider=prov,
-        endpoint_url=ep,
-        secret_ref=sec,
-        quota_bucket_key=_opt_str(slot.get("quota_bucket_key")),
-    )
-    pk = resolve_governor_pool_key(
-        provider=prov,
-        endpoint_url=ep,
-        secret_ref=sec,
-        quota_pool_key=_opt_str(slot.get("quota_pool_key")),
-    )
-    sid = str(slot.get("model_id") or "").strip()
-    base_up = str(slot.get("upstream_model") or "").strip()
-    up_ovr = str(upstream_model_override or "").strip()
-    fault_sid = f"{sid}@{up_ovr}" if sid and up_ovr and up_ovr != base_up else sid
+    bk, pk, fault_sid = keys
     return governor.peek_cooldown_detail(bk, slot_id=fault_sid or None, pool_key=pk)
 
 

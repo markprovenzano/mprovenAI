@@ -188,12 +188,11 @@ class TestQuotaOtpmClassifierVariantIsolationAndReportExpiry(unittest.TestCase):
             )
             run_governed_http(var_req, lambda: HttpTransportResponse(429, body, hdrs, 25))
 
-            slot_cools = gov.status()["slot_cooldowns"]
-            self.assertEqual(len(slot_cools), 1)
-            self.assertTrue(
-                slot_cools[0]["fault_key"].endswith(f"|synth_groq_base_slot@{variant_model}")
-            )
-            self.assertLessEqual(slot_cools[0]["cooldown_seconds"], 60.0)
+            # Single Quota Authority: zero split-brain 429 cooldowns stored in legacy governor.
+            self.assertEqual(gov.status()["slot_cooldowns"], [])
+            tpm_row = eng.store.get_window("groq", "model", variant_model, "tpm")
+            assert tpm_row is not None
+            self.assertEqual((tpm_row["limit_value"], tpm_row["source"]), (1000, "learned_429"))
 
             base_rem, base_key, base_scope = peek_slot_cooldown_detail(
                 slot, governor=gov, quota_engine=eng

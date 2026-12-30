@@ -16,6 +16,10 @@ from adapters.quota_engine.catalog import (
     load_provider_quotas_catalog,
 )
 from adapters.quota_engine.classifier import apply_mapped_headers, persist_classified_fault
+from adapters.quota_engine.classifier_rules import (
+    compute_clamped_max_tokens,
+    window_usage_delta,
+)
 from adapters.quota_engine.clock_resets import (
     evaluate_window_block,
     next_window_reset_utc,
@@ -106,9 +110,10 @@ class UnifiedQuotaEngine:
         """Return current aware UTC datetime."""
         return utc_now(override) if override is not None else utc_now(self._clock())
 
-    def _refresh_row(
+    def refresh_window(
         self, quota: EffectiveModelQuota, scope_type: str, spec: QuotaWindowSpec, current: datetime
     ) -> dict[str, Any]:
+        """Refresh an expired persisted window row in SQLite and return the live state."""
         now_iso = to_iso_utc(current) or ""
         skey = _skey(quota, scope_type)
         row = self.store.get_window(quota.provider_id, scope_type, skey, spec.window_name)
@@ -131,6 +136,28 @@ class UnifiedQuotaEngine:
             row["updated_at_utc"] = now_iso
             self.store.upsert_window(row)
         return row
+
+    _refresh_row = refresh_window
+
+    def resolve_outbound_max_tokens(
+        self,
+        slot: Mapping[str, Any] | str,
+        requested_max_tokens: int,
+        *,
+        upstream_model: str | None = None,
+        estimated_input_tokens: int = 0,
+        now: datetime | float | int | None = None,
+    ) -> int:
+        """Clamp outbound ``max_tokens`` dynamically within SQLite learned and catalog ceilings."""
+        current = self.now(now)
+        quota = self.catalog.resolve(*_slot_identity(slot, upstream_model))
+        return compute_clamped_max_tokens(
+            self,
+            quota,
+            requested_max_tokens,
+            estimated_input_tokens=estimated_input_tokens,
+            current=current,
+        )
 
     def _is_tier_unavailable(self, quota: EffectiveModelQuota) -> bool:
         if not quota.free_tier_supported:
@@ -236,17 +263,6 @@ class UnifiedQuotaEngine:
         )
         return lid
 
-    def _window_delta(self, spec: QuotaWindowSpec, *, count_req: bool, tokens: int) -> int:
-        if spec.metric == "requests":
-            return 1 if count_req else 0
-        if spec.metric == "tokens":
-            return tokens
-        if spec.metric == "neurons":
-            if not count_req and tokens <= 0:
-                return 0
-            return max(1, tokens // 10) if tokens > 0 else 1
-        return 0
-
     def _increment_windows(
         self, quota: EffectiveModelQuota, *, count_req: bool, tokens: int, current: datetime
     ) -> dict[tuple[str, str], dict[str, Any]]:
@@ -254,7 +270,7 @@ class UnifiedQuotaEngine:
         rows: dict[tuple[str, str], dict[str, Any]] = {}
         for st, spec in _all_windows(quota):
             row = self._refresh_row(quota, st, spec, current)
-            delta = self._window_delta(spec, count_req=count_req, tokens=tokens)
+            delta = window_usage_delta(spec, count_req=count_req, tokens=tokens)
             if delta > 0:
                 row["used_value"] = int(row.get("used_value") or 0) + delta
                 if not row.get("reset_at_utc"):

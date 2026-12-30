@@ -42,11 +42,16 @@ from mprovenAI.harness.code_checks import canonical_model_slot_naming_check
 _WIRING_FILES = (
     "adapters/quota.py",
     "adapters/quota_parts/admission.py",
+    "adapters/quota_parts/compute_cloud_bench.py",
     "adapters/quota_parts/compute_cloud_scoring.py",
     "adapters/quota_parts/compute_cloud_signals.py",
+    "adapters/quota_parts/integration.py",
+    "adapters/quota_parts/slot_faults.py",
+    "adapters/quota_parts/state.py",
     "adapters/quota_engine/compat_bridge.py",
     "adapters/quota_engine/drain_planner.py",
     "adapters/quota_engine/drain_runner.py",
+    "adapters/transport_parts/invoke_flow.py",
     "adapters/onboarding_parts/watchlist_probe.py",
 )
 
