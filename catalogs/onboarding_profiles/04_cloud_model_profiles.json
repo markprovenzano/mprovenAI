@@ -272,6 +272,19 @@
       "local_runtime_hint": null,
       "schema_maturity": "provisional",
       "status": "active"
+    },
+    {
+      "profile_id": "models:cloud_groq_qwen_qwen3_8_27b",
+      "entity_catalog": "models.json",
+      "entity_id": "cloud_groq_qwen_qwen3_8_27b",
+      "entity_kind": "model",
+      "deployment_mode": "cloud_direct",
+      "requires_api_key": true,
+      "endpoint_template": "https://api.groq.com/openai/v1",
+      "default_upstream_model": "qwen/qwen3.8-27b",
+      "local_runtime_hint": null,
+      "schema_maturity": "provisional",
+      "status": "active"
     }
   ]
 }
