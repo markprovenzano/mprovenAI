@@ -21,7 +21,7 @@ from adapters.model_check_parts.doctor_summary import format_doctor_summary
 from adapters.model_check_parts.fault_attribution import attribute_http_fault
 from adapters.model_check_parts.runner import run_model_check
 from adapters.onboarding_parts.watchlist_probe import probe_due_watchlist_models
-from adapters.quota import reset_shared_governor, run_governed_http
+from adapters.quota import reset_shared_governor, resolve_quota_state_path, run_governed_http
 from adapters.quota_engine import (
     DEFAULT_RUNTIME_STATE_DB_PATH,
     RuntimeStateStore,
@@ -46,6 +46,7 @@ from mprovenAI.harness.catalog_hygiene import (
 _GEM = "https://generativelanguage.googleapis.com/v1beta/openai"
 _GROQ, _OR = "https://api.groq.com/openai/v1", "https://openrouter.ai/api/v1"
 _CF = "https://api.cloudflare.com/client/v4/accounts/acct/ai/v1"
+_AT = "openai_compatible_http"
 
 
 class _Resolver:
@@ -58,14 +59,13 @@ class _Resolver:
         return bool(env)
 
     def resolve(self, ref: str, *, environment: str = "local") -> SecretValue:
-        del environment
-        return SecretValue(self._s, ref=ref)
+        return SecretValue(self._s, ref=ref) if environment else SecretValue(self._s, ref=ref)
 
 
 def _req(sid: str, prov: str, ep: str, model: str) -> ModelInvocationRequest:
     return ModelInvocationRequest(
         sid,
-        "openai_compatible_http",
+        _AT,
         {"step": "synth"},
         "Reply OK.",
         provider=prov,
@@ -75,9 +75,9 @@ def _req(sid: str, prov: str, ep: str, model: str) -> ModelInvocationRequest:
 
 
 def _slot(sid: str, prov: str, ep: str, model: str, sref: str | None = None) -> dict[str, Any]:
-    row: dict[str, Any] = {
+    row = {
         "model_id": sid,
-        "adapter_type": "openai_compatible_http",
+        "adapter_type": _AT,
         "provider": prov,
         "endpoint_url": ep,
         "upstream_model": model,
@@ -91,9 +91,14 @@ def _http(code: int, body: str, headers: Mapping[str, str] | None = None) -> Htt
 
 
 class QuotaEngineLiveWiringTests(unittest.TestCase):
-    def setUp(self) -> None:
+    @staticmethod
+    def _clear_shared() -> None:
         reset_shared_governor(None)
-        self.addCleanup(reset_shared_governor, None)
+        resolve_quota_state_path().unlink(missing_ok=True)
+
+    def setUp(self) -> None:
+        self._clear_shared()
+        self.addCleanup(self._clear_shared)
 
     def _mem_engine(self, clock_fn: Any) -> UnifiedQuotaEngine:
         eng = UnifiedQuotaEngine(
@@ -272,6 +277,8 @@ class QuotaEngineLiveWiringTests(unittest.TestCase):
             with lock:
                 tids.add(threading.get_ident())
             time.sleep(0.01)
+            with lock:
+                clock[0] = datetime(2026, 1, 16, 12, 0, 0, tzinfo=UTC)
             return {"succeeded": True, "status_code": 200, "total_tokens": 50, "trials_recorded": 1}
 
         args = build_unified_cli_parser().parse_args(
@@ -285,10 +292,6 @@ class QuotaEngineLiveWiringTests(unittest.TestCase):
                 "eval_hook": fake_eval,
                 "work_hook": lambda _i, **_k: {"succeeded": True, "status_code": 200},
                 "warehouse_projector": lambda: {"rows_ingested": 3},
-                "clock": lambda: clock[0],
-                "sleeper": lambda _s: None,
-                "max_iterations": 4,
-                "max_parallel_lanes": 4,
                 "reports_dir": Path(tmp),
             }
             with redirect_stdout(buf):
@@ -296,14 +299,15 @@ class QuotaEngineLiveWiringTests(unittest.TestCase):
             payload = json.loads(buf.getvalue())
             m = payload["metrics"]
             self.assertEqual(
-                (m["jobs_completed"] > 0, m["concurrent_batches_executed"] >= 1), (True, True)
+                (m["waves_executed"], m["concurrent_batches_executed"] >= 1), (1, True)
             )
             self.assertEqual(
                 (m["warehouse_trials_projected"], m["interactive_reserve_restored"]), (3, True)
             )
             brief = Path(payload["morning_brief_path"]).read_text(encoding="utf-8")
-            self.assertIn("Calls Consumed", brief)
-            self.assertIn("Warehouse Trials Projected**: `3`", brief)
+            self.assertTrue(
+                "Calls Consumed" in brief and "Warehouse Trials Projected**: `3`" in brief
+            )
             self.assertGreaterEqual(len(tids), 2)
 
     def test_provider_quota_control_plane_gate_live_and_violations(self) -> None:

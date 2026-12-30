@@ -120,13 +120,17 @@ def compute_dynamic_timeout_backoff_seconds(
     return round(min(ceiling, base_s * (2**exp_power)), 3)
 
 
-def reprobe_keys_for_identity(ident: Mapping[str, Any]) -> tuple[str, str, str]:
-    """Return canonical pool, bucket, and slot-fault re-probe keys for ``ident``."""
-    return (
-        str(ident["pool_key"]),
-        str(ident["bucket_key"]),
-        slot_fault_key(str(ident["bucket_key"]), str(ident["fault_slot_id"])),
+def reprobe_keys_for_identity(ident: Mapping[str, Any]) -> tuple[str, ...]:
+    """Return canonical pool (when active), bucket, and slot-fault re-probe keys for ``ident``."""
+    gov_pool = ident["governor_pool_key"] if "governor_pool_key" in ident else ident.get("pool_key")
+    keys = [str(gov_pool)] if isinstance(gov_pool, str) and gov_pool.strip() else []
+    keys.extend(
+        (
+            str(ident["bucket_key"]),
+            slot_fault_key(str(ident["bucket_key"]), str(ident["fault_slot_id"])),
+        )
     )
+    return tuple(keys)
 
 
 def apply_governor_timeout_backoff(  # noqa: PLR0913

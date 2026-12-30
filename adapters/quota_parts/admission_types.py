@@ -12,6 +12,7 @@ from adapters.quota_parts.buckets import (
     derive_pool_key,
     endpoint_host,
     is_loopback_endpoint,
+    resolve_governor_pool_key,
 )
 
 
@@ -75,11 +76,12 @@ def slot_identity(
         secret_ref=secret,
         quota_bucket_key=opt_str(slot_entry.get("quota_bucket_key")),
     )
+    explicit_pool = opt_str(slot_entry.get("quota_pool_key"))
     pool_key = derive_pool_key(
-        provider=provider,
-        endpoint_url=endpoint,
-        secret_ref=secret,
-        quota_pool_key=opt_str(slot_entry.get("quota_pool_key")),
+        provider=provider, endpoint_url=endpoint, secret_ref=secret, quota_pool_key=explicit_pool
+    )
+    gov_pool_key = resolve_governor_pool_key(
+        provider=provider, endpoint_url=endpoint, secret_ref=secret, quota_pool_key=explicit_pool
     )
     is_local = str(slot_entry.get("privacy_tier") or "").strip() == "local_only" or (
         bool(endpoint) and is_loopback_endpoint(endpoint)
@@ -94,6 +96,7 @@ def slot_identity(
         "upstream_model": upstream,
         "bucket_key": bucket_key,
         "pool_key": pool_key,
+        "governor_pool_key": gov_pool_key,
         "is_local": is_local,
     }
 
@@ -246,6 +249,21 @@ class LeaseBook:
             }
 
 
+def _governor_pool_for_ident(ident: Mapping[str, Any]) -> str | None:
+    if "governor_pool_key" in ident:
+        val = ident["governor_pool_key"]
+        return str(val) if isinstance(val, str) and val.strip() else None
+    raw = ident.get("pool_key")
+    if isinstance(raw, str) and raw.startswith("pool|"):
+        return resolve_governor_pool_key(
+            provider=str(ident.get("provider") or ""),
+            endpoint_url=opt_str(ident.get("endpoint_url")),
+            secret_ref=opt_str(ident.get("secret_ref")),
+            quota_pool_key=None,
+        )
+    return opt_str(raw)
+
+
 def inspect_cloud_admission(
     governor: Any,
     leases: LeaseBook,
@@ -260,7 +278,7 @@ def inspect_cloud_admission(
     detail = governor.inspect_admission_state(
         ident["bucket_key"],
         slot_id=ident["fault_slot_id"],
-        pool_key=ident["pool_key"],
+        pool_key=_governor_pool_for_ident(ident),
         admission_policy=policy,
         daily_scope=daily_scope,
     )
@@ -291,31 +309,12 @@ def check_reprobe_gate(  # noqa: PLR0913
     status = leases.reprobe_status(reprobe_key, max_in_flight)
     if status is None:
         return None
-    if status == "busy":
-        busy_scope = "slot_timeout" if "|" in reprobe_key else "pool"
-        return AdmissionDecision(
-            False,
-            "reprobe_in_flight",
-            busy_scope,
-            0.0,
-            reprobe_key,
-            qsrc,
-            False,
-            None,
-            timeout_s,
-            1,
-        )
+    admitted = status != "busy"
+    reason = "reprobe_admitted" if admitted else "reprobe_in_flight"
+    scope = "none" if admitted else ("slot_timeout" if "|" in reprobe_key else "pool")
+    limit_c = min(conc, max_in_flight) if admitted else 1
     return AdmissionDecision(
-        True,
-        "reprobe_admitted",
-        "none",
-        0.0,
-        reprobe_key,
-        qsrc,
-        True,
-        None,
-        timeout_s,
-        min(conc, max_in_flight),
+        admitted, reason, scope, 0.0, reprobe_key, qsrc, admitted, None, timeout_s, limit_c
     )
 
 

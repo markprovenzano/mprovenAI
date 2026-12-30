@@ -215,7 +215,6 @@ def _execute_waves(  # noqa: PLR0913
     sleeper: Callable[[float], None] | None = None,
     max_iterations: int | None = None,
     max_parallel_lanes: int | None = None,
-    single_pass_default: bool = False,
     warehouse_projector: Callable[[], Mapping[str, Any]] | None = None,
     trajectory_log_path: Path | str | None = None,
 ) -> dict[str, Any]:
@@ -228,7 +227,6 @@ def _execute_waves(  # noqa: PLR0913
         sleeper=sleeper,
         max_iterations=max_iterations,
         max_parallel_lanes=max_parallel_lanes,
-        single_pass_default=single_pass_default,
         warehouse_projector=warehouse_projector,
         trajectory_log_path=trajectory_log_path,
     )
@@ -293,13 +291,6 @@ def run_drain_session(  # noqa: PLR0913
     }
     engine.store.upsert_drain_session(session)
     if not dry_run:
-        single_pass = (
-            job_runner is not None
-            and max_parallel_lanes is None
-            and max_iterations is None
-            and sleeper is None
-            and clock is None
-        )
         try:
             metrics = _execute_waves(
                 engine,
@@ -310,7 +301,6 @@ def run_drain_session(  # noqa: PLR0913
                 sleeper=sleeper,
                 max_iterations=max_iterations,
                 max_parallel_lanes=max_parallel_lanes,
-                single_pass_default=single_pass,
                 warehouse_projector=warehouse_projector,
                 trajectory_log_path=trajectory_log_path,
             )

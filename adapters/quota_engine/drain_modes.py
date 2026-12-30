@@ -91,6 +91,7 @@ def _default_calibrate(
         "cost_usd": sum(float(r.get("estimated_cost_usd") or 0.0) for r in runs),
         "task_kind": "calibrate",
         "trials_recorded": len(runs),
+        "already_recorded": True,
     }
 
 
@@ -118,6 +119,7 @@ def _default_work(
         "total_tokens": toks,
         "cost_usd": float(dr.get("estimated_cost_usd") or 0.0),
         "task_kind": "work",
+        "already_recorded": True,
     }
 
 

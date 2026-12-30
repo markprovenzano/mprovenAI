@@ -111,16 +111,17 @@ def run_drain_wave_item(  # noqa: PLR0913
         return "skip", 0.0, {}
     res = job_runner(item)
     ok = bool(res.get("succeeded", True))
-    engine.record_call_result(
-        item["provider"],
-        item["upstream_model"],
-        status_code=int(res.get("status_code") or (200 if ok else 503)),
-        headers=res.get("headers"),
-        error_body=str(res.get("error_body") or "") if not ok else None,
-        total_tokens=int(res.get("total_tokens") or 0),
-        succeeded=ok,
-        now=current,
-    )
+    if not bool(res.get("already_recorded")):
+        engine.record_call_result(
+            item["provider"],
+            item["upstream_model"],
+            status_code=int(res.get("status_code") or (200 if ok else 503)),
+            headers=res.get("headers"),
+            error_body=str(res.get("error_body") or "") if not ok else None,
+            total_tokens=int(res.get("total_tokens") or 0),
+            succeeded=ok,
+            now=current,
+        )
     with lock or threading.Lock():
         if ok:
             streaks[key] = 0
@@ -221,25 +222,6 @@ def _at_stop(ctx: _WaveCtx, state: _WaveState, cur: datetime) -> bool:
     )
 
 
-def _run_single_pass(
-    ctx: _WaveCtx,
-    ordered: Sequence[Mapping[str, Any]],
-    state: _WaveState,
-    now_fn: Callable[[], datetime],
-) -> dict[str, Any]:
-    for item in ordered:
-        cur = now_fn()
-        if _at_stop(ctx, state, cur):
-            break
-        if (rdt := parse_iso_utc(item.get("reset_at_utc"))) and cur >= rdt:
-            state.resets.add(f"{item['provider']}:{item['upstream_model']}@{item['reset_at_utc']}")
-        _, out, cost, res = _dispatch(ctx, [item], state, cur)[0]
-        state.skipped += int(out == "post_reset_skip")
-        state.note(item, out, cost, res)
-    state.waves = int(bool(state.done or state.skipped))
-    return state.metrics(0)
-
-
 def _run_multi_wave(
     ctx: _WaveCtx,
     waves: tuple[list[dict[str, Any]], list[dict[str, Any]], list[dict[str, Any]]],
@@ -273,7 +255,6 @@ def execute_drain_waves(  # noqa: PLR0913
     sleeper: Callable[[float], None] | None = None,
     max_iterations: int | None = None,
     max_parallel_lanes: int | None = None,
-    single_pass_default: bool = False,
     warehouse_projector: Callable[[], Mapping[str, Any]] | None = None,
     trajectory_log_path: Path | str | None = None,
 ) -> dict[str, Any]:
@@ -301,13 +282,6 @@ def execute_drain_waves(  # noqa: PLR0913
     )
     if job_runner is None:
         return state.metrics(0)
-    if (
-        single_pass_default
-        and max_parallel_lanes is None
-        and max_iterations is None
-        and sleeper is None
-    ):
-        return _run_single_pass(ctx, (*waves[0], *waves[1], *waves[2]), state, now_fn)
     _run_multi_wave(ctx, waves, state, now_fn, sleep_fn)
     do_proj = str(plan.get("mode") or "") in {"calibrate", "mixed"} and (
         state.cal_trials > 0 or warehouse_projector is not None

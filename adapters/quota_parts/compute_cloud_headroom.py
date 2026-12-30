@@ -131,7 +131,10 @@ def slot_headroom_ratio(
 ) -> float:
     """Return live headroom for one catalog slot from quota rows and active leases."""
     ident = slot_identity(entry)
-    pool_row = quota_rows.get(ident["pool_key"]) or quota_rows.get(ident["bucket_key"])
+    gov_pool = ident["governor_pool_key"] if "governor_pool_key" in ident else ident["pool_key"]
+    pool_row = (quota_rows.get(gov_pool) if gov_pool else None) or quota_rows.get(
+        ident["bucket_key"]
+    )
     cooling = cooling_seconds(pool_row, now=now) > 0.0
     local = ident["is_local"] or is_local_runtime_host(
         ident["provider"], slot_id=ident["slot_id"], endpoint_url=ident["endpoint_url"]

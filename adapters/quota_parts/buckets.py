@@ -125,6 +125,31 @@ def derive_pool_key(
     return safe_bucket_token(f"pool|{provider_token}|{host}|{secret_token}")
 
 
+def resolve_governor_pool_key(
+    *,
+    provider: str,
+    endpoint_url: str | None,
+    secret_ref: str | None,
+    quota_pool_key: str | None,
+) -> str | None:
+    """Return a shared governor pool key only for explicit keys or account-wide providers."""
+    explicit = (quota_pool_key or "").strip()
+    if explicit:
+        return safe_bucket_token(explicit)
+    from adapters.quota_engine.compat_bridge import (  # noqa: PLC0415
+        provider_has_account_wide_windows,
+    )
+
+    if not provider_has_account_wide_windows(provider):
+        return None
+    return derive_pool_key(
+        provider=provider,
+        endpoint_url=endpoint_url,
+        secret_ref=secret_ref,
+        quota_pool_key=None,
+    )
+
+
 def _opt_int(value: Any) -> int | None:
     if isinstance(value, bool) or not isinstance(value, int):
         return None

@@ -5,6 +5,7 @@ from __future__ import annotations
 import io
 import json
 import tempfile
+import threading
 import unittest
 from collections.abc import Mapping
 from contextlib import redirect_stdout
@@ -205,11 +206,11 @@ class OfflineWindowDrainPlannerTests(unittest.TestCase):
         engine = self._make_engine(clock)
         slot_a = _synth_models()["models"][1]
         slot_b = _synth_models()["models"][2]
-        # Consume 16/20 on slot_a (4 left) and 17/20 on slot_b (3 left):
-        # daytime 20% reserve blocks standard calls, and slot_a sorts ahead of slot_b.
+        # Consume 16/20 on slot_a (4 left -> blocked by daytime 20% reserve, admitted in drain)
+        # and 20/20 on slot_b (exhausted before midnight, would refresh at 08:00 UTC).
         for _ in range(16):
             engine.record_call_result(slot_a, status_code=200, succeeded=True, now=clock[0])
-        for _ in range(17):
+        for _ in range(20):
             engine.record_call_result(slot_b, status_code=200, succeeded=True, now=clock[0])
         self.assertFalse(engine.check_admission(slot_a, stakes="standard", now=clock[0]).admitted)
         self.assertEqual(
@@ -218,13 +219,18 @@ class OfflineWindowDrainPlannerTests(unittest.TestCase):
         )
 
         executed: list[str] = []
+        lock = threading.Lock()
 
         def fake_runner(item: Mapping[str, Any]) -> Mapping[str, Any]:
-            executed.append(str(item["slot_id"]))
-            # After first cloud job runs, advance clock past Pacific midnight (08:00 UTC)
-            # so second Gemini sibling is now post-reset and must be held untouched!
-            if item["slot_id"] == "synth_gem_a":
-                clock[0] = datetime(2026, 1, 16, 8, 5, 0, tzinfo=UTC)
+            sid = str(item["slot_id"])
+            with lock:
+                executed.append(sid)
+                # After wave 1 runs synth_gem_a, advance clock past Pacific midnight (08:00 UTC)
+                # so exhausted synth_gem_b's fresh post-reset allowance stays untouched.
+                if sid == "synth_gem_a":
+                    clock[0] = datetime(2026, 1, 16, 8, 5, 0, tzinfo=UTC)
+                elif sid == "synth_or_free":
+                    clock[0] = datetime(2026, 1, 16, 12, 0, 0, tzinfo=UTC)
             return {"succeeded": True, "status_code": 200, "total_tokens": 100}
 
         with tempfile.TemporaryDirectory() as tmp:
@@ -271,10 +277,12 @@ class OfflineWindowDrainPlannerTests(unittest.TestCase):
         clock = [now]
         engine = self._make_engine(clock)
         called: list[str] = []
+        lock = threading.Lock()
 
         def advancing_runner(item: Mapping[str, Any]) -> Mapping[str, Any]:
-            called.append(str(item["slot_id"]))
-            clock[0] = datetime(2026, 1, 16, 7, 56, 0, tzinfo=UTC)  # past wake buffer
+            with lock:
+                called.append(str(item["slot_id"]))
+                clock[0] = datetime(2026, 1, 16, 7, 56, 0, tzinfo=UTC)  # past wake buffer
             return {"succeeded": True, "status_code": 200}
 
         with tempfile.TemporaryDirectory() as tmp:
@@ -287,7 +295,8 @@ class OfflineWindowDrainPlannerTests(unittest.TestCase):
                 job_runner=advancing_runner,
                 now=now,
             )
-            self.assertEqual(len(called), 1)
+            self.assertEqual(summary["metrics"]["waves_executed"], 1)
+            self.assertEqual(len(called), len(_synth_models()["models"]))
             self.assertIn("Offline / Sleep Window Drain Plan", format_drain_plan(summary))
 
         self.assertIn("drain", _LIVE_UNLOCK_VERBS)
