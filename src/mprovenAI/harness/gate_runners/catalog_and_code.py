@@ -12,6 +12,7 @@ from mprovenAI.harness.catalog_hygiene import (
     validate_catalog_normalization,
     validate_catalog_onboarding_record,
     validate_harness_topology_parity,
+    validate_live_wiring_contracts,
     validate_provider_quota_control_plane,
     validate_roadmap_archiving,
 )
@@ -153,11 +154,7 @@ def _run_static_security_gate(
     return False
 
 
-def _run_dev_preflight_gate(
-    _gate: Mapping[str, Any],
-    base_dir: Path,
-    _failures_path: Path,
-) -> bool:
+def _run_dev_preflight_gate(_gate: Mapping[str, Any], base_dir: Path, _failures_path: Path) -> bool:
     """Verify local .venv, pre-commit, and environment prerequisites with advisory guidance."""
     findings = dev_preflight_check(base_dir)
     if findings:
@@ -168,9 +165,7 @@ def _run_dev_preflight_gate(
 
 
 def _run_runtime_secret_redaction_gate(
-    _gate: Mapping[str, Any],
-    _base_dir: Path,
-    _failures_path: Path,
+    _gate: Mapping[str, Any], _base_dir: Path, _failures_path: Path
 ) -> bool:
     """Verify runtime secret and PII redaction detection across clean and dirty samples."""
     synthetic_key = "".join(["sk-proj-", "A" * 24])
@@ -187,18 +182,14 @@ def _run_runtime_secret_redaction_gate(
 
 
 def _run_model_activation_gate(
-    _gate: Mapping[str, Any],
-    base_dir: Path,
-    _failures_path: Path,
+    _gate: Mapping[str, Any], base_dir: Path, _failures_path: Path
 ) -> bool:
     """Verify model adapter readiness, acyclic fallbacks, secrets, and redaction compliance."""
     return _run_error_list_gate("model_activation_gate", model_activation_check(base_dir))
 
 
 def _run_harness_topology_parity_gate(
-    _gate: Mapping[str, Any],
-    base_dir: Path,
-    _failures_path: Path,
+    _gate: Mapping[str, Any], base_dir: Path, _failures_path: Path
 ) -> bool:
     """Verify harnesses.json omits inline execution_stages and aligns with loop_topologies.json."""
     return _run_error_list_gate(
@@ -335,7 +326,16 @@ def _run_provider_quota_control_plane_gate(
 def _run_canonical_model_slot_naming_gate(
     _gate: Mapping[str, Any], base_dir: Path, _failures_path: Path
 ) -> bool:
-    """Verify canonical slot naming, slot_kind parity, and collision-free legacy aliases."""
+    """Verify canonical slot naming, slot_kind parity, legacy aliases, and cross-catalog refs."""
     return _run_error_list_gate(
         "canonical_model_slot_naming_gate", canonical_model_slot_naming_check(base_dir)
+    )
+
+
+def _run_live_wiring_contract_gate(
+    _gate: Mapping[str, Any], base_dir: Path, _failures_path: Path
+) -> bool:
+    """Verify core quota, drain, alias, and watchlist guardrails stay wired via AST."""
+    return _run_error_list_gate(
+        "live_wiring_contract_gate", validate_live_wiring_contracts(base_dir)
     )

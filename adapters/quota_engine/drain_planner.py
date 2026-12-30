@@ -18,6 +18,7 @@ from adapters.quota_engine.clock_resets import (
     parse_drain_window,
     parse_iso_utc,
     to_iso_utc,
+    utc_now,
 )
 from adapters.quota_engine.compat_bridge import add_drain_parser, handle_drain
 from adapters.quota_engine.drain_runner import (
@@ -52,11 +53,13 @@ def _pick_budget_window(quota: Any) -> tuple[str, Any, bool] | None:
     windows = [("account", w) for w in quota.account_windows] + [
         ("model", w) for w in quota.model_windows
     ]
-    longs = [(sc, w) for sc, w in windows if w.reset_policy in _LONG_POLICIES and w.limit]
-    pool = longs or [(sc, w) for sc, w in windows if w.limit]
+    longs = [
+        (sc, w) for sc, w in windows if w.reset_policy in _LONG_POLICIES and w.limit is not None
+    ]
+    pool = longs or [(sc, w) for sc, w in windows if w.limit is not None]
     if not pool:
         return None
-    sc, spec = min(pool, key=lambda p: p[1].limit or 10**9)
+    sc, spec = min(pool, key=lambda p: p[1].limit if p[1].limit is not None else 10**9)
     return sc, spec, bool(longs)
 
 
@@ -71,7 +74,8 @@ def _resolve_lane_budget(
     row = engine.store.get_window(quota.provider_id, sc, skey, spec.window_name) or {}
     if row.get("tier_unavailable"):
         return None
-    lim = int(row.get("limit_value") or spec.limit or 0)
+    raw_lim = row.get("limit_value")
+    lim = int(raw_lim if raw_lim is not None else (spec.limit if spec.limit is not None else 0))
     rem = max(0, lim - int(row.get("used_value") or 0))
     reset_dt = (
         parse_iso_utc(row.get("reset_at_utc"))
@@ -84,13 +88,22 @@ def _resolve_lane_budget(
     return reset_dt, rem, lim
 
 
-def _is_scarce_quota(quota: Any, ceiling: int) -> bool:
+def _is_scarce_window(w: Any, ceiling: int, now: datetime) -> bool:
+    if w.reset_policy not in _LONG_POLICIES or w.metric != "requests" or w.limit is None:
+        return False
+    if w.limit <= 0:
+        return True
+    if w.reset_policy == "calendar_month_utc":
+        reset_dt = next_window_reset_utc("calendar_month_utc", now=now)
+        days = max(1.0, (reset_dt - now).total_seconds() / 86400.0) if reset_dt else 1.0
+        return (float(w.limit) / days) <= float(ceiling)
+    return w.limit <= ceiling
+
+
+def _is_scarce_quota(quota: Any, ceiling: int, *, current: datetime | None = None) -> bool:
+    now = utc_now(current)
     return any(
-        w.reset_policy in _LONG_POLICIES
-        and w.metric == "requests"
-        and (w.limit or 10**9) <= ceiling
-        for w in (*quota.account_windows, *quota.model_windows)
-        if w.limit is not None
+        _is_scarce_window(w, ceiling, now) for w in (*quota.account_windows, *quota.model_windows)
     )
 
 
@@ -118,7 +131,9 @@ def _cloud_lane_item(
         "lane_key": lane,
         "remaining_requests": rem,
         "limit_requests": lim,
-        "is_scarce_rpd": _is_scarce_quota(quota, engine.catalog.scarcity_policy.scarce_rpd_ceiling),
+        "is_scarce_rpd": _is_scarce_quota(
+            quota, engine.catalog.scarcity_policy.scarce_rpd_ceiling, current=current
+        ),
         "reset_at_utc": to_iso_utc(reset_dt),
         "reset_countdown_local": format_reset_countdown_local(
             reset_dt, now=current, local_tz=local_tz
@@ -217,27 +232,9 @@ def _execute_waves(  # noqa: PLR0913
     engine: UnifiedQuotaEngine,
     plan: Mapping[str, Any],
     session: Mapping[str, Any],
-    *,
-    job_runner: DrainJobRunner | None,
-    clock: Callable[[], datetime] | None = None,
-    sleeper: Callable[[float], None] | None = None,
-    max_iterations: int | None = None,
-    max_parallel_lanes: int | None = None,
-    warehouse_projector: Callable[[], Mapping[str, Any]] | None = None,
-    trajectory_log_path: Path | str | None = None,
+    **kw: Any,
 ) -> dict[str, Any]:
-    return execute_drain_waves(
-        engine,
-        plan,
-        session,
-        job_runner=job_runner,
-        clock=clock,
-        sleeper=sleeper,
-        max_iterations=max_iterations,
-        max_parallel_lanes=max_parallel_lanes,
-        warehouse_projector=warehouse_projector,
-        trajectory_log_path=trajectory_log_path,
-    )
+    return execute_drain_waves(engine, plan, session, **kw)
 
 
 def run_drain_session(  # noqa: PLR0913

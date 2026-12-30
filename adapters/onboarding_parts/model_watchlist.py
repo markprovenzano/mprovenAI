@@ -25,6 +25,73 @@ LIFECYCLE_TEMPORARILY_UNAVAILABLE = "temporarily_unavailable"
 DEFAULT_MODEL_WATCHLIST_PATH = Path("ledger/model_watchlist.json")
 MODEL_WATCHLIST_ENV = "MPROVEN_MODEL_WATCHLIST_PATH"
 
+_LOCAL_SECRET_REASONS: frozenset[str] = frozenset(
+    {
+        "missing_secret",
+        "secret_unavailable",
+        "secret_unresolved",
+        "secret_not_found",
+        "secret_resolution_failed",
+        "vault_locked",
+        "bitwarden_locked",
+        "local_secret_error",
+    }
+)
+_LOCAL_SECRET_DETAIL_MARKERS: tuple[str, ...] = (
+    "missing_secret",
+    "secret_unavailable",
+    "ephemeral environment variable",
+    "secret://",
+    "bitwarden vault is locked",
+    "bitwarden cli unavailable",
+    "bitwarden item",
+    "os keyring entry",
+    "secret_ref adapter",
+    "secret resolver",
+    "keyring' package is absent",
+)
+
+
+def is_local_secret_error(failure_reason: str = "", detail: str = "") -> bool:
+    """Return True when reason or detail reflects a local secret or vault config error."""
+    reason_l = failure_reason.strip().lower()
+    if reason_l in _LOCAL_SECRET_REASONS:
+        return True
+    combined = f"{reason_l} {detail.strip().lower()}".strip()
+    return any(marker in combined for marker in _LOCAL_SECRET_DETAIL_MARKERS)
+
+
+def is_non_chat_watchlist_model(
+    upstream_model: str, provider: str = "", *, catalogs_dir: Path | None = None
+) -> bool:
+    """Return True when ``upstream_model`` classifies outside the chat modality."""
+    from adapters.eval_parts.modality import classify_model_modality  # noqa: PLC0415
+
+    clean = upstream_model.strip()
+    if not clean:
+        return False
+    return classify_model_modality(clean, provider, catalogs_dir=catalogs_dir) != "chat"
+
+
+def prune_non_chat_watchlist_entries(
+    state: dict[str, Any], *, catalogs_dir: Path | None = None
+) -> list[dict[str, Any]]:
+    """Remove non-chat modality models from ``state['entries']`` ahead of probing."""
+    entries = state.get("entries")
+    if not isinstance(entries, dict):
+        return []
+    pruned: list[dict[str, Any]] = []
+    for key in sorted(entries):
+        entry = entries.get(key)
+        if not isinstance(entry, Mapping):
+            continue
+        prov = str(entry.get("provider") or "").strip()
+        up = str(entry.get("upstream_model") or "").strip()
+        if is_non_chat_watchlist_model(up, prov, catalogs_dir=catalogs_dir):
+            entries.pop(key, None)
+            pruned.append({"provider": prov, "upstream_model": up, "reason": "skipped_by_modality"})
+    return pruned
+
 
 def watchlist_key(provider: str, upstream_model: str) -> str:
     """Return canonical lowercase key ``provider|upstream_model`` for outage tracking."""
@@ -124,9 +191,14 @@ def record_watchlist_outage(  # noqa: PLR0913
     clean_prov, clean_up = provider.strip(), upstream_model.strip()
     if not clean_prov or not clean_up:
         return None
-    moment = time.time() if now is None else float(now)
+    if is_local_secret_error(failure_reason, detail):
+        return None
     key = watchlist_key(clean_prov, clean_up)
     entries = state.setdefault("entries", {})
+    if is_non_chat_watchlist_model(clean_up, clean_prov):
+        entries.pop(key, None)
+        return None
+    moment = time.time() if now is None else float(now)
     prev = entries.get(key) if isinstance(entries.get(key), Mapping) else {}
     probes = max(0, int(prev.get("consecutive_outage_probes") or 0)) + 1
     interval = compute_watchlist_backoff_seconds(probes, policy)
@@ -259,10 +331,13 @@ __all__ = [
     "active_watchlist_keys",
     "compute_watchlist_backoff_seconds",
     "graduate_watchlist_model",
+    "is_local_secret_error",
+    "is_non_chat_watchlist_model",
     "list_due_watchlist_entries",
     "load_model_watchlist",
     "load_outage_watchlist_policy",
     "outage_watchlist_policy_from_catalog",
+    "prune_non_chat_watchlist_entries",
     "record_watchlist_outage",
     "resolve_model_watchlist_path",
     "save_model_watchlist",

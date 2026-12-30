@@ -7,6 +7,9 @@ from collections.abc import Mapping, Sequence
 from pathlib import Path
 from typing import Any
 
+from mprovenAI.harness.catalog_hygiene_checks.live_wiring import (
+    validate_cross_catalog_model_references,
+)
 from mprovenAI.harness.catalog_hygiene_checks.shard_loader import load_catalog_payload
 
 _SLUG_RE = re.compile(r"[^a-z0-9]+")
@@ -281,19 +284,13 @@ def _validate_entry_legacy_ids(
 
 def _check_legacy_aliases(models: Sequence[Mapping[str, Any]]) -> list[str]:
     errors: list[str] = []
-    active_ids = {
-        str(e.get("model_id") or "").strip() for e in models if str(e.get("model_id") or "").strip()
-    }
+    active_ids = {m for e in models if (m := str(e.get("model_id") or "").strip())}
     seen_legacy: dict[str, str] = {}
     for entry in models:
-        model_id = str(entry.get("model_id") or "").strip()
+        mid = str(entry.get("model_id") or "").strip()
+        raw = entry.get("legacy_slot_ids")
         errors.extend(
-            _validate_entry_legacy_ids(
-                model_id,
-                entry.get("legacy_slot_ids"),
-                active_ids=active_ids,
-                seen_legacy=seen_legacy,
-            )
+            _validate_entry_legacy_ids(mid, raw, active_ids=active_ids, seen_legacy=seen_legacy)
         )
     return errors
 
@@ -339,6 +336,7 @@ def canonical_model_slot_naming_check(base_dir: Path = Path(".")) -> list[str]:
     for entry in models:
         errors.extend(_validate_single_slot(entry))
     errors.extend(_check_legacy_aliases(models))
+    errors.extend(validate_cross_catalog_model_references(base_dir, models=models))
     return errors
 
 

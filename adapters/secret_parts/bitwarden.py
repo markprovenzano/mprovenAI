@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import hashlib
 import threading
+import weakref
 from collections.abc import Callable, Collection, Mapping, Sequence
 from dataclasses import dataclass
 from typing import Any
@@ -31,7 +32,10 @@ class BitwardenCommandResult:
 BitwardenCommandRunner = Callable[[Sequence[str]], BitwardenCommandResult]
 
 _CACHE_LOCK = threading.Lock()
-_SECRET_CACHE: dict[tuple[str, str, int], SecretValue] = {}
+_CACHE_EPOCH: list[int] = [0]
+_RUNNER_CACHES: weakref.WeakKeyDictionary[Any, dict[tuple[str, str, int], SecretValue]] = (
+    weakref.WeakKeyDictionary()
+)
 
 
 def session_fingerprint(session_token: str | None) -> str:
@@ -43,19 +47,40 @@ def session_fingerprint(session_token: str | None) -> str:
 def clear_cache() -> None:
     """Drop every in-process cached ``SecretValue`` so later resolves spawn a fresh CLI call."""
     with _CACHE_LOCK:
-        _SECRET_CACHE.clear()
+        _CACHE_EPOCH[0] += 1
+        _RUNNER_CACHES.clear()
 
 
-def _cached_secret(item_name: str, fingerprint: str, runner_id: int) -> SecretValue | None:
+def _runner_cache_bucket(
+    runner: Any, fallback: dict[tuple[str, str, int], SecretValue]
+) -> dict[tuple[str, str, int], SecretValue]:
+    try:
+        return _RUNNER_CACHES.setdefault(runner, {})
+    except TypeError:
+        return fallback
+
+
+def _cached_secret(
+    runner: Any,
+    fallback: dict[tuple[str, str, int], SecretValue],
+    item_name: str,
+    fingerprint: str,
+) -> SecretValue | None:
     with _CACHE_LOCK:
-        return _SECRET_CACHE.get((item_name, fingerprint, runner_id))
+        bucket = _runner_cache_bucket(runner, fallback)
+        return bucket.get((item_name, fingerprint, _CACHE_EPOCH[0]))
 
 
 def _store_cached_secret(
-    item_name: str, fingerprint: str, runner_id: int, value: SecretValue
+    runner: Any,
+    fallback: dict[tuple[str, str, int], SecretValue],
+    item_name: str,
+    fingerprint: str,
+    value: SecretValue,
 ) -> None:
     with _CACHE_LOCK:
-        _SECRET_CACHE[(item_name, fingerprint, runner_id)] = value
+        bucket = _runner_cache_bucket(runner, fallback)
+        bucket[(item_name, fingerprint, _CACHE_EPOCH[0])] = value
 
 
 def _run_bitwarden_cli(
@@ -196,6 +221,7 @@ class BitwardenSecretResolver:
         self._session_getter: Callable[[str], str | None] = (
             os_mod.environ.get if session_getter is None else session_getter
         )
+        self._local_cache: dict[tuple[str, str, int], SecretValue] = {}
 
     @property
     def adapter_id(self) -> str:
@@ -270,8 +296,9 @@ class BitwardenSecretResolver:
         fingerprint = session_fingerprint(
             session_token.strip() if isinstance(session_token, str) else None
         )
-        runner_id = id(self._command_runner)
-        if cached := _cached_secret(item_name, fingerprint, runner_id):
+        if cached := _cached_secret(
+            self._command_runner, self._local_cache, item_name, fingerprint
+        ):
             return cached
         result = self._command_runner(["get", "item", item_name, *self._session_args()])
         if result.returncode == _CLI_NOT_FOUND_EXIT_CODE:
@@ -293,5 +320,7 @@ class BitwardenSecretResolver:
                 f"{parsed.raw_ref}"
             )
         wrapped = SecretValue(raw_secret, ref=parsed.raw_ref)
-        _store_cached_secret(item_name, fingerprint, runner_id, wrapped)
+        _store_cached_secret(
+            self._command_runner, self._local_cache, item_name, fingerprint, wrapped
+        )
         return wrapped

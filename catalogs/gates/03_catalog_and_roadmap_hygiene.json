@@ -423,23 +423,42 @@
       "gate_type": "python_check",
       "execution_phase": "pre_commit",
       "blocking": true,
-      "target_scope": [
-        "catalogs/models/*.json"
-      ],
+      "target_scope": ["catalogs/models/*.json", "catalogs/routers.json", "catalogs/roadmap.json"],
       "command_template": "python -m mprovenAI.harness.run_gates",
       "on_fail_action": "block_commit",
       "max_gate_retries": 0,
       "catalog_ref": "catalogs/models.json",
       "rl_penalty_weight": -1.5,
-      "applies_to_harnesses": [
-        "all"
-      ],
-      "provenance": {
-        "origin": "core"
-      },
+      "applies_to_harnesses": ["all"],
+      "provenance": {"origin": "core"},
       "schema_maturity": "stable",
       "status": "active",
-      "description": "Enforces canonical <scope>_<provider>_<endpoint_model_slug> naming on concrete model slots, slot_kind parity for templates and meta-routers, and collision-free legacy_slot_ids aliases across catalogs/models/*.json."
+      "description": "Enforces canonical <scope>_<provider>_<endpoint_model_slug> naming, slot_kind parity, collision-free legacy_slot_ids aliases, and cross-catalog model reference integrity across catalogs/models/*.json, catalogs/routers.json, and catalogs/roadmap.json."
+    },
+    {
+      "check_id": "live_wiring_contract_gate",
+      "gate_type": "python_check",
+      "execution_phase": "pre_commit",
+      "blocking": true,
+      "target_scope": [
+        "adapters/quota.py",
+        "adapters/quota_parts/admission.py",
+        "adapters/quota_parts/compute_cloud_scoring.py",
+        "adapters/quota_parts/compute_cloud_signals.py",
+        "adapters/quota_engine/compat_bridge.py",
+        "adapters/quota_engine/drain_planner.py",
+        "adapters/quota_engine/drain_runner.py",
+        "adapters/onboarding_parts/watchlist_probe.py"
+      ],
+      "command_template": "python -m mprovenAI.harness.run_gates",
+      "on_fail_action": "block_commit",
+      "max_gate_retries": 0,
+      "rl_penalty_weight": -1.5,
+      "applies_to_harnesses": ["all"],
+      "provenance": {"origin": "core"},
+      "schema_maturity": "stable",
+      "status": "active",
+      "description": "Verifies via pure-stdlib AST inspection that shared quota engine defaults, multi-wave drain execution, legacy slot alias resolution, and watchlist secret-backend override handoff stay wired into live adapter entrypoints."
     }
   ]
 }
