@@ -33,6 +33,10 @@ from mprovenAI.harness.catalog_hygiene_checks.entry_onboarding import (
     validate_catalog_entry_onboarding,
     validate_catalog_onboarding_record,
 )
+from mprovenAI.harness.catalog_hygiene_checks.live_wiring import (
+    validate_cross_catalog_model_references,
+    validate_live_wiring_contracts,
+)
 from mprovenAI.harness.catalog_hygiene_checks.loaders import (
     iter_catalog_source_files,
     load_catalog_payload,
@@ -73,7 +77,9 @@ __all__ = [
     "validate_catalog_entry_onboarding_batch",
     "validate_catalog_normalization",
     "validate_catalog_onboarding_record",
+    "validate_cross_catalog_model_references",
     "validate_harness_topology_parity",
+    "validate_live_wiring_contracts",
     "validate_provider_quota_control_plane",
     "validate_roadmap_archiving",
 ]

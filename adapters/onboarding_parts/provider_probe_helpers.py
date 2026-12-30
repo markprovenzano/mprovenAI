@@ -233,6 +233,41 @@ def resolve_secret_for_slot(
     return True, chosen_backend
 
 
+def resolve_probe_secret_ref_override(  # noqa: PLR0913
+    slot: Mapping[str, Any],
+    resolver: SecretResolver | None,
+    *,
+    resolved_backends: Mapping[str, str] | None = None,
+    preferred_secret_backend: str | None = None,
+    secrets_catalog: Mapping[str, Any] | None = None,
+    environment: str = "local",
+) -> tuple[bool, str | None]:
+    """Resolve and rewrite ``secret_ref`` by slot backend, preferred backend, then catalog."""
+    from mprovenAI.harness.catalog_hygiene import load_catalog_payload  # noqa: PLC0415
+
+    raw_ref = str(slot.get("secret_ref") or "").strip() or None
+    if raw_ref is None and not slot.get("endpoint_secret_vars"):
+        return True, None
+    if secrets_catalog is not None:
+        cat_backends = active_backend_ids(secrets_catalog)
+    else:
+        loaded, _err = load_catalog_payload(Path("catalogs/secrets.json"))
+        cat_backends = active_backend_ids(loaded if isinstance(loaded, Mapping) else None)
+    slot_id = str(slot.get("model_id") or "").strip()
+    slot_b = str((resolved_backends or {}).get(slot_id) or "").strip() or None
+    pref_b = str(preferred_secret_backend or "").strip() or None
+    candidates: list[str | None] = []
+    for cand in (slot_b, pref_b):
+        if cand and cand not in candidates:
+            candidates.append(cand)
+    candidates.append(None)
+    for backend in candidates:
+        ok, chosen = resolve_secret_for_slot(slot, resolver, backend, environment, cat_backends)
+        if ok:
+            return True, (rewrite_secret_backend(raw_ref, chosen) if raw_ref else None)
+    return False, None
+
+
 def slot_health_paths(slot: Mapping[str, Any]) -> tuple[str, ...]:
     """Return catalog-declared ``health_paths`` or standard ``/models`` probe paths."""
     raw = slot.get("health_paths")
@@ -298,6 +333,7 @@ __all__ = [
     "load_warehouse_evaluated_keys",
     "load_watchlisted_and_excluded_keys",
     "partition_discovered_models",
+    "resolve_probe_secret_ref_override",
     "resolve_secret_for_slot",
     "rewrite_secret_backend",
     "select_active_cloud_providers",

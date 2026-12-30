@@ -26,6 +26,7 @@ from mprovenAI.harness.gate_runners.catalog_and_code import (
     _run_complexity_cap_gate,
     _run_dev_preflight_gate,
     _run_harness_topology_parity_gate,
+    _run_live_wiring_contract_gate,
     _run_lockfile_gate,
     _run_model_activation_gate,
     _run_module_boundary_gate,
@@ -221,6 +222,7 @@ GATE_RUNNERS: dict[str, GateRunner] = {
     "catalog_normalization_gate": _run_catalog_normalization_gate,
     "provider_quota_control_plane_gate": _run_provider_quota_control_plane_gate,
     "canonical_model_slot_naming_gate": _run_canonical_model_slot_naming_gate,
+    "live_wiring_contract_gate": _run_live_wiring_contract_gate,
 }
 
 PYTHON_GATE_RUNNERS = GATE_RUNNERS

@@ -11,8 +11,11 @@ from adapters.contracts import SecretResolver
 from adapters.onboarding_parts.model_watchlist import (
     OutageWatchlistPolicy,
     graduate_watchlist_model,
+    is_local_secret_error,
+    is_non_chat_watchlist_model,
     load_model_watchlist,
     load_outage_watchlist_policy,
+    prune_non_chat_watchlist_entries,
     record_watchlist_outage,
     resolve_model_watchlist_path,
     save_model_watchlist,
@@ -38,6 +41,8 @@ _EXEMPT_FAILURE_REASONS: frozenset[str] = frozenset(
         "skipped_slot_timeout_cooling",
         "access_gated",
         "skipped_by_modality",
+        "missing_secret",
+        "secret_unavailable",
     }
 )
 
@@ -51,9 +56,12 @@ def is_outage_run(run: Mapping[str, Any], policy: OutageWatchlistPolicy | None =
     if fc in _INTERNAL_FAULT_CLASSES or fc in _EXEMPT_FAULT_CLASSES:
         return False
     reason = str(run.get("failure_reason") or "").strip().lower()
-    if reason in _EXEMPT_FAILURE_REASONS:
-        return False
     err_detail = str(run.get("last_error_reason") or "").strip()
+    if reason in _EXEMPT_FAILURE_REASONS or is_local_secret_error(reason, err_detail):
+        return False
+    up_model = str(run.get("upstream_model_override") or run.get("upstream_model") or "").strip()
+    if up_model and is_non_chat_watchlist_model(up_model):
+        return False
     if err_detail:
         from adapters.model_check_parts.fault_classification import (  # noqa: PLC0415
             is_non_chat_endpoint_error,
@@ -175,6 +183,7 @@ def sync_watchlist_from_runs(  # noqa: PLR0913
     pol = policy or load_outage_watchlist_policy()
     prov_map, up_map = _slot_maps(models_catalog)
     state = load_model_watchlist(path)
+    pruned = prune_non_chat_watchlist_entries(state)
     recorded: list[dict[str, Any]] = []
     graduated: list[dict[str, Any]] = []
     for _key, bucket in sorted(_group_runs_by_model(runs, prov_map, up_map).items()):
@@ -183,7 +192,7 @@ def sync_watchlist_from_runs(  # noqa: PLR0913
             recorded.append(rec)
         if grad is not None:
             graduated.append(grad)
-    if recorded or graduated:
+    if recorded or graduated or pruned:
         save_model_watchlist(path, state)
     return {"recorded": recorded, "graduated": graduated}
 
@@ -241,6 +250,7 @@ def run_due_watchlist_probes(  # noqa: PLR0913
     quota_state: Mapping[str, Any] | None = None,
     quota_state_path: Path | None = None,
     quota_governor: Any = None,
+    preferred_secret_backend: str | None = None,
     resolved_backends: Mapping[str, str] | None = None,
     now: float | None = None,
     policy: OutageWatchlistPolicy | None = None,
@@ -258,6 +268,7 @@ def run_due_watchlist_probes(  # noqa: PLR0913
     state = load_model_watchlist(path)
     if not state.get("entries"):
         return None
+    before_keys = set(state.get("entries") or ())
     pol = policy or load_outage_watchlist_policy()
     limit = pol.watchlist_max_probes_per_sweep if max_probes is None else max(0, int(max_probes))
     cooling_provs = cooling_providers_from_quota(
@@ -274,13 +285,15 @@ def run_due_watchlist_probes(  # noqa: PLR0913
         secret_resolver=secret_resolver,
         secrets_catalog=secrets_catalog,
         http_transport=http_transport,
+        preferred_secret_backend=preferred_secret_backend,
+        resolved_backends=resolved_backends,
         now=now,
         policy=pol,
         environment=environment,
         max_probes=limit,
         cooling_providers=cooling_provs,
     )
-    if result["probed_count"] > 0:
+    if result["probed_count"] > 0 or set(state.get("entries") or ()) != before_keys:
         save_model_watchlist(path, state)
     return result
 
@@ -296,6 +309,8 @@ def sync_and_probe_sweep_watchlist(
     wl_path = ctx.get("watchlist_path")
     wl_sync = sync_watchlist_from_runs(runs, models_catalog=loaded_models, watchlist_path=wl_path)
     shared_kw = ctx.get("shared_loop_kwargs") or {}
+    preferred = ctx.get("preferred_secret_backend") or shared_kw.get("preferred_secret_backend")
+    backends = discovery.get("resolved_backends") or ctx.get("backends")
     probes = run_due_watchlist_probes(
         loaded_models,
         watchlist_path=wl_path,
@@ -305,7 +320,8 @@ def sync_and_probe_sweep_watchlist(
         quota_state=ctx.get("quota_state"),
         quota_state_path=ctx.get("quota_state_path"),
         quota_governor=ctx.get("quota_governor"),
-        resolved_backends=discovery.get("resolved_backends"),
+        preferred_secret_backend=preferred,
+        resolved_backends=backends,
     )
     active_probes = (
         probes
