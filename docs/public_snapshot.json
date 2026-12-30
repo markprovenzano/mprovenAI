@@ -1,6 +1,6 @@
 {
   "catalog_counts": {
-    "gates": 59,
+    "gates": 60,
     "input_formats": 5,
     "models": 29,
     "output_formats": 7,
@@ -10,16 +10,16 @@
   },
   "ci_surface": {
     "coverage_pct": 88.0,
-    "deterministic_gate_count": 48,
+    "deterministic_gate_count": 49,
     "gate_ratchet_promotable": 2,
     "gate_ratchet_total": 2,
     "golden_trajectories_passed": 11,
     "golden_trajectories_total": 11,
-    "unit_test_count": 736
+    "unit_test_count": 741
   },
-  "commit_sha": "b68fce9",
-  "generated_at_utc": "2026-12-30T11:33:55Z",
-  "pr_number": 196,
+  "commit_sha": "b5ba4bb",
+  "generated_at_utc": "2026-12-30T20:30:47Z",
+  "pr_number": 198,
   "release_tag": "v0.1.0",
   "schema_version": "1.0.0",
   "verified_eval_summary": {
