@@ -315,7 +315,7 @@ Keep raw credentials outside the batch and record only `secret://` logical refer
 - `workspace-text-search`
 - `xenon`
 
-### models (29)
+### models (30)
 
 - `cloud_cloudflare_meta_llama_3_3_70b_instruct_fp8_fast`
 - `cloud_cohere_command_a_03_2025`
@@ -327,6 +327,7 @@ Keep raw credentials outside the batch and record only `secret://` logical refer
 - `cloud_google_gemini_3_flash_preview`
 - `cloud_google_gemini_4_hydrogen`
 - `cloud_groq_openai_gpt_oss_120b`
+- `cloud_groq_qwen_qwen3_8_27b`
 - `cloud_long_context_synthesis`
 - `cloud_mistral_mistral_small_latest`
 - `cloud_nvidia_nim_minimax_m3_1_flash`
