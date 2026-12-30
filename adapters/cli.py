@@ -1,7 +1,7 @@
 """Thin plain-English entrypoint for ``python -m adapters.cli``.
 
 Verbs: ``doctor``, ``check``, ``ingest``, ``build``, ``maintain``, ``onboard-model``,
-``discover-trending``, ``scout-oss``, and ``triage``.
+``discover-trending``, ``scout-oss``, ``drain``, and ``triage``.
 Existing ``adapters.*`` module CLIs stay available.
 """
 
@@ -28,6 +28,7 @@ from adapters.onboarding_parts.model_onboard_cli import (
     handle_onboard_model,
 )
 from adapters.oss_scout import add_scout_oss_parser, handle_scout_oss
+from adapters.quota_engine.drain_planner import add_drain_parser, handle_drain
 from adapters.secret_parts.unlock_prompt import offer_bitwarden_unlock
 from adapters.trending_model_scout import (
     add_discover_trending_parser,
@@ -54,12 +55,13 @@ def build_unified_cli_parser() -> argparse.ArgumentParser:
     add_onboard_model_parser(verbs)
     add_discover_trending_parser(verbs)
     add_scout_oss_parser(verbs)
+    add_drain_parser(verbs)
     add_triage_parser(verbs)
     return parser
 
 
 _LIVE_UNLOCK_VERBS = frozenset(
-    {"doctor", "check", "triage", "build", "maintain", "discover-trending", "scout-oss"}
+    {"doctor", "check", "triage", "build", "maintain", "discover-trending", "scout-oss", "drain"}
 )
 
 
@@ -84,6 +86,7 @@ def _add_doctor(verbs: Any) -> None:
     parser.add_argument("--show-discovered", action="store_true")
     parser.add_argument("--refresh-models", action="store_true")
     parser.add_argument("--compute-cloud", action="store_true")
+    parser.add_argument("--quota", action="store_true")
     _add_no_prompt(parser)
     _add_json_flag(parser)
 
@@ -133,27 +136,27 @@ def _add_maintain(verbs: Any) -> None:
     _add_json_flag(parser)
 
 
+_DOCTOR_BOOL_FLAGS: tuple[tuple[str, str], ...] = (
+    ("show_paused", "--show-paused"),
+    ("show_watchlist", "--show-watchlist"),
+    ("probe_watchlist", "--probe-watchlist"),
+    ("show_deferred", "--show-deferred"),
+    ("show_discovered", "--show-discovered"),
+    ("refresh_models", "--refresh-models"),
+    ("compute_cloud", "--compute-cloud"),
+    ("quota", "--quota"),
+    ("json_output", "--json"),
+)
+
+
 def doctor_argv(args: argparse.Namespace) -> list[str]:
     """Build ``model_check`` arguments for ``doctor`` with auto-probe."""
     argv = ["--doctor", "--auto-probe"]
     if args.secret_backend:
         argv.extend(["--secret-backend", str(args.secret_backend)])
-    if getattr(args, "show_paused", False):
-        argv.append("--show-paused")
-    if getattr(args, "show_watchlist", False):
-        argv.append("--show-watchlist")
-    if getattr(args, "probe_watchlist", False):
-        argv.append("--probe-watchlist")
-    if getattr(args, "show_deferred", False):
-        argv.append("--show-deferred")
-    if getattr(args, "show_discovered", False):
-        argv.append("--show-discovered")
-    if getattr(args, "refresh_models", False):
-        argv.append("--refresh-models")
-    if getattr(args, "compute_cloud", False):
-        argv.append("--compute-cloud")
-    if args.json_output:
-        argv.append("--json")
+    for attr, flag in _DOCTOR_BOOL_FLAGS:
+        if getattr(args, attr, False):
+            argv.append(flag)
     return argv
 
 
@@ -295,6 +298,7 @@ def _default_handlers() -> dict[str, Handler]:
         "onboard-model": handle_onboard_model,
         "discover-trending": handle_discover_trending,
         "scout-oss": handle_scout_oss,
+        "drain": handle_drain,
         "triage": handle_triage,
     }
 

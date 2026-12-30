@@ -8,6 +8,7 @@ from typing import Any
 
 from adapters.model_check_parts.model_lineage import derive_runtime_host, normalize_model_lineage
 from adapters.model_check_parts.vram_routing import effective_expected_latency_ms
+from adapters.quota_engine.compat_bridge import engine_slot_headroom_and_signal
 from adapters.quota_parts.compute_cloud_headroom import index_quota_rows, slot_headroom_ratio
 from adapters.quota_parts.compute_cloud_policy import (
     ComputeCloudRoutingPolicy,
@@ -222,6 +223,23 @@ def _row_output_tokens(row: Mapping[str, Any] | None) -> float | None:
     return _opt_float(row.get("avg_output_tokens"))
 
 
+def _apply_quota_engine_signals(
+    known: Sequence[str],
+    by_id: Mapping[str, Mapping[str, Any]],
+    headroom: dict[str, float],
+    quota_engine: Any,
+    stakes: str,
+) -> dict[str, float]:
+    if quota_engine is None:
+        return {}
+    multipliers: dict[str, float] = {}
+    for sid in known:
+        eh, emult = engine_slot_headroom_and_signal(by_id[sid], engine=quota_engine, stakes=stakes)
+        headroom[sid] = min(headroom[sid], eh)
+        multipliers[sid] = emult
+    return multipliers
+
+
 def rank_slots_with_compute_cloud(  # noqa: PLR0913
     slot_ids: Sequence[str],
     by_id: Mapping[str, Mapping[str, Any]],
@@ -233,6 +251,8 @@ def rank_slots_with_compute_cloud(  # noqa: PLR0913
     loaded_local_models: Collection[str] | None = None,
     expected_batch_size: int = 1,
     policy: ComputeCloudRoutingPolicy | None = None,
+    quota_engine: Any = None,
+    stakes: str = "standard",
 ) -> tuple[list[str], dict[str, float]]:
     """Rank admitted slots by smooth posterior compute-cloud utility and return headroom."""
     pol = policy or load_compute_cloud_policy()
@@ -242,6 +262,7 @@ def rank_slots_with_compute_cloud(  # noqa: PLR0913
     headroom = {
         sid: slot_headroom_ratio(by_id[sid], quota_rows, admission_snapshot) for sid in known
     }
+    engine_multipliers = _apply_quota_engine_signals(known, by_id, headroom, quota_engine, stakes)
     latencies = {
         sid: _row_latency(
             sid,
@@ -267,7 +288,7 @@ def rank_slots_with_compute_cloud(  # noqa: PLR0913
             sample_count=_opt_sample_count(row),
             calibrated_weight=_slot_calibrated_weight(row),
             policy=pol,
-        )
+        ) * engine_multipliers.get(sid, 1.0)
         scored.append((_slot_health_tier(row), int(h_ratio <= 0.0), -score, index, sid))
     return [sid for *_prefix, sid in sorted(scored)], headroom
 

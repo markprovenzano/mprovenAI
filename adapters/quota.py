@@ -9,6 +9,11 @@ from collections.abc import Callable, Mapping
 from typing import TYPE_CHECKING, Any
 
 from adapters.contracts import ModelInvocationRequest
+from adapters.quota_engine.compat_bridge import (
+    engine_slot_cooldown_detail,
+    reset_shared_quota_engine,
+    shared_quota_engine,
+)
 from adapters.quota_parts.admission import (
     AdmissionDecision,
     AdmissionPolicy,
@@ -89,6 +94,8 @@ def reset_shared_governor(governor: QuotaGovernor | None = None) -> None:
     """Replace the process-wide governor. Isolated tests pass a private instance or None."""
     with _SharedGovernor.guard:
         _SharedGovernor.governor = governor
+    if governor is None:
+        reset_shared_quota_engine(None)
 
 
 def quota_status_snapshot() -> dict[str, Any]:
@@ -206,19 +213,29 @@ def peek_slot_cooldown_detail(  # noqa: PLR0913
     slot: Mapping[str, Any],
     *,
     governor: QuotaGovernor | None = None,
+    quota_engine: Any = None,
     secret_ref_override: str | None = None,
     endpoint_url_override: str | None = None,
     upstream_model_override: str | None = None,
 ) -> tuple[float, str, str]:
     """Inspect open cooldown returning ``(remaining_seconds, key, scope)``."""
     active = governor if governor is not None else shared_governor()
-    return _peek_slot_cooldown_detail(
+    rem, key, scope = _peek_slot_cooldown_detail(
         slot,
         governor=active,
         secret_ref_override=secret_ref_override,
         endpoint_url_override=endpoint_url_override,
         upstream_model_override=upstream_model_override,
     )
+    if quota_engine is not None or governor is None:
+        e_rem, e_key, e_scope = engine_slot_cooldown_detail(
+            slot,
+            upstream_model=upstream_model_override,
+            engine=quota_engine,
+        )
+        if e_rem > rem:
+            return e_rem, e_key, e_scope
+    return rem, key, scope
 
 
 def peek_slot_cooldown(
@@ -275,7 +292,9 @@ __all__ = [
     "record_exchange_tokens",
     "register_quota_observation_hook",
     "reset_shared_governor",
+    "reset_shared_quota_engine",
     "resolve_quota_state_path",
     "run_governed_http",
     "shared_governor",
+    "shared_quota_engine",
 ]

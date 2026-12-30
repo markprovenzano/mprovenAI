@@ -453,6 +453,31 @@
       "description": "Records enduring architectural principles linked to enforcing deterministic gates."
     },
     {
+      "catalog_file": "provider_quotas.json",
+      "schema_path": "catalogs/schemas/provider_quotas.json",
+      "collection_key": "providers",
+      "entry_id_field": "provider_id",
+      "retention_class": "curated_operational",
+      "allow_retirement": false,
+      "onboarding_status": "active",
+      "curation_policy": {
+        "max_recommended_lines": 500,
+        "max_recommended_entries": 30,
+        "split_strategy": "keep_unified",
+        "overlap_watch_targets": ["models.json", "resilience.json"],
+        "split_plan_note": null
+      },
+      "entry_onboarding_requirements": {
+        "require_schema_validation": true,
+        "require_unique_id": true,
+        "require_positive_framing": true,
+        "require_secret_scan": true,
+        "required_fields": ["provider_id", "tier", "limit_scope", "account_windows", "model_default_windows"],
+        "cross_catalog_checks": []
+      },
+      "description": "Declares provider-level and per-model quota windows, calendar reset timezones, scarcity reserve policies, offline drain defaults, header mappings, and live quota probe specs."
+    },
+    {
       "catalog_file": "resilience.json",
       "schema_path": "catalogs/schemas/resilience.json",
       "collection_key": "resilience",

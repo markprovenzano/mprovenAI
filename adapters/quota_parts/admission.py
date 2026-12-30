@@ -52,8 +52,9 @@ class TelemetryAdmissionController:
         warehouse_signals: Mapping[str, Any] | None = None,
         routing_feedback: Mapping[str, Any] | None = None,
         observed_latencies: Mapping[Any, float] | None = None,
+        quota_engine: Any = None,
     ) -> None:
-        self._governor = governor
+        self._governor, self._quota_engine = governor, quota_engine
         self._policy = policy or load_admission_policy()
         self._clock = clock or time.time
         self._vram_probe_fn = vram_probe_fn
@@ -210,6 +211,24 @@ class TelemetryAdmissionController:
             return AdmissionDecision(
                 False, reason, scope or "pool", round(rem, 3), ckey, qsrc, False, None, timeout_s, 0
             )
+        if self._quota_engine is not None:
+            qdec = self._quota_engine.check_admission(
+                slot_entry, upstream_model=ident["upstream_model"], now=now
+            )
+            if not qdec.admitted:
+                qkey = f"{qdec.provider}:{qdec.upstream_model}:{qdec.blocking_window or 'quota'}"
+                return AdmissionDecision(
+                    False,
+                    qdec.reason,
+                    qdec.blocking_scope or "model",
+                    round(qdec.retry_after_seconds, 3),
+                    qkey,
+                    "quota_engine",
+                    False,
+                    None,
+                    timeout_s,
+                    0,
+                )
         for cand_key in reprobe_keys_for_identity(ident):
             if decision := self._check_reprobe_gate(
                 cand_key, qsrc=qsrc, timeout_s=timeout_s, conc=conc

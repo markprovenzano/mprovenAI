@@ -85,6 +85,7 @@
         "onboarding_profiles.json": "catalogs/schemas/onboarding_profiles.json",
         "output_formats.json": "catalogs/schemas/output_formats.json",
         "principles.json": "catalogs/schemas/principles.json",
+        "provider_quotas.json": "catalogs/schemas/provider_quotas.json",
         "resilience.json": "catalogs/schemas/resilience.json",
         "roadmap.json": "catalogs/schemas/roadmap.json",
         "roadmap_completed.json": "catalogs/schemas/roadmap_completed.json",

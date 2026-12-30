@@ -10,6 +10,7 @@ from typing import Any
 from urllib import parse as urllib_parse
 
 from adapters.contracts import parse_secret_ref
+from adapters.quota_engine.compat_bridge import is_provider_per_model
 
 from .model_onboard_shards import select_target_model_shard
 
@@ -255,7 +256,9 @@ def _apply_sibling_inheritance(
 ) -> None:
     if not isinstance(sibling, Mapping):
         return
-    if pool_key := _clean_opt(sibling.get("quota_pool_key")):
+    if (pool_key := _clean_opt(sibling.get("quota_pool_key"))) and not is_provider_per_model(
+        str(entry.get("provider") or "")
+    ):
         entry["quota_pool_key"] = pool_key
     if bucket_key := _clean_opt(sibling.get("quota_bucket_key")):
         sib_id = _clean_opt(sibling.get("model_id"))

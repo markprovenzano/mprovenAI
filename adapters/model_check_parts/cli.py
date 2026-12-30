@@ -253,11 +253,13 @@ def _run_doctor_cli(
     if args.output:
         report["saved_output_path"] = _write_json_report(report, args.output)
     if getattr(args, "compute_cloud", False):
-        from adapters.quota_parts.compute_cloud_bench import (  # noqa: PLC0415
-            attach_compute_cloud_doctor_report,
-        )
+        import adapters.quota_parts.compute_cloud_bench as _ccb  # noqa: PLC0415
 
-        attach_compute_cloud_doctor_report(report, models_catalog)
+        _ccb.attach_compute_cloud_doctor_report(report, models_catalog)
+    if getattr(args, "quota", False):
+        import adapters.quota_engine.report as _qrep  # noqa: PLC0415
+
+        _qrep.attach_quota_doctor_report(report, models_catalog)
     if args.json_output:
         print(json_mod.dumps(report, indent=2, sort_keys=True))
     else:
@@ -269,6 +271,7 @@ def _run_doctor_cli(
                 show_deferred=bool(getattr(args, "show_deferred", False)),
                 show_discovered=bool(getattr(args, "show_discovered", False)),
                 show_compute_cloud=bool(getattr(args, "compute_cloud", False)),
+                show_quota=bool(getattr(args, "quota", False)),
             )
         )
     return 0 if report.get("ready") or bool(report.get("ready_slots")) else 1
@@ -282,7 +285,6 @@ def _run_setup_cli(
     onboarding_profiles: Mapping[str, Any] | None,
 ) -> int:
     """Invoke ``run_guided_setup``, stream prompts to stderr, and print redacted JSON to stdout."""
-    json_mod = live_model_check("json")
     report = dict(
         _onboarding_mod.run_guided_setup(
             models_catalog,
@@ -294,7 +296,7 @@ def _run_setup_cli(
     )
     if args.output:
         report["saved_output_path"] = _write_json_report(report, args.output)
-    print(json_mod.dumps(report, indent=2, sort_keys=True))
+    print(live_model_check("json").dumps(report, indent=2, sort_keys=True))
     return 0 if report.get("ready") else 1
 
 
@@ -316,23 +318,15 @@ def main(argv: Sequence[str] | None = None) -> int:
         )
         print(json_mod.dumps({"status": "ok", "slots": slots, "catalogs_mutated": False}, indent=2))
         return 0
-
     secrets_catalog = _load_json_catalog(path_cls(args.secrets_catalog))
-    if args.doctor:
-        return _run_doctor_cli(
+    if args.doctor or args.setup:
+        fn = _run_doctor_cli if args.doctor else _run_setup_cli
+        return fn(
             args,
             models_catalog=models_catalog,
             secrets_catalog=secrets_catalog,
             onboarding_profiles=onboarding_profiles,
         )
-    if args.setup:
-        return _run_setup_cli(
-            args,
-            models_catalog=models_catalog,
-            secrets_catalog=secrets_catalog,
-            onboarding_profiles=onboarding_profiles,
-        )
-
     routers_catalog = _load_optional_json_catalog(path_cls(args.routers_catalog))
     report = _dispatch_cli_execution(
         args,

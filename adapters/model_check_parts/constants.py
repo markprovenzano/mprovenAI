@@ -45,6 +45,7 @@ CLI_BOOL_FLAGS: tuple[tuple[str, str], ...] = (
     ),
     ("--refresh-models", "Refresh the 24h cloud provider /models discovery cache in --doctor."),
     ("--compute-cloud", "Render the read-only Compute Cloud Bench summary in --doctor."),
+    ("--quota", "Render the unified SQLite quota engine status table in --doctor."),
     ("--setup", "Run interactive catalog-driven guided setup for local runtimes and secrets."),
     ("--expect-json", "Request JSON object output."),
     ("--probe-first", "Run GET probe before chat."),

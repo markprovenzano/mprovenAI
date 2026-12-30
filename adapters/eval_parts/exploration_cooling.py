@@ -7,6 +7,10 @@ from typing import Any
 
 from adapters.contracts import parse_secret_ref
 from adapters.quota import peek_slot_cooldown_detail
+from adapters.quota_engine.compat_bridge import (
+    engine_slot_cooldown_detail,
+    provider_has_account_wide_windows,
+)
 from adapters.quota_parts.buckets import (
     derive_bucket_key,
     derive_pool_key,
@@ -56,6 +60,7 @@ def _slot_max_cooldown_seconds(  # noqa: PLR0913
     now: float,
     resolved_backend: str | None,
     governor: Any,
+    quota_engine: Any = None,
 ) -> float:
     slot_id = str(model.get("model_id") or "").strip()
     prov = str(model.get("provider") or "").strip()
@@ -64,30 +69,36 @@ def _slot_max_cooldown_seconds(  # noqa: PLR0913
     alt_sec = _rewrite_secret(raw_sec, resolved_backend)
     bk_explicit = str(model.get("quota_bucket_key") or "").strip() or None
     pk_explicit = str(model.get("quota_pool_key") or "").strip() or None
+    use_shared_pool = bool(pk_explicit) or provider_has_account_wide_windows(prov)
     best = 0.0
     for sec in dict.fromkeys((raw_sec, alt_sec)):
         bkey = derive_bucket_key(
             provider=prov, endpoint_url=ep, secret_ref=sec, quota_bucket_key=bk_explicit
         )
-        pkey = derive_pool_key(
-            provider=prov, endpoint_url=ep, secret_ref=sec, quota_pool_key=pk_explicit
-        )
         best = max(
             best,
             _row_cooldown_remaining(buckets.get(bkey), now),
-            _row_cooldown_remaining(pools.get(pkey), now),
             _row_cooldown_remaining(faults.get(slot_fault_key(bkey, slot_id)), now),
         )
+        if use_shared_pool:
+            pkey = derive_pool_key(
+                provider=prov, endpoint_url=ep, secret_ref=sec, quota_pool_key=pk_explicit
+            )
+            best = max(best, _row_cooldown_remaining(pools.get(pkey), now))
     host = endpoint_host(ep)
     prov_tok = safe_bucket_token(prov or "unspecified")
-    best = max(best, _prefix_max_cooldown(pools, f"pool|{prov_tok}|{host}|", now))
-    if not bk_explicit:
+    if use_shared_pool:
+        best = max(best, _prefix_max_cooldown(pools, f"pool|{prov_tok}|{host}|", now))
+    if not bk_explicit and use_shared_pool:
         best = max(best, _prefix_max_cooldown(buckets, f"{prov_tok}|{host}|", now))
     if governor is not None:
         rem, _k, _sc = peek_slot_cooldown_detail(
             model, governor=governor, secret_ref_override=alt_sec
         )
         best = max(best, float(rem))
+    if quota_engine is not None:
+        e_rem, _ek, _esc = engine_slot_cooldown_detail(model, engine=quota_engine, now=now)
+        best = max(best, float(e_rem))
     return best
 
 
@@ -114,6 +125,7 @@ def long_cooling_slot_ids(  # noqa: PLR0913
     skip_threshold_seconds: float | None = None,
     resolved_backends: Mapping[str, str] | None = None,
     governor: Any = None,
+    quota_engine: Any = None,
 ) -> set[str]:
     """Return slots whose bucket, pool, or slot cooldown exceeds ``sweep_cooldown_skip_seconds``."""
     threshold = (
@@ -136,6 +148,7 @@ def long_cooling_slot_ids(  # noqa: PLR0913
             now=now,
             resolved_backend=backends.get(slot_id),
             governor=governor,
+            quota_engine=quota_engine,
         )
         > threshold
     }
