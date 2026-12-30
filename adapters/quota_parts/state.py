@@ -31,7 +31,7 @@ def empty_quota_state() -> dict[str, Any]:
 
 
 def load_quota_state(path: Path) -> dict[str, Any]:
-    """Load quota state from ``path``, returning an empty document when absent."""
+    """Load quota state from ``path``, pruning legacy pools for per-model/unlimited providers."""
     if not path.is_file():
         return empty_quota_state()
     try:
@@ -40,12 +40,13 @@ def load_quota_state(path: Path) -> dict[str, Any]:
         return empty_quota_state()
     if not isinstance(parsed, Mapping) or not isinstance(parsed.get("buckets"), Mapping):
         return empty_quota_state()
+    from adapters.quota_parts.slot_faults import prune_legacy_per_model_pools  # noqa: PLC0415
+
     slots = parsed.get("slot_cooldowns")
-    pools = parsed.get("pools")
     return {
         "version": 1,
         "buckets": dict(parsed["buckets"]),
-        "pools": dict(pools) if isinstance(pools, Mapping) else {},
+        "pools": prune_legacy_per_model_pools(parsed.get("pools")),
         "slot_cooldowns": dict(slots) if isinstance(slots, Mapping) else {},
     }
 

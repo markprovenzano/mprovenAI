@@ -2,13 +2,28 @@
 
 from __future__ import annotations
 
-import re
 from collections.abc import Mapping
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 from typing import Any
 
 from adapters.quota_engine.catalog import EffectiveModelQuota, QuotaWindowSpec, ScarcityPolicy
+from adapters.quota_engine.classifier_rules import (
+    HTTP_PAYMENT_REQUIRED,
+    LONG_WINDOW_RE,
+    MAX_BURST_COOLDOWN_SECONDS,
+    MIN_BURST_COOLDOWN_SECONDS,
+    PAYLOAD_LIMIT_RE,
+    SHORT_HEADER_CEILING_SECONDS,
+    SHORT_WINDOW_RE,
+    TIER_UNAVAILABLE_RE,
+    extract_body_limit,
+    extract_header_reset,
+    header_remaining_requests,
+    is_rpd_window,
+    lower_headers,
+    payload_target_reset,
+)
 from adapters.quota_engine.clock_resets import (
     next_window_reset_utc,
     parse_provider_reset_header,
@@ -18,28 +33,7 @@ from adapters.quota_engine.clock_resets import (
 from adapters.quota_engine.sqlite_store import RuntimeStateStore, blank_window_row
 from mprovenAI.harness.runtime_policy import redact_sensitive_text
 
-_HTTP_PAYMENT_REQUIRED = 402
-_SHORT_HEADER_CEILING_SECONDS = 3600  # safety-invariant: short vs daily reset boundary
-_MIN_BURST_COOLDOWN_SECONDS = 60  # safety-invariant: minimum transient burst backoff
-_MAX_BURST_COOLDOWN_SECONDS = 300  # safety-invariant: maximum transient burst backoff
-
-_TIER_UNAVAILABLE_RE = re.compile(
-    r"payment required|insufficient credits|insufficient balance|billing|credit balance|"
-    r"free tier is not available|not available on the free tier|quota limit is 0|"
-    r'limit: 0|"limit":\s*0|limit=0',
-    re.IGNORECASE,
-)
-_LONG_WINDOW_RE = re.compile(
-    r"4006|daily neuron|neurons per day|per day|daily limit|daily quota|daily cap|"
-    r"requests per day|tokens per day|monthly limit|monthly quota|trial limit|"
-    r"trial calls|resets tomorrow|exceeded your current quota|\b(?:rpd|tpd)\b",
-    re.IGNORECASE,
-)
-_SHORT_WINDOW_RE = re.compile(
-    r"per minute|requests per minute|tokens per minute|token rate limit|"
-    r"rate limit reached|\b(?:rpm|tpm)\b",
-    re.IGNORECASE,
-)
+_extract_header_reset = extract_header_reset
 
 
 @dataclass(frozen=True)
@@ -56,16 +50,6 @@ class QuotaFaultClassification:
     reason: str
 
 
-def _extract_header_reset(headers: Mapping[str, str] | None, now: datetime) -> datetime | None:
-    if not isinstance(headers, Mapping):
-        return None
-    lower = {str(k).strip().lower(): str(v).strip() for k, v in headers.items() if str(v).strip()}
-    for key in ("retry-after", "x-ratelimit-reset-requests", "x-ratelimit-reset-tokens"):
-        if (raw := lower.get(key)) and (parsed := parse_provider_reset_header(raw, now=now)):
-            return parsed
-    return None
-
-
 def _find_window(
     quota: EffectiveModelQuota, *, long_window: bool, prefer_tokens: bool = False
 ) -> tuple[str, QuotaWindowSpec | None]:
@@ -73,9 +57,7 @@ def _find_window(
     candidates: list[tuple[str, QuotaWindowSpec]] = [("model", w) for w in quota.model_windows] + [
         ("account", w) for w in quota.account_windows
     ]
-    matched = [
-        pair for pair in candidates if (pair[1].reset_policy in long_policies) == long_window
-    ]
+    matched = [p for p in candidates if (p[1].reset_policy in long_policies) == long_window]
     if prefer_tokens:
         for pair in matched:
             if pair[1].metric == "tokens":
@@ -84,30 +66,35 @@ def _find_window(
 
 
 def _is_tier_unavailable(status_code: int | None, lowered_body: str) -> bool:
-    return status_code == _HTTP_PAYMENT_REQUIRED or bool(_TIER_UNAVAILABLE_RE.search(lowered_body))
+    return status_code == HTTP_PAYMENT_REQUIRED or bool(TIER_UNAVAILABLE_RE.search(lowered_body))
 
 
 def _is_long_window_signal(lowered_body: str, header_wait_s: float | None) -> bool:
-    return bool(_LONG_WINDOW_RE.search(lowered_body)) or (
-        header_wait_s is not None and header_wait_s >= _SHORT_HEADER_CEILING_SECONDS
+    return bool(LONG_WINDOW_RE.search(lowered_body)) or (
+        header_wait_s is not None and header_wait_s >= SHORT_HEADER_CEILING_SECONDS
     )
 
 
 def _is_short_window_signal(lowered_body: str, header_wait_s: float | None) -> bool:
-    return bool(_SHORT_WINDOW_RE.search(lowered_body)) or (
-        header_wait_s is not None and 0 <= header_wait_s < _SHORT_HEADER_CEILING_SECONDS
+    return bool(SHORT_WINDOW_RE.search(lowered_body)) or (
+        header_wait_s is not None and 0 <= header_wait_s < SHORT_HEADER_CEILING_SECONDS
     )
 
 
-def _default_scope(quota: EffectiveModelQuota) -> str:
-    return "account" if quota.limit_scope == "account_wide" else "model"
-
-
 def _classify_long_window(
-    quota: EffectiveModelQuota, header_reset: datetime | None, current: datetime, redacted: str
+    quota: EffectiveModelQuota,
+    header_reset: datetime | None,
+    current: datetime,
+    redacted: str,
+    *,
+    remaining_requests: int | None = None,
 ) -> QuotaFaultClassification:
     scope, spec = _find_window(quota, long_window=True)
-    wname = spec.window_name if spec else "rpd"
+    wname, reason = (spec.window_name if spec else "rpd"), (redacted or "long_window_exhausted")
+    if remaining_requests is not None and remaining_requests > 0 and is_rpd_window(wname):
+        return QuotaFaultClassification(
+            "long_window_exhausted", wname, scope, None, 0, None, False, reason
+        )
     tz_name = (spec.timezone if spec and spec.timezone else None) or quota.reset_timezone
     cal_reset = next_window_reset_utc(
         spec.reset_policy if spec else "calendar_midnight_tz",
@@ -119,18 +106,10 @@ def _classify_long_window(
         header_reset
         if (header_reset and (not cal_reset or header_reset > cal_reset))
         else cal_reset
-    )
-    target = target or (current + timedelta(hours=1))
+    ) or (current + timedelta(hours=1))
     wait_s = max(1, int((target - current).total_seconds()))
     return QuotaFaultClassification(
-        "long_window_exhausted",
-        wname,
-        scope,
-        target,
-        wait_s,
-        None,
-        False,
-        redacted or "long_window_exhausted",
+        "long_window_exhausted", wname, scope, target, wait_s, None, False, reason
     )
 
 
@@ -139,19 +118,24 @@ def _classify_short_window(  # noqa: PLR0913
     *,
     lowered: str,
     header_reset: datetime | None,
+    retry_after_dt: datetime | None,
     used_by_window: Mapping[str, int] | None,
     current: datetime,
     redacted: str,
+    is_payload_limit: bool = False,
 ) -> QuotaFaultClassification:
-    prefer_tokens = "token" in lowered or "tpm" in lowered
+    prefer_tokens = is_payload_limit or any(k in lowered for k in ("token", "tpm", "otpm"))
     scope, spec = _find_window(quota, long_window=False, prefer_tokens=prefer_tokens)
     wname = spec.window_name if spec else ("tpm" if prefer_tokens else "rpm")
-    target = header_reset or (
-        current + timedelta(seconds=spec.window_seconds if spec and spec.window_seconds else 60)
+    default_s = spec.window_seconds if spec and spec.window_seconds else 60
+    target = (
+        payload_target_reset(retry_after_dt, header_reset, spec, current)
+        if is_payload_limit
+        else (header_reset or (current + timedelta(seconds=default_s)))
     )
     wait_s = max(1, int((target - current).total_seconds()))
-    learned: int | None = None
-    if isinstance(used_by_window, Mapping):
+    learned = extract_body_limit(lowered) if is_payload_limit else None
+    if learned is None and isinstance(used_by_window, Mapping):
         used = int(used_by_window.get(wname) or 0)
         if used > 0 and (spec is None or spec.limit is None or used < spec.limit):
             learned = used
@@ -179,34 +163,51 @@ def classify_quota_fault(  # noqa: PLR0913
 ) -> QuotaFaultClassification:
     """Classify an HTTP 429/402 failure into one of four deterministic quota fault buckets."""
     current = utc_now(now)
-    redacted = redact_sensitive_text(str(error_body or "").strip(), redact_pii=True)[:200]
-    lowered = redacted.lower()
+    full_redacted = redact_sensitive_text(str(error_body or "").strip(), redact_pii=True)
+    redacted, lowered = full_redacted[:200], full_redacted.lower()
     if _is_tier_unavailable(status_code, lowered):
+        scope = "account" if effective_quota.limit_scope == "account_wide" else "model"
         return QuotaFaultClassification(
             "tier_unavailable",
             "tier_access",
-            _default_scope(effective_quota),
+            scope,
             None,
             0,
             0,
             True,
             redacted or "tier_unavailable",
         )
-    header_reset = _extract_header_reset(headers, current)
+    lower_hdrs = lower_headers(headers)
+    rem_req = header_remaining_requests(lower_hdrs)
+    ra_raw = lower_hdrs.get("retry-after")
+    retry_after_dt = parse_provider_reset_header(ra_raw, now=current) if ra_raw else None
+    header_reset = extract_header_reset(lower_hdrs, current)
     header_wait_s = max(0.0, (header_reset - current).total_seconds()) if header_reset else None
-    if _is_long_window_signal(lowered, header_wait_s):
-        return _classify_long_window(effective_quota, header_reset, current, redacted)
-    if _is_short_window_signal(lowered, header_wait_s):
+
+    def _short(payload: bool = False) -> QuotaFaultClassification:
         return _classify_short_window(
             effective_quota,
             lowered=lowered,
             header_reset=header_reset,
+            retry_after_dt=retry_after_dt,
             used_by_window=used_by_window,
             current=current,
             redacted=redacted,
+            is_payload_limit=payload,
         )
+
+    if PAYLOAD_LIMIT_RE.search(lowered):
+        return _short(payload=True)
+    if SHORT_WINDOW_RE.search(lowered) and not LONG_WINDOW_RE.search(lowered):
+        return _short()
+    if _is_long_window_signal(lowered, header_wait_s):
+        return _classify_long_window(
+            effective_quota, header_reset, current, redacted, remaining_requests=rem_req
+        )
+    if _is_short_window_signal(lowered, header_wait_s):
+        return _short()
     base_burst = int((scarcity_policy or ScarcityPolicy()).default_upstream_burst_cooldown_seconds)
-    clamped = max(_MIN_BURST_COOLDOWN_SECONDS, min(_MAX_BURST_COOLDOWN_SECONDS, base_burst))
+    clamped = max(MIN_BURST_COOLDOWN_SECONDS, min(MAX_BURST_COOLDOWN_SECONDS, base_burst))
     scope, spec = _find_window(effective_quota, long_window=False)
     return QuotaFaultClassification(
         "upstream_transient_burst",
@@ -237,6 +238,8 @@ def _update_row_from_header_fields(
             row["used_value"] = max(0, lim - rem)
         if rem == 0 and row.get("reset_at_utc"):
             row["blocked_until_utc"] = row["reset_at_utc"]
+        elif rem > 0:
+            row["blocked_until_utc"] = None
 
 
 def apply_mapped_headers(
@@ -249,7 +252,7 @@ def apply_mapped_headers(
     """Apply provider ``header_mapping`` fields into SQLite with ``source='live_header'``."""
     if not isinstance(headers, Mapping) or not quota.header_mapping:
         return
-    lower = {str(k).strip().lower(): str(v).strip() for k, v in headers.items()}
+    lower = lower_headers(headers)
     grouped: dict[tuple[str, str], dict[str, str]] = {}
     for hname, mspec in quota.header_mapping.items():
         if val := lower.get(hname):
@@ -307,7 +310,10 @@ def persist_classified_fault(  # noqa: PLR0913
     )
     if fault.learned_limit is not None:
         row["limit_value"], row["source"] = fault.learned_limit, "learned_429"
-    if fault.blocked_until_utc is not None:
+    rem_req = header_remaining_requests(lower_headers(headers))
+    if fault.blocked_until_utc is not None and not (
+        rem_req is not None and rem_req > 0 and is_rpd_window(fault.window_name)
+    ):
         row["blocked_until_utc"] = to_iso_utc(fault.blocked_until_utc)
         row["reset_at_utc"] = row.get("reset_at_utc") or row["blocked_until_utc"]
     row["tier_unavailable"] = bool(row.get("tier_unavailable")) or fault.tier_unavailable

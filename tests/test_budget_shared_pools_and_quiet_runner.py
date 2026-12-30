@@ -268,51 +268,51 @@ class SharedProviderPoolingTests(unittest.TestCase):
             state_path = Path(tmp) / "quota_state.json"
             gov = QuotaGovernor(_policy(), state_path=state_path, clock=clock, sleeper=clock.sleep)
 
-            gem_pool = derive_pool_key(
-                provider="google_gemini",
-                endpoint_url="https://generativelanguage.googleapis.com/v1beta/openai",
-                secret_ref="secret://local_env/workspace/gemini_api_key",
-                quota_pool_key="google_gemini:shared_project",
+            shared_pool = derive_pool_key(
+                provider="nvidia_nim",
+                endpoint_url="https://integrate.api.nvidia.com/v1",
+                secret_ref="secret://local_env/workspace/nvidia_nim_api_key",
+                quota_pool_key="nvidia_nim:shared_account",
             )
-            gem_b1 = derive_bucket_key(
-                provider="google_gemini",
-                endpoint_url="https://generativelanguage.googleapis.com/v1beta/openai",
-                secret_ref="secret://local_env/workspace/gemini_api_key",
-                quota_bucket_key="google_gemini:cloud_gemini_free",
+            nim_b1 = derive_bucket_key(
+                provider="nvidia_nim",
+                endpoint_url="https://integrate.api.nvidia.com/v1",
+                secret_ref="secret://local_env/workspace/nvidia_nim_api_key",
+                quota_bucket_key="nvidia_nim:synth_nim_a",
             )
-            gem_b2 = derive_bucket_key(
-                provider="google_gemini",
-                endpoint_url="https://generativelanguage.googleapis.com/v1beta/openai",
-                secret_ref="secret://local_env/workspace/gemini_api_key",
-                quota_bucket_key="google_gemini:cloud_gemini_flash_lite",
+            nim_b2 = derive_bucket_key(
+                provider="nvidia_nim",
+                endpoint_url="https://integrate.api.nvidia.com/v1",
+                secret_ref="secret://local_env/workspace/nvidia_nim_api_key",
+                quota_bucket_key="nvidia_nim:synth_nim_b",
             )
-            self.assertNotEqual(gem_b1, gem_b2)
+            self.assertNotEqual(nim_b1, nim_b2)
 
-            # Concurrency permit on gem_b1 blocks sibling gem_b2 on the same shared project pool.
+            # Concurrency permit on nim_b1 blocks sibling nim_b2 on the same shared account pool.
             gov.acquire(
-                gem_b1,
+                nim_b1,
                 rpm_limit=5,
                 tpm_limit=250000,
-                slot_id="cloud_gemini_free",
-                pool_key=gem_pool,
+                slot_id="synth_nim_a",
+                pool_key=shared_pool,
             )
             acquired_sibling = threading.Event()
 
             def _sibling() -> None:
                 gov.acquire(
-                    gem_b2,
+                    nim_b2,
                     rpm_limit=15,
                     tpm_limit=250000,
-                    slot_id="cloud_gemini_flash_lite",
-                    pool_key=gem_pool,
+                    slot_id="synth_nim_b",
+                    pool_key=shared_pool,
                 )
                 acquired_sibling.set()
-                gov.release(gem_b2, pool_key=gem_pool)
+                gov.release(nim_b2, pool_key=shared_pool)
 
             worker = threading.Thread(target=_sibling)
             worker.start()
             self.assertFalse(acquired_sibling.wait(0.08))
-            gov.release(gem_b1, pool_key=gem_pool)
+            gov.release(nim_b1, pool_key=shared_pool)
             self.assertTrue(acquired_sibling.wait(2.0))
             worker.join(timeout=2.0)
 
@@ -327,50 +327,50 @@ class SharedProviderPoolingTests(unittest.TestCase):
             )
             self.assertEqual(obs["limit_requests"], 40)
             gov.record_success(
-                gem_b1,
+                nim_b1,
                 obs,
                 rpm_limit=5,
                 tpm_limit=250000,
-                slot_id="cloud_gemini_free",
-                pool_key=gem_pool,
+                slot_id="synth_nim_a",
+                pool_key=shared_pool,
             )
             snap = gov.status()
-            pool_row = next(p for p in snap["pools"] if p["pool_key"] == gem_pool)
+            pool_row = next(p for p in snap["pools"] if p["pool_key"] == shared_pool)
             self.assertEqual(pool_row["effective_rpm_limit"], 40)
             self.assertGreater(pool_row["cooldown_seconds"], 0.0)
             self.assertEqual(pool_row["concurrency"], 1)
             self.assertIn(
-                "pool google_gemini:shared_project:", "\n".join(format_quota_governor_lines(snap))
+                "pool nvidia_nim:shared_account:", "\n".join(format_quota_governor_lines(snap))
             )
 
-            # Dynamic routing skips both Gemini siblings while the shared pool is cooling down.
+            # Dynamic routing skips both account siblings while the shared pool is cooling down.
             persisted = json.loads(state_path.read_text(encoding="utf-8"))
             models = [
                 {
-                    "model_id": "cloud_gemini_free",
-                    "provider": "google_gemini",
-                    "endpoint_url": "https://generativelanguage.googleapis.com/v1beta/openai",
-                    "secret_ref": "secret://local_env/workspace/gemini_api_key",
-                    "quota_bucket_key": "google_gemini:cloud_gemini_free",
-                    "quota_pool_key": "google_gemini:shared_project",
+                    "model_id": "synth_nim_a",
+                    "provider": "nvidia_nim",
+                    "endpoint_url": "https://integrate.api.nvidia.com/v1",
+                    "secret_ref": "secret://local_env/workspace/nvidia_nim_api_key",
+                    "quota_bucket_key": "nvidia_nim:synth_nim_a",
+                    "quota_pool_key": "nvidia_nim:shared_account",
                 },
                 {
-                    "model_id": "cloud_gemini_flash_lite",
-                    "provider": "google_gemini",
-                    "endpoint_url": "https://generativelanguage.googleapis.com/v1beta/openai",
-                    "secret_ref": "secret://local_env/workspace/gemini_api_key",
-                    "quota_bucket_key": "google_gemini:cloud_gemini_flash_lite",
-                    "quota_pool_key": "google_gemini:shared_project",
+                    "model_id": "synth_nim_b",
+                    "provider": "nvidia_nim",
+                    "endpoint_url": "https://integrate.api.nvidia.com/v1",
+                    "secret_ref": "secret://local_env/workspace/nvidia_nim_api_key",
+                    "quota_bucket_key": "nvidia_nim:synth_nim_b",
+                    "quota_pool_key": "nvidia_nim:shared_account",
                 },
             ]
             cooled = cooled_slot_ids(persisted, models, clock())
-            self.assertEqual(cooled, {"cloud_gemini_free", "cloud_gemini_flash_lite"})
+            self.assertEqual(cooled, {"synth_nim_a", "synth_nim_b"})
 
-            # Reloading restores pool state cleanly.
+            # Reloading restores account-wide pool state cleanly.
             reloaded = QuotaGovernor(
                 _policy(), state_path=state_path, clock=clock, sleeper=clock.sleep
             )
-            restored = next(p for p in reloaded.status()["pools"] if p["pool_key"] == gem_pool)
+            restored = next(p for p in reloaded.status()["pools"] if p["pool_key"] == shared_pool)
             self.assertEqual(restored["effective_rpm_limit"], 40)
 
 

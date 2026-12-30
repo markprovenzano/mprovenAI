@@ -2,17 +2,78 @@
 
 from __future__ import annotations
 
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
+from pathlib import Path
 from typing import Any
 
 from adapters.quota_parts.admission_policy import is_billing_exhaustion_error
 from adapters.quota_parts.buckets import safe_bucket_token
+from mprovenAI.harness.catalog_hygiene import load_catalog_payload
 
 _HTTP_TOO_MANY_REQUESTS = 429
 _HTTP_SERVICE_UNAVAILABLE = 503
 _HTTP_SERVER_ERROR_MIN = 500
+_MIN_POOL_PIPE_PARTS = 2
 _SLOT_FAULT_IDS = frozenset({"model_unavailable", "endpoint_unreachable", "provider_timeout"})
+_CATALOG_UPSTREAM_CACHE: dict[str, str] | None = None
+
+
+def pool_key_provider(pool_key: str) -> str:
+    """Extract lowercase provider token from legacy ``provider:pool`` or ``pool|provider|...``."""
+    cleaned = pool_key.strip().lower()
+    if cleaned.startswith("pool|"):
+        parts = cleaned.split("|")
+        return parts[1].strip() if len(parts) >= _MIN_POOL_PIPE_PARTS else ""
+    return cleaned.split(":", 1)[0].strip() if ":" in cleaned else ""
+
+
+def prune_legacy_per_model_pools(raw_pools: Any) -> dict[str, Any]:
+    """Drop stale persisted pools belonging to ``per_model`` or ``unlimited`` providers."""
+    if not isinstance(raw_pools, Mapping):
+        return {}
+    from adapters.quota_engine.compat_bridge import is_provider_per_model  # noqa: PLC0415
+
+    return {
+        str(k): v
+        for k, v in raw_pools.items()
+        if not ((prov := pool_key_provider(str(k))) and is_provider_per_model(prov))
+    }
+
+
+def catalog_slot_upstream_model(slot_id: str) -> str | None:
+    """Return the live catalog base ``upstream_model`` for ``slot_id`` when declared."""
+    global _CATALOG_UPSTREAM_CACHE  # noqa: PLW0603
+    if _CATALOG_UPSTREAM_CACHE is None:
+        loaded, err = load_catalog_payload(Path("catalogs/models.json"))
+        mapping: dict[str, str] = {}
+        raw = loaded.get("models") if err is None and isinstance(loaded, Mapping) else None
+        if isinstance(raw, Sequence) and not isinstance(raw, str | bytes):
+            for entry in raw:
+                if not isinstance(entry, Mapping):
+                    continue
+                up = str(entry.get("upstream_model") or "").strip()
+                mid = str(entry.get("model_id") or "").strip()
+                if mid and up:
+                    mapping[mid] = up
+                    for alias in entry.get("legacy_slot_ids") or ():
+                        if a := str(alias or "").strip():
+                            mapping.setdefault(a, up)
+        _CATALOG_UPSTREAM_CACHE = mapping
+    return _CATALOG_UPSTREAM_CACHE.get(slot_id.strip())
+
+
+def resolve_fault_slot_id(request: Any) -> str:
+    """Scope slot-level faults to ``<model_id>@<effective_model>`` for variant overrides."""
+    slot_id = str(getattr(request, "model_id", "") or "").strip()
+    eff_up = str(getattr(request, "effective_model_name", "") or "").strip()
+    raw_base = getattr(request, "base_upstream_model", None)
+    base_up = raw_base.strip() if isinstance(raw_base, str) and raw_base.strip() else None
+    if base_up is None and slot_id and eff_up and eff_up != slot_id:
+        base_up = catalog_slot_upstream_model(slot_id)
+    if slot_id and eff_up and base_up and eff_up != base_up:
+        return f"{slot_id}@{eff_up}"
+    return slot_id
 
 
 def pressure_scope(

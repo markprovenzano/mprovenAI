@@ -2,7 +2,10 @@
 
 from __future__ import annotations
 
+import math
 from collections.abc import Mapping
+from datetime import UTC, datetime
+from email.utils import parsedate_to_datetime
 from typing import Any
 
 from adapters.quota_parts.policy import AimdPolicy, load_active_aimd_policy
@@ -11,6 +14,50 @@ from adapters.quota_parts.windows import WindowUsageState, windows_headroom_tric
 _SECONDS_PER_MINUTE = 60.0
 _LOW_REMAINING_ABSOLUTE = 2
 _UNIX_TIMESTAMP_FLOOR = 1_000_000_000
+_UNIT_SECONDS = {"ms": 0.001, "s": 1.0, "m": 60.0, "h": 3600.0}
+
+
+def _match_unit(text: str, index: int) -> str | None:
+    return next((u for u in ("ms", "h", "m", "s") if text.startswith(u, index)), None)
+
+
+def duration_to_seconds(text: str) -> int | None:
+    """Parse a non-negative duration such as ``6s``, ``500ms``, ``1m30s``, or ``2m``."""
+    raw = text.strip().lower()
+    if not raw:
+        return None
+    if raw.isdigit():
+        return int(raw)
+    total, index, saw_unit = 0.0, 0, False
+    while index < len(raw):
+        start = index
+        while index < len(raw) and raw[index].isdigit():
+            index += 1
+        if index == start or index >= len(raw) or (unit := _match_unit(raw, index)) is None:
+            return None
+        total += int(raw[start:index]) * _UNIT_SECONDS[unit]
+        index += len(unit)
+        saw_unit = True
+    return max(0, math.ceil(total)) if saw_unit else None
+
+
+def _http_date_delay(text: str, now: datetime) -> int | None:
+    try:
+        parsed = parsedate_to_datetime(text)
+    except (TypeError, ValueError, IndexError, OverflowError):
+        return None
+    parsed = parsed if parsed.tzinfo is not None else parsed.replace(tzinfo=UTC)
+    current = now if now.tzinfo is not None else now.replace(tzinfo=UTC)
+    return max(0, math.ceil((parsed - current).total_seconds()))
+
+
+def seconds_from_header_value(value: str, *, now: datetime | None = None) -> int | None:
+    """Convert an integer, duration, or HTTP-date header value into whole seconds."""
+    text = value.strip()
+    if not text:
+        return None
+    dur = duration_to_seconds(text)
+    return dur if dur is not None else _http_date_delay(text, now or datetime.now(UTC))
 
 
 def _pos_int(value: Any) -> int | None:
@@ -156,8 +203,10 @@ def dynamic_pool_concurrency_ceiling(
 __all__ = [
     "active_aimd_policy_or_default",
     "compute_trickle_interval_seconds",
+    "duration_to_seconds",
     "dynamic_pool_concurrency_ceiling",
     "resolve_default_max_concurrency",
     "resolve_degraded_model_cooldown_seconds",
     "resolve_sweep_cooldown_skip_seconds",
+    "seconds_from_header_value",
 ]

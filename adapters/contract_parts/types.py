@@ -191,6 +191,7 @@ class ModelInvocationRequest:
     quota_windows: tuple[Mapping[str, Any], ...] | None = None
     quota_bucket_key: str | None = None
     quota_pool_key: str | None = None
+    base_upstream_model: str | None = None
 
     @property
     def effective_model_name(self) -> str:

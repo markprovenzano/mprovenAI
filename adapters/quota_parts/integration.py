@@ -10,7 +10,6 @@ from typing import TYPE_CHECKING, Any
 from adapters.contracts import AdapterTransportError, ModelInvocationRequest
 from adapters.quota_engine.compat_bridge import (
     extract_response_total_tokens,
-    provider_has_account_wide_windows,
     request_slot_payload,
     sync_exchange_to_engine,
     sync_tokens_to_engine,
@@ -18,13 +17,16 @@ from adapters.quota_engine.compat_bridge import (
 from adapters.quota_parts.admission_policy import is_single_model_rate_limit
 from adapters.quota_parts.buckets import (
     derive_bucket_key,
-    derive_pool_key,
     is_loopback_endpoint,
     resolve_governor_pool_key,
 )
 from adapters.quota_parts.governor import QuotaGovernor
-from adapters.quota_parts.headers import parse_quota_headers, resolve_effective_quota_cap_scope
-from adapters.quota_parts.slot_faults import pressure_scope
+from adapters.quota_parts.headers import (
+    is_short_token_rate_limit,
+    parse_quota_headers,
+    resolve_effective_quota_cap_scope,
+)
+from adapters.quota_parts.slot_faults import pressure_scope, resolve_fault_slot_id
 from adapters.quota_parts.trickle import resolve_sweep_cooldown_skip_seconds
 
 if TYPE_CHECKING:
@@ -54,7 +56,7 @@ def _store_kwargs(request: ModelInvocationRequest, pool_key: str | None) -> dict
         "tpm_limit": request.tpm_limit,
         "daily_request_limit": request.daily_request_limit,
         "quota_windows": request.quota_windows,
-        "slot_id": request.model_id,
+        "slot_id": resolve_fault_slot_id(request),
         "pool_key": pool_key,
     }
 
@@ -74,6 +76,7 @@ class _ExchangeScope:
     ) -> None:
         self._governor, self._bucket_key, self._pool_key = governor, bucket_key, pool_key
         self._slot_id, self._request = request.model_id, request
+        self._fault_slot_id = resolve_fault_slot_id(request)
         self._quota_engine, self.lease_id = quota_engine, lease_id
         self.tokens_synced = False
         self.observation: dict[str, Any] | None = None
@@ -113,9 +116,10 @@ class _ExchangeScope:
         scope = pressure_scope(status_code, failure_id, detail=detail)
         if scope is None:
             return self.observation
+        is_var = self._fault_slot_id != self._slot_id
+        no_bkt = not (self._request.quota_bucket_key or "").strip()
         if scope == "shared" and (
-            is_single_model_rate_limit(detail)
-            or (self._pool_key is None and not (self._request.quota_bucket_key or "").strip())
+            is_single_model_rate_limit(detail) or (self._pool_key is None and (is_var or no_bkt))
         ):
             scope = "slot"
         return self._record(headers, scope=scope, body=detail)
@@ -169,6 +173,8 @@ class _ExchangeScope:
         observation = parse_quota_headers(headers, patterns)
         observation["pressure"] = scope in {"shared", "slot"}
         observation["pressure_scope"] = scope
+        if observation["pressure"] and is_short_token_rate_limit(body):
+            observation["short_token_fault"] = True
         if scope == "shared" and (
             cap_scope := resolve_effective_quota_cap_scope(observation, body, now=governor.now())
         ):
@@ -182,7 +188,7 @@ class _ExchangeScope:
         if scope == "slot":
             return governor.record_slot_fault(
                 self._bucket_key,
-                self._slot_id,
+                self._fault_slot_id,
                 observation,
                 rpm_limit=self._request.rpm_limit,
                 tpm_limit=self._request.tpm_limit,
@@ -196,10 +202,9 @@ def _bucket_and_pool(request: ModelInvocationRequest) -> tuple[str, str | None]:
     bk = derive_bucket_key(
         provider=prov, endpoint_url=ep, secret_ref=sec, quota_bucket_key=request.quota_bucket_key
     )
-    explicit_pk = _opt_str(request.quota_pool_key)
-    if explicit_pk is None and not provider_has_account_wide_windows(prov):
-        return bk, None
-    pk = derive_pool_key(provider=prov, endpoint_url=ep, secret_ref=sec, quota_pool_key=explicit_pk)
+    pk = resolve_governor_pool_key(
+        provider=prov, endpoint_url=ep, secret_ref=sec, quota_pool_key=request.quota_pool_key
+    )
     return bk, pk
 
 
@@ -282,28 +287,28 @@ def peek_slot_cooldown_detail(  # noqa: PLR0913
     """Inspect open cooldown returning ``(remaining_seconds, key, scope)``."""
     if governor is None or governor.policy is None:
         return 0.0, "", ""
-    endpoint_url = _opt_str(endpoint_url_override) or _opt_str(slot.get("endpoint_url"))
-    if is_loopback_endpoint(endpoint_url):
+    ep = _opt_str(endpoint_url_override) or _opt_str(slot.get("endpoint_url"))
+    if is_loopback_endpoint(ep):
         return 0.0, "", ""
-    secret_ref = _opt_str(secret_ref_override) or _opt_str(slot.get("secret_ref"))
+    sec = _opt_str(secret_ref_override) or _opt_str(slot.get("secret_ref"))
     prov = str(slot.get("provider") or "").strip()
-    bucket_key = derive_bucket_key(
+    bk = derive_bucket_key(
         provider=prov,
-        endpoint_url=endpoint_url,
-        secret_ref=secret_ref,
+        endpoint_url=ep,
+        secret_ref=sec,
         quota_bucket_key=_opt_str(slot.get("quota_bucket_key")),
     )
-    pool_key = resolve_governor_pool_key(
+    pk = resolve_governor_pool_key(
         provider=prov,
-        endpoint_url=endpoint_url,
-        secret_ref=secret_ref,
+        endpoint_url=ep,
+        secret_ref=sec,
         quota_pool_key=_opt_str(slot.get("quota_pool_key")),
     )
-    slot_id = str(slot.get("model_id") or "").strip()
+    sid = str(slot.get("model_id") or "").strip()
     base_up = str(slot.get("upstream_model") or "").strip()
     up_ovr = str(upstream_model_override or "").strip()
-    fault_sid = f"{slot_id}@{up_ovr}" if slot_id and up_ovr and up_ovr != base_up else slot_id
-    return governor.peek_cooldown_detail(bucket_key, slot_id=fault_sid or None, pool_key=pool_key)
+    fault_sid = f"{sid}@{up_ovr}" if sid and up_ovr and up_ovr != base_up else sid
+    return governor.peek_cooldown_detail(bk, slot_id=fault_sid or None, pool_key=pk)
 
 
 def peek_slot_cooldown_seconds(
