@@ -23,15 +23,13 @@ from adapters.quota_parts.admission_types import (
     LeaseBook,
     VariantQuarantine,
     VariantQuarantineBook,
-    check_reprobe_gate,
-    inspect_cloud_admission,
     is_tag_loaded_in_vram,
     probe_vram_tags,
     slot_identity,
 )
 from adapters.quota_parts.governor import QuotaGovernor
-from adapters.quota_parts.headers import DAILY_QUOTA_CAP_SCOPE
 from adapters.quota_parts.rolling_window import RollingOutcomeWindow
+from adapters.quota_parts.slot_faults import evaluate_cloud_admission_gates
 from mprovenAI.harness.runtime_policy import redact_payload_values
 
 VramProbeFn = Callable[[str | None], set[str] | None]
@@ -52,8 +50,14 @@ class TelemetryAdmissionController:
         warehouse_signals: Mapping[str, Any] | None = None,
         routing_feedback: Mapping[str, Any] | None = None,
         observed_latencies: Mapping[Any, float] | None = None,
+        quota_engine: Any = None,
     ) -> None:
+        from adapters.quota_engine.compat_bridge import shared_quota_engine  # noqa: PLC0415
+
         self._governor = governor
+        self._quota_engine = (
+            shared_quota_engine() if quota_engine is None else (quota_engine or None)
+        )
         self._policy = policy or load_admission_policy()
         self._clock = clock or time.time
         self._vram_probe_fn = vram_probe_fn
@@ -127,28 +131,8 @@ class TelemetryAdmissionController:
         self, provider: str, upstream_model: str, *, now: float | None = None
     ) -> tuple[bool, str]:
         """Return ``(quarantined, fault_class)`` for one ``(provider, upstream_model)`` pair."""
-        moment = self._clock() if now is None else float(now)
-        return self._variants.check(provider, upstream_model, now=moment)
-
-    def _effective_cloud_state(self, ident: Mapping[str, Any]) -> tuple[float, str, str, str]:
-        return inspect_cloud_admission(
-            self._governor,
-            self._leases,
-            ident,
-            policy=self._policy,
-            daily_scope=DAILY_QUOTA_CAP_SCOPE,
-        )
-
-    def _check_reprobe_gate(
-        self, reprobe_key: str, *, qsrc: str, timeout_s: float | None, conc: int
-    ) -> AdmissionDecision | None:
-        return check_reprobe_gate(
-            self._leases,
-            reprobe_key,
-            max_in_flight=self._policy.reprobe_max_in_flight,
-            qsrc=qsrc,
-            timeout_s=timeout_s,
-            conc=conc,
+        return self._variants.check(
+            provider, upstream_model, now=self._clock() if now is None else float(now)
         )
 
     def admit(  # noqa: PLR0913
@@ -204,19 +188,16 @@ class TelemetryAdmissionController:
             return AdmissionDecision(
                 True, "admitted", "none", 0.0, "", "local_vram", False, resident, timeout_s, 1
             )
-        rem, ckey, scope, qsrc = self._effective_cloud_state(ident)
-        if self._policy.hard_cooldown_gate and rem > 0.0:
-            reason = "slot_timeout_cooling" if scope == "slot_timeout" else "pool_cooling"
-            return AdmissionDecision(
-                False, reason, scope or "pool", round(rem, 3), ckey, qsrc, False, None, timeout_s, 0
-            )
-        for cand_key in reprobe_keys_for_identity(ident):
-            if decision := self._check_reprobe_gate(
-                cand_key, qsrc=qsrc, timeout_s=timeout_s, conc=conc
-            ):
-                return decision
-        return AdmissionDecision(
-            True, "admitted", "none", 0.0, "", qsrc, False, None, timeout_s, conc
+        return evaluate_cloud_admission_gates(
+            slot_entry,
+            ident,
+            governor=self._governor,
+            leases=self._leases,
+            policy=self._policy,
+            quota_engine=self._quota_engine,
+            now=now,
+            timeout_s=timeout_s,
+            conc=conc,
         )
 
     @contextmanager
@@ -297,8 +278,27 @@ class TelemetryAdmissionController:
                 now=now,
             )
             return scope
-        fkey, is_to = ident["fault_slot_id"], timed_out or scope == "timeout"
-        was_reduced = (
+        return self._apply_non_variant_outcome(
+            slot_entry,
+            ident,
+            now=now,
+            latency_ms=latency_ms,
+            succeeded=succeeded,
+            is_to=timed_out or scope == "timeout",
+            status_code=status_code,
+            scope=scope,
+        )
+
+    def _apply_non_variant_outcome(
+        self, slot_entry: Mapping[str, Any], ident: Mapping[str, Any], **kw: Any
+    ) -> str | None:
+        fkey, is_to, succeeded, now = (
+            ident["fault_slot_id"],
+            kw["is_to"],
+            kw["succeeded"],
+            kw["now"],
+        )
+        was_red = (
             self.rolling.timeout_streak(fkey) >= 1
             or self.rolling.timeout_rate(fkey) >= self._policy.timeout_rate_degrade_threshold
         )
@@ -307,21 +307,21 @@ class TelemetryAdmissionController:
             self._leases.clear_reprobe_keys(*reprobe_keys_for_identity(ident))
         self.rolling.record(
             ident["slot_id"],
-            latency_ms=latency_ms,
+            latency_ms=kw["latency_ms"],
             timed_out=is_to,
             failed=not succeeded,
-            status_code=status_code,
+            status_code=kw["status_code"],
             timestamp=now,
             fault_key=fkey,
         )
         if is_to and not ident["is_local"]:
             backoff_s = self.rolling.timeout_backoff_seconds(
-                fkey, slot_id=ident["slot_id"], concurrency_reduced=was_reduced, policy=self._policy
+                fkey, slot_id=ident["slot_id"], concurrency_reduced=was_red, policy=self._policy
             )
             apply_governor_timeout_backoff(
                 self._governor, self._leases, slot_entry, ident, backoff_seconds=backoff_s
             )
-        return scope
+        return kw["scope"]
 
     def snapshot(self) -> dict[str, Any]:
         """Return a compact, secret-and-PII-redacted admission state snapshot."""

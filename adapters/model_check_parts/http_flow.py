@@ -142,6 +142,29 @@ def _execute_http_check(
     return http_resp.body, http_resp.latency_ms, None, None, None, None
 
 
+def _check_synthetic_probe_block(
+    slot: Mapping[str, Any],
+    request: ModelInvocationRequest,
+    *,
+    role: str,
+    is_probe: bool,
+) -> tuple[str, str] | None:
+    """Return ``(message, failure_id)`` when a synthetic chat probe targets a scarce-RPD slot."""
+    if not (is_probe or role in {"probe", "health_probe", "watchlist_probe"}):
+        return None
+    from adapters.quota_engine.compat_bridge import shared_quota_engine  # noqa: PLC0415
+
+    pdec = shared_quota_engine().check_admission(
+        slot, upstream_model=request.effective_model_name, is_probe=True
+    )
+    if pdec.admitted:
+        return None
+    return (
+        f"synthetic probe skipped for scarce-RPD slot {request.model_id!r}: {pdec.reason}",
+        pdec.reason,
+    )
+
+
 def _run_optional_probe(  # noqa: PLR0913
     adapter: GenericCatalogModelAdapter,
     slot: Mapping[str, Any],

@@ -151,6 +151,24 @@ def _probe_single_watchlist_entry(  # noqa: PLR0913
     return None, updated
 
 
+def _resolve_admitted_watchlist_slot(
+    entry: Mapping[str, Any],
+    models_catalog: Any,
+    cooling_set: set[str],
+) -> tuple[Mapping[str, Any] | None, str | None]:
+    prov = str(entry.get("provider") or "").strip()
+    up = str(entry.get("upstream_model") or "").strip()
+    if prov.lower() in cooling_set:
+        return None, "provider_pool_cooling"
+    slot = _find_slot_for_entry(entry, models_catalog)
+    if slot is None:
+        return None, "no_configured_slot"
+    from adapters.quota_engine.compat_bridge import shared_quota_engine  # noqa: PLC0415
+
+    probe_dec = shared_quota_engine().check_admission(slot, upstream_model=up, is_probe=True)
+    return (slot, None) if probe_dec.admitted else (None, probe_dec.reason)
+
+
 def probe_due_watchlist_models(  # noqa: PLR0913
     state: dict[str, Any],
     models_catalog: Mapping[str, Any] | Sequence[Mapping[str, Any]],
@@ -174,25 +192,20 @@ def probe_due_watchlist_models(  # noqa: PLR0913
     )
     adapter = GenericCatalogModelAdapter.for_catalog_models(models_catalog)
     transport = http_transport or urllib_http_transport
-    graduated: list[dict[str, Any]] = []
-    still_unavailable: list[dict[str, Any]] = []
-    skipped: list[dict[str, Any]] = []
+    graduated, still_unavailable, skipped = [], [], []
     probed = 0
     for entry in due:
         if probe_cap is not None and probed >= probe_cap:
             break
-        prov, up = (
-            str(entry.get("provider") or "").strip(),
-            str(entry.get("upstream_model") or "").strip(),
-        )
-        if prov.lower() in cooling_set:
-            skipped.append(
-                {"provider": prov, "upstream_model": up, "reason": "provider_pool_cooling"}
-            )
-            continue
-        slot = _find_slot_for_entry(entry, models_catalog)
+        slot, skip_reason = _resolve_admitted_watchlist_slot(entry, models_catalog, cooling_set)
         if slot is None:
-            skipped.append({"provider": prov, "upstream_model": up, "reason": "no_configured_slot"})
+            skipped.append(
+                {
+                    "provider": str(entry.get("provider") or "").strip(),
+                    "upstream_model": str(entry.get("upstream_model") or "").strip(),
+                    "reason": skip_reason or "skipped",
+                }
+            )
             continue
         probed += 1
         grad, updated = _probe_single_watchlist_entry(

@@ -85,6 +85,7 @@
         "onboarding_profiles.json": "catalogs/schemas/onboarding_profiles.json",
         "output_formats.json": "catalogs/schemas/output_formats.json",
         "principles.json": "catalogs/schemas/principles.json",
+        "provider_quotas.json": "catalogs/schemas/provider_quotas.json",
         "resilience.json": "catalogs/schemas/resilience.json",
         "roadmap.json": "catalogs/schemas/roadmap.json",
         "roadmap_completed.json": "catalogs/schemas/roadmap_completed.json",
@@ -392,6 +393,30 @@
       "schema_maturity": "stable",
       "status": "active",
       "description": "Enforces package module-count ratchets across src/ and adapters/ alongside single-paragraph character budgets in core architecture and handoff docs."
+    },
+    {
+      "check_id": "provider_quota_control_plane_gate",
+      "gate_type": "python_check",
+      "execution_phase": "pre_commit",
+      "blocking": true,
+      "target_scope": [
+        "catalogs/models/*.json",
+        "catalogs/provider_quotas.json"
+      ],
+      "command_template": "python -m mprovenAI.harness.run_gates",
+      "on_fail_action": "block_commit",
+      "max_gate_retries": 0,
+      "catalog_ref": "catalogs/provider_quotas.json",
+      "rl_penalty_weight": -1.5,
+      "applies_to_harnesses": [
+        "all"
+      ],
+      "provenance": {
+        "origin": "core"
+      },
+      "schema_maturity": "stable",
+      "status": "active",
+      "description": "Verifies active model canonical providers resolve in catalogs/provider_quotas.json, per_model and unlimited slots omit quota_pool_key, account_windows align with limit_scope, and calendar_midnight_tz windows declare valid IANA timezones."
     }
   ]
 }

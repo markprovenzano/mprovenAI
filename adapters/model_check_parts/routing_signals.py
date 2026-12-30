@@ -11,7 +11,7 @@ from pathlib import Path
 from typing import Any
 
 from adapters.quota import resolve_quota_state_path
-from adapters.quota_parts.buckets import derive_bucket_key, derive_pool_key
+from adapters.quota_parts.buckets import derive_bucket_key, resolve_governor_pool_key
 from adapters.quota_parts.policy import DEFAULT_RESILIENCE_CATALOG_PATH
 from adapters.quota_parts.slot_faults import slot_fault_key
 from adapters.quota_parts.state import load_quota_state
@@ -159,16 +159,21 @@ def _bucket_key(model: Mapping[str, Any]) -> str:
     )
 
 
-def _pool_key(model: Mapping[str, Any]) -> str:
+def _pool_key(model: Mapping[str, Any]) -> str | None:
     endpoint = model.get("endpoint_url")
     secret = model.get("secret_ref")
     explicit = model.get("quota_pool_key")
-    return derive_pool_key(
+    return resolve_governor_pool_key(
         provider=str(model.get("provider") or ""),
         endpoint_url=endpoint if isinstance(endpoint, str) else None,
         secret_ref=secret if isinstance(secret, str) else None,
         quota_pool_key=explicit if isinstance(explicit, str) else None,
     )
+
+
+def _row_hot(table: Any, key: str | None, now: float) -> bool:
+    row = table.get(key) if isinstance(table, Mapping) and key else None
+    return isinstance(row, Mapping) and _until(row) > now
 
 
 def cooled_slot_ids(
@@ -179,29 +184,19 @@ def cooled_slot_ids(
     """Return slot ids whose bucket, shared provider pool, or per-slot cooldown is open."""
     if not isinstance(state, Mapping):
         return set()
-    raw_buckets = state.get("buckets")
-    buckets = raw_buckets if isinstance(raw_buckets, Mapping) else {}
-    raw_pools = state.get("pools")
-    pools = raw_pools if isinstance(raw_pools, Mapping) else {}
-    raw_faults = state.get("slot_cooldowns")
-    faults = raw_faults if isinstance(raw_faults, Mapping) else {}
+    buckets, pools, faults = state.get("buckets"), state.get("pools"), state.get("slot_cooldowns")
     cooled: set[str] = set()
     rows = models if isinstance(models, Sequence) and not isinstance(models, str | bytes) else ()
     for model in rows:
-        if not isinstance(model, Mapping):
-            continue
-        slot_id = str(model.get("model_id") or "").strip()
+        slot_id = str(model.get("model_id") or "").strip() if isinstance(model, Mapping) else ""
         if not slot_id:
             continue
         bucket = _bucket_key(model)
-        pool = _pool_key(model)
-        bucket_row = buckets.get(bucket)
-        pool_row = pools.get(pool)
-        fault_row = faults.get(slot_fault_key(bucket, slot_id))
-        bucket_hot = isinstance(bucket_row, Mapping) and _until(bucket_row) > now
-        pool_hot = isinstance(pool_row, Mapping) and _until(pool_row) > now
-        slot_hot = isinstance(fault_row, Mapping) and _until(fault_row) > now
-        if bucket_hot or pool_hot or slot_hot:
+        if (
+            _row_hot(buckets, bucket, now)
+            or _row_hot(pools, _pool_key(model), now)
+            or _row_hot(faults, slot_fault_key(bucket, slot_id), now)
+        ):
             cooled.add(slot_id)
     return cooled
 

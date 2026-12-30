@@ -6,10 +6,7 @@ from collections.abc import Mapping
 from dataclasses import dataclass
 from typing import Any
 
-from adapters.quota_parts.admission_policy import (
-    BILLING_EXHAUSTION_MARKERS,  # noqa: F401
-    is_billing_exhaustion_error,
-)
+from adapters.quota_parts.admission_policy import is_billing_exhaustion_error
 from adapters.quota_parts.buckets import safe_bucket_token
 
 _HTTP_TOO_MANY_REQUESTS = 429
@@ -119,3 +116,63 @@ def _stored_int(value: object) -> int:
     if isinstance(value, bool) or not isinstance(value, int):
         return 0
     return value
+
+
+def evaluate_cloud_admission_gates(  # noqa: PLR0913
+    slot_entry: Mapping[str, Any],
+    ident: Mapping[str, Any],
+    *,
+    governor: Any,
+    leases: Any,
+    policy: Any,
+    quota_engine: Any,
+    now: float,
+    timeout_s: float | None,
+    conc: int,
+) -> Any:
+    """Evaluate governor cooldown, unified quota engine, and single-flight re-probe gates."""
+    from adapters.quota_parts.admission_state import reprobe_keys_for_identity  # noqa: PLC0415
+    from adapters.quota_parts.admission_types import (  # noqa: PLC0415
+        AdmissionDecision,
+        check_reprobe_gate,
+        inspect_cloud_admission,
+    )
+    from adapters.quota_parts.headers import DAILY_QUOTA_CAP_SCOPE  # noqa: PLC0415
+
+    rem, ckey, scope, qsrc = inspect_cloud_admission(
+        governor, leases, ident, policy=policy, daily_scope=DAILY_QUOTA_CAP_SCOPE
+    )
+    if policy.hard_cooldown_gate and rem > 0.0:
+        reason = "slot_timeout_cooling" if scope == "slot_timeout" else "pool_cooling"
+        return AdmissionDecision(
+            False, reason, scope or "pool", round(rem, 3), ckey, qsrc, False, None, timeout_s, 0
+        )
+    if quota_engine is not None:
+        qdec = quota_engine.check_admission(
+            slot_entry, upstream_model=ident["upstream_model"], now=now
+        )
+        if not qdec.admitted:
+            qkey = f"{qdec.provider}:{qdec.upstream_model}:{qdec.blocking_window or 'quota'}"
+            return AdmissionDecision(
+                False,
+                qdec.reason,
+                qdec.blocking_scope or "model",
+                round(qdec.retry_after_seconds, 3),
+                qkey,
+                "quota_engine",
+                False,
+                None,
+                timeout_s,
+                0,
+            )
+    for cand_key in reprobe_keys_for_identity(ident):
+        if dec := check_reprobe_gate(
+            leases,
+            cand_key,
+            max_in_flight=policy.reprobe_max_in_flight,
+            qsrc=qsrc,
+            timeout_s=timeout_s,
+            conc=conc,
+        ):
+            return dec
+    return AdmissionDecision(True, "admitted", "none", 0.0, "", qsrc, False, None, timeout_s, conc)

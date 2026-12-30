@@ -111,7 +111,6 @@
       "schema_maturity": "provisional",
       "status": "active",
       "description": "Selectable google_gemini slot targeting upstream model models/gemini-3.1-flash-lite-preview onboarded with normalized capability labels and onboarding profile.",
-      "quota_pool_key": "google_gemini:shared_project",
       "quota_bucket_key": "google_gemini:cloud_google_gemini_3_1_flash_lite_preview"
     },
     {
@@ -169,7 +168,6 @@
       "schema_maturity": "provisional",
       "status": "active",
       "description": "Selectable google_gemini slot targeting upstream model models/gemini-3-flash-preview onboarded with normalized capability labels and onboarding profile.",
-      "quota_pool_key": "google_gemini:shared_project",
       "quota_bucket_key": "google_gemini:cloud_google_gemini_3_flash_preview"
     }
   ]

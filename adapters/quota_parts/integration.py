@@ -8,8 +8,20 @@ from contextlib import contextmanager
 from typing import TYPE_CHECKING, Any
 
 from adapters.contracts import AdapterTransportError, ModelInvocationRequest
+from adapters.quota_engine.compat_bridge import (
+    extract_response_total_tokens,
+    provider_has_account_wide_windows,
+    request_slot_payload,
+    sync_exchange_to_engine,
+    sync_tokens_to_engine,
+)
 from adapters.quota_parts.admission_policy import is_single_model_rate_limit
-from adapters.quota_parts.buckets import derive_bucket_key, derive_pool_key, is_loopback_endpoint
+from adapters.quota_parts.buckets import (
+    derive_bucket_key,
+    derive_pool_key,
+    is_loopback_endpoint,
+    resolve_governor_pool_key,
+)
 from adapters.quota_parts.governor import QuotaGovernor
 from adapters.quota_parts.headers import parse_quota_headers, resolve_effective_quota_cap_scope
 from adapters.quota_parts.slot_faults import pressure_scope
@@ -18,12 +30,12 @@ from adapters.quota_parts.trickle import resolve_sweep_cooldown_skip_seconds
 if TYPE_CHECKING:
     from adapters.transport_parts.constants import HttpTransportResponse
 
-_HTTP_OK_MIN = 200
-_HTTP_OK_MAX = 299
-
+_HTTP_OK_MIN, _HTTP_OK_MAX = 200, 299
 _LATEST: contextvars.ContextVar[dict[str, Any] | None] = contextvars.ContextVar(
-    "mproven_quota_observation",
-    default=None,
+    "mproven_quota_observation", default=None
+)
+_TOKENS_SYNCED: contextvars.ContextVar[bool] = contextvars.ContextVar(
+    "mproven_quota_engine_tokens_synced", default=False
 )
 
 
@@ -32,22 +44,81 @@ def latest_quota_observation() -> dict[str, Any] | None:
     return _LATEST.get()
 
 
-class _ExchangeScope:
-    """One in-flight cloud call bound to a governor bucket and one model slot."""
+def _opt_str(value: Any) -> str | None:
+    return value.strip() if isinstance(value, str) and value.strip() else None
 
-    def __init__(
+
+def _store_kwargs(request: ModelInvocationRequest, pool_key: str | None) -> dict[str, Any]:
+    return {
+        "rpm_limit": request.rpm_limit,
+        "tpm_limit": request.tpm_limit,
+        "daily_request_limit": request.daily_request_limit,
+        "quota_windows": request.quota_windows,
+        "slot_id": request.model_id,
+        "pool_key": pool_key,
+    }
+
+
+class _ExchangeScope:
+    """One in-flight cloud call bound to a governor bucket, quota engine lease, and model slot."""
+
+    def __init__(  # noqa: PLR0913
         self,
         governor: QuotaGovernor | None,
         bucket_key: str,
         pool_key: str | None,
         request: ModelInvocationRequest,
+        *,
+        quota_engine: Any = None,
+        lease_id: str | None = None,
     ) -> None:
-        self._governor = governor
-        self._bucket_key = bucket_key
-        self._pool_key = pool_key
-        self._slot_id = request.model_id
-        self._request = request
+        self._governor, self._bucket_key, self._pool_key = governor, bucket_key, pool_key
+        self._slot_id, self._request = request.model_id, request
+        self._quota_engine, self.lease_id = quota_engine, lease_id
+        self.tokens_synced = False
         self.observation: dict[str, Any] | None = None
+
+    def _sync_engine(
+        self,
+        *,
+        status_code: int,
+        headers: Mapping[str, str] | None,
+        error_body: str | None,
+        total_tokens: int,
+        succeeded: bool,
+    ) -> None:
+        if self._quota_engine is None:
+            return
+        sync_exchange_to_engine(
+            request_slot_payload(self._request),
+            upstream_model=self._request.effective_model_name,
+            lease_id=self.lease_id,
+            status_code=status_code,
+            headers=headers,
+            error_body=error_body,
+            total_tokens=total_tokens,
+            succeeded=succeeded,
+            engine=self._quota_engine,
+        )
+        self.lease_id = None
+        self.tokens_synced = total_tokens > 0
+
+    def _record_pressure(
+        self,
+        headers: Mapping[str, str] | None,
+        status_code: int | None,
+        failure_id: str,
+        detail: str | None,
+    ) -> dict[str, Any] | None:
+        scope = pressure_scope(status_code, failure_id, detail=detail)
+        if scope is None:
+            return self.observation
+        if scope == "shared" and (
+            is_single_model_rate_limit(detail)
+            or (self._pool_key is None and not (self._request.quota_bucket_key or "").strip())
+        ):
+            scope = "slot"
+        return self._record(headers, scope=scope, body=detail)
 
     def note_failure(
         self,
@@ -57,24 +128,32 @@ class _ExchangeScope:
         detail: str | None = None,
     ) -> dict[str, Any] | None:
         """Record shared rate limits or a slot-scoped availability fault."""
-        scope = pressure_scope(status_code, failure_id, detail=detail)
-        if scope is None:
-            return self.observation
-        if scope == "shared" and is_single_model_rate_limit(detail):
-            scope = "slot"
-        return self._record(headers, scope=scope, body=detail)
+        self._sync_engine(
+            status_code=int(status_code or 503),
+            headers=headers,
+            error_body=detail or failure_id,
+            total_tokens=0,
+            succeeded=False,
+        )
+        return self._record_pressure(headers, status_code, failure_id, detail)
 
     def note_response(self, response: HttpTransportResponse) -> dict[str, Any] | None:
         """Record a completed HTTP response, including non-2xx quota responses."""
         headers = response.headers or response.quota_headers
-        if _HTTP_OK_MIN <= response.status_code <= _HTTP_OK_MAX:
+        is_ok = _HTTP_OK_MIN <= response.status_code <= _HTTP_OK_MAX
+        tokens = extract_response_total_tokens(response.body) if is_ok else 0
+        self._sync_engine(
+            status_code=int(response.status_code),
+            headers=headers,
+            error_body=None if is_ok else response.body,
+            total_tokens=tokens,
+            succeeded=is_ok,
+        )
+        if is_ok:
             return self._record(headers, scope="success")
-        scope = pressure_scope(response.status_code, "model_unavailable", detail=response.body)
-        if scope is None:
-            return self.observation
-        if scope == "shared" and is_single_model_rate_limit(response.body):
-            scope = "slot"
-        return self._record(headers, scope=scope, body=response.body)
+        return self._record_pressure(
+            headers, response.status_code, "model_unavailable", response.body
+        )
 
     def _record(
         self,
@@ -100,76 +179,62 @@ class _ExchangeScope:
     def _store(
         self, governor: QuotaGovernor, observation: dict[str, Any], scope: str
     ) -> dict[str, Any]:
-        rpm_limit = self._request.rpm_limit
-        tpm_limit = self._request.tpm_limit
-        daily_limit = self._request.daily_request_limit
-        q_windows = self._request.quota_windows
         if scope == "slot":
             return governor.record_slot_fault(
                 self._bucket_key,
                 self._slot_id,
                 observation,
-                rpm_limit=rpm_limit,
-                tpm_limit=tpm_limit,
+                rpm_limit=self._request.rpm_limit,
+                tpm_limit=self._request.tpm_limit,
             )
-        if scope == "shared":
-            return governor.record_pressure(
-                self._bucket_key,
-                observation,
-                rpm_limit=rpm_limit,
-                tpm_limit=tpm_limit,
-                daily_request_limit=daily_limit,
-                quota_windows=q_windows,
-                slot_id=self._slot_id,
-                pool_key=self._pool_key,
-            )
-        return governor.record_success(
-            self._bucket_key,
-            observation,
-            rpm_limit=rpm_limit,
-            tpm_limit=tpm_limit,
-            daily_request_limit=daily_limit,
-            quota_windows=q_windows,
-            slot_id=self._slot_id,
-            pool_key=self._pool_key,
-        )
+        fn = governor.record_pressure if scope == "shared" else governor.record_success
+        return fn(self._bucket_key, observation, **_store_kwargs(self._request, self._pool_key))
+
+
+def _bucket_and_pool(request: ModelInvocationRequest) -> tuple[str, str | None]:
+    prov, ep, sec = request.provider, request.endpoint_url, request.secret_ref
+    bk = derive_bucket_key(
+        provider=prov, endpoint_url=ep, secret_ref=sec, quota_bucket_key=request.quota_bucket_key
+    )
+    explicit_pk = _opt_str(request.quota_pool_key)
+    if explicit_pk is None and not provider_has_account_wide_windows(prov):
+        return bk, None
+    pk = derive_pool_key(provider=prov, endpoint_url=ep, secret_ref=sec, quota_pool_key=explicit_pk)
+    return bk, pk
 
 
 @contextmanager
 def open_cloud_scope(
     request: ModelInvocationRequest,
     governor: QuotaGovernor | None,
+    *,
+    quota_engine: Any = None,
 ) -> Iterator[_ExchangeScope]:
-    """Acquire bucket and shared pool permits for ``request`` and release afterward."""
-    if governor is None or governor.policy is None or is_loopback_endpoint(request.endpoint_url):
+    """Acquire bucket, pool, and SQLite in-flight lease permits and release afterward."""
+    if is_loopback_endpoint(request.endpoint_url):
         yield _ExchangeScope(None, "", None, request)
         return
-    bucket_key = derive_bucket_key(
-        provider=request.provider,
-        endpoint_url=request.endpoint_url,
-        secret_ref=request.secret_ref,
-        quota_bucket_key=request.quota_bucket_key,
+    lease_id: str | None = None
+    if quota_engine is not None:
+        lease_id = quota_engine.record_call_start(
+            request_slot_payload(request),
+            upstream_model=request.effective_model_name,
+            job_id=request.model_id,
+        )
+    active_gov = governor if (governor is not None and governor.policy is not None) else None
+    bucket_key, pool_key = _bucket_and_pool(request) if active_gov is not None else ("", None)
+    if active_gov is not None:
+        active_gov.acquire(bucket_key, **_store_kwargs(request, pool_key))
+    scope = _ExchangeScope(
+        active_gov, bucket_key, pool_key, request, quota_engine=quota_engine, lease_id=lease_id
     )
-    pool_key = derive_pool_key(
-        provider=request.provider,
-        endpoint_url=request.endpoint_url,
-        secret_ref=request.secret_ref,
-        quota_pool_key=request.quota_pool_key,
-    )
-    governor.acquire(
-        bucket_key,
-        rpm_limit=request.rpm_limit,
-        tpm_limit=request.tpm_limit,
-        daily_request_limit=request.daily_request_limit,
-        quota_windows=request.quota_windows,
-        slot_id=request.model_id,
-        pool_key=pool_key,
-    )
-    scope = _ExchangeScope(governor, bucket_key, pool_key, request)
     try:
         yield scope
     finally:
-        governor.release(bucket_key, pool_key=pool_key)
+        if scope.lease_id and quota_engine is not None:
+            quota_engine.store.release_lease(scope.lease_id)
+        if active_gov is not None:
+            active_gov.release(bucket_key, pool_key=pool_key)
 
 
 def execute_governed_http(
@@ -177,9 +242,11 @@ def execute_governed_http(
     call: Callable[[], HttpTransportResponse],
     *,
     governor: QuotaGovernor | None,
+    quota_engine: Any = None,
 ) -> HttpTransportResponse:
     """Run ``call`` inside a quota scope and remember the resulting observation."""
-    with open_cloud_scope(request, governor) as scope:
+    _TOKENS_SYNCED.set(False)
+    with open_cloud_scope(request, governor, quota_engine=quota_engine) as scope:
         try:
             response = call()
         except AdapterTransportError as exc:
@@ -196,6 +263,7 @@ def execute_governed_http(
             _LATEST.set(scope.note_failure("model_unavailable", None, {}))
             raise
         observation = scope.note_response(response)
+        _TOKENS_SYNCED.set(scope.tokens_synced)
         _LATEST.set(observation)
         return response
 
@@ -214,40 +282,28 @@ def peek_slot_cooldown_detail(  # noqa: PLR0913
     """Inspect open cooldown returning ``(remaining_seconds, key, scope)``."""
     if governor is None or governor.policy is None:
         return 0.0, "", ""
-    raw_ep = endpoint_url_override or slot.get("endpoint_url")
-    endpoint_url = str(raw_ep).strip() if isinstance(raw_ep, str) and raw_ep.strip() else None
+    endpoint_url = _opt_str(endpoint_url_override) or _opt_str(slot.get("endpoint_url"))
     if is_loopback_endpoint(endpoint_url):
         return 0.0, "", ""
-    raw_secret = secret_ref_override or slot.get("secret_ref")
-    secret_ref = (
-        str(raw_secret).strip() if isinstance(raw_secret, str) and raw_secret.strip() else None
-    )
-    provider = str(slot.get("provider") or "").strip()
-    raw_bk = slot.get("quota_bucket_key")
-    raw_pk = slot.get("quota_pool_key")
+    secret_ref = _opt_str(secret_ref_override) or _opt_str(slot.get("secret_ref"))
+    prov = str(slot.get("provider") or "").strip()
     bucket_key = derive_bucket_key(
-        provider=provider,
+        provider=prov,
         endpoint_url=endpoint_url,
         secret_ref=secret_ref,
-        quota_bucket_key=str(raw_bk).strip()
-        if isinstance(raw_bk, str) and raw_bk.strip()
-        else None,
+        quota_bucket_key=_opt_str(slot.get("quota_bucket_key")),
     )
-    pool_key = derive_pool_key(
-        provider=provider,
+    pool_key = resolve_governor_pool_key(
+        provider=prov,
         endpoint_url=endpoint_url,
         secret_ref=secret_ref,
-        quota_pool_key=str(raw_pk).strip() if isinstance(raw_pk, str) and raw_pk.strip() else None,
+        quota_pool_key=_opt_str(slot.get("quota_pool_key")),
     )
     slot_id = str(slot.get("model_id") or "").strip()
     base_up = str(slot.get("upstream_model") or "").strip()
     up_ovr = str(upstream_model_override or "").strip()
     fault_sid = f"{slot_id}@{up_ovr}" if slot_id and up_ovr and up_ovr != base_up else slot_id
-    return governor.peek_cooldown_detail(
-        bucket_key,
-        slot_id=fault_sid or None,
-        pool_key=pool_key,
-    )
+    return governor.peek_cooldown_detail(bucket_key, slot_id=fault_sid or None, pool_key=pool_key)
 
 
 def peek_slot_cooldown_seconds(
@@ -258,33 +314,31 @@ def peek_slot_cooldown_seconds(
     endpoint_url_override: str | None = None,
 ) -> tuple[float, str]:
     """Inspect open bucket, pool, or slot cooldown seconds ahead of an outbound sweep call."""
-    remaining, key, _scope = peek_slot_cooldown_detail(
+    return peek_slot_cooldown_detail(
         slot,
         governor=governor,
         secret_ref_override=secret_ref_override,
         endpoint_url_override=endpoint_url_override,
-    )
-    return remaining, key
+    )[:2]
 
 
 def note_exchange_tokens(
-    request: ModelInvocationRequest, tokens: int, governor: QuotaGovernor | None
+    request: ModelInvocationRequest,
+    tokens: int,
+    governor: QuotaGovernor | None,
+    *,
+    quota_engine: Any = None,
 ) -> None:
-    """Add parsed completion tokens to the catalog-fallback budget for ``request``."""
-    if governor is None or governor.policy is None or is_loopback_endpoint(request.endpoint_url):
+    """Add parsed completion tokens to the governor and quota engine without double-counting."""
+    if is_loopback_endpoint(request.endpoint_url) or tokens <= 0:
         return
-    if tokens <= 0:
-        return
-    bucket_key = derive_bucket_key(
-        provider=request.provider,
-        endpoint_url=request.endpoint_url,
-        secret_ref=request.secret_ref,
-        quota_bucket_key=request.quota_bucket_key,
-    )
-    pool_key = derive_pool_key(
-        provider=request.provider,
-        endpoint_url=request.endpoint_url,
-        secret_ref=request.secret_ref,
-        quota_pool_key=request.quota_pool_key,
-    )
-    governor.add_tokens(bucket_key, tokens, pool_key=pool_key)
+    if quota_engine is not None and not _TOKENS_SYNCED.get():
+        sync_tokens_to_engine(
+            request_slot_payload(request),
+            tokens,
+            upstream_model=request.effective_model_name,
+            engine=quota_engine,
+        )
+    if governor is not None and governor.policy is not None:
+        bucket_key, pool_key = _bucket_and_pool(request)
+        governor.add_tokens(bucket_key, tokens, pool_key=pool_key)

@@ -237,6 +237,50 @@ def _format_watchlist_probe_lines(redacted: Mapping[str, Any]) -> list[str]:
     ]
 
 
+def _append_optional_views(
+    lines: list[str],
+    redacted: Mapping[str, Any],
+    *,
+    show_compute_cloud: bool,
+    show_quota: bool,
+) -> None:
+    if show_compute_cloud:
+        from adapters.quota_parts.compute_cloud import format_compute_cloud_bench  # noqa: PLC0415
+
+        if isinstance(bench := redacted.get("compute_cloud_bench"), Mapping):
+            lines.append(format_compute_cloud_bench(bench))
+    if show_quota:
+        from adapters.quota_engine.report import format_quota_table  # noqa: PLC0415
+
+        if isinstance(qpayload := redacted.get("quota_engine"), Mapping):
+            lines.append(format_quota_table(qpayload))
+    if (show_compute_cloud or show_quota) and not any("Catalogs mutated:" in ln for ln in lines):
+        lines.append("Catalogs mutated: False")
+
+
+def _append_doctor_extras(
+    lines: list[str],
+    redacted: Mapping[str, Any],
+    *,
+    show_discovered: bool,
+    show_compute_cloud: bool,
+    show_quota: bool,
+) -> None:
+    if disc_line := format_provider_discovery_line(
+        redacted.get("provider_model_discovery"), show_discovered=show_discovered
+    ):
+        lines.append(disc_line)
+    if ctx_advisory := str(redacted.get("ollama_context_advisory") or "").strip():
+        lines.append(ctx_advisory)
+    if next_steps := _clean_str_items(redacted.get("next_steps")):
+        lines.append(f"Next steps: {next_steps[0]}")
+    if saved := str(redacted.get("saved_output_path") or "").strip():
+        lines.append(f"Saved report: {saved}")
+    _append_optional_views(
+        lines, redacted, show_compute_cloud=show_compute_cloud, show_quota=show_quota
+    )
+
+
 def format_doctor_summary(  # noqa: PLR0913
     report: Mapping[str, Any],
     *,
@@ -245,25 +289,23 @@ def format_doctor_summary(  # noqa: PLR0913
     show_deferred: bool = False,
     show_discovered: bool = False,
     show_compute_cloud: bool = False,
+    show_quota: bool = False,
     routing_feedback: Mapping[str, Any] | None = None,
 ) -> str:
     """Render a concise, secret/PII-redacted plain-English ``--doctor`` summary card."""
     redacted = dict(redact_payload_values(report, redact_pii=True))
     by_id = _diag_index(redacted.get("slot_diagnostics"))
-    status = str(redacted.get("status", "unknown"))
-    backend = str(redacted.get("default_secret_backend") or "none")
-    ready_local = _clean_str_items(redacted.get("ready_local_slots"))
     discovered = _clean_str_items(redacted.get("discovered_local_models"))
-    ready_cloud = _clean_str_items(redacted.get("ready_cloud_slots"))
     attention = _format_attention_slots(redacted.get("slot_diagnostics"))
-    next_steps = _clean_str_items(redacted.get("next_steps"))
+    ready_local = _format_slot_list(_clean_str_items(redacted.get("ready_local_slots")), by_id)
+    ready_cloud = _format_slot_list(_clean_str_items(redacted.get("ready_cloud_slots")), by_id)
     lines = [
         "=== mprovenAI Runtime Doctor Summary ===",
-        f"Status: {status}",
-        f"Default secret backend: {backend}",
-        f"Ready local slots: {_format_slot_list(ready_local, by_id)}",
+        f"Status: {str(redacted.get('status', 'unknown'))}",
+        f"Default secret backend: {str(redacted.get('default_secret_backend') or 'none')}",
+        f"Ready local slots: {ready_local}",
         f"Discovered local models: {', '.join(discovered) if discovered else 'none'}",
-        f"Ready cloud slots: {_format_slot_list(ready_cloud, by_id)}",
+        f"Ready cloud slots: {ready_cloud}",
         *_format_paused_lines(
             redacted, by_id, show_paused=show_paused, routing_feedback=routing_feedback
         ),
@@ -272,23 +314,13 @@ def format_doctor_summary(  # noqa: PLR0913
         *_format_deferred_lines(redacted, show_deferred=show_deferred),
         f"Slots needing attention: {', '.join(attention) if attention else 'none'}",
     ]
-    if disc_line := format_provider_discovery_line(
-        redacted.get("provider_model_discovery"), show_discovered=show_discovered
-    ):
-        lines.append(disc_line)
-    if ctx_advisory := str(redacted.get("ollama_context_advisory") or "").strip():
-        lines.append(ctx_advisory)
-    if next_steps:
-        lines.append(f"Next steps: {next_steps[0]}")
-    if saved := str(redacted.get("saved_output_path") or "").strip():
-        lines.append(f"Saved report: {saved}")
-    if show_compute_cloud:
-        from adapters.quota_parts.compute_cloud import format_compute_cloud_bench  # noqa: PLC0415
-
-        bench = redacted.get("compute_cloud_bench")
-        if isinstance(bench, Mapping):
-            lines.append(format_compute_cloud_bench(bench))
-        lines.append("Catalogs mutated: False")
+    _append_doctor_extras(
+        lines,
+        redacted,
+        show_discovered=show_discovered,
+        show_compute_cloud=show_compute_cloud,
+        show_quota=show_quota,
+    )
     lines.append("Run with --json for full redacted diagnostics and usage_snapshot.")
     return "\n".join(lines)
 

@@ -1,0 +1,243 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Provider Quotas Catalog Schema",
+  "description": "Strict Draft 2020-12 schema governing catalogs/provider_quotas.json declarative provider quota windows, scarcity reserve policies, offline drain defaults, header mappings, and zero-token live quota probes.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema_maturity",
+    "scarcity_policy",
+    "offline_drain_policy",
+    "providers"
+  ],
+  "$defs": {
+    "quota_window": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "window_name",
+        "metric",
+        "limit",
+        "reset_policy"
+      ],
+      "properties": {
+        "window_name": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Logical quota window identifier (for example rpm, tpm, rpd, account_rpm, free_rpd, trial_monthly_calls, daily_neurons)."
+        },
+        "metric": {
+          "type": "string",
+          "enum": ["requests", "tokens", "neurons", "credits"],
+          "description": "Metered resource unit tracked in this window."
+        },
+        "limit": {
+          "type": ["integer", "null"],
+          "minimum": 0,
+          "description": "Allowed ceiling for this window, or null when unlimited."
+        },
+        "reset_policy": {
+          "type": "string",
+          "enum": [
+            "rolling_seconds",
+            "calendar_midnight_tz",
+            "calendar_month_utc",
+            "provider_header",
+            "unlimited"
+          ],
+          "description": "Deterministic clock reset rule governing window rollover."
+        },
+        "window_seconds": {
+          "type": ["integer", "null"],
+          "minimum": 1,
+          "description": "Window duration in seconds for rolling_seconds reset policies."
+        },
+        "timezone": {
+          "type": ["string", "null"],
+          "minLength": 1,
+          "description": "Optional IANA timezone override for calendar_midnight_tz resets."
+        }
+      }
+    },
+    "model_override": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "upstream_model",
+        "free_tier_supported",
+        "windows"
+      ],
+      "properties": {
+        "upstream_model": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Canonical upstream model identifier without provider namespace prefix."
+        },
+        "aliases": {
+          "type": "array",
+          "items": { "type": "string", "minLength": 1 },
+          "description": "Alternate upstream model identifiers resolving to this override."
+        },
+        "free_tier_supported": {
+          "type": "boolean",
+          "description": "Indicates whether this upstream model has an active free-tier quota."
+        },
+        "windows": {
+          "type": "array",
+          "items": { "$ref": "#/$defs/quota_window" },
+          "description": "Per-model quota windows replacing provider model_default_windows."
+        },
+        "notes": {
+          "type": ["string", "null"],
+          "minLength": 1
+        }
+      }
+    },
+    "header_mapping_target": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["scope", "window_name", "field"],
+      "properties": {
+        "scope": {
+          "type": "string",
+          "enum": ["account", "model"]
+        },
+        "window_name": {
+          "type": "string",
+          "minLength": 1
+        },
+        "field": {
+          "type": "string",
+          "enum": ["limit", "remaining", "reset"]
+        }
+      }
+    },
+    "live_status_probe": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "url",
+        "method",
+        "auth_mode",
+        "min_refresh_interval_seconds"
+      ],
+      "properties": {
+        "url": {
+          "type": "string",
+          "minLength": 8
+        },
+        "method": {
+          "type": "string",
+          "enum": ["GET"]
+        },
+        "auth_mode": {
+          "type": "string",
+          "enum": ["bearer", "none"]
+        },
+        "min_refresh_interval_seconds": {
+          "type": "integer",
+          "minimum": 1
+        }
+      }
+    }
+  },
+  "properties": {
+    "schema_maturity": {
+      "type": "string",
+      "enum": ["stable", "provisional"]
+    },
+    "scarcity_policy": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "scarce_rpd_ceiling",
+        "utilization_ramp_hours_before_reset",
+        "interactive_reserve_ratio",
+        "default_upstream_burst_cooldown_seconds"
+      ],
+      "properties": {
+        "scarce_rpd_ceiling": { "type": "integer", "minimum": 1 },
+        "utilization_ramp_hours_before_reset": { "type": "number", "minimum": 0.0 },
+        "interactive_reserve_ratio": { "type": "number", "minimum": 0.0, "maximum": 1.0 },
+        "default_upstream_burst_cooldown_seconds": { "type": "integer", "minimum": 1 }
+      }
+    },
+    "offline_drain_policy": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "default_wake_buffer_minutes",
+        "default_max_cost_usd",
+        "allow_post_reset_budget_by_default",
+        "default_modes",
+        "max_consecutive_infra_errors_per_model"
+      ],
+      "properties": {
+        "default_wake_buffer_minutes": { "type": "integer", "minimum": 0 },
+        "default_max_cost_usd": { "type": "number", "minimum": 0.0 },
+        "allow_post_reset_budget_by_default": { "type": "boolean" },
+        "default_modes": {
+          "type": "array",
+          "minItems": 1,
+          "items": { "type": "string", "enum": ["calibrate", "work", "mixed"] }
+        },
+        "max_consecutive_infra_errors_per_model": { "type": "integer", "minimum": 1 }
+      }
+    },
+    "providers": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "provider_id",
+          "tier",
+          "limit_scope",
+          "count_failed_requests_against_quota",
+          "reset_timezone",
+          "account_windows",
+          "model_default_windows",
+          "status"
+        ],
+        "properties": {
+          "provider_id": { "type": "string", "minLength": 1 },
+          "tier": {
+            "type": "string",
+            "enum": ["free", "trial", "paid", "local_unlimited"]
+          },
+          "limit_scope": {
+            "type": "string",
+            "enum": ["per_model", "account_wide", "hybrid", "unlimited"]
+          },
+          "count_failed_requests_against_quota": { "type": "boolean" },
+          "reset_timezone": { "type": "string", "minLength": 1 },
+          "account_windows": {
+            "type": "array",
+            "items": { "$ref": "#/$defs/quota_window" }
+          },
+          "model_default_windows": {
+            "type": "array",
+            "items": { "$ref": "#/$defs/quota_window" }
+          },
+          "model_overrides": {
+            "type": "array",
+            "items": { "$ref": "#/$defs/model_override" }
+          },
+          "header_mapping": {
+            "type": "object",
+            "additionalProperties": { "$ref": "#/$defs/header_mapping_target" }
+          },
+          "live_status_probe": {
+            "anyOf": [
+              { "$ref": "#/$defs/live_status_probe" },
+              { "type": "null" }
+            ]
+          },
+          "notes": { "type": ["string", "null"], "minLength": 1 },
+          "status": { "type": "string", "enum": ["active", "planned"] }
+        }
+      }
+    }
+  }
+}

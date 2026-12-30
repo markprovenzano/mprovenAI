@@ -214,6 +214,44 @@ def _skipped_attribution(fault_class: str, safe_detail: str, guidance: str) -> d
     }
 
 
+def _synthetic_probe_block_reason(
+    slot: Mapping[str, Any], upstream_model: str | None = None
+) -> str | None:
+    from adapters.quota_engine.compat_bridge import shared_quota_engine  # noqa: PLC0415
+
+    dec = shared_quota_engine().check_admission(slot, upstream_model=upstream_model, is_probe=True)
+    return None if dec.admitted else dec.reason
+
+
+def _maybe_run_sibling_probe(
+    ctx: Mapping[str, Any],
+) -> dict[str, Any] | None:
+    sib = find_healthy_sibling_slot(
+        ctx["slot"],
+        ctx["models_catalog"],
+        usage_snapshot=ctx["usage_snapshot"],
+        routing_feedback=ctx["routing_feedback"],
+    )
+    if sib is None or _synthetic_probe_block_reason(sib) is not None:
+        return None
+    req = ctx["request"]
+    try:
+        sib_req = build_model_request_from_catalog(
+            sib,
+            {"role": "probe", "prompt": "Reply OK."},
+            environment=req.environment,
+            secret_ref_override=_resolve_sibling_secret_ref(sib, req),
+        )
+    except ValueError:
+        return None
+    return _run_minimal_probe(
+        ctx["adapter"],
+        sib_req,
+        secret_resolver=ctx["secret_resolver"],
+        http_transport=ctx["http_transport"],
+    )
+
+
 def attribute_http_fault(  # noqa: PLR0913
     *,
     status_code: int,
@@ -239,13 +277,8 @@ def attribute_http_fault(  # noqa: PLR0913
             f"future chat sweeps as SKIPPED_BY_MODALITY. Detail: {safe_detail}"
         )
         return {
-            "fault_class": FAULT_SKIPPED_BY_MODALITY,
+            **_skipped_attribution(FAULT_SKIPPED_BY_MODALITY, safe_detail, msg),
             "failure_id": "skipped_by_modality",
-            "safe_detail": safe_detail,
-            "probes_run": 0,
-            "control_probe": None,
-            "sibling_probe": None,
-            "guidance": msg,
         }
     if status_code in {400, 403} and is_access_gate_error(safe_detail):
         msg = (
@@ -253,49 +286,32 @@ def attribute_http_fault(  # noqa: PLR0913
             f" accept provider terms before retrying. Detail: {safe_detail}"
         )
         return {
-            "fault_class": FAULT_UPSTREAM_ACCESS_GATE,
+            **_skipped_attribution(FAULT_UPSTREAM_ACCESS_GATE, safe_detail, msg),
             "failure_id": "access_gated",
-            "safe_detail": safe_detail,
-            "probes_run": 0,
-            "control_probe": None,
-            "sibling_probe": None,
-            "guidance": msg,
         }
     models = _catalog_models_list(models_catalog)
     moment = time.time() if now is None else float(now)
     slot_id = str(slot.get("model_id") or request.model_id).strip()
     if quota_state and slot_id in cooled_slot_ids(quota_state, models or [dict(slot)], moment):
-        msg = f"Skipped probes for '{slot_id}' while pool is cooling. Detail: {safe_detail}"
-        return _skipped_attribution(FAULT_SKIPPED_COOLING, safe_detail, msg)
+        return _skipped_attribution(
+            FAULT_SKIPPED_COOLING,
+            safe_detail,
+            f"Skipped probes for '{slot_id}' while pool is cooling. Detail: {safe_detail}",
+        )
     remaining = max(0, int(probe_budget))
     if not _budget_allows(budget_tracker, remaining):
-        msg = (
-            f"Skipped fault-attribution probes for '{slot_id}' at budget cap. Detail: {safe_detail}"
-        )
+        msg = f"Skipped probes for '{slot_id}' at budget cap. Detail: {safe_detail}"
         return _skipped_attribution(FAULT_SKIPPED_BUDGET, safe_detail, msg)
+    if block_reason := _synthetic_probe_block_reason(slot, request.effective_model_name):
+        msg = f"Skipped probe for scarce-RPD '{slot_id}' ({block_reason}). Detail: {safe_detail}"
+        return _skipped_attribution(block_reason, safe_detail, msg)
     control = _run_minimal_probe(
         adapter, request, secret_resolver=secret_resolver, http_transport=http_transport
     )
     probes_run, remaining, sibling_result = 1, remaining - 1, None
     if not control.get("passed") and _budget_allows(budget_tracker, remaining):
-        sib = find_healthy_sibling_slot(
-            slot, models_catalog, usage_snapshot=usage_snapshot, routing_feedback=routing_feedback
-        )
-        if sib is not None:
-            try:
-                sib_req = build_model_request_from_catalog(
-                    sib,
-                    {"role": "probe", "prompt": "Reply OK."},
-                    environment=request.environment,
-                    secret_ref_override=_resolve_sibling_secret_ref(sib, request),
-                )
-            except ValueError:
-                sib_req = None
-            if sib_req is not None:
-                sibling_result = _run_minimal_probe(
-                    adapter, sib_req, secret_resolver=secret_resolver, http_transport=http_transport
-                )
-                probes_run += 1
+        sibling_result = _maybe_run_sibling_probe(locals())
+        probes_run += int(sibling_result is not None)
     fc, fid, guidance = classify_from_probes(status_code, safe_detail, control, sibling_result)
     return {
         "fault_class": fc,

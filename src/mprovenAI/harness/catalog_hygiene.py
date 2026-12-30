@@ -40,6 +40,9 @@ from mprovenAI.harness.catalog_hygiene_checks.loaders import (
     load_roadmap_slices,
 )
 from mprovenAI.harness.catalog_hygiene_checks.normalization import validate_catalog_normalization
+from mprovenAI.harness.catalog_hygiene_checks.quota_control_plane import (
+    validate_provider_quota_control_plane,
+)
 from mprovenAI.harness.catalog_hygiene_checks.roadmap import validate_roadmap_archiving
 from mprovenAI.harness.catalog_hygiene_checks.topology import validate_harness_topology_parity
 
@@ -71,5 +74,6 @@ __all__ = [
     "validate_catalog_normalization",
     "validate_catalog_onboarding_record",
     "validate_harness_topology_parity",
+    "validate_provider_quota_control_plane",
     "validate_roadmap_archiving",
 ]

@@ -1,0 +1,249 @@
+{
+  "schema_maturity": "provisional",
+  "scarcity_policy": {
+    "scarce_rpd_ceiling": 100,
+    "utilization_ramp_hours_before_reset": 4.0,
+    "interactive_reserve_ratio": 0.2,
+    "default_upstream_burst_cooldown_seconds": 120
+  },
+  "offline_drain_policy": {
+    "default_wake_buffer_minutes": 15,
+    "default_max_cost_usd": 0.0,
+    "allow_post_reset_budget_by_default": false,
+    "default_modes": ["calibrate", "work", "mixed"],
+    "max_consecutive_infra_errors_per_model": 3
+  },
+  "providers": [
+    {
+      "provider_id": "google_gemini",
+      "tier": "free",
+      "limit_scope": "per_model",
+      "count_failed_requests_against_quota": true,
+      "reset_timezone": "America/Los_Angeles",
+      "account_windows": [],
+      "model_default_windows": [
+        {"window_name": "rpm", "metric": "requests", "limit": 5, "reset_policy": "rolling_seconds", "window_seconds": 60},
+        {"window_name": "tpm", "metric": "tokens", "limit": 65000, "reset_policy": "rolling_seconds", "window_seconds": 60},
+        {"window_name": "rpd", "metric": "requests", "limit": 20, "reset_policy": "calendar_midnight_tz", "timezone": "America/Los_Angeles"}
+      ],
+      "model_overrides": [
+        {
+          "upstream_model": "gemini-3.8-flash",
+          "free_tier_supported": true,
+          "windows": [
+            {"window_name": "rpm", "metric": "requests", "limit": 5, "reset_policy": "rolling_seconds", "window_seconds": 60},
+            {"window_name": "tpm", "metric": "tokens", "limit": 250000, "reset_policy": "rolling_seconds", "window_seconds": 60},
+            {"window_name": "rpd", "metric": "requests", "limit": 20, "reset_policy": "calendar_midnight_tz", "timezone": "America/Los_Angeles"}
+          ]
+        },
+        {
+          "upstream_model": "gemini-3.5-flash-lite",
+          "free_tier_supported": true,
+          "windows": [
+            {"window_name": "rpm", "metric": "requests", "limit": 15, "reset_policy": "rolling_seconds", "window_seconds": 60},
+            {"window_name": "tpm", "metric": "tokens", "limit": 250000, "reset_policy": "rolling_seconds", "window_seconds": 60},
+            {"window_name": "rpd", "metric": "requests", "limit": 500, "reset_policy": "calendar_midnight_tz", "timezone": "America/Los_Angeles"}
+          ]
+        },
+        {
+          "upstream_model": "gemini-4-hydrogen",
+          "free_tier_supported": true,
+          "windows": [
+            {"window_name": "rpm", "metric": "requests", "limit": 5, "reset_policy": "rolling_seconds", "window_seconds": 60},
+            {"window_name": "tpm", "metric": "tokens", "limit": 250000, "reset_policy": "rolling_seconds", "window_seconds": 60},
+            {"window_name": "rpd", "metric": "requests", "limit": 20, "reset_policy": "calendar_midnight_tz", "timezone": "America/Los_Angeles"}
+          ]
+        },
+        {
+          "upstream_model": "gemini-3-flash-preview",
+          "aliases": ["gemini-3-flash"],
+          "free_tier_supported": true,
+          "windows": [
+            {"window_name": "rpm", "metric": "requests", "limit": 5, "reset_policy": "rolling_seconds", "window_seconds": 60},
+            {"window_name": "tpm", "metric": "tokens", "limit": 250000, "reset_policy": "rolling_seconds", "window_seconds": 60},
+            {"window_name": "rpd", "metric": "requests", "limit": 20, "reset_policy": "calendar_midnight_tz", "timezone": "America/Los_Angeles"}
+          ]
+        },
+        {
+          "upstream_model": "gemini-3.1-flash-lite-preview",
+          "aliases": ["gemini-3.1-flash-lite"],
+          "free_tier_supported": true,
+          "windows": [
+            {"window_name": "rpm", "metric": "requests", "limit": 15, "reset_policy": "rolling_seconds", "window_seconds": 60},
+            {"window_name": "tpm", "metric": "tokens", "limit": 250000, "reset_policy": "rolling_seconds", "window_seconds": 60},
+            {"window_name": "rpd", "metric": "requests", "limit": 500, "reset_policy": "calendar_midnight_tz", "timezone": "America/Los_Angeles"}
+          ]
+        },
+        {
+          "upstream_model": "gemma-4-31b-it",
+          "free_tier_supported": true,
+          "windows": [
+            {"window_name": "rpm", "metric": "requests", "limit": 30, "reset_policy": "rolling_seconds", "window_seconds": 60},
+            {"window_name": "tpm", "metric": "tokens", "limit": 16000, "reset_policy": "rolling_seconds", "window_seconds": 60},
+            {"window_name": "rpd", "metric": "requests", "limit": 14400, "reset_policy": "calendar_midnight_tz", "timezone": "America/Los_Angeles"}
+          ]
+        },
+        {
+          "upstream_model": "gemma-4-26b-a4b-it",
+          "free_tier_supported": true,
+          "windows": [
+            {"window_name": "rpm", "metric": "requests", "limit": 30, "reset_policy": "rolling_seconds", "window_seconds": 60},
+            {"window_name": "tpm", "metric": "tokens", "limit": 16000, "reset_policy": "rolling_seconds", "window_seconds": 60},
+            {"window_name": "rpd", "metric": "requests", "limit": 14400, "reset_policy": "calendar_midnight_tz", "timezone": "America/Los_Angeles"}
+          ]
+        },
+        {
+          "upstream_model": "gemini-helium",
+          "free_tier_supported": true,
+          "windows": [
+            {"window_name": "rpm", "metric": "requests", "limit": 5, "reset_policy": "rolling_seconds", "window_seconds": 60},
+            {"window_name": "tpm", "metric": "tokens", "limit": 250000, "reset_policy": "rolling_seconds", "window_seconds": 60},
+            {"window_name": "rpd", "metric": "requests", "limit": 20, "reset_policy": "calendar_midnight_tz", "timezone": "America/Los_Angeles"}
+          ]
+        },
+        {
+          "upstream_model": "gemini-3.6-flash",
+          "free_tier_supported": true,
+          "windows": [
+            {"window_name": "rpm", "metric": "requests", "limit": 5, "reset_policy": "rolling_seconds", "window_seconds": 60},
+            {"window_name": "tpm", "metric": "tokens", "limit": 250000, "reset_policy": "rolling_seconds", "window_seconds": 60},
+            {"window_name": "rpd", "metric": "requests", "limit": 20, "reset_policy": "calendar_midnight_tz", "timezone": "America/Los_Angeles"}
+          ]
+        },
+        {
+          "upstream_model": "gemini-2.5-flash-lite",
+          "free_tier_supported": true,
+          "windows": [
+            {"window_name": "rpm", "metric": "requests", "limit": 10, "reset_policy": "rolling_seconds", "window_seconds": 60},
+            {"window_name": "tpm", "metric": "tokens", "limit": 250000, "reset_policy": "rolling_seconds", "window_seconds": 60},
+            {"window_name": "rpd", "metric": "requests", "limit": 20, "reset_policy": "calendar_midnight_tz", "timezone": "America/Los_Angeles"}
+          ]
+        },
+        {
+          "upstream_model": "gemini-robotics-er-2-preview",
+          "free_tier_supported": true,
+          "windows": [
+            {"window_name": "rpm", "metric": "requests", "limit": 5, "reset_policy": "rolling_seconds", "window_seconds": 60},
+            {"window_name": "tpm", "metric": "tokens", "limit": 250000, "reset_policy": "rolling_seconds", "window_seconds": 60},
+            {"window_name": "rpd", "metric": "requests", "limit": 20, "reset_policy": "calendar_midnight_tz", "timezone": "America/Los_Angeles"}
+          ]
+        },
+        {"upstream_model": "gemini-4-neon", "free_tier_supported": false, "windows": [], "notes": "Paid-only text model with zero free-tier allowance."},
+        {"upstream_model": "gemini-4-carbon", "free_tier_supported": false, "windows": [], "notes": "Paid-only text model with zero free-tier allowance."},
+        {"upstream_model": "gemini-3.1-pro", "free_tier_supported": false, "windows": [], "notes": "Paid-only text model with zero free-tier allowance."},
+        {"upstream_model": "gemini-2-flash", "free_tier_supported": false, "windows": [], "notes": "Paid-only text model with zero free-tier allowance."},
+        {"upstream_model": "gemini-2-flash-lite", "free_tier_supported": false, "windows": [], "notes": "Paid-only text model with zero free-tier allowance."}
+      ],
+      "notes": "Google AI Studio free-tier quotas isolated strictly per model with Pacific midnight RPD resets and zero shared account pool.",
+      "status": "active"
+    },
+    {
+      "provider_id": "groq",
+      "tier": "free",
+      "limit_scope": "per_model",
+      "count_failed_requests_against_quota": false,
+      "reset_timezone": "UTC",
+      "account_windows": [],
+      "model_default_windows": [
+        {"window_name": "rpm", "metric": "requests", "limit": 30, "reset_policy": "rolling_seconds", "window_seconds": 60},
+        {"window_name": "tpm", "metric": "tokens", "limit": 8000, "reset_policy": "rolling_seconds", "window_seconds": 60},
+        {"window_name": "rpd", "metric": "requests", "limit": 1000, "reset_policy": "calendar_midnight_tz", "timezone": "UTC"}
+      ],
+      "header_mapping": {
+        "x-ratelimit-limit-requests": {"scope": "model", "window_name": "rpd", "field": "limit"},
+        "x-ratelimit-remaining-requests": {"scope": "model", "window_name": "rpd", "field": "remaining"},
+        "x-ratelimit-reset-requests": {"scope": "model", "window_name": "rpd", "field": "reset"},
+        "x-ratelimit-limit-tokens": {"scope": "model", "window_name": "tpm", "field": "limit"},
+        "x-ratelimit-remaining-tokens": {"scope": "model", "window_name": "tpm", "field": "remaining"},
+        "x-ratelimit-reset-tokens": {"scope": "model", "window_name": "tpm", "field": "reset"}
+      },
+      "notes": "Groq free-tier per-model ceilings synced live from x-ratelimit-*-requests (rpd) and x-ratelimit-*-tokens (tpm) response headers.",
+      "status": "active"
+    },
+    {
+      "provider_id": "nvidia_nim",
+      "tier": "free",
+      "limit_scope": "account_wide",
+      "count_failed_requests_against_quota": false,
+      "reset_timezone": "UTC",
+      "account_windows": [
+        {"window_name": "account_rpm", "metric": "requests", "limit": 40, "reset_policy": "rolling_seconds", "window_seconds": 60}
+      ],
+      "model_default_windows": [],
+      "notes": "Ongoing non-commercial free prototyping (~40 RPM account-wide, continuous allowance without a finite credit balance).",
+      "status": "active"
+    },
+    {
+      "provider_id": "openrouter",
+      "tier": "free",
+      "limit_scope": "hybrid",
+      "count_failed_requests_against_quota": false,
+      "reset_timezone": "UTC",
+      "account_windows": [
+        {"window_name": "free_rpm", "metric": "requests", "limit": 20, "reset_policy": "rolling_seconds", "window_seconds": 60},
+        {"window_name": "free_rpd", "metric": "requests", "limit": 50, "reset_policy": "calendar_midnight_tz", "timezone": "UTC"}
+      ],
+      "model_default_windows": [],
+      "live_status_probe": {
+        "url": "https://openrouter.ai/api/v1/key",
+        "method": "GET",
+        "auth_mode": "bearer",
+        "min_refresh_interval_seconds": 300
+      },
+      "notes": "OpenRouter free-tier account windows paired with zero-token GET /api/v1/key live quota status probes.",
+      "status": "active"
+    },
+    {
+      "provider_id": "cohere",
+      "tier": "trial",
+      "limit_scope": "hybrid",
+      "count_failed_requests_against_quota": false,
+      "reset_timezone": "UTC",
+      "account_windows": [
+        {"window_name": "trial_monthly_calls", "metric": "requests", "limit": 1000, "reset_policy": "calendar_month_utc"}
+      ],
+      "model_default_windows": [
+        {"window_name": "rpm", "metric": "requests", "limit": 20, "reset_policy": "rolling_seconds", "window_seconds": 60}
+      ],
+      "notes": "Cohere trial tier pairing 1000 monthly account calls with 20 RPM per-model pacing.",
+      "status": "active"
+    },
+    {
+      "provider_id": "cloudflare_workers_ai",
+      "tier": "free",
+      "limit_scope": "account_wide",
+      "count_failed_requests_against_quota": false,
+      "reset_timezone": "UTC",
+      "account_windows": [
+        {"window_name": "daily_neurons", "metric": "neurons", "limit": 10000, "reset_policy": "calendar_midnight_tz", "timezone": "UTC"}
+      ],
+      "model_default_windows": [],
+      "notes": "Cloudflare Workers AI free daily 10000 neuron account budget resetting at UTC midnight.",
+      "status": "active"
+    },
+    {
+      "provider_id": "zai",
+      "tier": "free",
+      "limit_scope": "per_model",
+      "count_failed_requests_against_quota": false,
+      "reset_timezone": "UTC",
+      "account_windows": [],
+      "model_default_windows": [
+        {"window_name": "rpm", "metric": "requests", "limit": 20, "reset_policy": "rolling_seconds", "window_seconds": 60}
+      ],
+      "notes": "Z.ai free-tier per-model 20 RPM rolling pacing.",
+      "status": "active"
+    },
+    {
+      "provider_id": "local_gpu",
+      "tier": "local_unlimited",
+      "limit_scope": "unlimited",
+      "count_failed_requests_against_quota": false,
+      "reset_timezone": "UTC",
+      "account_windows": [],
+      "model_default_windows": [],
+      "notes": "Local workstation GPU inference with unlimited continuous quota.",
+      "status": "active"
+    }
+  ]
+}

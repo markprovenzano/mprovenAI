@@ -28,6 +28,7 @@ from mprovenAI.harness.gate_runners.catalog_and_code import (
     _run_lockfile_gate,
     _run_model_activation_gate,
     _run_module_boundary_gate,
+    _run_provider_quota_control_plane_gate,
     _run_roadmap_archiving_gate,
     _run_runtime_secret_redaction_gate,
     _run_sandbox_boundary_gate,
@@ -217,8 +218,8 @@ GATE_RUNNERS: dict[str, GateRunner] = {
     "package_sprawl_and_doc_budget_gate": _run_package_sprawl_and_doc_budget_gate,
     "roadmap_archiving_gate": _run_roadmap_archiving_gate,
     "catalog_normalization_gate": _run_catalog_normalization_gate,
+    "provider_quota_control_plane_gate": _run_provider_quota_control_plane_gate,
 }
-
 
 PYTHON_GATE_RUNNERS = GATE_RUNNERS
 
