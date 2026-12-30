@@ -128,7 +128,7 @@ class TestGroqAndCloudflareTransportHeaders(unittest.TestCase):
         models_catalog = _load_json("catalogs/models.json")
         secrets_catalog = _load_json("catalogs/secrets.json")
         by_id = {entry["model_id"]: entry for entry in models_catalog["models"]}
-        groq_slot = by_id["cloud_groq_fast"]
+        groq_slot = by_id["cloud_groq_openai_gpt_oss_120b"]
         groq_key = "".join(["gsk_", "K" * 28])
 
         registry = build_default_secret_resolver_registry(
@@ -210,14 +210,14 @@ class TestGroqAndCloudflareTransportHeaders(unittest.TestCase):
         # 4. classify_http_status_error recognizes HTTP 403 Cloudflare 1010 vs standard 401.
         waf_err = classify_http_status_error(
             403,
-            model_id="cloud_groq_fast",
+            model_id="cloud_groq_openai_gpt_oss_120b",
             safe_detail="error code: 1010",
         )
         self.assertFalse(waf_err.retryable)
         self.assertIn("Cloudflare Error 1010", waf_err.plain_english_guidance)
         auth_err = classify_http_status_error(
             401,
-            model_id="cloud_groq_fast",
+            model_id="cloud_groq_openai_gpt_oss_120b",
             safe_detail="invalid api key",
         )
         self.assertIn("Authentication failed", auth_err.plain_english_guidance)
@@ -244,19 +244,21 @@ class TestCapabilityLabelsAndModelCheckUtility(unittest.TestCase):
         checkers = list_model_slots_by_capability(models_catalog, workflow_role="mismatch_checker")
         checker_ids = {item["model_id"] for item in checkers}
         self.assertTrue(
-            {"local_gpu_reasoning", "cloud_nvidia_nim_default", "cloud_groq_fast"}.issubset(
-                checker_ids
-            )
+            {
+                "local_ollama_qwen3_32b",
+                "cloud_nvidia_nim_nemotron_3_5_super_vl_120b_a12b",
+                "cloud_groq_openai_gpt_oss_120b",
+            }.issubset(checker_ids)
         )
 
         groq_slots = list_model_slots_by_capability(models_catalog, provider_family="groq")
-        self.assertIn("cloud_groq_fast", [item["model_id"] for item in groq_slots])
+        self.assertIn("cloud_groq_openai_gpt_oss_120b", [item["model_id"] for item in groq_slots])
         nim_slots = list_model_slots_by_capability(models_catalog, provider_family="nvidia_nim")
         self.assertTrue(
             {
-                "cloud_nvidia_nim_default",
-                "cloud_nvidia_nim_minimax",
-                "cloud_nvidia_nim_lightning",
+                "cloud_nvidia_nim_nemotron_3_5_super_vl_120b_a12b",
+                "cloud_nvidia_nim_minimax_m3_1_flash",
+                "cloud_nvidia_nim_nemotron_3_5_lightning_30b_a3b",
             }.issubset({item["model_id"] for item in nim_slots})
         )
 
@@ -264,28 +266,39 @@ class TestCapabilityLabelsAndModelCheckUtility(unittest.TestCase):
         by_id = {entry["model_id"]: entry for entry in models_catalog["models"]}
         profiles_map = load_onboarding_profiles_map()
         expected_local_model = (
-            by_id["local_gpu_default"].get("upstream_model")
-            or profiles_map[("models.json", "local_gpu_default")]["default_upstream_model"]
+            by_id["local_ollama_qwen3_8_27b"].get("upstream_model")
+            or profiles_map[("models.json", "local_ollama_qwen3_8_27b")]["default_upstream_model"]
         )
         self.assertTrue(expected_local_model)
         with patch.dict(
             "os.environ", {"MPROVENAI_LOCAL_MODEL": "", "MPROVENAI_LOCAL_ENDPOINT": ""}
         ):
-            ollama_profile = resolve_model_slot_profile(models_catalog, "local_gpu_default")
-        self.assertEqual(ollama_profile["endpoint_url"], by_id["local_gpu_default"]["endpoint_url"])
+            ollama_profile = resolve_model_slot_profile(models_catalog, "local_ollama_qwen3_8_27b")
+        self.assertEqual(
+            ollama_profile["endpoint_url"], by_id["local_ollama_qwen3_8_27b"]["endpoint_url"]
+        )
         self.assertEqual(ollama_profile["upstream_model"], expected_local_model)
 
-        nim_profile = resolve_model_slot_profile(models_catalog, "cloud_nvidia_nim_default")
-        self.assertEqual(
-            nim_profile["endpoint_url"], by_id["cloud_nvidia_nim_default"]["endpoint_url"]
+        nim_profile = resolve_model_slot_profile(
+            models_catalog, "cloud_nvidia_nim_nemotron_3_5_super_vl_120b_a12b"
         )
         self.assertEqual(
-            nim_profile["upstream_model"], by_id["cloud_nvidia_nim_default"]["upstream_model"]
+            nim_profile["endpoint_url"],
+            by_id["cloud_nvidia_nim_nemotron_3_5_super_vl_120b_a12b"]["endpoint_url"],
+        )
+        self.assertEqual(
+            nim_profile["upstream_model"],
+            by_id["cloud_nvidia_nim_nemotron_3_5_super_vl_120b_a12b"]["upstream_model"],
         )
 
-        groq_profile = resolve_model_slot_profile(models_catalog, "cloud_groq_fast")
-        self.assertEqual(groq_profile["endpoint_url"], by_id["cloud_groq_fast"]["endpoint_url"])
-        self.assertEqual(groq_profile["upstream_model"], by_id["cloud_groq_fast"]["upstream_model"])
+        groq_profile = resolve_model_slot_profile(models_catalog, "cloud_groq_openai_gpt_oss_120b")
+        self.assertEqual(
+            groq_profile["endpoint_url"], by_id["cloud_groq_openai_gpt_oss_120b"]["endpoint_url"]
+        )
+        self.assertEqual(
+            groq_profile["upstream_model"],
+            by_id["cloud_groq_openai_gpt_oss_120b"]["upstream_model"],
+        )
 
         with self.assertRaises(KeyError):
             resolve_model_slot_profile(models_catalog, "unknown_slot_id")
@@ -389,8 +402,8 @@ class TestCapabilityLabelsAndModelCheckUtility(unittest.TestCase):
             # 1. Local Ollama check runs cleanly with zero overrides and zero auth headers.
             by_id = {entry["model_id"]: entry for entry in models_catalog["models"]}
             expected_local_model = (
-                by_id["local_gpu_default"].get("upstream_model")
-                or load_onboarding_profiles_map()[("models.json", "local_gpu_default")][
+                by_id["local_ollama_qwen3_8_27b"].get("upstream_model")
+                or load_onboarding_profiles_map()[("models.json", "local_ollama_qwen3_8_27b")][
                     "default_upstream_model"
                 ]
             )
@@ -398,7 +411,7 @@ class TestCapabilityLabelsAndModelCheckUtility(unittest.TestCase):
                 "os.environ", {"MPROVENAI_LOCAL_MODEL": "", "MPROVENAI_LOCAL_ENDPOINT": ""}
             ):
                 ollama_res = run_model_check(
-                    "local_gpu_default",
+                    "local_ollama_qwen3_8_27b",
                     "Summarize the input cleanly.",
                     "Slice 5.8.8 adds configurable transport headers.",
                     models_catalog=models_catalog,
@@ -417,8 +430,8 @@ class TestCapabilityLabelsAndModelCheckUtility(unittest.TestCase):
 
             # 2. Combined Groq drafter + NVIDIA NIM mismatch_checker run saves redacted JSON.
             combined = run_drafter_and_checker(
-                "cloud_groq_fast",
-                "cloud_nvidia_nim_default",
+                "cloud_groq_openai_gpt_oss_120b",
+                "cloud_nvidia_nim_nemotron_3_5_super_vl_120b_a12b",
                 "Draft one affirmative status summary.",
                 "Input facts: User-Agent defaults prevent Cloudflare 1010.",
                 models_catalog=models_catalog,
@@ -430,8 +443,11 @@ class TestCapabilityLabelsAndModelCheckUtility(unittest.TestCase):
                 probe_transport=fake_probe,
             )
             self.assertEqual(combined["status"], "ok", combined)
-            self.assertEqual(combined["drafter"]["model_id"], "cloud_groq_fast")
-            self.assertEqual(combined["mismatch_checker"]["model_id"], "cloud_nvidia_nim_default")
+            self.assertEqual(combined["drafter"]["model_id"], "cloud_groq_openai_gpt_oss_120b")
+            self.assertEqual(
+                combined["mismatch_checker"]["model_id"],
+                "cloud_nvidia_nim_nemotron_3_5_super_vl_120b_a12b",
+            )
             self.assertIsNotNone(combined["drafter"]["parsed_json"])
             self.assertIn(REDACTED_SECRET_PLACEHOLDER, combined["drafter"]["output_text"])
             self.assertNotIn(groq_key, repr(combined))
@@ -444,7 +460,7 @@ class TestCapabilityLabelsAndModelCheckUtility(unittest.TestCase):
             # 3. Attempting to save output inside catalogs/ is blocked deterministically.
             with self.assertRaises(ValueError):
                 run_model_check(
-                    "local_gpu_default",
+                    "local_ollama_qwen3_8_27b",
                     "Prompt",
                     models_catalog=models_catalog,
                     secrets_catalog=secrets_catalog,
@@ -459,7 +475,7 @@ class TestCapabilityLabelsAndModelCheckUtility(unittest.TestCase):
                 env_resolver=EnvSecretResolver(env_getter=lambda _k: None),
             )
             missing_key_res = run_model_check(
-                "cloud_groq_fast",
+                "cloud_groq_openai_gpt_oss_120b",
                 "Summarize input.",
                 models_catalog=models_catalog,
                 secrets_catalog=secrets_catalog,
@@ -479,8 +495,8 @@ class TestCapabilityLabelsAndModelCheckUtility(unittest.TestCase):
             self.assertEqual(cli_payload["status"], "ok")
             self.assertIs(cli_payload["catalogs_mutated"], False)
             cli_ids = {item["model_id"] for item in cli_payload["slots"]}
-            self.assertIn("cloud_groq_fast", cli_ids)
-            self.assertIn("cloud_nvidia_nim_default", cli_ids)
+            self.assertIn("cloud_groq_openai_gpt_oss_120b", cli_ids)
+            self.assertIn("cloud_nvidia_nim_nemotron_3_5_super_vl_120b_a12b", cli_ids)
 
         self.assertEqual(_catalog_sha256_snapshot(), before_hashes)
 

@@ -39,6 +39,20 @@
             "minLength": 1,
             "description": "Unique stable identifier for the cataloged model entry."
           },
+          "slot_kind": {
+            "type": "string",
+            "enum": ["concrete", "template", "meta_router"],
+            "description": "Classification distinguishing concrete upstream-bound slots, unset template placeholders, and multi-model meta-router endpoints."
+          },
+          "legacy_slot_ids": {
+            "type": "array",
+            "uniqueItems": true,
+            "description": "Optional list of retired legacy slot identifiers aliased onto this canonical model_id for continuous historical telemetry lookups.",
+            "items": {
+              "type": "string",
+              "minLength": 1
+            }
+          },
           "provider": {
             "type": "string",
             "minLength": 1,

@@ -19,6 +19,7 @@ from mprovenAI.harness.gate_runners import (
     TOOLS_CATALOG_PATH,
 )
 from mprovenAI.harness.gate_runners.catalog_and_code import (
+    _run_canonical_model_slot_naming_gate,
     _run_catalog_normalization_gate,
     _run_catalog_onboarding_and_retention_gate,
     _run_claim_vs_execution_gate,
@@ -219,16 +220,13 @@ GATE_RUNNERS: dict[str, GateRunner] = {
     "roadmap_archiving_gate": _run_roadmap_archiving_gate,
     "catalog_normalization_gate": _run_catalog_normalization_gate,
     "provider_quota_control_plane_gate": _run_provider_quota_control_plane_gate,
+    "canonical_model_slot_naming_gate": _run_canonical_model_slot_naming_gate,
 }
 
 PYTHON_GATE_RUNNERS = GATE_RUNNERS
 
 
-def _execute_single_gate(
-    gate: Mapping[str, Any],
-    base_dir: Path,
-    failures_path: Path,
-) -> bool:
+def _execute_single_gate(gate: Mapping[str, Any], base_dir: Path, failures_path: Path) -> bool:
     """Dispatch a single active gate defensively by its declared gate_type."""
     gate_type = gate.get("gate_type")
     check_id = str(gate.get("check_id", "unknown"))

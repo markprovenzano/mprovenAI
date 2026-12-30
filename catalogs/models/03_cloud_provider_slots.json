@@ -1,7 +1,9 @@
 {
   "models": [
     {
-      "model_id": "cloud_nvidia_nim_default",
+      "model_id": "cloud_nvidia_nim_nemotron_3_5_super_vl_120b_a12b",
+      "slot_kind": "concrete",
+      "legacy_slot_ids": ["cloud_nvidia_nim_default"],
       "provider": "nvidia_nim",
       "adapter_type": "openai_compatible",
       "endpoint_url": "https://integrate.api.nvidia.com/v1",
@@ -14,7 +16,7 @@
       "default_headers": {
         "Accept": "application/json"
       },
-      "fallback_chain": ["cloud_groq_fast", "local_gpu_default"],
+      "fallback_chain": ["cloud_groq_openai_gpt_oss_120b", "local_ollama_qwen3_8_27b"],
       "context_window": 128000,
       "max_input_tokens": 119808,
       "max_output_tokens": 8192,
@@ -60,7 +62,9 @@
       "description": "Selectable NVIDIA NIM OpenAI-compatible cloud slot defaulting to nvidia/nemotron-3.5-super-vl-120b-a12b for multimodal drafting and mismatch-checker runs."
     },
     {
-      "model_id": "cloud_groq_fast",
+      "model_id": "cloud_groq_openai_gpt_oss_120b",
+      "slot_kind": "concrete",
+      "legacy_slot_ids": ["cloud_groq_fast"],
       "provider": "groq",
       "adapter_type": "openai_compatible",
       "endpoint_url": "https://api.groq.com/openai/v1",
@@ -73,7 +77,7 @@
       "default_headers": {
         "Accept": "application/json"
       },
-      "fallback_chain": ["local_gpu_default"],
+      "fallback_chain": ["local_ollama_qwen3_8_27b"],
       "context_window": 128000,
       "max_input_tokens": 119808,
       "max_output_tokens": 8192,
@@ -118,7 +122,9 @@
       "description": "Selectable Groq OpenAI-compatible cloud slot defaulting to openai/gpt-oss-120b with explicit User-Agent and header defaults for ultra-fast drafting, probing, and mismatch checking."
     },
     {
-      "model_id": "cloud_gemini_free",
+      "model_id": "cloud_google_gemini_3_8_flash",
+      "slot_kind": "concrete",
+      "legacy_slot_ids": ["cloud_gemini_free"],
       "provider": "google_gemini",
       "adapter_type": "openai_compatible",
       "endpoint_url": "https://generativelanguage.googleapis.com/v1beta/openai",
@@ -131,7 +137,7 @@
       "default_headers": {
         "Accept": "application/json"
       },
-      "fallback_chain": ["cloud_nvidia_nim_default", "local_gpu_default"],
+      "fallback_chain": ["cloud_nvidia_nim_nemotron_3_5_super_vl_120b_a12b", "local_ollama_qwen3_8_27b"],
       "context_window": 1000000,
       "max_input_tokens": 967232,
       "max_output_tokens": 32768,
@@ -150,7 +156,7 @@
       "privacy_tier": "cloud_zero_retention",
       "rl_prior_weight": 0.58,
       "rpm_limit": 5,
-      "quota_bucket_key": "google_gemini:cloud_gemini_free",
+      "quota_bucket_key": "google_gemini:cloud_google_gemini_3_8_flash",
       "tpm_limit": 250000,
       "temperature": 0.0,
       "top_p": 1.0,
@@ -178,7 +184,9 @@
       "description": "Selectable Google Gemini OpenAI-compatible cloud slot for multimodal drafting, structured JSON output, and mismatch-checker verification. Its quota bucket paces the free-tier 5 RPM ceiling on its own."
     },
     {
-      "model_id": "cloud_gemini_hydrogen",
+      "model_id": "cloud_google_gemini_4_hydrogen",
+      "slot_kind": "concrete",
+      "legacy_slot_ids": ["cloud_gemini_hydrogen"],
       "provider": "google_gemini",
       "adapter_type": "openai_compatible",
       "endpoint_url": "https://generativelanguage.googleapis.com/v1beta/openai",
@@ -191,7 +199,7 @@
       "default_headers": {
         "Accept": "application/json"
       },
-      "fallback_chain": ["cloud_gemini_free", "cloud_nvidia_nim_default", "local_gpu_default"],
+      "fallback_chain": ["cloud_google_gemini_3_8_flash", "cloud_nvidia_nim_nemotron_3_5_super_vl_120b_a12b", "local_ollama_qwen3_8_27b"],
       "context_window": 1000000,
       "max_input_tokens": 967232,
       "max_output_tokens": 32768,
@@ -210,7 +218,7 @@
       "privacy_tier": "cloud_zero_retention",
       "rl_prior_weight": 0.6,
       "rpm_limit": 5,
-      "quota_bucket_key": "google_gemini:cloud_gemini_hydrogen",
+      "quota_bucket_key": "google_gemini:cloud_google_gemini_4_hydrogen",
       "tpm_limit": 250000,
       "temperature": 0.0,
       "top_p": 1.0,
@@ -238,7 +246,9 @@
       "description": "Selectable Google Gemini 4 Hydrogen OpenAI-compatible cloud slot sharing the Gemini API key for structured drafting, synthesis, and cross-model checking. Its quota bucket paces the free-tier 5 RPM ceiling on its own."
     },
     {
-      "model_id": "cloud_gemini_flash_lite",
+      "model_id": "cloud_google_gemini_3_5_flash_lite",
+      "slot_kind": "concrete",
+      "legacy_slot_ids": ["cloud_gemini_flash_lite"],
       "provider": "google_gemini",
       "adapter_type": "openai_compatible",
       "endpoint_url": "https://generativelanguage.googleapis.com/v1beta/openai",
@@ -251,7 +261,7 @@
       "default_headers": {
         "Accept": "application/json"
       },
-      "fallback_chain": ["cloud_gemini_free", "local_gpu_default"],
+      "fallback_chain": ["cloud_google_gemini_3_8_flash", "local_ollama_qwen3_8_27b"],
       "context_window": 1000000,
       "max_input_tokens": 967232,
       "max_output_tokens": 32768,
@@ -270,7 +280,7 @@
       "privacy_tier": "cloud_zero_retention",
       "rl_prior_weight": 0.55,
       "rpm_limit": 15,
-      "quota_bucket_key": "google_gemini:cloud_gemini_flash_lite",
+      "quota_bucket_key": "google_gemini:cloud_google_gemini_3_5_flash_lite",
       "tpm_limit": 250000,
       "temperature": 0.0,
       "top_p": 1.0,
@@ -297,7 +307,9 @@
       "description": "Selectable Google Gemini 3.5 Flash-Lite OpenAI-compatible cloud slot sharing the Gemini API key for fast routine microsteps, triage, and compact handoffs. Its quota bucket paces the free-tier 15 RPM ceiling on its own."
     },
     {
-      "model_id": "cloud_openrouter_free",
+      "model_id": "cloud_openrouter_free_router",
+      "slot_kind": "meta_router",
+      "legacy_slot_ids": ["cloud_openrouter_free"],
       "provider": "openrouter",
       "adapter_type": "openai_compatible",
       "endpoint_url": "https://openrouter.ai/api/v1",
@@ -311,7 +323,7 @@
         "Accept": "application/json",
         "X-Title": "mprovenAI"
       },
-      "fallback_chain": ["cloud_nvidia_nim_default", "local_gpu_default"],
+      "fallback_chain": ["cloud_nvidia_nim_nemotron_3_5_super_vl_120b_a12b", "local_ollama_qwen3_8_27b"],
       "context_window": 128000,
       "max_input_tokens": 119808,
       "max_output_tokens": 8192,
@@ -356,7 +368,9 @@
       "description": "Selectable OpenRouter OpenAI-compatible cloud slot routing across free-tier open models for drafting and mismatch-checker fallback."
     },
     {
-      "model_id": "cloud_mistral_free",
+      "model_id": "cloud_mistral_mistral_small_latest",
+      "slot_kind": "concrete",
+      "legacy_slot_ids": ["cloud_mistral_free"],
       "provider": "mistral",
       "adapter_type": "openai_compatible",
       "endpoint_url": "https://api.mistral.ai/v1",
@@ -369,7 +383,7 @@
       "default_headers": {
         "Accept": "application/json"
       },
-      "fallback_chain": ["cloud_groq_fast", "local_gpu_default"],
+      "fallback_chain": ["cloud_groq_openai_gpt_oss_120b", "local_ollama_qwen3_8_27b"],
       "context_window": 128000,
       "max_input_tokens": 119808,
       "max_output_tokens": 8192,
@@ -415,7 +429,9 @@
       "description": "Selectable Mistral OpenAI-compatible cloud slot for rapid routine microsteps, structured JSON drafting, and mismatch checking."
     },
     {
-      "model_id": "cloud_sambanova_fast",
+      "model_id": "cloud_sambanova_meta_llama_3_3_70b_instruct",
+      "slot_kind": "concrete",
+      "legacy_slot_ids": ["cloud_sambanova_fast"],
       "provider": "sambanova",
       "adapter_type": "openai_compatible",
       "endpoint_url": "https://api.sambanova.ai/v1",
@@ -428,7 +444,7 @@
       "default_headers": {
         "Accept": "application/json"
       },
-      "fallback_chain": ["cloud_groq_fast", "local_gpu_default"],
+      "fallback_chain": ["cloud_groq_openai_gpt_oss_120b", "local_ollama_qwen3_8_27b"],
       "context_window": 128000,
       "max_input_tokens": 119808,
       "max_output_tokens": 8192,
@@ -474,7 +490,9 @@
       "description": "Selectable SambaNova OpenAI-compatible cloud slot delivering high-speed drafting, routine microstep execution, and mismatch checks."
     },
     {
-      "model_id": "cloud_cohere_compat",
+      "model_id": "cloud_cohere_command_a_03_2025",
+      "slot_kind": "concrete",
+      "legacy_slot_ids": ["cloud_cohere_compat"],
       "provider": "cohere",
       "adapter_type": "openai_compatible",
       "endpoint_url": "https://api.cohere.ai/compatibility/v1",
@@ -487,7 +505,7 @@
       "default_headers": {
         "Accept": "application/json"
       },
-      "fallback_chain": ["cloud_nvidia_nim_default", "local_gpu_default"],
+      "fallback_chain": ["cloud_nvidia_nim_nemotron_3_5_super_vl_120b_a12b", "local_ollama_qwen3_8_27b"],
       "context_window": 128000,
       "max_input_tokens": 119808,
       "max_output_tokens": 8192,
@@ -532,7 +550,9 @@
       "description": "Selectable Cohere OpenAI-compatible cloud slot for structured drafting, synthesis, and independent mismatch-checker reviews."
     },
     {
-      "model_id": "cloud_zai_glm",
+      "model_id": "cloud_zai_glm_4_5_flash",
+      "slot_kind": "concrete",
+      "legacy_slot_ids": ["cloud_zai_glm"],
       "provider": "zai",
       "adapter_type": "openai_compatible",
       "endpoint_url": "https://api.z.ai/api/paas/v4",
@@ -545,7 +565,7 @@
       "default_headers": {
         "Accept": "application/json"
       },
-      "fallback_chain": ["cloud_nvidia_nim_default", "local_gpu_default"],
+      "fallback_chain": ["cloud_nvidia_nim_nemotron_3_5_super_vl_120b_a12b", "local_ollama_qwen3_8_27b"],
       "context_window": 128000,
       "max_input_tokens": 119808,
       "max_output_tokens": 8192,
@@ -590,7 +610,9 @@
       "description": "Selectable Z.ai GLM OpenAI-compatible cloud slot with calibrated low-temperature sampling for structured drafting and cross-model checks."
     },
     {
-      "model_id": "cloud_cloudflare_workers_ai",
+      "model_id": "cloud_cloudflare_meta_llama_3_3_70b_instruct_fp8_fast",
+      "slot_kind": "concrete",
+      "legacy_slot_ids": ["cloud_cloudflare_workers_ai"],
       "provider": "cloudflare_workers_ai",
       "adapter_type": "openai_compatible",
       "endpoint_url": "https://api.cloudflare.com/client/v4/accounts/{account_id}/ai/v1",
@@ -607,7 +629,7 @@
       "default_headers": {
         "Accept": "application/json"
       },
-      "fallback_chain": ["cloud_groq_fast", "local_gpu_default"],
+      "fallback_chain": ["cloud_groq_openai_gpt_oss_120b", "local_ollama_qwen3_8_27b"],
       "context_window": 128000,
       "max_input_tokens": 119808,
       "max_output_tokens": 8192,

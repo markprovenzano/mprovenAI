@@ -21,6 +21,11 @@ from mprovenAI.harness.code_check_rules.boundaries_and_deps import (
     lockfile_and_dependency_check,
     module_boundary_check,
 )
+from mprovenAI.harness.code_check_rules.canonical_model_naming import (
+    build_legacy_slot_alias_map,
+    canonical_model_slot_naming_check,
+    derive_canonical_model_slot_id,
+)
 from mprovenAI.harness.code_check_rules.complexity_and_security import (
     UNSAFE_ATTR_CALLS,
     UNSAFE_CALL_NAMES,
@@ -89,12 +94,15 @@ __all__ = [
     "VALID_MODEL_ADAPTER_TYPES",
     "VALID_PRIVACY_TIERS",
     "anti_hardcoding_check",
+    "build_legacy_slot_alias_map",
     "canonical_model_family",
+    "canonical_model_slot_naming_check",
     "catalog_static_knob_ratchet_check",
     "check_model_slot_readiness",
     "complexity_cap_check",
     "count_package_modules",
     "curation_cap_ratchet_check",
+    "derive_canonical_model_slot_id",
     "dev_preflight_check",
     "distinct_model_family_check",
     "distinct_model_family_wiring_check",

@@ -86,6 +86,24 @@ def _synth_drain_catalog() -> dict[str, Any]:
                 "status": "active",
             },
             {
+                "provider_id": "groq",
+                "tier": "free",
+                "limit_scope": "per_model",
+                "count_failed_requests_against_quota": False,
+                "reset_timezone": "UTC",
+                "account_windows": [],
+                "model_default_windows": [
+                    {
+                        "window_name": "rpd",
+                        "metric": "requests",
+                        "limit": 1000,
+                        "reset_policy": "calendar_midnight_tz",
+                        "timezone": "UTC",
+                    }
+                ],
+                "status": "active",
+            },
+            {
                 "provider_id": "local_gpu",
                 "tier": "local_unlimited",
                 "limit_scope": "unlimited",
@@ -134,6 +152,15 @@ def _synth_models() -> dict[str, Any]:
                 "provider": "openrouter",
                 "endpoint_url": "https://openrouter.ai/api/v1",
                 "upstream_model": "synth_or_mistral",
+                "cost_per_1m_input": 0.0,
+                "cost_per_1m_output": 0.0,
+                "status": "active",
+            },
+            {
+                "model_id": "synth_groq_high",
+                "provider": "groq",
+                "endpoint_url": "https://api.groq.com/openai/v1",
+                "upstream_model": "synth_groq_model",
                 "cost_per_1m_input": 0.0,
                 "cost_per_1m_output": 0.0,
                 "status": "active",
@@ -192,7 +219,10 @@ class OfflineWindowDrainPlannerTests(unittest.TestCase):
         standard_ids = [row["slot_id"] for row in plan["standard_cloud_wave"]]
         local_ids = [row["slot_id"] for row in plan["local_lanes"]]
         self.assertEqual(set(expiring_ids), {"synth_gem_a", "synth_gem_b"})
-        self.assertEqual(standard_ids, ["synth_or_free"])
+        # Non-expiring scarce-RPD OpenRouter (50 <= 100) stays out of Wave 2;
+        # high-availability Groq (1000 RPD) schedules in Wave 2.
+        self.assertEqual(standard_ids, ["synth_groq_high"])
+        self.assertNotIn("synth_or_free", standard_ids)
         self.assertEqual(local_ids, ["synth_local_rtx"])
         # Per-model siblings get distinct concurrent lane keys.
         self.assertIn("google_gemini:synth_gem_alpha", plan["concurrent_lane_keys"])
@@ -229,7 +259,7 @@ class OfflineWindowDrainPlannerTests(unittest.TestCase):
                 # so exhausted synth_gem_b's fresh post-reset allowance stays untouched.
                 if sid == "synth_gem_a":
                     clock[0] = datetime(2026, 1, 16, 8, 5, 0, tzinfo=UTC)
-                elif sid == "synth_or_free":
+                elif sid == "synth_groq_high":
                     clock[0] = datetime(2026, 1, 16, 12, 0, 0, tzinfo=UTC)
             return {"succeeded": True, "status_code": 200, "total_tokens": 100}
 
@@ -296,7 +326,8 @@ class OfflineWindowDrainPlannerTests(unittest.TestCase):
                 now=now,
             )
             self.assertEqual(summary["metrics"]["waves_executed"], 1)
-            self.assertEqual(len(called), len(_synth_models()["models"]))
+            # Only non-scarce Wave 2 (synth_groq_high) + local lane execute before 07:55 UTC cutoff.
+            self.assertEqual(set(called), {"synth_groq_high", "synth_local_rtx"})
             self.assertIn("Offline / Sleep Window Drain Plan", format_drain_plan(summary))
 
         self.assertIn("drain", _LIVE_UNLOCK_VERBS)

@@ -46,7 +46,7 @@ def _local_muse_glimmer_candidate(
         **template,
         "model_id": model_id,
         "upstream_model": _SYNTH_LOCAL_UPSTREAM,
-        "fallback_chain": ["local_gpu_default"],
+        "fallback_chain": ["local_ollama_qwen3_8_27b"],
         "secret_ref": None,
         "status": "planned",
         "description": (

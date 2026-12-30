@@ -12,6 +12,7 @@ from adapters.quota_parts.compute_cloud_calibration import (
     ANALYTICS_DB_PATH_ENV,
     DEFAULT_REWARD_CALIBRATION_PATH,
     REWARD_CALIBRATION_PATH_ENV,
+    canonicalize_signal_map,
     load_calibrated_slot_weights,
     load_json_mapping,
     lookup_calibrated_signal,
@@ -19,6 +20,7 @@ from adapters.quota_parts.compute_cloud_calibration import (
     opt_float,
     opt_pos_float,
     resolve_readonly_telemetry_path,
+    resolve_slot_alias_map,
     sample_count,
 )
 
@@ -155,7 +157,9 @@ def _merge_dossier_row(
         existing["by_upstream"] = by_up
 
 
-def warehouse_signals(path: Path | None) -> dict[str, dict[str, Any]]:
+def warehouse_signals(
+    path: Path | None, *, slot_alias_map: Mapping[str, str] | None = None
+) -> dict[str, dict[str, Any]]:
     """Read pass rate, sample counts, warm/cold latency, and token averages read-only."""
     if path is None or not path.is_file():
         return {}
@@ -173,7 +177,8 @@ def warehouse_signals(path: Path | None) -> dict[str, dict[str, Any]]:
             conn.close()
     except sqlite3.Error:
         return rows
-    return rows
+    aliases = resolve_slot_alias_map(None, slot_alias_map)
+    return canonicalize_signal_map(rows, aliases) if aliases else rows
 
 
 def lookup_warehouse_signal(
@@ -202,12 +207,16 @@ def lookup_warehouse_signal(
     return {k: v for k, v in slot_row.items() if k != "by_upstream"}
 
 
-def feedback_signals(feedback: Mapping[str, Any] | None) -> dict[str, dict[str, Any]]:
-    """Index routing-feedback slot outcomes by slot id."""
+def feedback_signals(
+    feedback: Mapping[str, Any] | None, *, slot_alias_map: Mapping[str, str] | None = None
+) -> dict[str, dict[str, Any]]:
+    """Index routing-feedback slot outcomes by canonical slot id."""
     outcomes = feedback.get("slot_outcomes") if isinstance(feedback, Mapping) else None
     if not isinstance(outcomes, Mapping):
         return {}
-    return {str(k).strip(): dict(v) for k, v in outcomes.items() if isinstance(v, Mapping)}
+    raw = {str(k).strip(): dict(v) for k, v in outcomes.items() if isinstance(v, Mapping)}
+    aliases = resolve_slot_alias_map(None, slot_alias_map)
+    return canonicalize_signal_map(raw, aliases) if aliases else raw
 
 
 def merge_empirical_slot_signals(  # noqa: PLR0913
@@ -218,10 +227,12 @@ def merge_empirical_slot_signals(  # noqa: PLR0913
     warehouse_path: Path | str | None = None,
     calibrated_weights: Mapping[str, Mapping[str, Any]] | None = None,
     calibration_path: Path | str | None = None,
+    slot_alias_map: Mapping[str, str] | None = None,
 ) -> dict[str, dict[str, Any]]:
     """Merge multi-sample warehouse, reward-calibration, and feedback signals per slot."""
-    fb = feedback_signals(feedback)
-    wh = (
+    aliases = resolve_slot_alias_map(models_by_id, slot_alias_map)
+    fb = feedback_signals(feedback, slot_alias_map=aliases)
+    wh_raw = (
         warehouse
         if warehouse is not None
         else warehouse_signals(
@@ -229,13 +240,24 @@ def merge_empirical_slot_signals(  # noqa: PLR0913
                 warehouse_path,
                 env_var=ANALYTICS_DB_PATH_ENV,
                 default_path=DEFAULT_WAREHOUSE_PATH,
-            )
+            ),
+            slot_alias_map=aliases,
         )
     )
-    cal = (
+    wh = (
+        canonicalize_signal_map(wh_raw, aliases)
+        if aliases
+        else {k: dict(v) for k, v in wh_raw.items()}
+    )
+    cal_raw = (
         calibrated_weights
         if calibrated_weights is not None
         else load_calibrated_slot_weights(calibration_path)
+    )
+    cal = (
+        canonicalize_signal_map(cal_raw, aliases)
+        if aliases
+        else {k: dict(v) for k, v in cal_raw.items()}
     )
     slot_ids = list(dict.fromkeys([*(models_by_id or ()), *fb.keys(), *wh.keys(), *cal.keys()]))
     merged: dict[str, dict[str, Any]] = {}

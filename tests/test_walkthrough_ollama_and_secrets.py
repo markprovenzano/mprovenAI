@@ -75,7 +75,7 @@ class TestOllamaReadinessPromptingAndWalkthrough(unittest.TestCase):
             choice_ids,
             ["local_ollama", "start_local_ollama", "alternate_local_server", "cloud_fallback"],
         )
-        self.assertIn("local_gpu_default", prompt_card["ollama_slots"])
+        self.assertIn("local_ollama_qwen3_8_27b", prompt_card["ollama_slots"])
         self.assertIn("local_openai_compatible_workstation", prompt_card["alternate_local_slots"])
         self.assertIn("cloud_fast_routine_routed", prompt_card["cloud_fallback_slots"])
 

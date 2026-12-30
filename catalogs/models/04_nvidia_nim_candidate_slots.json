@@ -1,7 +1,9 @@
 {
   "models": [
     {
-      "model_id": "cloud_nvidia_nim_minimax",
+      "model_id": "cloud_nvidia_nim_minimax_m3_1_flash",
+      "slot_kind": "concrete",
+      "legacy_slot_ids": ["cloud_nvidia_nim_minimax"],
       "provider": "nvidia_nim",
       "adapter_type": "openai_compatible",
       "endpoint_url": "https://integrate.api.nvidia.com/v1",
@@ -14,7 +16,7 @@
       "default_headers": {
         "Accept": "application/json"
       },
-      "fallback_chain": ["cloud_nvidia_nim_default", "local_gpu_default"],
+      "fallback_chain": ["cloud_nvidia_nim_nemotron_3_5_super_vl_120b_a12b", "local_ollama_qwen3_8_27b"],
       "context_window": 128000,
       "max_input_tokens": 119808,
       "max_output_tokens": 8192,
@@ -61,7 +63,9 @@
       "description": "Selectable NVIDIA NIM OpenAI-compatible candidate slot defaulting to minimaxai/minimax-m3.1-flash for balanced structured drafting and mismatch checking."
     },
     {
-      "model_id": "cloud_nvidia_nim_lightning",
+      "model_id": "cloud_nvidia_nim_nemotron_3_5_lightning_30b_a3b",
+      "slot_kind": "concrete",
+      "legacy_slot_ids": ["cloud_nvidia_nim_lightning"],
       "provider": "nvidia_nim",
       "adapter_type": "openai_compatible",
       "endpoint_url": "https://integrate.api.nvidia.com/v1",
@@ -74,7 +78,7 @@
       "default_headers": {
         "Accept": "application/json"
       },
-      "fallback_chain": ["cloud_nvidia_nim_default", "local_gpu_default"],
+      "fallback_chain": ["cloud_nvidia_nim_nemotron_3_5_super_vl_120b_a12b", "local_ollama_qwen3_8_27b"],
       "context_window": 128000,
       "max_input_tokens": 119808,
       "max_output_tokens": 8192,

@@ -122,7 +122,7 @@ class EndpointUnreachableVsQuarantineTests(unittest.TestCase):
         self.assertEqual(probe_err.exception.failure_id, "endpoint_unreachable")
 
         offline_part = {
-            "model_id": "local_gpu_default",
+            "model_id": "local_ollama_qwen3_8_27b",
             "status": "error",
             "error": {
                 "status_code": None,
@@ -131,7 +131,7 @@ class EndpointUnreachableVsQuarantineTests(unittest.TestCase):
             },
         }
         legacy_offline_part = {
-            "model_id": "local_gpu_default",
+            "model_id": "local_ollama_qwen3_8_27b",
             "status": "error",
             "error": {
                 "status_code": None,
@@ -162,7 +162,7 @@ class EndpointUnreachableVsQuarantineTests(unittest.TestCase):
             "case": {"case_id": "c1"},
         }
         m_offline = extract_run_metric(
-            {**base_job, "slot_id": "local_gpu_default"},
+            {**base_job, "slot_id": "local_ollama_qwen3_8_27b"},
             {
                 "status": "blocked",
                 "agreement_status": "blocked",
@@ -190,9 +190,9 @@ class EndpointUnreachableVsQuarantineTests(unittest.TestCase):
         self.assertTrue(m_dead["dead_model"])
 
         fb = build_routing_feedback_snapshot(summarize_sweep_results([m_offline, m_dead]))
-        self.assertNotIn("local_gpu_default", fb["quarantined_slots"])
+        self.assertNotIn("local_ollama_qwen3_8_27b", fb["quarantined_slots"])
         self.assertIn("cloud_dead_slot", fb["quarantined_slots"])
-        self.assertFalse(fb["slot_outcomes"]["local_gpu_default"]["quarantined"])
+        self.assertFalse(fb["slot_outcomes"]["local_ollama_qwen3_8_27b"]["quarantined"])
         self.assertTrue(fb["slot_outcomes"]["cloud_dead_slot"]["quarantined"])
 
 
@@ -231,9 +231,9 @@ class DynamicLocalDiscoveryAndDeduplicationTests(unittest.TestCase):
         self.assertTrue(any(":11434/" in u for u in probed_urls))
         self.assertTrue(any(":8080/" in u for u in probed_urls))
         self.assertEqual(
-            disc["resolved_local_endpoints"]["local_gpu_default"], "http://localhost:8080/v1"
+            disc["resolved_local_endpoints"]["local_ollama_qwen3_8_27b"], "http://localhost:8080/v1"
         )
-        self.assertEqual(disc["resolved_local_models"]["local_gpu_default"], synth_latest)
+        self.assertEqual(disc["resolved_local_models"]["local_ollama_qwen3_8_27b"], synth_latest)
 
         doc = run_runtime_doctor(
             models_cat,
@@ -243,9 +243,9 @@ class DynamicLocalDiscoveryAndDeduplicationTests(unittest.TestCase):
             env_getter=env.get,
         )
         self.assertEqual(
-            doc["resolved_local_endpoints"]["local_gpu_default"], "http://localhost:8080/v1"
+            doc["resolved_local_endpoints"]["local_ollama_qwen3_8_27b"], "http://localhost:8080/v1"
         )
-        self.assertEqual(doc["resolved_local_models"]["local_gpu_default"], synth_latest)
+        self.assertEqual(doc["resolved_local_models"]["local_ollama_qwen3_8_27b"], synth_latest)
 
         called_post_urls: list[str] = []
         called_models: list[str] = []
@@ -264,7 +264,7 @@ class DynamicLocalDiscoveryAndDeduplicationTests(unittest.TestCase):
 
         with patch.dict("os.environ", env, clear=False):
             chk = run_model_check(
-                "local_gpu_default",
+                "local_ollama_qwen3_8_27b",
                 "Reply cleanly.",
                 models_catalog=models_cat,
                 secrets_catalog=_SEC,
@@ -303,13 +303,13 @@ class DynamicLocalDiscoveryAndDeduplicationTests(unittest.TestCase):
             probe_transport=probe_all,
             env_getter=env.get,
         )
-        self.assertEqual(disc["selected_slots"], ["local_gpu_default"])
+        self.assertEqual(disc["selected_slots"], ["local_ollama_qwen3_8_27b"])
         dup_ids = {row["slot_id"] for row in disc["skipped_duplicate_aliases"]}
         self.assertIn("local_vllm_high_throughput", dup_ids)
         self.assertIn("local_openai_compatible_workstation", dup_ids)
         self.assertTrue(
             all(
-                row["kept_slot_id"] == "local_gpu_default"
+                row["kept_slot_id"] == "local_ollama_qwen3_8_27b"
                 for row in disc["skipped_duplicate_aliases"]
             )
         )
@@ -358,10 +358,10 @@ class DynamicLocalDiscoveryAndDeduplicationTests(unittest.TestCase):
             env_getter=env.get,
             gate_loop_runner=fake_loop,
         )
-        self.assertEqual(seen_slots, ["local_gpu_default"])
+        self.assertEqual(seen_slots, ["local_ollama_qwen3_8_27b"])
         self.assertTrue(sweep["skipped_duplicate_aliases"])
         card = format_actionable_scoreboard(sweep)
-        self.assertIn(f"local_gpu_default ({synth_latest})", card)
+        self.assertIn(f"local_ollama_qwen3_8_27b ({synth_latest})", card)
         self.assertIn("Skipped duplicate local aliases:", card)
 
 
@@ -501,12 +501,12 @@ class ScoreboardNamingAndDoctorPausedDiagnosticsTests(unittest.TestCase):
     def test_doctor_show_paused_surfaces_recorded_routing_feedback_error(self) -> None:
         feedback = {
             "slot_outcomes": {
-                "cloud_mistral_free": {
+                "cloud_mistral_mistral_small_latest": {
                     "last_http_status": 402,
                     "last_error_reason": "HTTP 402 (billing_required)",
                     "failure_reason": "billing_required",
                 },
-                "cloud_gemini_free": {
+                "cloud_google_gemini_3_8_flash": {
                     "last_http_status": 404,
                     "last_error_reason": "HTTP 404: model not found",
                     "failure_reason": "http_404",
@@ -518,16 +518,16 @@ class ScoreboardNamingAndDoctorPausedDiagnosticsTests(unittest.TestCase):
             "default_secret_backend": "bitwarden",
             "ready_local_slots": [],
             "discovered_local_models": [],
-            "ready_cloud_slots": ["cloud_groq_fast"],
-            "paused_slots": ["cloud_mistral_free", "cloud_gemini_free"],
+            "ready_cloud_slots": ["cloud_groq_openai_gpt_oss_120b"],
+            "paused_slots": ["cloud_mistral_mistral_small_latest", "cloud_google_gemini_3_8_flash"],
             "paused_slot_details": [
                 {
-                    "model_id": "cloud_mistral_free",
+                    "model_id": "cloud_mistral_mistral_small_latest",
                     "upstream_model": "mistral-small-latest",
                     "status_reason": "billing_disabled",
                 },
                 {
-                    "model_id": "cloud_gemini_free",
+                    "model_id": "cloud_google_gemini_3_8_flash",
                     "upstream_model": "synth-cloud-flash",
                     "status_reason": "deprecated_or_unavailable",
                 },
@@ -537,12 +537,12 @@ class ScoreboardNamingAndDoctorPausedDiagnosticsTests(unittest.TestCase):
         }
         expanded = format_doctor_summary(report, show_paused=True, routing_feedback=feedback)
         self.assertIn(
-            "cloud_mistral_free (mistral-small-latest) "
+            "cloud_mistral_mistral_small_latest (mistral-small-latest) "
             "[billing_disabled; last observed: HTTP 402 (billing_required)]",
             expanded,
         )
         self.assertIn(
-            "cloud_gemini_free (synth-cloud-flash) "
+            "cloud_google_gemini_3_8_flash (synth-cloud-flash) "
             "[deprecated_or_unavailable; last observed: HTTP 404: model not found]",
             expanded,
         )

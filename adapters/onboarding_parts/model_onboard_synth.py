@@ -11,6 +11,7 @@ from urllib import parse as urllib_parse
 
 from adapters.contracts import parse_secret_ref
 from adapters.quota_engine.compat_bridge import is_provider_per_model
+from mprovenAI.harness.code_checks import derive_canonical_model_slot_id
 
 from .model_onboard_shards import select_target_model_shard
 
@@ -102,37 +103,38 @@ def is_local_onboard_request(req: ModelOnboardRequest) -> bool:
     )
 
 
-def _slug_parts(raw: str) -> list[str]:
-    return [part for part in _slugify(raw).split("_") if part]
-
-
-def _trim_prefix_parts(model_parts: list[str], prov_parts: list[str], *, prefix: str) -> list[str]:
-    parts = list(model_parts)
-    while len(parts) > 1 and parts[0] == prefix:
-        parts.pop(0)
-    if prov_parts and len(parts) > len(prov_parts) and parts[: len(prov_parts)] == prov_parts:
-        return parts[len(prov_parts) :]
-    if prov_parts and len(parts) > 1 and parts[0] in {prov_parts[0], prov_parts[-1]}:
-        return parts[1:]
-    return parts
-
-
-def _derive_slot_id(req: ModelOnboardRequest, *, is_local: bool) -> str:
+def _derive_slot_id(
+    req: ModelOnboardRequest, *, is_local: bool, adapter_type: str | None = None
+) -> str:
     if explicit := _clean_opt(req.slot_id):
         return explicit
-    prefix = "local" if is_local else "cloud"
-    prov_parts = _trim_prefix_parts(_slug_parts(req.provider), [], prefix=prefix)
-    raw_up = req.upstream_model.strip()
-    if raw_up.lower().startswith("models/"):
-        raw_up = raw_up[len("models/") :].strip()
-    model_parts = _slug_parts(raw_up)
-    if is_local:
-        cleaned = _trim_prefix_parts(model_parts, [], prefix="local")
-        body = "_".join([] if cleaned == ["local"] else cleaned) or "_".join(prov_parts) or "slot"
-        return f"local_{body}"
-    cleaned_model = _trim_prefix_parts(model_parts, prov_parts, prefix="cloud")
-    combined = [*prov_parts, *([] if cleaned_model == ["cloud"] else cleaned_model)]
-    return f"cloud_{'_'.join(combined)}" if combined else "cloud_slot"
+    return derive_canonical_model_slot_id(
+        req.provider,
+        req.upstream_model,
+        scope="local" if is_local else "cloud",
+        adapter_type=adapter_type,
+    )
+
+
+def _default_local_fallback(
+    existing_models: Sequence[Mapping[str, Any]], slot_id: str
+) -> list[str]:
+    for entry in existing_models:
+        if not isinstance(entry, Mapping):
+            continue
+        mid = _clean_opt(entry.get("model_id"))
+        if not mid or mid == slot_id:
+            continue
+        if str(entry.get("status") or "").strip().lower() == "paused":
+            continue
+        if str(entry.get("slot_kind") or "").strip().lower() == "template":
+            continue
+        if (
+            str(entry.get("privacy_tier") or "").strip().lower() == "local_only"
+            and str(entry.get("adapter_type") or "").strip().lower() == "ollama"
+        ):
+            return [mid]
+    return []
 
 
 def _align_secret_ref_backend(secret_ref: str | None, secret_backend: str | None) -> str | None:
@@ -287,25 +289,19 @@ def synthesize_model_entry(
     """Synthesize a Draft 2020-12 model catalog entry from CLI flags and sibling defaults."""
     is_local = is_local_onboard_request(req)
     prov, upstream = req.provider.strip(), req.upstream_model.strip()
-    slot_id = _derive_slot_id(req, is_local=is_local)
     sibling = _select_same_provider_sibling(existing_models, prov)
-    existing_ids = {
-        str(e.get("model_id") or "").strip() for e in existing_models if isinstance(e, Mapping)
-    }
     endpoint_url, secret_ref, adapter_type = _resolve_transport_defaults(
         req, sibling, is_local=is_local
     )
+    slot_id = _derive_slot_id(req, is_local=is_local, adapter_type=adapter_type)
     privacy_tier = _clean_opt(req.privacy_tier) or (
         "local_only" if is_local else "cloud_zero_retention"
     )
     tier = _clean_opt(req.tier) or ("local" if is_local else "balanced")
-    fallback = (
-        ["local_gpu_default"]
-        if "local_gpu_default" in existing_ids and slot_id != "local_gpu_default"
-        else []
-    )
+    fallback = _default_local_fallback(existing_models, slot_id)
     entry: dict[str, Any] = {
         "model_id": slot_id,
+        "slot_kind": "concrete",
         "provider": prov,
         "adapter_type": adapter_type,
         "endpoint_url": endpoint_url,

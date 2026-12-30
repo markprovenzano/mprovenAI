@@ -5,17 +5,32 @@ from __future__ import annotations
 import hashlib
 import json
 from collections.abc import Mapping, Sequence
-from pathlib import Path
 from typing import Any
 
 from adapters.model_check_parts.model_lineage import (
     derive_runtime_host,
     normalize_model_lineage,
 )
-from mprovenAI.harness.catalog_hygiene import load_catalog_payload
 from mprovenAI.harness.runtime_policy import redact_payload_values, verify_telemetry_redaction
 
-from .trial_class import canary_passed_flag, classify_infra_fault, timestamp_in_windows
+from .trial_class import (
+    canary_passed_flag,
+    classify_infra_fault,
+    load_model_slot_index,
+    resolve_canonical_slot,
+    timestamp_in_windows,
+)
+
+__all__ = [
+    "UNSPECIFIED",
+    "VALID_SPLITS",
+    "canonical_json",
+    "load_model_slot_index",
+    "normalize_event",
+    "redact_event",
+    "resolve_split",
+    "sha256_text",
+]
 
 VALID_SPLITS = frozenset({"dev", "held_out", "canary_poisoned", "canary_clean"})
 UNSPECIFIED = "unspecified"
@@ -126,57 +141,6 @@ def _tool_calls(record: Mapping[str, Any]) -> list[dict[str, Any]]:
     return rows
 
 
-def _add_slot_meta(
-    index: dict[str, dict[str, str]],
-    slot_id: str,
-    provider: str,
-    upstream: str,
-    *,
-    only_missing: bool = False,
-) -> None:
-    if not slot_id:
-        return
-    meta = index.setdefault(slot_id, {})
-    if provider and (not only_missing or "provider" not in meta):
-        meta["provider"] = provider
-    if upstream and (not only_missing or "upstream_model" not in meta):
-        meta["upstream_model"] = upstream
-
-
-def load_model_slot_index(catalogs_dir: Path | None = None) -> dict[str, dict[str, str]]:
-    """Load read-only slot -> provider/upstream metadata from active and retired model catalogs."""
-    root = catalogs_dir or Path("catalogs")
-    index: dict[str, dict[str, str]] = {}
-    payload, err = load_catalog_payload(root / "models.json")
-    if err is None and isinstance(payload, Mapping) and isinstance(payload.get("models"), list):
-        for entry in payload["models"]:
-            if isinstance(entry, Mapping):
-                _add_slot_meta(
-                    index,
-                    _text(entry.get("model_id"), default=""),
-                    _text(entry.get("provider"), default=""),
-                    _text(entry.get("upstream_model"), default=""),
-                )
-    retired_path = root / "models_retired.json"
-    if retired_path.is_file():
-        retired_payload, retired_err = load_catalog_payload(retired_path)
-        if (
-            retired_err is None
-            and isinstance(retired_payload, Mapping)
-            and isinstance(retired_payload.get("retired_models"), list)
-        ):
-            for entry in retired_payload["retired_models"]:
-                if isinstance(entry, Mapping):
-                    _add_slot_meta(
-                        index,
-                        _text(entry.get("slot_id") or entry.get("model_id"), default=""),
-                        _text(entry.get("provider"), default=""),
-                        _text(entry.get("upstream_model"), default=""),
-                        only_missing=True,
-                    )
-    return index
-
-
 def _normalize_case_id(record: Mapping[str, Any], provenance: Mapping[str, Any]) -> str:
     explicit = _text(provenance.get("case_id") or record.get("case_id"), default="")
     if explicit:
@@ -218,10 +182,14 @@ def _resolve_slot_provider_and_upstream(
 def _resolve_reviewer_identity(
     checker: Mapping[str, Any],
     model_slot_index: Mapping[str, Mapping[str, str]] | None,
+    slot_alias_map: Mapping[str, str] | None = None,
 ) -> tuple[str, str, str, str]:
-    reviewer_slot = _text(checker.get("checker_model_id"), default="")
-    if not reviewer_slot:
+    raw_reviewer = _text(checker.get("checker_model_id"), default="")
+    if not raw_reviewer:
         return "", "", "", ""
+    reviewer_slot = resolve_canonical_slot(
+        raw_reviewer, model_slot_index, slot_alias_map, unspecified=UNSPECIFIED
+    )
     reviewer_provider, reviewer_upstream = _resolve_slot_provider_and_upstream(
         reviewer_slot,
         raw_provider=_text(
@@ -233,8 +201,12 @@ def _resolve_reviewer_identity(
         ),
         model_slot_index=model_slot_index,
     )
-    listing_hash = sha256_text(f"{reviewer_provider}|{reviewer_upstream}|")
-    return reviewer_slot, reviewer_provider, reviewer_upstream, listing_hash
+    return (
+        reviewer_slot,
+        reviewer_provider,
+        reviewer_upstream,
+        sha256_text(f"{reviewer_provider}|{reviewer_upstream}|"),
+    )
 
 
 def _local_load_fields(record: Mapping[str, Any]) -> tuple[str | None, int, int | None]:
@@ -256,6 +228,7 @@ def normalize_event(
     record: Mapping[str, Any],
     *,
     model_slot_index: Mapping[str, Mapping[str, str]] | None = None,
+    slot_alias_map: Mapping[str, str] | None = None,
     excluded_trace_windows: Sequence[Mapping[str, Any]] | None = None,
 ) -> dict[str, Any]:
     """Project one redacted trajectory mapping onto warehouse dimension and fact fields."""
@@ -264,7 +237,10 @@ def normalize_event(
     event_hash = sha256_text(payload_text)
     provenance = _mapping(redacted.get("version_provenance"))
     checker = _mapping(redacted.get("checker_evaluation"))
-    slot_id = _text(redacted.get("selected_model_id") or redacted.get("slot_id"))
+    raw_slot_id = _text(redacted.get("selected_model_id") or redacted.get("slot_id"))
+    slot_id = resolve_canonical_slot(
+        raw_slot_id, model_slot_index, slot_alias_map, unspecified=UNSPECIFIED
+    )
     provider, upstream = _resolve_slot_provider_and_upstream(
         slot_id,
         raw_provider=_text(redacted.get("provider") or provenance.get("provider"), default=""),
@@ -274,7 +250,7 @@ def normalize_event(
         model_slot_index=model_slot_index,
     )
     reviewer_slot, reviewer_provider, reviewer_upstream, reviewer_listing_hash = (
-        _resolve_reviewer_identity(checker, model_slot_index)
+        _resolve_reviewer_identity(checker, model_slot_index, slot_alias_map)
     )
     listing_src = (
         f"{provider}|{upstream}|{_text(redacted.get('provider_listing_hash'), default='')}"

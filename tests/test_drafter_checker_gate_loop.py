@@ -392,8 +392,8 @@ class TestDrafterCheckerGateLoop(unittest.TestCase):
 
         neg_report = run_drafter_checker_gate_loop(
             "Summarize progress.",
-            drafter_slot_id="local_gpu_default",
-            checker_slot_id="local_gpu_reasoning",
+            drafter_slot_id="local_ollama_qwen3_8_27b",
+            checker_slot_id="local_ollama_qwen3_32b",
             models_catalog=models_catalog,
             routers_catalog=routers_catalog,
             secrets_catalog=secrets_catalog,
@@ -415,8 +415,8 @@ class TestDrafterCheckerGateLoop(unittest.TestCase):
 
         schema_report = run_drafter_checker_gate_loop(
             "Return step_decision JSON.",
-            drafter_slot_id="local_gpu_default",
-            checker_slot_id="local_gpu_reasoning",
+            drafter_slot_id="local_ollama_qwen3_8_27b",
+            checker_slot_id="local_ollama_qwen3_32b",
             models_catalog=models_catalog,
             routers_catalog=routers_catalog,
             secrets_catalog=secrets_catalog,
@@ -432,8 +432,8 @@ class TestDrafterCheckerGateLoop(unittest.TestCase):
         # 3. Missing external secret on checker slot blocks cleanly with zero crash.
         missing_secret_report = run_drafter_checker_gate_loop(
             "Summarize cleanly.",
-            drafter_slot_id="local_gpu_default",
-            checker_slot_id="cloud_groq_fast",
+            drafter_slot_id="local_ollama_qwen3_8_27b",
+            checker_slot_id="cloud_groq_openai_gpt_oss_120b",
             models_catalog=models_catalog,
             routers_catalog=routers_catalog,
             secrets_catalog=secrets_catalog,
@@ -473,9 +473,9 @@ class TestDrafterCheckerGateLoop(unittest.TestCase):
             rc = model_check_cli_main(
                 [
                     "--slot",
-                    "local_gpu_default",
+                    "local_ollama_qwen3_8_27b",
                     "--checker-slot",
-                    "cloud_groq_fast",
+                    "cloud_groq_openai_gpt_oss_120b",
                     "--prompt",
                     "Draft cleanly.",
                     "--checker-endpoint",
@@ -568,8 +568,8 @@ class TestDrafterCheckerGateLoop(unittest.TestCase):
         )
         nl_flag = run_drafter_checker_gate_loop(
             "Summarize cleanly.",
-            drafter_slot_id="local_gpu_default",
-            checker_slot_id="local_gpu_reasoning",
+            drafter_slot_id="local_ollama_qwen3_8_27b",
+            checker_slot_id="local_ollama_qwen3_32b",
             allow_same_family=True,
             models_catalog=models_catalog,
             secrets_catalog=secrets_catalog,
@@ -587,8 +587,8 @@ class TestDrafterCheckerGateLoop(unittest.TestCase):
         )
         custom_blocked = run_drafter_checker_gate_loop(
             "Summarize cleanly.",
-            drafter_slot_id="local_gpu_default",
-            checker_slot_id="local_gpu_reasoning",
+            drafter_slot_id="local_ollama_qwen3_8_27b",
+            checker_slot_id="local_ollama_qwen3_32b",
             allow_same_family=True,
             models_catalog=models_catalog,
             secrets_catalog=secrets_catalog,
@@ -609,8 +609,8 @@ class TestDrafterCheckerGateLoop(unittest.TestCase):
         )
         drift_blocked = run_drafter_checker_gate_loop(
             "Summarize cleanly.",
-            drafter_slot_id="local_gpu_default",
-            checker_slot_id="local_gpu_reasoning",
+            drafter_slot_id="local_ollama_qwen3_8_27b",
+            checker_slot_id="local_ollama_qwen3_32b",
             allow_same_family=True,
             models_catalog=models_catalog,
             secrets_catalog=secrets_catalog,
@@ -637,9 +637,9 @@ class TestDrafterCheckerGateLoop(unittest.TestCase):
             Path("adapters/model_check_parts/checker.py"),
         ]
         forbidden_tokens = (
-            "local_gpu_default",
-            "cloud_groq_fast",
-            "cloud_nvidia_nim_default",
+            "local_ollama_qwen3_8_27b",
+            "cloud_groq_openai_gpt_oss_120b",
+            "cloud_nvidia_nim_nemotron_3_5_super_vl_120b_a12b",
             "llama-3.3-70b-versatile",
             "nemotron",
             "api.groq.com",

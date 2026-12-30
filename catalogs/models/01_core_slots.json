@@ -1,11 +1,13 @@
 {
   "models": [
     {
-      "model_id": "local_gpu_default",
+      "model_id": "local_ollama_qwen3_8_27b",
+      "slot_kind": "concrete",
+      "legacy_slot_ids": ["local_gpu_default"],
       "provider": "local_gpu",
       "adapter_type": "ollama",
       "endpoint_url": "http://localhost:11434/v1",
-      "upstream_model": null,
+      "upstream_model": "qwen3.8:27b",
       "api_path": "/v1/chat/completions",
       "health_paths": ["/v1/models", "/api/tags", "/models", "/"],
       "auth_header": null,
@@ -56,16 +58,18 @@
       "description": "Provider-agnostic local GPU inference slot reserved for self-hosted model execution once a live adapter milestone activates."
     },
     {
-      "model_id": "local_cpu_fast",
+      "model_id": "local_ollama_qwen3_8b",
+      "slot_kind": "concrete",
+      "legacy_slot_ids": ["local_cpu_fast"],
       "provider": "local_cpu",
       "adapter_type": "ollama",
       "endpoint_url": "http://localhost:11434/v1",
-      "upstream_model": null,
+      "upstream_model": "qwen3:8b",
       "api_path": "/v1/chat/completions",
       "health_paths": ["/v1/models", "/api/tags", "/models", "/"],
       "auth_header": null,
       "auth_scheme": null,
-      "fallback_chain": ["local_gpu_default"],
+      "fallback_chain": ["local_ollama_qwen3_8_27b"],
       "context_window": 8192,
       "max_input_tokens": 6144,
       "max_output_tokens": 2048,
@@ -112,6 +116,7 @@
     },
     {
       "model_id": "coordination_routed_default",
+      "slot_kind": "template",
       "provider": "litellm",
       "adapter_type": "litellm",
       "endpoint_url": null,
@@ -166,6 +171,7 @@
     },
     {
       "model_id": "cloud_reasoning_high_stakes",
+      "slot_kind": "template",
       "provider": "litellm",
       "adapter_type": "litellm",
       "endpoint_url": null,
@@ -220,6 +226,7 @@
     },
     {
       "model_id": "cloud_long_context_synthesis",
+      "slot_kind": "template",
       "provider": "litellm",
       "adapter_type": "openai_compatible",
       "endpoint_url": null,
@@ -274,6 +281,7 @@
     },
     {
       "model_id": "local_vllm_high_throughput",
+      "slot_kind": "template",
       "provider": "local_gpu",
       "adapter_type": "vllm",
       "endpoint_url": "http://localhost:8000/v1",
@@ -282,7 +290,7 @@
       "health_paths": ["/models", "/v1/models", "/health"],
       "auth_header": null,
       "auth_scheme": null,
-      "fallback_chain": ["local_gpu_default"],
+      "fallback_chain": ["local_ollama_qwen3_8_27b"],
       "context_window": 65536,
       "max_input_tokens": 57344,
       "max_output_tokens": 8192,

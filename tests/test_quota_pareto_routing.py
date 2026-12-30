@@ -18,7 +18,11 @@ from adapters.quota_parts.slot_faults import slot_fault_key
 from mprovenAI.harness.catalog_hygiene import load_catalog_payload
 from mprovenAI.harness.runtime_policy import select_next_roadmap_slice
 
-_GEMINI_IDS = ("cloud_gemini_flash_lite", "cloud_gemini_free", "cloud_gemini_hydrogen")
+_GEMINI_IDS = (
+    "cloud_google_gemini_3_5_flash_lite",
+    "cloud_google_gemini_3_8_flash",
+    "cloud_google_gemini_4_hydrogen",
+)
 _NOW = datetime(2026, 12, 17, tzinfo=UTC).timestamp()
 _FRESH = "2026-12-16T00:00:00Z"
 _STALE = "2020-01-01T00:00:00Z"
@@ -173,9 +177,9 @@ class GeminiQuotaBucketTests(unittest.TestCase):
         slots = {row["model_id"]: row for row in shard["models"]}
         keys = [slots[slot_id]["quota_bucket_key"] for slot_id in _GEMINI_IDS]
         self.assertEqual(len(set(keys)), 3)
-        self.assertEqual(slots["cloud_gemini_free"]["rpm_limit"], 5)
-        self.assertEqual(slots["cloud_gemini_hydrogen"]["rpm_limit"], 5)
-        self.assertEqual(slots["cloud_gemini_flash_lite"]["rpm_limit"], 15)
+        self.assertEqual(slots["cloud_google_gemini_3_8_flash"]["rpm_limit"], 5)
+        self.assertEqual(slots["cloud_google_gemini_4_hydrogen"]["rpm_limit"], 5)
+        self.assertEqual(slots["cloud_google_gemini_3_5_flash_lite"]["rpm_limit"], 15)
         buckets = [
             derive_bucket_key(
                 provider=slots[slot_id]["provider"],

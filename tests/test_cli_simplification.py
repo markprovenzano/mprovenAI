@@ -39,7 +39,7 @@ class ContractExportTests(unittest.TestCase):
         self.assertIn("## Envelope", first)
         self.assertIn("`candidates`", first)
         self.assertIn("`planned`", first)
-        self.assertIn("local_gpu_default", first)
+        self.assertIn("local_ollama_qwen3_8_27b", first)
         self.assertIn("`never`", first)
 
     def test_cli_writes_the_same_contract(self) -> None:

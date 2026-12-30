@@ -506,7 +506,7 @@ class TestValidation(unittest.TestCase):
     def test_migrated_granular_catalogs_validate_against_schemas(self) -> None:
         """Migrated granular catalogs pass strict schema, framing, and drift checks."""
         catalog_specs = [
-            ("models.json", "models", "model_id", {"local_gpu_default"}),
+            ("models.json", "models", "model_id", {"local_ollama_qwen3_8_27b"}),
             ("harnesses.json", "harnesses", "harness_id", {"dev", "prod"}),
             (
                 "routers.json",

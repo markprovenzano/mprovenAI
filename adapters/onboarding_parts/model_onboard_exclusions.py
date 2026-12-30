@@ -11,6 +11,7 @@ from typing import Any
 from adapters.model_check_parts.model_lineage import canonical_provider_key, normalize_model_lineage
 from adapters.onboarding_parts.provider_cache import norm_model_key
 from mprovenAI.harness.catalog_hygiene import load_catalog_payload
+from mprovenAI.harness.code_checks import build_legacy_slot_alias_map
 
 _ENV_DEFAULT_RE = re.compile(r"\$\{[A-Za-z_][A-Za-z0-9_]*:?-([^}]*)\}")
 
@@ -72,6 +73,19 @@ def _record_provider_model(
             lineages.add((prov, lin))
 
 
+def _record_legacy_exclusions(
+    doc: Mapping[str, Any],
+    *,
+    model_ids: set[str],
+    slot_providers: dict[str, str],
+) -> None:
+    for legacy_id, canonical_id in build_legacy_slot_alias_map(doc).items():
+        if norm_legacy := norm_model_key(legacy_id):
+            model_ids.add(norm_legacy)
+        if canonical_id in slot_providers and legacy_id not in slot_providers:
+            slot_providers[legacy_id] = slot_providers[canonical_id]
+
+
 def _collect_models_catalog_exclusions(
     workspace_root: Path,
     *,
@@ -105,6 +119,7 @@ def _collect_models_catalog_exclusions(
                 lineages=lineages,
                 model_keys=model_keys,
             )
+    _record_legacy_exclusions(doc, model_ids=model_ids, slot_providers=slot_providers)
     return slot_providers
 
 

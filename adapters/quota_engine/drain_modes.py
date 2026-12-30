@@ -40,10 +40,15 @@ def _models_seq(
 def select_eligible_drain_models(
     models_catalog: Mapping[str, Any] | Sequence[Mapping[str, Any]] | None, max_cost: float
 ) -> list[Mapping[str, Any]]:
-    """Filter non-paused catalog models honoring ``max_cost_usd``."""
+    """Filter non-paused concrete/meta-router catalog models honoring ``max_cost_usd``."""
     out: list[Mapping[str, Any]] = []
     for m in _models_seq(models_catalog):
         if str(m.get("status") or "").strip().lower() == "paused":
+            continue
+        if str(m.get("slot_kind") or "").strip().lower() == "template":
+            continue
+        upstream = m.get("upstream_model")
+        if not isinstance(upstream, str) or not upstream.strip():
             continue
         top = max(float(m.get("cost_per_1m_input") or 0), float(m.get("cost_per_1m_output") or 0))
         if max_cost > 0.0 or top <= 0.0:

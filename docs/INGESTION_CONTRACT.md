@@ -186,6 +186,7 @@ Keep raw credentials outside the batch and record only `secret://` logical refer
 - `quota_policy.quota_source`: "local_tracker", "provider_header", "coordination_layer"
 - `reasoning_effort`: "none", "low", "medium", "high", null
 - `schema_maturity`: "stable", "provisional"
+- `slot_kind`: "concrete", "template", "meta_router"
 - `status`: "active", "planned", "paused"
 - `status_reason`: "billing_disabled", "cold_start_reserve", "legacy_alias", "deprecated_or_unavailable", null
 - JSON skeleton:
@@ -316,32 +317,32 @@ Keep raw credentials outside the batch and record only `secret://` logical refer
 
 ### models (29)
 
-- `cloud_cloudflare_workers_ai`
+- `cloud_cloudflare_meta_llama_3_3_70b_instruct_fp8_fast`
+- `cloud_cohere_command_a_03_2025`
 - `cloud_cohere_command_a_vision_07_2025`
-- `cloud_cohere_compat`
 - `cloud_fast_routine_routed`
-- `cloud_gemini_flash_lite`
-- `cloud_gemini_free`
-- `cloud_gemini_hydrogen`
 - `cloud_google_gemini_3_1_flash_lite_preview`
+- `cloud_google_gemini_3_5_flash_lite`
+- `cloud_google_gemini_3_8_flash`
 - `cloud_google_gemini_3_flash_preview`
-- `cloud_groq_fast`
+- `cloud_google_gemini_4_hydrogen`
+- `cloud_groq_openai_gpt_oss_120b`
 - `cloud_long_context_synthesis`
-- `cloud_mistral_free`
-- `cloud_nvidia_nim_default`
-- `cloud_nvidia_nim_lightning`
-- `cloud_nvidia_nim_minimax`
+- `cloud_mistral_mistral_small_latest`
+- `cloud_nvidia_nim_minimax_m3_1_flash`
+- `cloud_nvidia_nim_nemotron_3_5_lightning_30b_a3b`
+- `cloud_nvidia_nim_nemotron_3_5_super_vl_120b_a12b`
 - `cloud_openai_compatible_direct`
-- `cloud_openrouter_free`
+- `cloud_openrouter_free_router`
 - `cloud_reasoning_high_stakes`
-- `cloud_sambanova_fast`
-- `cloud_zai_glm`
+- `cloud_sambanova_meta_llama_3_3_70b_instruct`
+- `cloud_zai_glm_4_5_flash`
 - `coordination_routed_default`
-- `local_cpu_fast`
-- `local_gpu_default`
-- `local_gpu_devstral_24b`
-- `local_gpu_gpt_oss_20b`
-- `local_gpu_reasoning`
+- `local_ollama_devstral_24b`
+- `local_ollama_gpt_oss_20b`
+- `local_ollama_muse_glimmer_1_5`
+- `local_ollama_qwen3_32b`
+- `local_ollama_qwen3_8_27b`
+- `local_ollama_qwen3_8b`
 - `local_openai_compatible_workstation`
 - `local_vllm_high_throughput`
-- `mod-muse-glimmer-15-30b`

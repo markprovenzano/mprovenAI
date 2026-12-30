@@ -99,7 +99,7 @@ def _sample_model(model_id: str = "local_workstation_coder", **overrides: Any) -
         **template,
         "model_id": model_id,
         "upstream_model": "qwen2.5-coder:14b",
-        "fallback_chain": ["local_gpu_default"],
+        "fallback_chain": ["local_ollama_qwen3_8_27b"],
         "secret_ref": None,
         "status": "planned",
         "description": "Local workstation coding slot for routine schema-bound microsteps.",

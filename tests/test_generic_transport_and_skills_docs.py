@@ -235,7 +235,7 @@ class TestGenericCatalogTransportAdapter(unittest.TestCase):
         models_data, _err = load_catalog_payload(Path("catalogs/models.json"))
         assert models_data is not None
         by_id = {entry["model_id"]: entry for entry in models_data["models"]}
-        self.assertIn("local_gpu_default", by_id)
+        self.assertIn("local_ollama_qwen3_8_27b", by_id)
         self.assertIn("local_vllm_high_throughput", by_id)
 
         native_delta = build_step_decision(
@@ -265,7 +265,7 @@ class TestGenericCatalogTransportAdapter(unittest.TestCase):
         adapter = GenericCatalogModelAdapter.for_openai_compatible_family(
             http_transport=native_transport
         )
-        local_slot = by_id["local_gpu_default"]
+        local_slot = by_id["local_ollama_qwen3_8_27b"]
         self.assertEqual(adapter.check_readiness(local_slot), [])
 
         req = build_model_request_from_catalog(
@@ -551,7 +551,7 @@ class TestCatalogFallbackOfflineResilienceAndSecretRegistry(unittest.TestCase):
             expanded,
             [
                 "local_vllm_high_throughput",
-                "local_gpu_default",
+                "local_ollama_qwen3_8_27b",
                 "coordination_routed_default",
             ],
         )
@@ -623,7 +623,11 @@ class TestCatalogFallbackOfflineResilienceAndSecretRegistry(unittest.TestCase):
 
         self.assertEqual(
             [item["model_id"] for item in attempts],
-            ["local_vllm_high_throughput", "local_gpu_default", "coordination_routed_default"],
+            [
+                "local_vllm_high_throughput",
+                "local_ollama_qwen3_8_27b",
+                "coordination_routed_default",
+            ],
         )
         self.assertEqual(attempts[0]["failure_id"], "endpoint_unreachable")
         self.assertEqual(attempts[1]["failure_id"], "rate_limit_exceeded")
@@ -648,7 +652,7 @@ class TestCatalogFallbackOfflineResilienceAndSecretRegistry(unittest.TestCase):
         )
         offline_handler = build_fallback_step_handler(
             models,
-            ["local_gpu_default"],
+            ["local_ollama_qwen3_8_27b"],
             offline_adapter,
         )
         captured_rb: list[dict[str, Any]] = []
@@ -668,7 +672,7 @@ class TestCatalogFallbackOfflineResilienceAndSecretRegistry(unittest.TestCase):
             self.assertEqual(res["attempts"], 4)
             self.assertEqual(res["backoff_schedule_ms"], [500, 1000, 2000])
             self.assertIn("endpoint_unreachable", res["failure_ids"])
-            self.assertIn("local_gpu_default", res["attempted_models"])
+            self.assertIn("local_ollama_qwen3_8_27b", res["attempted_models"])
             self.assertIn("user_guidance", res)
             self.assertEqual(negative_framing_detector(res["user_guidance"]), [])
             self.assertTrue(captured_rb)
@@ -688,7 +692,7 @@ class TestCatalogFallbackOfflineResilienceAndSecretRegistry(unittest.TestCase):
         )
         quota_handler = build_fallback_step_handler(
             models,
-            ["local_gpu_default"],
+            ["local_ollama_qwen3_8_27b"],
             quota_adapter,
         )
         with tempfile.TemporaryDirectory() as tmp_dir:
@@ -745,7 +749,7 @@ class TestCatalogFallbackOfflineResilienceAndSecretRegistry(unittest.TestCase):
         assert healthy is not None
         self.assertEqual(healthy["availability_status"], "available")
         self.assertIsNone(healthy["user_guidance"])
-        self.assertIn("local_gpu_default", healthy["fallback_chain_candidates"])
+        self.assertIn("local_ollama_qwen3_8_27b", healthy["fallback_chain_candidates"])
         self.assertIn("local_vllm_high_throughput", healthy["fallback_chain_candidates"])
 
         loaded_models, _err = load_catalog_payload(Path("catalogs/models.json"))
@@ -891,7 +895,7 @@ class TestComparativeRetryPacingAndLiveUsageUpdates(unittest.TestCase):
                     "cooldown_until_utc": None,
                 },
                 {
-                    "model_id": "local_gpu_default",
+                    "model_id": "local_ollama_qwen3_8_27b",
                     "health_status": "healthy",
                     "remaining_rpm": 10,
                     "remaining_tpm": 50000,
@@ -970,7 +974,7 @@ class TestComparativeRetryPacingAndLiveUsageUpdates(unittest.TestCase):
         )
 
         schedule_sleeps: list[float] = []
-        handler_a = build_fallback_step_handler(models, ["local_gpu_default"], adapter)
+        handler_a = build_fallback_step_handler(models, ["local_ollama_qwen3_8_27b"], adapter)
         with tempfile.TemporaryDirectory() as tmp_dir:
             ledger_a = Path(tmp_dir) / "schedule_only.json"
             res_a = run_step(
@@ -984,7 +988,7 @@ class TestComparativeRetryPacingAndLiveUsageUpdates(unittest.TestCase):
             self.assertFalse(ledger_a.exists())
 
         enabled_sleeps: list[float] = []
-        handler_b = build_fallback_step_handler(models, ["local_gpu_default"], adapter)
+        handler_b = build_fallback_step_handler(models, ["local_ollama_qwen3_8_27b"], adapter)
         with tempfile.TemporaryDirectory() as tmp_dir:
             ledger_b = Path(tmp_dir) / "sleep_enabled.json"
             res_b = run_step(
@@ -1013,7 +1017,7 @@ class TestComparativeRetryPacingAndLiveUsageUpdates(unittest.TestCase):
             (traj_b["pacing_mode"], traj_b["sleep_applied_ms"]), ("sleep_enabled", 3500)
         )
         self.assertEqual(traj_b["attempt_count"], 4)
-        self.assertIn("local_gpu_default", traj_b["attempted_models"])
+        self.assertIn("local_ollama_qwen3_8_27b", traj_b["attempted_models"])
 
         rb_b = res_b["roadblock_record"]
         self.assertEqual(validate_payload(rb_b, rb_schema), [])
@@ -1062,7 +1066,7 @@ class TestComparativeRetryPacingAndLiveUsageUpdates(unittest.TestCase):
             hits, adapter = self._make_flaky_retry_scenario()
             handler = build_fallback_step_handler(
                 models,
-                ["local_vllm_high_throughput", "local_gpu_default"],
+                ["local_vllm_high_throughput", "local_ollama_qwen3_8_27b"],
                 adapter,
             )
             callback = (
@@ -1102,8 +1106,8 @@ class TestComparativeRetryPacingAndLiveUsageUpdates(unittest.TestCase):
             by_slot["local_vllm_high_throughput"]["cooldown_until_utc"],
             "2026-12-06T20:01:30Z",
         )
-        self.assertEqual(by_slot["local_gpu_default"]["remaining_rpm"], 9)
-        self.assertEqual(by_slot["local_gpu_default"]["remaining_tpm"], 50000 - 165)
+        self.assertEqual(by_slot["local_ollama_qwen3_8_27b"]["remaining_rpm"], 9)
+        self.assertEqual(by_slot["local_ollama_qwen3_8_27b"]["remaining_tpm"], 50000 - 165)
 
         for mode, res in results.items():
             self.assertEqual(res["status"], "committed")
@@ -1165,7 +1169,7 @@ class TestComparativeRetryPacingAndLiveUsageUpdates(unittest.TestCase):
         )
         loop_handler = build_fallback_step_handler(
             models,
-            ["local_vllm_high_throughput", "local_gpu_default"],
+            ["local_vllm_high_throughput", "local_ollama_qwen3_8_27b"],
             loop_adapter,
         )
         with tempfile.TemporaryDirectory() as tmp_dir:

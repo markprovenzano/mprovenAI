@@ -86,7 +86,7 @@ class TestCatalogNormalizationAndOnboardingSplit(unittest.TestCase):
         # Verify cloud_nvidia_nim_default updated cleanly with zero embedded onboarding metadata.
         models = _load_json("catalogs/models.json")["models"]
         by_id = {item["model_id"]: item for item in models}
-        nim = by_id["cloud_nvidia_nim_default"]
+        nim = by_id["cloud_nvidia_nim_nemotron_3_5_super_vl_120b_a12b"]
         self.assertTrue(str(nim.get("upstream_model") or "").strip())
         self.assertIs(nim["supports_vision"], True)
         self.assertEqual(nim["secret_ref"], "secret://local_env/workspace/nvidia_nim_api_key")
@@ -115,32 +115,36 @@ class TestCatalogNormalizationAndOnboardingSplit(unittest.TestCase):
 
         cap_map = load_model_capabilities_map()
         prof_map = load_onboarding_profiles_map()
-        self.assertIn("cloud_nvidia_nim_default", cap_map)
-        self.assertIn(("models.json", "cloud_nvidia_nim_default"), prof_map)
+        self.assertIn("cloud_nvidia_nim_nemotron_3_5_super_vl_120b_a12b", cap_map)
+        self.assertIn(("models.json", "cloud_nvidia_nim_nemotron_3_5_super_vl_120b_a12b"), prof_map)
         self.assertIn(("secrets.json", "bitwarden"), prof_map)
         expected_nim_model = next(
             m["upstream_model"]
             for m in models_catalog["models"]
-            if m["model_id"] == "cloud_nvidia_nim_default"
+            if m["model_id"] == "cloud_nvidia_nim_nemotron_3_5_super_vl_120b_a12b"
         )
         self.assertEqual(
-            prof_map[("models.json", "cloud_nvidia_nim_default")]["default_upstream_model"],
+            prof_map[("models.json", "cloud_nvidia_nim_nemotron_3_5_super_vl_120b_a12b")][
+                "default_upstream_model"
+            ],
             expected_nim_model,
         )
 
         # Model slot helpers work seamlessly with normalized catalogs.
-        nim_resolved = resolve_model_slot_profile(models_catalog, "cloud_nvidia_nim_default")
+        nim_resolved = resolve_model_slot_profile(
+            models_catalog, "cloud_nvidia_nim_nemotron_3_5_super_vl_120b_a12b"
+        )
         self.assertEqual(nim_resolved["upstream_model"], expected_nim_model)
         self.assertEqual(nim_resolved["capability_labels"]["provider_family"], "nvidia_nim")
 
-        expected_local_model = prof_map[("models.json", "local_gpu_default")][
+        expected_local_model = prof_map[("models.json", "local_ollama_qwen3_8_27b")][
             "default_upstream_model"
         ]
         self.assertTrue(expected_local_model)
         with patch.dict(
             "os.environ", {"MPROVENAI_LOCAL_MODEL": "", "MPROVENAI_LOCAL_ENDPOINT": ""}
         ):
-            ollama_resolved = resolve_model_slot_profile(models_catalog, "local_gpu_default")
+            ollama_resolved = resolve_model_slot_profile(models_catalog, "local_ollama_qwen3_8_27b")
         self.assertEqual(ollama_resolved["upstream_model"], expected_local_model)
         self.assertEqual(ollama_resolved["capability_labels"]["runtime_class"], "local_ollama")
 
@@ -150,14 +154,18 @@ class TestCatalogNormalizationAndOnboardingSplit(unittest.TestCase):
         vision_by_id = {item["model_id"]: item for item in vision_candidates}
         self.assertTrue(
             {
-                "cloud_nvidia_nim_default",
-                "cloud_nvidia_nim_minimax",
-                "cloud_nvidia_nim_lightning",
+                "cloud_nvidia_nim_nemotron_3_5_super_vl_120b_a12b",
+                "cloud_nvidia_nim_minimax_m3_1_flash",
+                "cloud_nvidia_nim_nemotron_3_5_lightning_30b_a3b",
             }.issubset(vision_by_id)
         )
         self.assertEqual(
-            vision_by_id["cloud_nvidia_nim_default"]["default_upstream_model"],
-            prof_map[("models.json", "cloud_nvidia_nim_default")]["default_upstream_model"],
+            vision_by_id["cloud_nvidia_nim_nemotron_3_5_super_vl_120b_a12b"][
+                "default_upstream_model"
+            ],
+            prof_map[("models.json", "cloud_nvidia_nim_nemotron_3_5_super_vl_120b_a12b")][
+                "default_upstream_model"
+            ],
         )
 
         # Secret backend helpers resolve setup_steps and templates from onboarding_profiles.json.
@@ -300,7 +308,7 @@ class TestCatalogNormalizationAndOnboardingSplit(unittest.TestCase):
             self.assertIn("onboarding_guidance", joined)
             self.assertIn("orphan model_id 'nonexistent_model_slot'", joined)
             self.assertIn(
-                "missing companion record for models.json entry 'local_gpu_default'", joined
+                "missing companion record for models.json entry 'local_ollama_qwen3_8_27b'", joined
             )
             self.assertIn("orphan entity_id 'ghost_slot'", joined)
             self.assertIn("ref_template requires prefix 'secret://bitwarden/'", joined)

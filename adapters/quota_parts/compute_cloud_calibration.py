@@ -10,6 +10,8 @@ from pathlib import Path
 from typing import Any
 
 from adapters.onboarding_parts.slots import match_local_model_tag
+from mprovenAI.harness.catalog_hygiene import load_catalog_payload
+from mprovenAI.harness.code_checks import build_legacy_slot_alias_map
 
 DEFAULT_REWARD_CALIBRATION_PATH = Path("ledger/analytics/reward_calibration.json")
 ANALYTICS_DB_PATH_ENV = "MPROVEN_ANALYTICS_DB_PATH"
@@ -197,10 +199,97 @@ def merge_single_slot_signal(
     return merged
 
 
+def resolve_slot_alias_map(
+    models_by_id: Mapping[str, Mapping[str, Any]] | None = None,
+    slot_alias_map: Mapping[str, str] | None = None,
+    *,
+    catalogs_dir: Path | None = None,
+) -> dict[str, str]:
+    """Resolve ``{legacy_slot_id: canonical_slot_id}`` from explicit map, models, or catalog."""
+    if isinstance(slot_alias_map, Mapping):
+        return {
+            str(k).strip(): str(v).strip()
+            for k, v in slot_alias_map.items()
+            if str(k).strip() and str(v).strip()
+        }
+    if isinstance(models_by_id, Mapping) and models_by_id:
+        return build_legacy_slot_alias_map(list(models_by_id.values()))
+    payload, err = load_catalog_payload((catalogs_dir or Path("catalogs")) / "models.json")
+    return build_legacy_slot_alias_map(payload) if err is None and payload is not None else {}
+
+
+_ALIAS_FALLBACK_KEYS: tuple[str, ...] = (
+    "warm_p50_ms",
+    "cold_load_p50_ms",
+    "cold_load_overhead_ms",
+    "latency_ms",
+    "avg_output_tokens",
+    "canonical_lineage",
+    "calibrated_weight",
+)
+
+
+def _merge_upstream_maps(old_up: Any, new_up: Any) -> dict[str, Any] | None:
+    if not isinstance(old_up, Mapping) and not isinstance(new_up, Mapping):
+        return None
+    merged_up = dict(old_up) if isinstance(old_up, Mapping) else {}
+    if isinstance(new_up, Mapping):
+        for up_k, up_row in new_up.items():
+            if not isinstance(up_row, Mapping):
+                continue
+            prev = merged_up.get(up_k)
+            merged_up[up_k] = (
+                _combine_alias_rows(prev, up_row) if isinstance(prev, Mapping) else dict(up_row)
+            )
+    return merged_up
+
+
+def _combine_alias_rows(existing: Mapping[str, Any], incoming: Mapping[str, Any]) -> dict[str, Any]:
+    out = dict(existing)
+    n_old, n_new = sample_count(existing), sample_count(incoming)
+    r_old, r_new = opt_float(existing.get("pass_rate")), opt_float(incoming.get("pass_rate"))
+    if n_old + n_new > 0 and r_old is not None and r_new is not None:
+        out["pass_rate"] = round((r_old * n_old + r_new * n_new) / float(n_old + n_new), 6)
+        out["sample_count"] = n_old + n_new
+        if "capability_runs" in existing or "capability_runs" in incoming:
+            out["capability_runs"] = n_old + n_new
+    elif n_new > n_old or (r_old is None and r_new is not None):
+        out.update({k: v for k, v in incoming.items() if k != "by_upstream"})
+    for key in _ALIAS_FALLBACK_KEYS:
+        if out.get(key) is None and incoming.get(key) is not None:
+            out[key] = incoming[key]
+    if (
+        merged_up := _merge_upstream_maps(existing.get("by_upstream"), incoming.get("by_upstream"))
+    ) is not None:
+        out["by_upstream"] = merged_up
+    return out
+
+
+def canonicalize_signal_map(
+    rows: Mapping[str, Mapping[str, Any]],
+    alias_map: Mapping[str, str],
+) -> dict[str, dict[str, Any]]:
+    """Merge legacy-keyed telemetry rows onto their canonical ``model_id`` keys."""
+    if not rows:
+        return {}
+    canonical: dict[str, dict[str, Any]] = {}
+    for raw_sid, raw_row in rows.items():
+        if not isinstance(raw_row, Mapping):
+            continue
+        sid = alias_map.get(raw_sid, raw_sid)
+        row = dict(raw_row)
+        if sid in canonical:
+            canonical[sid] = _combine_alias_rows(canonical[sid], row)
+        else:
+            canonical[sid] = row
+    return canonical
+
+
 __all__ = [
     "ANALYTICS_DB_PATH_ENV",
     "DEFAULT_REWARD_CALIBRATION_PATH",
     "REWARD_CALIBRATION_PATH_ENV",
+    "canonicalize_signal_map",
     "load_calibrated_slot_weights",
     "load_json_mapping",
     "lookup_calibrated_signal",
@@ -208,5 +297,6 @@ __all__ = [
     "opt_float",
     "opt_pos_float",
     "resolve_readonly_telemetry_path",
+    "resolve_slot_alias_map",
     "sample_count",
 ]
