@@ -32,7 +32,7 @@ flowchart LR
 
 <!-- BEGIN_REFLECT_STATUS -->
 Derived from `catalogs/gates.json`: catalogs/gates.json (gates): 49 active, 11 planned (60 total).
-Derived from `docs/public_snapshot.json` (`v0.1.0`, commit `c32c21f`): 49/60 active gates, 769 unit tests, 88.0% coverage, 11/11 golden trajectories, 2/2 gate-ratchet canaries promotable, 1,366 verified eval runs.
+Derived from `docs/public_snapshot.json` (`v0.1.0`, commit `b72f7ac`): 49/60 active gates, 775 unit tests, 88.0% coverage, 11/11 golden trajectories, 2/2 gate-ratchet canaries promotable, 1,366 verified eval runs.
 <!-- END_REFLECT_STATUS -->
 
 Refresh this derived status block anytime via `PYTHONPATH=src PYTHONUTF8=1 .venv/Scripts/python.exe -m mprovenAI.harness.reflect_readme` (reading `catalogs/gates.json` and `docs/public_snapshot.json` via `catalogs/file_relationships.json`).
