@@ -229,6 +229,16 @@
       "speed_tier": "balanced",
       "cost_profile": "free_tier_or_low_cost",
       "schema_maturity": "provisional"
+    },
+    {
+      "model_id": "cloud_cloudflare_aisingapore_gemma_sea_lion_v4_27b_it",
+      "runtime_class": "cloud_openai_compatible",
+      "provider_family": "cloudflare_workers_ai",
+      "workflow_roles": ["drafter", "routine_executor", "code_reviewer", "fallback_responder"],
+      "strengths": ["structured_json", "code_generation", "compact_handoff", "openai_compatible"],
+      "speed_tier": "balanced",
+      "cost_profile": "free_tier_or_low_cost",
+      "schema_maturity": "provisional"
     }
   ]
 }
