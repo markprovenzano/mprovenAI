@@ -10,6 +10,7 @@ from datetime import datetime, timedelta
 from typing import Any
 
 from adapters.quota_engine.clock_resets import parse_iso_utc
+from adapters.quota_engine.drain.budget_ledger import SessionBudgetLedger
 from adapters.quota_engine.drain.funnel import DrainWaveState
 from adapters.quota_engine.drain.helpers import is_drain_reset_blocked, min_optional_float
 from adapters.quota_engine.drain.modes import DrainJobRunner
@@ -84,6 +85,9 @@ class _WaveCtx:
     parallel: int
     real_work_suites: tuple[str, ...] = ()
     started_at: datetime | None = None
+    ignore_proportional_pacing: bool = False
+    mode: str = "mixed"
+    advisory_sample_target: int | None = None
 
 
 @dataclass
@@ -104,6 +108,7 @@ class _Sched:
     loc_block_dispatches: int = 0
     loc_block_slice_count: int | None = None
     loc_cycle_visited: set[int] = field(default_factory=set)
+    budgets: SessionBudgetLedger = field(default_factory=SessionBudgetLedger)
 
     def _streak(self, key: str) -> int:
         with self.lock:
@@ -111,6 +116,7 @@ class _Sched:
 
     def _record(self, outcome: _FutureResult) -> None:
         item, out, cost, res = outcome
+        self.budgets.settle(item, out, res)
         self.state.dispatched += 1
         self.state.note(item, out, cost, res, rw_suite_count=len(self.ctx.real_work_suites))
 
@@ -129,7 +135,7 @@ class _Sched:
         return timeout
 
     def _pick_lane(
-        self, lane: str, group: Sequence[Mapping[str, Any]], cur: datetime
+        self, lane: str, group: list[Mapping[str, Any]], cur: datetime
     ) -> tuple[Mapping[str, Any] | None, float | None]:
         n, st, min_wait = len(group), self.state, None
         start = st.lane_cursors.get(lane, 0) % n
@@ -143,6 +149,9 @@ class _Sched:
             if prep is None or is_drain_reset_blocked(
                 post_reset=self.ctx.post_reset, item=prep, key=key, state=st, cur=cur
             ):
+                continue
+            prep = self.budgets.transition_if_reset(self.ctx, group, idx, prep, cur)
+            if prep is None or not self.budgets.is_open(prep):
                 continue
             dec = self.ctx.engine.check_admission(
                 prep["provider"],
@@ -314,6 +323,7 @@ class _Sched:
 
         self.state.waves += 1
         for lane, wave_tag, item in ready:
+            self.budgets.reserve(item)
             self.in_flight[self.pool.submit(_run_one, item)] = (lane, wave_tag)
         if self.ctx.parallel > 1 and len(self.in_flight) > 1:
             self.state.conc_batches += 1

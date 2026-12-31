@@ -26,6 +26,7 @@ from adapters.quota_engine.drain.modes import (
     project_drain_warehouse,
     select_eligible_drain_models,
 )
+from adapters.quota_engine.drain.pacing import load_bootstrap_sample_floor
 from adapters.quota_engine.drain.scheduler import _Sched, _WaveCtx, run_drain_wave_item
 from adapters.quota_engine.engine import UnifiedQuotaEngine
 
@@ -105,6 +106,12 @@ def execute_drain_waves(  # noqa: PLR0913
         ordered_local,
     )
     parallel = resolve_drain_worker_count(waves[0], waves[1], waves[2], max_parallel_lanes)
+    raw_boot = plan.get("bootstrap_min_samples")
+    advisory_target = (
+        int(raw_boot)
+        if isinstance(raw_boot, int) and not isinstance(raw_boot, bool) and raw_boot > 0
+        else load_bootstrap_sample_floor(post_opts.get("workspace_root"))
+    )
     ctx = _WaveCtx(
         engine,
         session,
@@ -117,6 +124,9 @@ def execute_drain_waves(  # noqa: PLR0913
         parallel,
         load_real_work_suite_ids(post_opts.get("workspace_root")),
         started_at,
+        bool(plan.get("ignore_proportional_pacing")),
+        str(plan.get("mode") or "mixed"),
+        advisory_target,
     )
     now_fn, sleep_fn, state = clock or engine.now, sleeper or time.sleep, DrainWaveState()
     if job_runner is None:

@@ -104,12 +104,18 @@ def _default_calibrate(  # noqa: PLR0913
         max_cases=1,
         max_concurrency=1,
         benchmark=True,
+        split="all",
+        include_roles=True,
+        include_skills=True,
+        include_formats=True,
+        include_reviewer_canaries=True,
         targeting="coverage",
         preferred_secret_backend=backend,
         trajectory_log_path=trace_log or DEFAULT_DRAIN_TRACE_LOG,
         models_catalog=models,
     )
-    runs = [r for r in (rep.get("runs") or []) if isinstance(r, Mapping)]
+    raw_runs = rep.get("runs") if isinstance(rep, Mapping) else None
+    runs = [r for r in (raw_runs or ()) if isinstance(r, Mapping)]
     ok = any(r.get("status") == "ok" for r in runs)
     return {
         "succeeded": ok,
@@ -217,12 +223,22 @@ def project_drain_warehouse(
     return int(res.get("rows_ingested") or res.get("rows_read") or 0)
 
 
+def _format_pacing_summary(item: Mapping[str, Any]) -> str:
+    layer = str(item.get("pacing_layer") or "").strip()
+    cap = item.get("session_budget_cap")
+    if not layer and cap is None:
+        return ""
+    cap_txt = "uncapped" if cap is None else str(cap)
+    return f"{layer or 'standard'}(cap={cap_txt})"
+
+
 def format_drain_plan(summary: Mapping[str, Any]) -> str:
     """Render a concise redacted summary for ``drain --dry-run`` or completed drain runs."""
     redacted = dict(redact_payload_values(dict(summary), redact_pii=True))
     plan = _as_map(redacted.get("budget_plan"))
     eff_stop, wake_m = plan.get("effective_stop_utc"), plan.get("wake_buffer_minutes")
     max_usd = float(plan.get("max_cost_usd") or 0.0)
+    ign = bool(plan.get("ignore_proportional_pacing") or redacted.get("ignore_proportional_pacing"))
     lines = [
         "=== Offline / Sleep Window Drain Plan ===",
         f"Session: {redacted.get('session_id', 'preview')} | Mode: {redacted.get('mode', 'mixed')} "
@@ -231,7 +247,7 @@ def format_drain_plan(summary: Mapping[str, Any]) -> str:
         f"(effective cutoff: {eff_stop}, wake buffer: {wake_m}m)",
         f"Budget guard: max_cost_usd=${max_usd:.2f} | "
         f"use_post_reset_budget={bool(redacted.get('use_post_reset_budget'))} | "
-        f"interactive_reserve=0% (active)",
+        f"ignore_proportional_pacing={ign} | interactive_reserve=0% (active)",
         f"Expiring-first cloud wave: {len(plan.get('expiring_first_wave') or [])} model(s) | "
         f"Standard cloud wave: {len(plan.get('standard_cloud_wave') or [])} model(s) | "
         f"Continuous local lanes: {len(plan.get('local_lanes') or [])}",
@@ -245,13 +261,14 @@ def format_drain_plan(summary: Mapping[str, Any]) -> str:
         wave = plan.get(key)
         if isinstance(wave, list) and wave:
             lines.append(f"{label}:")
-            lines.extend(
-                f"  - {i.get('provider')} | {i.get('upstream_model')} | "
-                f"rem={i.get('remaining_requests')}/{i.get('limit_requests')} | "
-                f"reset={i.get('reset_countdown_local')} | lane={i.get('lane_key')}"
-                for i in wave
-                if isinstance(i, Mapping)
-            )
+            for i in wave:
+                if isinstance(i, Mapping):
+                    ptag = f" | pacing={p}" if (p := _format_pacing_summary(i)) else ""
+                    lines.append(
+                        f"  - {i.get('provider')} | {i.get('upstream_model')} | "
+                        f"rem={i.get('remaining_requests')}/{i.get('limit_requests')} | "
+                        f"reset={i.get('reset_countdown_local')}{ptag} | lane={i.get('lane_key')}"
+                    )
     if report_path := redacted.get("morning_brief_path"):
         lines.append(f"Morning Brief: {report_path}")
     lines.append(f"Catalogs mutated: {bool(redacted.get('catalogs_mutated'))}")
@@ -264,7 +281,8 @@ def _brief_wave_table_rows(plan: Mapping[str, Any]) -> list[str]:
         rows.extend(
             f"| {lbl} | {i.get('provider')} | {i.get('upstream_model')} | "
             f"{i.get('remaining_requests')}/{i.get('limit_requests')} | "
-            f"{i.get('reset_countdown_local')} | {i.get('lane_key')} |"
+            f"{i.get('reset_countdown_local')} | {_format_pacing_summary(i) or '-'} | "
+            f"{i.get('lane_key')} |"
             for i in (plan.get(k) or [])
             if isinstance(i, Mapping)
         )
@@ -310,8 +328,8 @@ def format_morning_brief_markdown(summary: Mapping[str, Any]) -> str:
             "",
             "## Planned Cloud Waves",
             "",
-            "| Wave | Provider | Model | Remaining/Limit | Reset (Local) | Lane |",
-            "| --- | --- | --- | --- | --- | --- |",
+            "| Wave | Provider | Model | Remaining/Limit | Reset (Local) | Pacing | Lane |",
+            "| --- | --- | --- | --- | --- | --- | --- |",
             *_brief_wave_table_rows(plan),
             "",
         ]

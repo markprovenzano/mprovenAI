@@ -205,11 +205,15 @@ class LiveWiringGateAndDrainPaceTests(unittest.TestCase):
             started_at_utc=day2,
             ends_at_utc=day2 + timedelta(hours=8),
         )
-        w1, w2 = (
-            {r["slot_id"] for r in p2["expiring_first_wave"]},
-            {r["slot_id"] for r in p2["standard_cloud_wave"]},
-        )
-        self.assertTrue("synth_ms" not in (w1 | w2) and "synth_zs" not in w2 and "synth_hs" in w2)
+        w1 = {r["slot_id"] for r in p2["expiring_first_wave"]}
+        w2_by_id = {r["slot_id"]: r for r in p2["standard_cloud_wave"]}
+        # Day 2 monthly pool paces proportionally (48/1000) rather than uncapped monthly burn;
+        # zero-limit synth_zs stays excluded from Wave 2 and high-RPD synth_hs enters Wave 2.
+        self.assertNotIn("synth_ms", w1)
+        self.assertEqual(w2_by_id["synth_ms"]["pacing_layer"], "reset_proportional")
+        self.assertEqual(w2_by_id["synth_ms"]["session_budget_cap"], 48)
+        self.assertNotIn("synth_zs", w2_by_id)
+        self.assertIn("synth_hs", w2_by_id)
         self.assertTrue(_is_scarce_quota(cat.resolve("synth_z", "synth-z-chat"), 100, current=day2))
         end_dt = datetime(2026, 1, 31, 20, 0, 0, tzinfo=UTC)
         p_end = build_drain_plan(

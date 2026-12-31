@@ -216,13 +216,27 @@ class OfflineWindowDrainPlannerTests(unittest.TestCase):
             use_post_reset_budget=False,
         )
         expiring_ids = [row["slot_id"] for row in plan["expiring_first_wave"]]
-        standard_ids = [row["slot_id"] for row in plan["standard_cloud_wave"]]
         local_ids = [row["slot_id"] for row in plan["local_lanes"]]
         self.assertEqual(set(expiring_ids), {"synth_gem_a", "synth_gem_b"})
-        # Non-expiring scarce-RPD OpenRouter (50 <= 100) stays out of Wave 2;
-        # high-availability Groq (1000 RPD) schedules in Wave 2.
-        self.assertEqual(standard_ids, ["synth_groq_high"])
-        self.assertNotIn("synth_or_free", standard_ids)
+        # Untested scarce-RPD OpenRouter enters Wave 2 strictly under Layer 1 activation_bootstrap
+        # (capped at min_samples_for_advisory=3), while work mode keeps scarce-RPD out of Wave 2.
+        std_by_id = {row["slot_id"]: row for row in plan["standard_cloud_wave"]}
+        self.assertIn("synth_groq_high", std_by_id)
+        self.assertEqual(std_by_id["synth_groq_high"]["pacing_layer"], "reset_proportional")
+        self.assertEqual(std_by_id["synth_or_free"]["pacing_layer"], "activation_bootstrap")
+        self.assertEqual(std_by_id["synth_or_free"]["session_budget_cap"], 3)
+        work_plan = build_drain_plan(
+            engine,
+            _synth_models(),
+            mode="work",
+            started_at_utc=now,
+            ends_at_utc=now + timedelta(hours=8),
+            wake_buffer_minutes=15,
+            use_post_reset_budget=False,
+        )
+        self.assertEqual(
+            [row["slot_id"] for row in work_plan["standard_cloud_wave"]], ["synth_groq_high"]
+        )
         self.assertEqual(local_ids, ["synth_local_rtx"])
         # Per-model siblings get distinct concurrent lane keys.
         self.assertIn("google_gemini:synth_gem_alpha", plan["concurrent_lane_keys"])
@@ -323,6 +337,7 @@ class OfflineWindowDrainPlannerTests(unittest.TestCase):
             summary = run_drain_session(
                 engine,
                 _synth_models(),
+                mode="work",
                 for_duration="20m",
                 wake_buffer_minutes=15,
                 reports_dir=Path(tmp),

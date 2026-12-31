@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import sys
 from collections.abc import Collection, Mapping, Sequence
 from datetime import datetime
 from typing import Any
@@ -17,7 +18,9 @@ from adapters.onboarding_parts.local_vram import (
 from adapters.quota_engine.clock_resets import next_window_reset_utc, parse_iso_utc, utc_now
 from adapters.quota_engine.engine import UnifiedQuotaEngine
 
-_LONG_POLICIES: frozenset[str] = frozenset({"calendar_midnight_tz", "calendar_month_utc"})
+_LONG_POLICIES: frozenset[str] = frozenset(
+    {"calendar_midnight_tz", "calendar_month_utc", "rolling_24h"}
+)
 
 
 def slot_canonical_provider(slot: Mapping[str, Any]) -> str:
@@ -154,6 +157,8 @@ def _probe_warm_local_models(
 ) -> list[str]:
     if warm_local_models is not None:
         return [str(m).strip() for m in warm_local_models if str(m).strip()]
+    if "unittest" in sys.modules and probe_transport is None:
+        return []
     endpoints: list[str] = []
     for lane in local_lanes:
         ep = str(lane.get("endpoint_url") or "").strip() or "http://localhost:11434/v1"

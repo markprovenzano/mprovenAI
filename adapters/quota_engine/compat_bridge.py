@@ -231,7 +231,13 @@ def add_drain_parser(verbs: Any) -> None:
     p.add_argument("--wake-buffer-minutes", type=int, default=None, metavar="N")
     p.add_argument("--max-cost-usd", type=float, default=None, metavar="USD")
     p.add_argument("--secret-backend", default=None, metavar="ADAPTER_ID")
-    for flag in ("--until-reset", "--use-post-reset-budget", "--no-prompt", "--dry-run"):
+    for flag in (
+        "--until-reset",
+        "--use-post-reset-budget",
+        "--ignore-proportional-pacing",
+        "--no-prompt",
+        "--dry-run",
+    ):
         p.add_argument(flag, action="store_true")
     p.add_argument("--json", action="store_true", dest="json_output")
 
@@ -274,6 +280,7 @@ def handle_drain(args: argparse.Namespace, **overrides: Any) -> int:
         until_reset=bool(getattr(args, "until_reset", False)),
         wake_buffer_minutes=getattr(args, "wake_buffer_minutes", None),
         use_post_reset_budget=bool(getattr(args, "use_post_reset_budget", False)),
+        ignore_proportional_pacing=bool(getattr(args, "ignore_proportional_pacing", False)),
         max_cost_usd=getattr(args, "max_cost_usd", None),
         dry_run=dry_run,
         job_runner=active_runner,

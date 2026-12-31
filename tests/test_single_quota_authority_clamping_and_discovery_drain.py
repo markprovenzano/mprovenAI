@@ -1107,7 +1107,8 @@ class TestSingleQuotaAuthorityClampingAndDiscoveryDrain(unittest.TestCase):
         assert rpd_row is not None
         self.assertEqual((rpd_row["source"], rpd_row["limit_value"]), ("live_header", 100))
 
-        # Non-expiring 2h window (UTC midnight is 12h away): live 100-RPD excluded from Wave 2!
+        # Non-expiring 2h window (UTC midnight is 12h away): untested live 100-RPD gets capped
+        # activation_bootstrap in calibrate mode and stays excluded from Wave 2 in work mode.
         plan = build_drain_plan(
             eng,
             {"models": [scarce_live, abundant]},
@@ -1116,9 +1117,21 @@ class TestSingleQuotaAuthorityClampingAndDiscoveryDrain(unittest.TestCase):
             ends_at_utc=now + timedelta(hours=2),
             include_discovered_candidates=False,
         )
-        std_models = {r["upstream_model"] for r in plan["standard_cloud_wave"]}
-        self.assertNotIn("synth_live_100_rpd", std_models)
-        self.assertIn("synth_static_1000_rpd", std_models)
+        std_by_model = {r["upstream_model"]: r for r in plan["standard_cloud_wave"]}
+        self.assertEqual(std_by_model["synth_live_100_rpd"]["pacing_layer"], "activation_bootstrap")
+        self.assertEqual(std_by_model["synth_live_100_rpd"]["session_budget_cap"], 3)
+        self.assertIn("synth_static_1000_rpd", std_by_model)
+        work_plan = build_drain_plan(
+            eng,
+            {"models": [scarce_live, abundant]},
+            mode="work",
+            started_at_utc=now,
+            ends_at_utc=now + timedelta(hours=2),
+            include_discovered_candidates=False,
+        )
+        self.assertNotIn(
+            "synth_live_100_rpd", {r["upstream_model"] for r in work_plan["standard_cloud_wave"]}
+        )
         self.assertEqual(
             eng.check_admission(scarce_live, is_probe=True, now=now).reason,
             "scarce_rpd_probe_blocked",
