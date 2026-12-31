@@ -6,6 +6,7 @@ from collections.abc import Collection, Mapping, Sequence
 from typing import Any
 
 from adapters.contracts import DEFAULT_ONBOARDING_PROFILES_CATALOG_PATH
+from adapters.onboarding_parts.local_roster_hygiene import load_local_roster_hygiene_policy
 from adapters.quota_parts.windows import is_persisted_headroom_fresh
 from adapters.transport_parts.urls import is_valid_http_endpoint
 from mprovenAI.harness.catalog_hygiene import load_catalog_payload
@@ -17,7 +18,7 @@ from .routing_signals import (
     index_feedback_slots,
 )
 
-_MODERATE_PASS_FLOOR = 0.60
+_MODERATE_PASS_FLOOR = load_local_roster_hygiene_policy().weak_pass_rate_ceiling
 
 
 def _opt_int(value: Any) -> int | None:

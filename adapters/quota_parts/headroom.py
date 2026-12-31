@@ -7,6 +7,7 @@ from dataclasses import dataclass
 from typing import Any
 
 _SECONDS_PER_MINUTE = 60
+# safety-invariant: Unix epoch vs relative duration boundary (1e9 s)
 _UNIX_TIMESTAMP_FLOOR = 1_000_000_000
 
 

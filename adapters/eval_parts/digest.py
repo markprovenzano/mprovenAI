@@ -15,6 +15,7 @@ from mprovenAI.harness.runtime_policy import redact_payload_values
 from .admission_gate import collect_bucket_series
 from .canary_eval import summarize_skill_lift_telemetry
 from .failure_reasons import top_observed_error
+from .infra_fault_constants import BILLING_FAILURE_REASONS
 from .infra_faults import is_neutral_exclusion_metric
 from .metrics import attach_cold_load_overhead
 from .pareto import attach_finops_profile
@@ -28,7 +29,13 @@ from .scoreboard import (
     derive_actionable_recommendations,
     format_actionable_scoreboard,
 )
-from .taxonomy import attach_taxonomy_and_cost, observed_usage_block, parse_trajectory_jsonl_runs
+from .taxonomy import (
+    attach_taxonomy_and_cost,
+    filter_trajectory_runs,
+    observed_usage_block,
+    parse_trajectory_jsonl_runs,
+    run_timestamp_pair,
+)
 from .verifier_bias import attach_verifier_bias_calibration
 
 
@@ -83,36 +90,18 @@ def _top_failure_reason(bucket_runs: Sequence[Mapping[str, Any]]) -> str | None:
     return sorted(reasons.items(), key=lambda p: (-p[1], p[0]))[0][0] if reasons else None
 
 
-def _run_timestamp_pair(run: Mapping[str, Any]) -> tuple[float, str] | None:
-    for key in ("timestamp_utc", "recorded_at_utc", "evaluated_at_utc", "last_evaluated_at"):
-        raw = run.get(key)
-        if isinstance(raw, str) and raw.strip():
-            text = raw.strip()
-            iso = f"{text[:-1]}+00:00" if text.endswith("Z") else text
-            try:
-                parsed = datetime.fromisoformat(iso)
-            except ValueError:
-                continue
-            if parsed.tzinfo is None:
-                parsed = parsed.replace(tzinfo=UTC)
-            return parsed.astimezone(UTC).timestamp(), text
-        if isinstance(raw, int | float) and not isinstance(raw, bool) and float(raw) > 0:
-            epoch = float(raw)
-            return epoch, datetime.fromtimestamp(epoch, tz=UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
-    return None
-
-
 def _slot_run_timestamps(bucket_runs: Sequence[Mapping[str, Any]]) -> tuple[str | None, str | None]:
     last_fail: tuple[float, str] | None = None
     last_ok: tuple[float, str] | None = None
     for run in bucket_runs:
         if run.get("fault_owner") == "checker" or run.get("checker_infra"):
             continue
-        ts_pair = _run_timestamp_pair(run)
+        ts_pair = run_timestamp_pair(run)
         if ts_pair is None:
             continue
         passed = (
             run.get("benchmark_passed") is not False
+            and run.get("screen_passed") is not False
             and str(run.get("status") or "").strip() == "ok"
             and str(run.get("agreement_status") or "").strip() == "agreed"
         )
@@ -229,13 +218,13 @@ def summarize_sweep_results(
     return attach_verifier_bias_calibration(summary, clean)
 
 
-def _slot_health(stats: Mapping[str, Any]) -> str:
+def _slot_health(stats: Mapping[str, Any], *, slot_id: str | None = None) -> str:
     if (
         _safe_int(stats.get("billing_required_hits")) > 0
-        or str(stats.get("failure_reason") or "").strip() == "billing_required"
+        or str(stats.get("failure_reason") or "").strip() in BILLING_FAILURE_REASONS
     ):
         return "billing_required"
-    if slot_quarantine_state(stats)[0]:
+    if slot_quarantine_state(stats, slot_id=slot_id)[0]:
         return "quarantined"
     if (
         _safe_int(stats.get("rate_limit_hits")) > 0
@@ -263,11 +252,11 @@ def build_routing_feedback_snapshot(
     for slot_id, raw_stats in sorted(_as_map(summary.get("by_slot")).items()):
         if not isinstance(raw_stats, Mapping):
             continue
-        quarantined, q_reason = slot_quarantine_state(raw_stats)
+        quarantined, q_reason = slot_quarantine_state(raw_stats, slot_id=str(slot_id))
         outcome, usage_row, (runs, in_tok, out_tok) = build_slot_feedback_rows(
             str(slot_id),
             raw_stats,
-            health=_slot_health(raw_stats),
+            health=_slot_health(raw_stats, slot_id=str(slot_id)),
             quarantined=quarantined,
             quarantine_reason=q_reason,
         )
@@ -298,15 +287,28 @@ def build_routing_feedback_snapshot(
     return dict(redact_payload_values(payload, redact_pii=True))
 
 
-def digest_trajectory_jsonl(
-    log_path: Path | str, *, include_variants: bool = False
+def digest_trajectory_jsonl(  # noqa: PLR0913
+    log_path: Path | str,
+    *,
+    include_variants: bool = False,
+    since: str | None = None,
+    active_only: bool = False,
+    catalogs_dir: Path | None = None,
+    now_utc: datetime | None = None,
 ) -> dict[str, Any]:
     """Read an existing JSONL trajectory log offline and build scoreboard + routing feedback."""
     started, target = time.monotonic(), Path(log_path)
     if not target.exists():
         raise FileNotFoundError(f"trajectory log path not found: {target}")
-    runs, malformed, excluded_variants = parse_trajectory_jsonl_runs(
+    raw_runs, malformed, excluded_variants = parse_trajectory_jsonl_runs(
         target, include_variants=include_variants
+    )
+    runs, filter_meta = filter_trajectory_runs(
+        raw_runs,
+        since=since,
+        active_only=active_only,
+        catalogs_dir=catalogs_dir,
+        now_utc=now_utc,
     )
     summary = summarize_sweep_results(runs)
     report: dict[str, Any] = {
@@ -315,6 +317,8 @@ def digest_trajectory_jsonl(
         "elapsed_ms": max(0, int((time.monotonic() - started) * 1000)),
         "total_runs": len(runs),
         "excluded_variant_runs": excluded_variants,
+        "excluded_since_runs": filter_meta["excluded_since_runs"],
+        "excluded_inactive_runs": filter_meta["excluded_inactive_runs"],
         "malformed_lines": malformed,
         "runs": runs,
         "summary": summary,
@@ -324,6 +328,8 @@ def digest_trajectory_jsonl(
         "feedback_output_path": None,
         "catalogs_mutated": False,
     }
+    if filter_meta["since"] or filter_meta["active_only"]:
+        report["filters"] = filter_meta
     return dict(redact_payload_values(report, redact_pii=True))
 
 

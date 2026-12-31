@@ -4,11 +4,26 @@ from __future__ import annotations
 
 import json
 from collections.abc import Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
 from adapters.quota_parts.policy import DEFAULT_RESILIENCE_CATALOG_PATH
+
+_REPO_ROOT = Path(__file__).resolve().parents[2]
+
+
+def _default_timeout_rate_threshold() -> float:
+    doc = json.loads((_REPO_ROOT / DEFAULT_RESILIENCE_CATALOG_PATH).read_text(encoding="utf-8"))
+    for entry in doc.get("resilience", ()):
+        if isinstance(entry, Mapping) and str(entry.get("status") or "") == "active":
+            pol = entry.get("admission_policy")
+            if isinstance(pol, Mapping) and isinstance(
+                pol.get("timeout_rate_degrade_threshold"), int | float
+            ):
+                return float(pol["timeout_rate_degrade_threshold"])
+    raise ValueError("missing declarative admission_policy.timeout_rate_degrade_threshold")
+
 
 _VARIANT_FAULT_CLASSES: frozenset[str] = frozenset(
     {
@@ -86,7 +101,7 @@ class AdmissionPolicy:
     daily_header_min_seconds: float = 3600.0
     stale_header_grace_seconds: float = 60.0
     rolling_window_size: int = 20
-    timeout_rate_degrade_threshold: float = 0.35
+    timeout_rate_degrade_threshold: float = field(default_factory=_default_timeout_rate_threshold)
     p95_timeout_headroom_multiplier: float = 1.5
     min_adaptive_timeout_seconds: float = 15.0
     max_adaptive_timeout_seconds: float = 180.0
@@ -153,7 +168,9 @@ def admission_policy_from_catalog(catalog: Mapping[str, Any] | None) -> Admissio
                 raw, "stale_header_grace_seconds", 60.0, floor=0.0
             ),
             rolling_window_size=_pos_int(raw, "rolling_window_size", 20),
-            timeout_rate_degrade_threshold=_unit_float(raw, "timeout_rate_degrade_threshold", 0.35),
+            timeout_rate_degrade_threshold=_unit_float(
+                raw, "timeout_rate_degrade_threshold", _default_timeout_rate_threshold()
+            ),
             p95_timeout_headroom_multiplier=_pos_float(
                 raw, "p95_timeout_headroom_multiplier", 1.5, floor=1.0
             ),
@@ -239,7 +256,7 @@ def classify_fault_scope(  # noqa: PLR0913
     detail = str(error_detail or "").strip()
     is_billing = (
         billing_required
-        or reason == "billing_required"
+        or reason in {"billing_required", "billing_tier_unavailable"}
         or fc == "BILLING_REQUIRED"
         or is_billing_exhaustion_error(detail)
     )
@@ -266,7 +283,11 @@ def classify_fault_scope(  # noqa: PLR0913
         or non_chat
         or single_model_429
         or single_model_400
-        or (status_code in _VARIANT_CLIENT_CODES and reason in {"http_400", "http_404", "http_422"})
+        or (
+            status_code in _VARIANT_CLIENT_CODES
+            and reason
+            in {"http_400", "http_400_bad_request", "http_404", "http_404_not_found", "http_422"}
+        )
     ):
         return "variant"
     if (
@@ -274,13 +295,19 @@ def classify_fault_scope(  # noqa: PLR0913
         or is_billing
         or fc in _POOL_FAULT_CLASSES
         or status_code in _POOL_STATUS_CODES
-        or reason in {"rate_limit_exceeded", "billing_required", "skipped_pool_cooling"}
+        or reason
+        in {
+            "rate_limit_exceeded",
+            "billing_required",
+            "billing_tier_unavailable",
+            "skipped_pool_cooling",
+        }
     ):
         return "pool"
     if (
         timed_out
         or fc in _TIMEOUT_FAULT_CLASSES
-        or reason in {"provider_timeout", "skipped_slot_timeout_cooling"}
+        or reason in {"provider_timeout", "request_timeout", "skipped_slot_timeout_cooling"}
     ):
         return "timeout"
     return None
@@ -309,7 +336,8 @@ def resolve_outcome_fault_scope(  # noqa: PLR0913
     is_variant = bool(eff_up and base_up and eff_up != base_up)
     is_billing = (
         billing_required
-        or str(failure_reason or "").strip().lower() == "billing_required"
+        or str(failure_reason or "").strip().lower()
+        in {"billing_required", "billing_tier_unavailable"}
         or is_billing_exhaustion_error(error_detail)
     )
     scope = classify_fault_scope(

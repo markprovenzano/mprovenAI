@@ -135,17 +135,19 @@ def build_eval_sweep_arg_parser() -> argparse.ArgumentParser:
     parser.add_argument(
         "--no-trajectory-log", action="store_true", help="Skip default live trace persistence."
     )
-    parser.add_argument("--feedback-out", default=None, help="Redacted routing_feedback JSON path.")
-    parser.add_argument("--digest-only", default=None, help="Offline JSONL trajectory digest path.")
-    parser.add_argument(
-        "--include-variants", action="store_true", help="Include eval_variant_ rows."
-    )
-    parser.add_argument(
-        "--probe-quarantined", action="store_true", help="Include quarantined slots."
-    )
-    parser.add_argument(
-        "--secret-backend", default=None, help="Preferred secret backend adapter ID."
-    )
+    for flag, hlp in (
+        ("--digest-only", "Offline JSONL trajectory digest path."),
+        ("--since", "Filter --digest-only by relative window (24h, 7d, 30m) or ISO-8601 UTC."),
+        ("--feedback-out", "Redacted routing_feedback JSON path."),
+        ("--secret-backend", "Preferred secret backend adapter ID."),
+    ):
+        parser.add_argument(flag, default=None, help=hlp)
+    for flag, hlp in (
+        ("--active-only", "Filter --digest-only to active canonical catalog slots and variants."),
+        ("--include-variants", "Include eval_variant_ rows."),
+        ("--probe-quarantined", "Include quarantined slots."),
+    ):
+        parser.add_argument(flag, action="store_true", help=hlp)
     budget_flags = (
         ("--max-iterations", int, "Hard cap on total eval sweep iterations."),
         ("--max-retries", int, "Hard cap on retry/repair calls."),
@@ -271,7 +273,11 @@ def _dispatch_offline_cli_modes(
         return handle_trace_regression_cli(args, catalogs_dir=catalogs_dir)
     if args.digest_only:
         report = digest_trajectory_jsonl(
-            args.digest_only, include_variants=bool(args.include_variants)
+            args.digest_only,
+            include_variants=bool(args.include_variants),
+            since=getattr(args, "since", None),
+            active_only=bool(getattr(args, "active_only", False)),
+            catalogs_dir=catalogs_dir,
         )
         _persist_feedback_if_requested(report, args.feedback_out, catalogs_dir=catalogs_dir)
         _emit_cli_output(report, json_output=bool(args.json_output))

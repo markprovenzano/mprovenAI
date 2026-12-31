@@ -4,11 +4,25 @@ from __future__ import annotations
 
 import json
 from collections.abc import Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
 DEFAULT_RESILIENCE_CATALOG_PATH = Path("catalogs/resilience.json")
+_REPO_ROOT = Path(__file__).resolve().parents[2]
+
+
+def _default_aimd_int(key: str) -> int:
+    doc = json.loads((_REPO_ROOT / DEFAULT_RESILIENCE_CATALOG_PATH).read_text(encoding="utf-8"))
+    for entry in doc.get("resilience", ()):
+        if (
+            isinstance(entry, Mapping)
+            and str(entry.get("status") or "") == "active"
+            and isinstance(gov := entry.get("aimd_governor"), Mapping)
+            and isinstance(gov.get(key), int)
+        ):
+            return max(1, int(gov[key]))
+    raise ValueError(f"missing declarative aimd_governor.{key} in catalogs/resilience.json")
 
 
 @dataclass(frozen=True)
@@ -27,10 +41,16 @@ class AimdPolicy:
     daily_quota_max_cooldown_seconds: float = 21600.0
     repeated_429_max_cooldown_seconds: float = 1800.0
     repeated_429_min_step_seconds: float = 30.0
-    repeated_pressure_threshold: int = 2
+    repeated_pressure_threshold: int = field(
+        default_factory=lambda: _default_aimd_int("repeated_pressure_threshold")
+    )
     degraded_model_cooldown_seconds: float = 86400.0
-    tight_rpm_threshold: int = 30
-    tight_daily_request_threshold: int = 1000
+    tight_rpm_threshold: int = field(
+        default_factory=lambda: _default_aimd_int("tight_rpm_threshold")
+    )
+    tight_daily_request_threshold: int = field(
+        default_factory=lambda: _default_aimd_int("tight_daily_request_threshold")
+    )
     rpm_per_concurrency_unit: int = 30
     low_headroom_ratio: float = 0.25
     max_trickle_interval_seconds: float = 15.0
@@ -125,12 +145,18 @@ def policy_from_mapping(raw: Mapping[str, Any]) -> AimdPolicy | None:
             raw, "repeated_429_max_cooldown_seconds", 1800.0
         ),
         repeated_429_min_step_seconds=_nonneg_float(raw, "repeated_429_min_step_seconds", 30.0),
-        repeated_pressure_threshold=_pos_int_default(raw, "repeated_pressure_threshold", 2),
+        repeated_pressure_threshold=_pos_int_default(
+            raw, "repeated_pressure_threshold", _default_aimd_int("repeated_pressure_threshold")
+        ),
         degraded_model_cooldown_seconds=_nonneg_float(
             raw, "degraded_model_cooldown_seconds", 86400.0
         ),
-        tight_rpm_threshold=_pos_int_default(raw, "tight_rpm_threshold", 30),
-        tight_daily_request_threshold=_pos_int_default(raw, "tight_daily_request_threshold", 1000),
+        tight_rpm_threshold=_pos_int_default(
+            raw, "tight_rpm_threshold", _default_aimd_int("tight_rpm_threshold")
+        ),
+        tight_daily_request_threshold=_pos_int_default(
+            raw, "tight_daily_request_threshold", _default_aimd_int("tight_daily_request_threshold")
+        ),
         rpm_per_concurrency_unit=_pos_int_default(raw, "rpm_per_concurrency_unit", 30),
         low_headroom_ratio=_unit_ratio(raw, "low_headroom_ratio", 0.25),
         max_trickle_interval_seconds=_nonneg_float(raw, "max_trickle_interval_seconds", 15.0),

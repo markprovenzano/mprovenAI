@@ -5,7 +5,12 @@ from __future__ import annotations
 from collections.abc import Mapping
 from typing import Any
 
+from adapters.eval_parts.infra_fault_constants import (
+    BILLING_FAILURE_REASONS,
+    TIMEOUT_FAILURE_REASONS,
+)
 from adapters.eval_parts.infra_faults import build_skipped_cooling_metric, find_catalog_slot_entry
+from adapters.eval_parts.runtime_exclusions import build_variant_skip_metric
 from adapters.eval_parts.runtime_policy import load_eval_runtime_policy
 from adapters.quota import shared_governor
 from adapters.quota_parts.admission import AdmissionDecision, TelemetryAdmissionController
@@ -33,53 +38,6 @@ def resolve_sweep_admission_controller(ctx: Mapping[str, Any]) -> TelemetryAdmis
     if isinstance(ctx, dict):
         ctx["admission_controller"] = controller
     return controller
-
-
-def build_variant_skip_metric(
-    job: Mapping[str, Any], decision: AdmissionDecision
-) -> dict[str, Any]:
-    """Build a neutral variant-quarantined skip metric with ``reward_signal=None``."""
-    raw_case = job.get("case")
-    case: Mapping[str, Any] = raw_case if isinstance(raw_case, Mapping) else {}
-    return {
-        "pass_index": int(job.get("pass_index") or 1),
-        "tested_role": str(job.get("tested_role") or "drafter"),
-        "slot_id": str(job.get("display_slot_id") or job.get("slot_id") or ""),
-        "base_slot_id": str(job.get("slot_id") or ""),
-        "upstream_model": job.get("upstream_model_override"),
-        "upstream_model_override": job.get("upstream_model_override"),
-        "checker_slot_id": str(job.get("checker_slot_id") or ""),
-        "case_id": str(case.get("case_id") or ""),
-        "role_id": case.get("role_id"),
-        "skill_id": case.get("skill_id"),
-        "status": "blocked",
-        "agreement_status": "blocked",
-        "verdict_valid": False,
-        "fault_owner": "drafter",
-        "fault_scope": "variant",
-        "latency_ms": 0,
-        "input_tokens": 0,
-        "output_tokens": 0,
-        "thinking_tokens": 0,
-        "rate_limited": False,
-        "billing_required": False,
-        "dead_model": False,
-        "transient_error": False,
-        "checker_infra": False,
-        "infra_fault": True,
-        "skipped_variant_quarantined": True,
-        "failure_reason": "skipped_variant_quarantined",
-        "fault_class": "SKIPPED_VARIANT_QUARANTINED",
-        "fault_attribution": None,
-        "last_http_status": None,
-        "last_error_reason": (
-            f"Skipped quarantined variant ({decision.cooling_key}); sibling models stay eligible."
-        ),
-        "quota_source": decision.quota_source,
-        "estimated_cost_usd": 0.0,
-        "reward_signal": None,
-        "is_exploration_variant": bool(job.get("is_exploration_variant", False)),
-    }
 
 
 def evaluate_job_admission(  # noqa: PLR0913
@@ -160,7 +118,7 @@ def record_job_admission_outcome(  # noqa: PLR0913
         latency_ms=int(metric.get("latency_ms") or 0),
         succeeded=succeeded,
         timed_out=bool(metric.get("job_timed_out"))
-        or str(metric.get("failure_reason") or "") == "provider_timeout",
+        or str(metric.get("failure_reason") or "") in TIMEOUT_FAILURE_REASONS,
         status_code=(
             int(metric["last_http_status"])
             if isinstance(metric.get("last_http_status"), int)
@@ -207,6 +165,17 @@ def record_completed_trajectory(  # noqa: PLR0913
         )
 
 
+def _role_override_dict(
+    upstream: Any, endpoint: Any, *, max_output_tokens: int | None = None
+) -> dict[str, Any]:
+    out: dict[str, Any] = {
+        k: str(v) for k, v in (("upstream_model", upstream), ("endpoint_url", endpoint)) if v
+    }
+    if max_output_tokens is not None:
+        out["max_output_tokens"] = max_output_tokens
+    return out
+
+
 def build_sweep_role_overrides(
     active: Mapping[str, Any], slot_id: str, checker_id: str, ctx: Mapping[str, Any]
 ) -> tuple[Mapping[str, Any] | None, Mapping[str, Any] | None]:
@@ -217,29 +186,22 @@ def build_sweep_role_overrides(
     )
 
     ovr_args = (ctx["models_catalog"], ctx["preferred_secret_backend"], ctx["backends"])
-    local_models = ctx.get("resolved_local_models") or {}
-    local_endpoints = ctx.get("resolved_local_endpoints") or {}
-    upstream_ovr = active.get("upstream_model_override") or local_models.get(slot_id)
-    base_d: dict[str, Any] = {
-        k: str(v)
-        for k, v in (
-            ("upstream_model", upstream_ovr),
-            ("endpoint_url", local_endpoints.get(slot_id)),
-        )
-        if v
-    }
-    explore_pairs = ctx.get("explore_variant_pairs") or set()
+    local_models, local_endpoints = (
+        ctx.get("resolved_local_models") or {},
+        ctx.get("resolved_local_endpoints") or {},
+    )
     raw_variant = str(active.get("upstream_model_override") or "").strip()
-    if raw_variant and (slot_id, raw_variant) in explore_pairs:
-        base_d["max_output_tokens"] = clamped_explore_max_tokens(slot_id, ctx["models_catalog"])
-    base_c = {
-        k: str(v)
-        for k, v in (
-            ("upstream_model", local_models.get(checker_id)),
-            ("endpoint_url", local_endpoints.get(checker_id)),
-        )
-        if v
-    }
+    max_tok = (
+        clamped_explore_max_tokens(slot_id, ctx["models_catalog"])
+        if raw_variant and (slot_id, raw_variant) in (ctx.get("explore_variant_pairs") or set())
+        else None
+    )
+    base_d = _role_override_dict(
+        active.get("upstream_model_override") or local_models.get(slot_id),
+        local_endpoints.get(slot_id),
+        max_output_tokens=max_tok,
+    )
+    base_c = _role_override_dict(local_models.get(checker_id), local_endpoints.get(checker_id))
     return (
         _apply_secret_backend_override(slot_id, base_d or None, *ovr_args),
         _apply_secret_backend_override(checker_id, base_c or None, *ovr_args),
@@ -251,7 +213,7 @@ def _is_flagged_reason(run: Mapping[str, Any], flag: str) -> bool:
 
 
 def _is_passed_eval_run(run: Mapping[str, Any]) -> bool:
-    if run.get("benchmark_passed") is False:
+    if run.get("benchmark_passed") is False or run.get("screen_passed") is False:
         return False
     return (
         str(run.get("status", "")).strip() == "ok"
@@ -296,7 +258,10 @@ def collect_bucket_series(bucket_runs: Any) -> dict[str, Any]:
         run_passed = False
         if not is_checker:
             rate_hits += int(bool(run.get("rate_limited", False)))
-            billing_hits += int(_is_flagged_reason(run, "billing_required"))
+            billing_hits += int(
+                bool(run.get("billing_required", False))
+                or str(run.get("failure_reason") or "").strip() in BILLING_FAILURE_REASONS
+            )
             dead_hits += int(bool(run.get("dead_model", False)))
             transient_hits += int(bool(run.get("transient_error", False)))
             cooling_skips += int(is_pool_skip)

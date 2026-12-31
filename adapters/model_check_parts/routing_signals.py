@@ -10,6 +10,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
+from adapters.onboarding_parts.local_roster_hygiene import load_local_roster_hygiene_policy
 from adapters.quota_parts.buckets import derive_bucket_key, resolve_governor_pool_key
 from adapters.quota_parts.policy import DEFAULT_RESILIENCE_CATALOG_PATH
 from adapters.quota_parts.slot_faults import slot_fault_key
@@ -22,7 +23,7 @@ from .vram_routing import (
     resolve_routing_slot_aliases,
 )
 
-RELIABLE_PASS_RATE_FLOOR = 0.85
+RELIABLE_PASS_RATE_FLOOR = load_local_roster_hygiene_policy().high_pass_keep_floor
 ROUTING_FEEDBACK_ENV = "MPROVEN_ROUTING_FEEDBACK_PATH"
 _DEFAULT_FEEDBACK_MAX_AGE_SECONDS = 259_200.0
 _QUARANTINED_HEALTH_TIER = 3

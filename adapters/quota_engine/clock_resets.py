@@ -10,6 +10,7 @@ from email.utils import parsedate_to_datetime
 from typing import Any
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
+# safety-invariant: Unix epoch vs relative duration boundary (1e9 s)
 _UNIX_EPOCH_FLOOR = 1_000_000_000
 _DECEMBER = 12
 _DURATION_TOKEN_RE = re.compile(r"([0-9]+(?:\.[0-9]+)?)\s*(ms|h|m|s)", re.IGNORECASE)

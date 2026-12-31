@@ -18,7 +18,14 @@ INFRA_FAILURE_IDS: frozenset[str] = frozenset(
         "skipped_by_modality",
         "access_gated",
         "provider_timeout",
+        "request_timeout",
         "endpoint_unreachable",
+        "connection_refused",
+        "upstream_503_overloaded",
+        "http_404_not_found",
+        "http_400_bad_request",
+        "billing_tier_unavailable",
+        "auth_error",
     }
 )
 INFRA_FAULT_CLASSES: frozenset[str] = frozenset(

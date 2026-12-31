@@ -446,7 +446,7 @@ class TestLiveTelemetrySlowLaneVramBillingAndLocalHost(unittest.TestCase):
                 },
             },
         )
-        self.assertEqual(var_metric["failure_reason"], "billing_required")
+        self.assertEqual(var_metric["failure_reason"], "billing_tier_unavailable")
         self.assertTrue(var_metric["billing_required"])
         self.assertFalse(var_metric["rate_limited"])
         self.assertIsNone(var_metric["reward_signal"])

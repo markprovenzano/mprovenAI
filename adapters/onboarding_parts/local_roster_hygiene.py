@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
@@ -23,15 +23,29 @@ DEFAULT_HYGIENE_POLICY_PATH = Path("catalogs/eval_benchmarks.json")
 _REPO_ROOT = Path(__file__).resolve().parents[2]
 
 
+def _default_hygiene_unit(key: str) -> float:
+    return min(1.0, max(0.0, float(_load_default_hygiene_mapping()[key])))
+
+
+def _default_hygiene_int(key: str, *, lo: int) -> int:
+    return max(lo, int(_load_default_hygiene_mapping()[key]))
+
+
 @dataclass(frozen=True)
 class LocalRosterHygienePolicy:
     """Declarative read-only advisory thresholds loaded from ``eval_benchmarks.json``."""
 
     min_samples_for_advisory: int
     high_pass_keep_floor: float
-    weak_pass_rate_ceiling: float = 0.65
-    slow_warm_p50_ms_ceiling: int = 12000
-    keep_top_n_fast_reliable: int = 2
+    weak_pass_rate_ceiling: float = field(
+        default_factory=lambda: _default_hygiene_unit("weak_pass_rate_ceiling")
+    )
+    slow_warm_p50_ms_ceiling: int = field(
+        default_factory=lambda: _default_hygiene_int("slow_warm_p50_ms_ceiling", lo=100)
+    )
+    keep_top_n_fast_reliable: int = field(
+        default_factory=lambda: _default_hygiene_int("keep_top_n_fast_reliable", lo=1)
+    )
 
 
 def _cfg_int(raw: Mapping[str, Any], key: str, default: int, lo: int) -> int:
@@ -73,12 +87,15 @@ def load_local_roster_hygiene_policy(
     src = raw if isinstance(raw, Mapping) else fallback
     base_samples = max(1, int(fallback["min_samples_for_advisory"]))
     base_keep = min(1.0, max(0.0, float(fallback["high_pass_keep_floor"])))
+    base_weak = min(1.0, max(0.0, float(fallback["weak_pass_rate_ceiling"])))
+    base_slow = max(100, int(fallback["slow_warm_p50_ms_ceiling"]))
+    base_top_n = max(1, int(fallback["keep_top_n_fast_reliable"]))
     return LocalRosterHygienePolicy(
         min_samples_for_advisory=_cfg_int(src, "min_samples_for_advisory", base_samples, 1),
         high_pass_keep_floor=_cfg_unit(src, "high_pass_keep_floor", base_keep),
-        weak_pass_rate_ceiling=_cfg_unit(src, "weak_pass_rate_ceiling", 0.65),
-        slow_warm_p50_ms_ceiling=_cfg_int(src, "slow_warm_p50_ms_ceiling", 12000, 100),
-        keep_top_n_fast_reliable=_cfg_int(src, "keep_top_n_fast_reliable", 2, 1),
+        weak_pass_rate_ceiling=_cfg_unit(src, "weak_pass_rate_ceiling", base_weak),
+        slow_warm_p50_ms_ceiling=_cfg_int(src, "slow_warm_p50_ms_ceiling", base_slow, 100),
+        keep_top_n_fast_reliable=_cfg_int(src, "keep_top_n_fast_reliable", base_top_n, 1),
     )
 
 
