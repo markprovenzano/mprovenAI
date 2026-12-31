@@ -30,6 +30,7 @@ from adapters.quota_parts.admission_types import (
 from adapters.quota_parts.governor import QuotaGovernor
 from adapters.quota_parts.rolling_window import RollingOutcomeWindow
 from adapters.quota_parts.slot_faults import evaluate_cloud_admission_gates
+from adapters.quota_parts.trickle import resolve_default_max_concurrency
 from mprovenAI.harness.runtime_policy import redact_payload_values
 
 VramProbeFn = Callable[[str | None], set[str] | None]
@@ -142,7 +143,7 @@ class TelemetryAdmissionController:
         is_cold_load: bool = False,
         base_timeout_seconds: float | None = None,
         cold_load_timeout_seconds: float | None = None,
-        base_concurrency: int = 4,
+        base_concurrency: int | None = None,
     ) -> AdmissionDecision:
         """Decide read-before-dispatch eligibility combining VRAM, headers, leases, and outcomes."""
         now = self._clock()
@@ -175,8 +176,11 @@ class TelemetryAdmissionController:
             fault_key=fkey,
             policy=self._policy,
         )
+        eff_base_conc = (
+            base_concurrency if base_concurrency is not None else resolve_default_max_concurrency()
+        )
         conc = self.rolling.adaptive_concurrency(
-            sid, base_concurrency=base_concurrency, fault_key=fkey, policy=self._policy
+            sid, base_concurrency=eff_base_conc, fault_key=fkey, policy=self._policy
         )
         if ident["is_local"]:
             with self._lock:

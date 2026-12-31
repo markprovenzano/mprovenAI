@@ -106,6 +106,26 @@ def group_items_by_lane(items: Sequence[Mapping[str, Any]]) -> dict[str, list[Ma
     return by_lane
 
 
+def resolve_drain_worker_count(
+    exp_wave: Sequence[Mapping[str, Any]],
+    std_wave: Sequence[Mapping[str, Any]],
+    local_lanes: Sequence[Mapping[str, Any]],
+    max_parallel_lanes: int | None,
+) -> int:
+    """Compute drain worker concurrency dynamically from distinct planned lanes."""
+    if (
+        isinstance(max_parallel_lanes, int)
+        and not isinstance(max_parallel_lanes, bool)
+        and max_parallel_lanes > 0
+    ):
+        return max_parallel_lanes
+    cloud_keys = {
+        str(item.get("lane_key") or f"{item['provider']}:{item['upstream_model']}")
+        for item in (*exp_wave, *std_wave)
+    }
+    return max(1, len(cloud_keys) + (1 if local_lanes else 0))
+
+
 def is_drain_reset_blocked(
     *, post_reset: bool, item: Mapping[str, Any], key: str, state: Any, cur: datetime
 ) -> bool:
@@ -129,5 +149,6 @@ __all__ = [
     "is_scarce_quota",
     "min_optional_float",
     "pick_budget_window",
+    "resolve_drain_worker_count",
     "slot_canonical_provider",
 ]

@@ -29,6 +29,7 @@ from .model_onboard_shards import stage_batch_candidates
 
 ANALYTICS_DB_PATH_ENV = "MPROVEN_ANALYTICS_DB_PATH"
 _DEFAULT_WAREHOUSE_SQLITE = Path("ledger/analytics/eval_warehouse.sqlite")
+_REPO_ROOT = Path(__file__).resolve().parents[2]
 
 
 def resolve_onboard_warehouse_path(
@@ -141,16 +142,25 @@ def lookup_warehouse_eval_priors(
     }
 
 
+def _load_hygiene_policy_mapping(workspace_root: Path) -> Mapping[str, Any]:
+    for root in (workspace_root, _REPO_ROOT):
+        loaded, err = load_catalog_payload(root / "catalogs" / "eval_benchmarks.json")
+        if err is None and isinstance(loaded, Mapping):
+            hygiene = loaded.get("local_roster_hygiene_policy")
+            if isinstance(hygiene, Mapping) and (
+                "min_samples_for_advisory" in hygiene and "high_pass_keep_floor" in hygiene
+            ):
+                return hygiene
+    raise ValueError("missing declarative local_roster_hygiene_policy in catalogs/eval_benchmarks")
+
+
 def resolve_warehouse_graduation_floors(
     workspace_root: Path, *, min_samples: int | None = None, min_pass_rate: float | None = None
 ) -> tuple[int, float]:
     """Read sample and pass-rate graduation floors dynamically from eval_benchmarks policy."""
-    loaded, err = load_catalog_payload(workspace_root / "catalogs" / "eval_benchmarks.json")
-    doc = loaded if err is None and isinstance(loaded, Mapping) else {}
-    hygiene = doc.get("local_roster_hygiene_policy")
-    policy = hygiene if isinstance(hygiene, Mapping) else {}
-    default_samples = int(policy.get("min_samples_for_advisory") or 3)
-    default_pass = float(policy.get("high_pass_keep_floor") or 0.85)
+    policy = _load_hygiene_policy_mapping(workspace_root)
+    default_samples = max(1, int(policy["min_samples_for_advisory"]))
+    default_pass = min(1.0, max(0.0, float(policy["high_pass_keep_floor"])))
     eff_samples = max(1, int(min_samples)) if min_samples is not None else default_samples
     eff_pass = (
         min(1.0, max(0.0, float(min_pass_rate))) if min_pass_rate is not None else default_pass

@@ -259,7 +259,11 @@ class OfflineWindowDrainPlannerTests(unittest.TestCase):
                 # so exhausted synth_gem_b's fresh post-reset allowance stays untouched.
                 if sid == "synth_gem_a":
                     clock[0] = datetime(2026, 1, 16, 8, 5, 0, tzinfo=UTC)
-                elif sid == "synth_groq_high":
+                elif (
+                    sid == "synth_groq_high"
+                    and executed.count("synth_groq_high") > 1
+                    and clock[0] >= datetime(2026, 1, 16, 8, 5, 0, tzinfo=UTC)
+                ):
                     clock[0] = datetime(2026, 1, 16, 12, 0, 0, tzinfo=UTC)
             return {"succeeded": True, "status_code": 200, "total_tokens": 100}
 

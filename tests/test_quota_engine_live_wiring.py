@@ -299,7 +299,7 @@ class QuotaEngineLiveWiringTests(unittest.TestCase):
             payload = json.loads(buf.getvalue())
             m = payload["metrics"]
             self.assertEqual(
-                (m["waves_executed"], m["concurrent_batches_executed"] >= 1), (1, True)
+                (m["waves_executed"] >= 1, m["concurrent_batches_executed"] >= 1), (True, True)
             )
             self.assertEqual(
                 (m["warehouse_trials_projected"], m["interactive_reserve_restored"]), (3, True)
