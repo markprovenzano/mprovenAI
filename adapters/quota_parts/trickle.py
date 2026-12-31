@@ -13,6 +13,7 @@ from adapters.quota_parts.windows import WindowUsageState, windows_headroom_tric
 
 _SECONDS_PER_MINUTE = 60.0
 _LOW_REMAINING_ABSOLUTE = 2
+# safety-invariant: Unix epoch vs relative duration boundary (1e9 s)
 _UNIX_TIMESTAMP_FLOOR = 1_000_000_000
 _UNIT_SECONDS = {"ms": 0.001, "s": 1.0, "m": 60.0, "h": 3600.0}
 

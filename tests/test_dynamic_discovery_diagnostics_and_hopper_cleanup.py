@@ -183,10 +183,10 @@ class EndpointUnreachableVsQuarantineTests(unittest.TestCase):
                 "rl_trajectory_record": {"reward_signal": -1.0},
             },
         )
-        self.assertEqual(m_offline["failure_reason"], "endpoint_unreachable")
+        self.assertEqual(m_offline["failure_reason"], "connection_refused")
         self.assertFalse(m_offline["dead_model"])
         self.assertTrue(m_offline["transient_error"])
-        self.assertEqual(m_dead["failure_reason"], "http_404")
+        self.assertEqual(m_dead["failure_reason"], "http_404_not_found")
         self.assertTrue(m_dead["dead_model"])
 
         fb = build_routing_feedback_snapshot(summarize_sweep_results([m_offline, m_dead]))
@@ -484,7 +484,7 @@ class ScoreboardNamingAndDoctorPausedDiagnosticsTests(unittest.TestCase):
         self.assertEqual(r_rubric["failure_reason"], "rubric_failed")
         self.assertEqual(r_gate["failure_reason"], "negative_framing")
         self.assertEqual(r_verdict_block["failure_reason"], "gate_rejected")
-        self.assertEqual(r_404["failure_reason"], "http_404")
+        self.assertEqual(r_404["failure_reason"], "http_404_not_found")
 
         summary = summarize_sweep_results([r_rubric, r_gate, r_verdict_block, r_402, r_404])
         card = format_actionable_scoreboard({"summary": summary, "runs": [], "elapsed_ms": 50})

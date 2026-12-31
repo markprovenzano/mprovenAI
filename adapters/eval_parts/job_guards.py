@@ -7,6 +7,10 @@ from collections.abc import Mapping, Sequence
 from typing import Any
 
 from adapters.budget import CycleBudgetTracker
+from adapters.eval_parts.infra_fault_constants import (
+    BILLING_FAILURE_REASONS,
+    TIMEOUT_FAILURE_REASONS,
+)
 from adapters.eval_parts.infra_faults import append_sweep_halt_trace, build_timeout_metric
 from adapters.eval_parts.runtime_exclusions import sync_degraded_cooldowns_from_runs
 from adapters.eval_parts.runtime_policy import load_eval_runtime_policy
@@ -28,6 +32,9 @@ DEFAULT_SLOT_RATE_LIMIT_THRESHOLD = int(_EVAL_RUNTIME_POLICY.slot_rate_limit_thr
 DEFAULT_VARIANT_TIMEOUT_THRESHOLD = int(_EVAL_RUNTIME_POLICY.variant_timeout_threshold)
 DEFAULT_SLOT_TIMEOUT_THRESHOLD = int(_EVAL_RUNTIME_POLICY.slot_timeout_threshold)
 _HTTP_TOO_MANY_REQUESTS = 429
+_VAGUE_LEGACY_FAILURE_IDS: frozenset[str] = frozenset(
+    {"model_unavailable", "endpoint_unreachable", "provider_timeout", "billing_required"}
+)
 
 
 def _is_variant_target(job: Mapping[str, Any], metric: Mapping[str, Any], key: str) -> bool:
@@ -55,7 +62,7 @@ def _is_drafter_timeout(metric: Mapping[str, Any]) -> bool:
     if metric.get("fault_owner") == "checker" or metric.get("checker_infra"):
         return False
     reason = str(metric.get("failure_reason") or "").strip()
-    return bool(metric.get("job_timed_out")) or reason == "provider_timeout"
+    return bool(metric.get("job_timed_out")) or reason in TIMEOUT_FAILURE_REASONS
 
 
 class SlotFaultShortCircuit:
@@ -149,7 +156,7 @@ def _terminal_short_circuit_reason(metric: Mapping[str, Any]) -> str | None:
     if fc in SHORT_CIRCUIT_FAULT_CLASSES:
         return fc
     reason = str(metric.get("failure_reason") or "").strip()
-    if metric.get("billing_required") or reason == "billing_required":
+    if metric.get("billing_required") or reason in BILLING_FAILURE_REASONS:
         return "BILLING_REQUIRED"
     if reason == "access_gated":
         return "UPSTREAM_ACCESS_GATE"
@@ -209,6 +216,19 @@ def _attach_grade_and_load_fields(enriched: dict[str, Any], metric: Mapping[str,
             enriched["cold_load_overhead_ms"] = overhead
 
 
+def _attach_concrete_failure_reason(enriched: dict[str, Any], metric: Mapping[str, Any]) -> None:
+    raw_reason = metric.get("failure_reason")
+    if not isinstance(raw_reason, str) or not (reason := raw_reason.strip()):
+        return
+    if reason in _VAGUE_LEGACY_FAILURE_IDS:
+        return
+    existing = clean_failure_ids(enriched.get("failure_ids"))
+    replaced = [reason if fid in _VAGUE_LEGACY_FAILURE_IDS else fid for fid in existing]
+    if reason not in replaced:
+        replaced.insert(0, reason)
+    enriched["failure_ids"] = list(dict.fromkeys(replaced))
+
+
 def enrich_trajectory_for_case(
     traj: Mapping[str, Any],
     case: Mapping[str, Any],
@@ -232,6 +252,7 @@ def enrich_trajectory_for_case(
     if isinstance((vp := metric.get("version_provenance")), Mapping):
         enriched["version_provenance"] = dict(vp)
     _attach_grade_and_load_fields(enriched, metric)
+    _attach_concrete_failure_reason(enriched, metric)
     return enriched
 
 
@@ -249,6 +270,54 @@ def resolve_job_timeout_seconds(
     )
 
 
+def is_transport_fault(
+    part: Mapping[str, Any], *, checker_infra_ids: frozenset[str], failure_id_fn: Any
+) -> bool:
+    """Return True when a role part reflects a transport or infrastructure failure."""
+    if not part:
+        return False
+    fid = failure_id_fn(part)
+    err = part.get("error")
+    has_code = isinstance(err, Mapping) and err.get("status_code") is not None
+    return fid in (checker_infra_ids | {"billing_required"}) or (
+        part.get("status") != "ok" and (has_code or fid is not None)
+    )
+
+
+def classify_fault_owner(  # noqa: PLR0913
+    drafter: Mapping[str, Any],
+    checker: Mapping[str, Any],
+    gates: Mapping[str, Any],
+    agreement: str,
+    *,
+    checker_infra_ids: frozenset[str],
+    failure_id_fn: Any,
+) -> str | None:
+    """Attribute failure ownership to ``drafter``, ``checker``, ``both``, or ``None``."""
+    d_err = drafter.get("status") != "ok"
+    c_err = is_transport_fault(
+        checker, checker_infra_ids=checker_infra_ids, failure_id_fn=failure_id_fn
+    )
+    if d_err and c_err:
+        return "both"
+    if d_err or (gates and not bool(gates.get("passed", True))):
+        return "drafter"
+    return "checker" if c_err else ("drafter" if agreement == "disagreement_flagged" else None)
+
+
+def clean_failure_ids(raw: Any) -> list[str]:
+    """Normalize a trajectory ``failure_ids`` list into stripped non-empty strings."""
+    return [str(i).strip() for i in raw if str(i).strip()] if isinstance(raw, list) else []
+
+
+def extract_case_dimension_fields(case: Mapping[str, Any]) -> dict[str, Any]:
+    """Extract optional dimension identifier fields from one sweep case mapping."""
+    return {
+        k: case.get(k)
+        for k in ("role_id", "skill_id", "tool_id", "input_format_id", "output_format_id")
+    }
+
+
 __all__ = [
     "DEFAULT_SLOT_RATE_LIMIT_THRESHOLD",
     "DEFAULT_SLOT_TIMEOUT_THRESHOLD",
@@ -260,8 +329,12 @@ __all__ = [
     "SlotFaultShortCircuit",
     "append_sweep_halt_trace",
     "build_timeout_metric",
+    "classify_fault_owner",
+    "clean_failure_ids",
     "enrich_trajectory_for_case",
+    "extract_case_dimension_fields",
     "invoke_with_job_timeout",
+    "is_transport_fault",
     "resolve_job_timeout_seconds",
     "sync_degraded_cooldowns_from_runs",
 ]

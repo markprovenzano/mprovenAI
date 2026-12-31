@@ -6,10 +6,15 @@ from collections.abc import Mapping, Sequence
 from typing import Any
 
 from adapters.budget import format_budget_summary_lines
+from adapters.onboarding_parts.local_roster_hygiene import load_local_roster_hygiene_policy
 from adapters.quota import format_quota_governor_lines
 from mprovenAI.harness.runtime_policy import redact_payload_values
 
-from .exploration_cli import format_duplicate_alias_line, format_exploration_line
+from .exploration_cli import (
+    format_digest_filter_line,
+    format_duplicate_alias_line,
+    format_exploration_line,
+)
 from .failure_reasons import (
     fault_and_quarantine_findings,
     format_issue_detail,
@@ -23,28 +28,30 @@ from .skill_lift_report import format_skill_lift_table_lines
 from .targeting import format_targeting_and_vram_lines
 from .verifier_bias import format_verifier_bias_lines
 
+_HYGIENE_FLOORS = load_local_roster_hygiene_policy()
 FAST_LATENCY_MS = 2500.0
-RELIABLE_PASS_RATE = 0.85
-VERDICT_COMPLIANCE_FLOOR = 0.85
-UNRELIABLE_PASS_FLOOR = 0.60
+RELIABLE_PASS_RATE = _HYGIENE_FLOORS.high_pass_keep_floor
+VERDICT_COMPLIANCE_FLOOR = _HYGIENE_FLOORS.high_pass_keep_floor
+UNRELIABLE_PASS_FLOOR = _HYGIENE_FLOORS.weak_pass_rate_ceiling
 TOKEN_BLOAT_AVG_TOKENS = 600.0
 MIN_RECOMMENDATIONS = 3
 MAX_RECOMMENDATIONS = 6
 
 
-def _num_float(value: Any) -> float:
-    return float(value) if isinstance(value, int | float) and not isinstance(value, bool) else 0.0
+def _num_float(v: Any) -> float:
+    return float(v) if isinstance(v, int | float) and not isinstance(v, bool) else 0.0
 
 
-def _num_int(value: Any) -> int:
-    is_num = isinstance(value, int | float) and not isinstance(value, bool)
-    return max(0, int(value)) if is_num else 0
+def _num_int(v: Any) -> int:
+    return max(0, int(v)) if isinstance(v, int | float) and not isinstance(v, bool) else 0
 
 
-def _pos_float_or_none(value: Any) -> float | None:
-    if isinstance(value, int | float) and not isinstance(value, bool) and float(value) > 0.0:
-        return float(value)
-    return None
+def _pos_float_or_none(v: Any) -> float | None:
+    return (
+        float(v)
+        if isinstance(v, int | float) and not isinstance(v, bool) and float(v) > 0
+        else None
+    )
 
 
 def _promotion_finding(
@@ -287,19 +294,17 @@ def _as_map(value: Any) -> Mapping[str, Any]:
 
 
 def _format_pareto_and_taxonomy_lines(summary: Mapping[str, Any]) -> list[str]:
-    lines: list[str] = []
     frontier = summary.get("pareto_frontier")
     names = (
-        [str(item) for item in frontier]
+        [str(i) for i in frontier]
         if isinstance(frontier, Sequence) and not isinstance(frontier, str | bytes)
         else []
     )
-    if pareto_line := format_pareto_line(names):
-        lines.append(pareto_line)
-    taxonomy = _as_map(summary.get("failure_taxonomy"))
-    if taxonomy:
-        top_tax = ", ".join(f"{k}={v}" for k, v in list(taxonomy.items())[:5])
-        lines.append(f"Failure taxonomy: {top_tax}")
+    lines = [p] if (p := format_pareto_line(names)) else []
+    if taxonomy := _as_map(summary.get("failure_taxonomy")):
+        lines.append(
+            f"Failure taxonomy: {', '.join(f'{k}={v}' for k, v in list(taxonomy.items())[:5])}"
+        )
     return lines
 
 
@@ -310,6 +315,8 @@ def format_actionable_scoreboard(report: Mapping[str, Any]) -> str:
     by_slot = _as_map(summary.get("by_slot"))
     recs = _resolve_recommendations(redacted, summary)
     lines = ["=== mprovenAI Eval Sweep Scoreboard ==="]
+    if flt_line := format_digest_filter_line(redacted):
+        lines.append(flt_line)
     if by_slot:
         lines.extend(_render_slot_table(by_slot))
     else:
@@ -322,26 +329,20 @@ def format_actionable_scoreboard(report: Mapping[str, Any]) -> str:
         ("Input formats evaluated", "by_input_format"),
         ("Output formats evaluated", "by_output_format"),
     ):
-        bucket = _as_map(summary.get(key))
-        if bucket:
+        if bucket := _as_map(summary.get(key)):
             lines.append(f"{label}: {', '.join(sorted(map(str, bucket)))}")
     lines.extend(_format_benchmark_lines(redacted))
-    bench = _as_map(redacted.get("benchmark"))
-    lines.extend(format_silent_drift_lines(bench))
+    lines.extend(format_silent_drift_lines(_as_map(redacted.get("benchmark"))))
     lines.extend(format_verifier_bias_lines(summary))
     raw_runs = redacted.get("runs")
-    review = disagreement_lines(raw_runs if isinstance(raw_runs, list) else [])
-    if review:
-        lines.append("Case review:")
-        lines.extend(review)
-    if dup_line := format_duplicate_alias_line(redacted):
-        lines.append(dup_line)
-    if exp_line := format_exploration_line(redacted):
-        lines.append(exp_line)
+    if review := disagreement_lines(raw_runs if isinstance(raw_runs, list) else []):
+        lines.extend(["Case review:", *review])
+    for fn in (format_duplicate_alias_line, format_exploration_line):
+        if line := fn(redacted):
+            lines.append(line)
     lines.extend(format_targeting_and_vram_lines(redacted, by_slot))
     lines.extend(_format_pareto_and_taxonomy_lines(summary))
-    lines.append("Actionable Findings:")
-    lines.extend(f"- {item}" for item in recs[:MAX_RECOMMENDATIONS])
+    lines.extend(["Actionable Findings:", *(f"- {item}" for item in recs[:MAX_RECOMMENDATIONS])])
     lines.extend(format_budget_summary_lines(redacted.get("budget_guardrails")))
     lines.extend(format_quota_governor_lines(redacted.get("quota_governor")))
     lines.extend(_format_footer_lines(redacted, summary, len(by_slot)))

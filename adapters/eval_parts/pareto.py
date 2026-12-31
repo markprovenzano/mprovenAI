@@ -10,9 +10,13 @@ from typing import Any
 from .infra_faults import is_infra_fault_metric
 from .metrics import passing_latency_ms
 from .pareto_bias import calibrate_multi_judge_bias
-from .runtime_policy import EvalRuntimePolicy, load_eval_runtime_policy
+from .runtime_policy import (
+    EvalRuntimePolicy,
+    load_default_pareto_viability_floor,
+    load_eval_runtime_policy,
+)
 
-DEFAULT_PARETO_VIABILITY_FLOOR = 0.5
+DEFAULT_PARETO_VIABILITY_FLOOR = load_default_pareto_viability_floor()
 
 
 def _num(value: Any) -> float:

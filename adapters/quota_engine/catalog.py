@@ -4,20 +4,29 @@ from __future__ import annotations
 
 import re
 from collections.abc import Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
 from mprovenAI.harness.catalog_hygiene import load_catalog_payload
 
 DEFAULT_PROVIDER_QUOTAS_CATALOG_PATH = Path("catalogs/provider_quotas.json")
+_REPO_ROOT = Path(__file__).resolve().parents[2]
 _SI_MULT: dict[str, float] = {"k": 1_000.0, "m": 1_000_000.0, "b": 1_000_000_000.0}
 _NUM_RE = re.compile(r"^([0-9]+(?:\.[0-9]+)?)\s*([kmb])?$", re.IGNORECASE)
 
 
+def _default_scarce_rpd_ceiling() -> int:
+    doc, err = load_catalog_payload(_REPO_ROOT / DEFAULT_PROVIDER_QUOTAS_CATALOG_PATH)
+    pol = doc.get("scarcity_policy") if err is None and isinstance(doc, Mapping) else None
+    if isinstance(pol, Mapping) and isinstance(pol.get("scarce_rpd_ceiling"), int):
+        return max(1, int(pol["scarce_rpd_ceiling"]))
+    raise ValueError("missing declarative scarcity_policy.scarce_rpd_ceiling in catalogs")
+
+
 @dataclass(frozen=True)
 class ScarcityPolicy:
-    scarce_rpd_ceiling: int = 100
+    scarce_rpd_ceiling: int = field(default_factory=_default_scarce_rpd_ceiling)
     utilization_ramp_hours_before_reset: float = 4.0
     interactive_reserve_ratio: float = 0.2
     default_upstream_burst_cooldown_seconds: int = 120
@@ -282,10 +291,17 @@ class ProviderQuotasCatalog:
 
 
 def _parse_scarcity(raw: Any) -> ScarcityPolicy:
+    base = ScarcityPolicy()
     if not isinstance(raw, Mapping):
-        return ScarcityPolicy()
+        return base
+    raw_ceil = raw.get("scarce_rpd_ceiling")
+    eff_ceil = (
+        max(1, int(raw_ceil))
+        if isinstance(raw_ceil, int) and not isinstance(raw_ceil, bool) and raw_ceil > 0
+        else base.scarce_rpd_ceiling
+    )
     return ScarcityPolicy(
-        max(1, int(raw.get("scarce_rpd_ceiling") or 100)),
+        eff_ceil,
         max(0.0, float(raw.get("utilization_ramp_hours_before_reset", 4.0))),
         min(1.0, max(0.0, float(raw.get("interactive_reserve_ratio", 0.2)))),
         max(1, int(raw.get("default_upstream_burst_cooldown_seconds") or 120)),

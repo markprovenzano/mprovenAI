@@ -3,9 +3,105 @@
 from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
+from pathlib import Path
 from typing import Any
 
-ONBOARD_PASS_RATE_FLOOR = 0.85
+from adapters.onboarding_parts.local_roster_hygiene import load_local_roster_hygiene_policy
+from mprovenAI.harness.catalog_hygiene import load_catalog_payload
+
+ONBOARD_PASS_RATE_FLOOR = load_local_roster_hygiene_policy().high_pass_keep_floor
+_REPO_ROOT = Path(__file__).resolve().parents[2]
+_DEFAULT_BENCHMARKS_PATH = Path("catalogs/eval_benchmarks.json")
+_BENCHMARKS_CACHE: dict[str, Mapping[str, Any]] = {}
+
+
+def default_eval_benchmarks_section(section_key: str) -> Mapping[str, Any]:
+    """Load one declarative section from ``catalogs/eval_benchmarks.json``."""
+    if "doc" not in _BENCHMARKS_CACHE:
+        loaded, err = load_catalog_payload(_REPO_ROOT / _DEFAULT_BENCHMARKS_PATH)
+        if err is not None or not isinstance(loaded, Mapping):
+            raise ValueError("missing declarative eval_benchmarks.json catalog")
+        _BENCHMARKS_CACHE["doc"] = loaded
+    sec = _BENCHMARKS_CACHE["doc"].get(section_key)
+    if not isinstance(sec, Mapping):
+        raise ValueError(f"missing declarative {section_key} in catalogs/eval_benchmarks.json")
+    return sec
+
+
+def load_default_pareto_viability_floor() -> float:
+    """Load the strictest declarative suite ``pareto_viability_floor`` from catalogs."""
+    default_eval_benchmarks_section("eval_runtime_policy")
+    suites = _BENCHMARKS_CACHE["doc"].get("suites")
+    floors = [
+        float(s["pareto_viability_floor"])
+        for s in (suites if isinstance(suites, list) else ())
+        if isinstance(s, Mapping)
+        and isinstance(s.get("pareto_viability_floor"), int | float)
+        and not isinstance(s.get("pareto_viability_floor"), bool)
+        and float(s["pareto_viability_floor"]) > 0.0
+    ]
+    if not floors:
+        raise ValueError("missing declarative suite pareto_viability_floor in catalogs")
+    return min(floors)
+
+
+def extract_trajectory_upstream_model(record: Mapping[str, Any]) -> str | None:
+    """Extract the upstream model slug from a trajectory record or its provenance."""
+    vp = record.get("version_provenance")
+    ce = record.get("checker_evaluation")
+    vp_m = vp if isinstance(vp, Mapping) else {}
+    ce_m = ce if isinstance(ce, Mapping) else {}
+    cands = (
+        record.get("upstream_model_override"),
+        record.get("upstream_model"),
+        vp_m.get("upstream_model"),
+        ce_m.get("drafter_upstream_model"),
+    )
+    return next((v.strip() for v in cands if isinstance(v, str) and v.strip()), None)
+
+
+def extract_trajectory_error_context(
+    record: Mapping[str, Any],
+) -> tuple[int | None, str | None, str | None, str | None]:
+    """Extract ``(http_status, detail, fault_class, explicit_reason)`` from one trajectory."""
+    raw_err = record.get("error")
+    err: Mapping[str, Any] = raw_err if isinstance(raw_err, Mapping) else {}
+    code_cands = (
+        record.get("last_http_status"),
+        record.get("status_code"),
+        record.get("http_status"),
+        err.get("status_code"),
+    )
+    code = next(
+        (int(v) for v in code_cands if isinstance(v, int) and not isinstance(v, bool) and v > 0),
+        None,
+    )
+    det_cands = (
+        record.get("last_error_reason"),
+        record.get("error_detail"),
+        err.get("detail"),
+        err.get("message"),
+    )
+    detail = next((v.strip() for v in det_cands if isinstance(v, str) and v.strip()), None)
+    fc = str(record.get("fault_class") or err.get("fault_class") or "").strip() or None
+    explicit = str(record.get("failure_reason") or err.get("failure_id") or "").strip() or None
+    return code, detail, fc, explicit
+
+
+def format_digest_filter_line(redacted: Mapping[str, Any]) -> str | None:
+    """Format active ``--since`` / ``--active-only`` digest filter parameters for scoreboards."""
+    flt = redacted.get("filters")
+    if not isinstance(flt, Mapping) or not flt:
+        return None
+    bits: list[str] = []
+    if flt.get("since"):
+        cut = f" (cutoff {flt['since_utc']})" if flt.get("since_utc") else ""
+        ex_old = int(flt.get("excluded_since_runs") or 0)
+        bits.append(f"since={flt['since']}{cut}, excluded_old={ex_old}")
+    if flt.get("active_only"):
+        ex_in = int(flt.get("excluded_inactive_runs") or 0)
+        bits.append(f"active_only=True, excluded_inactive={ex_in}")
+    return f"Digest filters: {'; '.join(bits)}" if bits else None
 
 
 def add_eval_exploration_args(
@@ -173,11 +269,80 @@ def format_exploration_line(redacted: Mapping[str, Any]) -> str | None:
     )
 
 
+def parse_step_case_fields(
+    step_name: str, variant_prefix: str = "eval_variant_"
+) -> tuple[str, str | None, str | None]:
+    """Parse ``(case_id, role_id, skill_id)`` from a trajectory ``step_name``."""
+    clean = step_name.removeprefix(variant_prefix).strip() or "trajectory_step"
+    if clean.startswith("eval_role_") and len(clean) > len("eval_role_"):
+        return f"role:{clean[10:]}", clean[10:], None
+    if clean.startswith("eval_skill_") and len(clean) > len("eval_skill_"):
+        skill_id = clean[11:].replace("_", "-")
+        return f"skill:{skill_id}", None, skill_id
+    return clean, None, None
+
+
+def extract_role_and_skill(case_id: str, payload: Mapping[str, Any]) -> tuple[str, str]:
+    """Extract normalized ``(role_id, skill_id)`` from a trajectory payload or case ID."""
+    role = str(payload.get("role_id") or "").strip()
+    if not role and case_id.startswith("role:"):
+        role = case_id[5:].strip()
+    skill = str(payload.get("skill_id") or "").strip()
+    if not skill and isinstance(payload.get("skill_ids"), list) and payload["skill_ids"]:
+        skill = str(payload["skill_ids"][0] or "").strip()
+    if not skill and case_id.startswith("skill:"):
+        skill = case_id[6:].strip()
+    return role, skill
+
+
+def format_slot_with_model(slot_id: str, upstream_model: str | None) -> str:
+    """Format ``slot_id (upstream_model)`` without doubling or keeping generic variant tags."""
+    clean_slot = slot_id.strip()
+    clean_up = upstream_model.strip() if isinstance(upstream_model, str) else ""
+    if not clean_up or clean_up == clean_slot or f"[{clean_up}]" in clean_slot:
+        return clean_slot
+    if clean_slot.endswith("[eval_variant]"):
+        return f"{clean_slot[: -len('[eval_variant]')]}[{clean_up}]"
+    return f"{clean_slot} ({clean_up})"
+
+
+def format_issue_detail(reason: str, fault_class: str, last_err: str) -> str:
+    """Format concise inline issue context including ``fault_class`` and redacted error detail."""
+    bits = [f"top issue: {reason}"]
+    if fault_class:
+        bits.append(f"fault_class: {fault_class}")
+    if last_err and last_err != reason:
+        bits.append(f"detail: {last_err}")
+    return "; ".join(bits)
+
+
+def load_reliable_catch_floor() -> float:
+    """Load declarative ``task_class_sla_policy.standard.min_pass_rate`` from harnesses catalog."""
+    doc, err = load_catalog_payload(_REPO_ROOT / "catalogs/harnesses.json")
+    entries = doc.get("harnesses") if err is None and isinstance(doc, Mapping) else ()
+    for e in entries if isinstance(entries, list) else ():
+        sla = e.get("task_class_sla_policy") if isinstance(e, Mapping) else None
+        std = sla.get("standard") if isinstance(sla, Mapping) else None
+        if isinstance(std, Mapping) and isinstance(std.get("min_pass_rate"), int | float):
+            return float(std["min_pass_rate"])
+    raise ValueError("missing declarative task_class_sla_policy.standard.min_pass_rate")
+
+
 __all__ = [
     "ONBOARD_PASS_RATE_FLOOR",
     "add_eval_exploration_args",
     "build_exploration_recommendations",
+    "default_eval_benchmarks_section",
     "extract_eval_explore_kwargs",
+    "extract_role_and_skill",
+    "extract_trajectory_error_context",
+    "extract_trajectory_upstream_model",
+    "format_digest_filter_line",
     "format_duplicate_alias_line",
     "format_exploration_line",
+    "format_issue_detail",
+    "format_slot_with_model",
+    "load_default_pareto_viability_floor",
+    "load_reliable_catch_floor",
+    "parse_step_case_fields",
 ]

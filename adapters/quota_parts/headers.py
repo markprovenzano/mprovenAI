@@ -15,6 +15,7 @@ from adapters.quota_parts.trickle import (
 )
 from mprovenAI.harness.runtime_policy import redact_sensitive_text
 
+# safety-invariant: Unix epoch vs relative duration boundary (1e9 s)
 _UNIX_TIMESTAMP_FLOOR = 1_000_000_000
 
 _BLOCKED_HEADER_NAMES = frozenset(

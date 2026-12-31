@@ -339,7 +339,7 @@ class TestDynamicTimeoutBackoffAndVariantQuotaIsolation(unittest.TestCase):
                 },
             },
         )
-        self.assertEqual(var_metric["failure_reason"], "billing_required")
+        self.assertEqual(var_metric["failure_reason"], "billing_tier_unavailable")
         self.assertIsNone(var_metric["reward_signal"])
 
     def test_transient_5xx_infra_faults_keep_neutral_reward_preserving_passing_average(
@@ -410,7 +410,7 @@ class TestDynamicTimeoutBackoffAndVariantQuotaIsolation(unittest.TestCase):
                 "rl_trajectory_record": {"reward_signal": -1.0},
             },
         )
-        self.assertEqual(blip_503["failure_reason"], "http_503")
+        self.assertEqual(blip_503["failure_reason"], "upstream_503_overloaded")
         self.assertIsNone(blip_503["reward_signal"])
         summary = summarize_sweep_results([pass_metric, blip_503])
         stats = summary["by_slot"]["synth-flash-lite"]

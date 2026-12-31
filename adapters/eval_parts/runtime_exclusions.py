@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import json
+import statistics
 import time
 from collections.abc import Mapping, Sequence
 from datetime import UTC, datetime
@@ -12,6 +14,8 @@ from adapters.model_check_parts.fault_classification import (
     INTERNAL_FAULT_CLASSES,
     is_non_chat_endpoint_error,
 )
+from adapters.model_check_parts.reports import _ensure_safe_output_path
+from mprovenAI.harness.runtime_policy import redact_payload_values
 
 _HTTP_NOT_FOUND = 404
 
@@ -150,7 +154,7 @@ def _sync_single_run_cooldown(
         )
     is_missing_404 = (
         bool(run.get("dead_model"))
-        or reason_slug == "http_404"
+        or reason_slug in {"http_404", "http_404_not_found"}
         or run.get("last_http_status") == _HTTP_NOT_FOUND
     ) and fc not in INTERNAL_FAULT_CLASSES
     if fc in {"UPSTREAM_PROVIDER_FAULT", "UPSTREAM_MODEL_DEPRECATED"} or is_missing_404:
@@ -200,10 +204,134 @@ def sync_degraded_cooldowns_from_runs(
     return recorded
 
 
+def cold_warm_latency_summary(
+    warm_latencies: Sequence[int], cold_latencies: Sequence[int]
+) -> dict[str, Any]:
+    """Build compact warm and cold P50 plus overhead fields for bucket summaries."""
+    warm_p50 = round(float(statistics.median(warm_latencies)), 1) if warm_latencies else None
+    cold_p50 = round(float(statistics.median(cold_latencies)), 1) if cold_latencies else None
+    overhead = (
+        round(max(0.0, cold_p50 - warm_p50), 1)
+        if cold_p50 is not None and warm_p50 is not None
+        else None
+    )
+    return {
+        "warm_runs": len(warm_latencies),
+        "warm_p50_ms": warm_p50,
+        "cold_load_runs": len(cold_latencies),
+        "cold_load_latency_ms": cold_p50,
+        "cold_load_p50_ms": cold_p50,
+        "cold_load_overhead_ms": overhead,
+    }
+
+
+def parse_json_mapping(raw: Any) -> Mapping[str, Any]:
+    """Decode a JSON string into a mapping, returning an empty mapping on malformed input."""
+    try:
+        parsed = json.loads(str(raw)) if raw else None
+    except json.JSONDecodeError:
+        return {}
+    return parsed if isinstance(parsed, Mapping) else {}
+
+
+def write_routing_feedback_json(
+    feedback: Mapping[str, Any], output_path: Path | str, *, catalogs_dir: Path | None = None
+) -> str:
+    """Persist a redacted routing-feedback snapshot strictly outside ``catalogs/``."""
+    target = _ensure_safe_output_path(output_path, catalogs_dir=catalogs_dir)
+    target.parent.mkdir(parents=True, exist_ok=True)
+    redacted = dict(redact_payload_values(feedback, redact_pii=True))
+    target.write_text(json.dumps(redacted, indent=2, sort_keys=True) + "\n", encoding="utf-8")
+    return str(target)
+
+
+def resolve_fault_class_and_reason(
+    drafter_err: Mapping[str, Any],
+    fault_attr: Mapping[str, Any],
+    failure_reason: str | None,
+    last_error_reason: str | None,
+) -> tuple[str | None, str | None]:
+    """Resolve ``(fault_class, failure_reason)`` honoring non-chat modality errors."""
+    if last_error_reason and is_non_chat_endpoint_error(last_error_reason):
+        return "SKIPPED_BY_MODALITY", "skipped_by_modality"
+    fc = str(drafter_err.get("fault_class") or fault_attr.get("fault_class") or "").strip()
+    return (fc or None), failure_reason
+
+
+def estimated_run_cost(
+    drafter: Mapping[str, Any], metrics: Mapping[str, Any], traj: Mapping[str, Any]
+) -> float:
+    """Return the first non-negative ``estimated_cost_usd`` across drafter, metrics, or trace."""
+    return next(
+        (
+            max(0.0, float(v))
+            for src in (drafter, metrics, traj)
+            if isinstance(v := src.get("estimated_cost_usd"), int | float)
+            and not isinstance(v, bool)
+        ),
+        0.0,
+    )
+
+
+def build_variant_skip_metric(job: Mapping[str, Any], decision: Any) -> dict[str, Any]:
+    """Build a neutral variant-quarantined skip metric with ``reward_signal=None``."""
+    raw_case = job.get("case")
+    case: Mapping[str, Any] = raw_case if isinstance(raw_case, Mapping) else {}
+    zeros = dict.fromkeys(("latency_ms", "input_tokens", "output_tokens", "thinking_tokens"), 0)
+    falses = dict.fromkeys(
+        (
+            "verdict_valid",
+            "rate_limited",
+            "billing_required",
+            "dead_model",
+            "transient_error",
+            "checker_infra",
+        ),
+        False,
+    )
+    return {
+        "pass_index": int(job.get("pass_index") or 1),
+        "tested_role": str(job.get("tested_role") or "drafter"),
+        "slot_id": str(job.get("display_slot_id") or job.get("slot_id") or ""),
+        "base_slot_id": str(job.get("slot_id") or ""),
+        "upstream_model": job.get("upstream_model_override"),
+        "upstream_model_override": job.get("upstream_model_override"),
+        "checker_slot_id": str(job.get("checker_slot_id") or ""),
+        "case_id": str(case.get("case_id") or ""),
+        "role_id": case.get("role_id"),
+        "skill_id": case.get("skill_id"),
+        "status": "blocked",
+        "agreement_status": "blocked",
+        "fault_owner": "drafter",
+        "fault_scope": "variant",
+        **zeros,
+        **falses,
+        "infra_fault": True,
+        "skipped_variant_quarantined": True,
+        "failure_reason": "skipped_variant_quarantined",
+        "fault_class": "SKIPPED_VARIANT_QUARANTINED",
+        "fault_attribution": None,
+        "last_http_status": None,
+        "last_error_reason": (
+            f"Skipped quarantined variant ({decision.cooling_key}); sibling models stay eligible."
+        ),
+        "quota_source": decision.quota_source,
+        "estimated_cost_usd": 0.0,
+        "reward_signal": None,
+        "is_exploration_variant": bool(job.get("is_exploration_variant", False)),
+    }
+
+
 __all__ = [
     "active_runtime_exclusion_keys",
+    "build_variant_skip_metric",
+    "cold_warm_latency_summary",
+    "estimated_run_cost",
     "exclusion_key",
+    "parse_json_mapping",
     "parse_runtime_exclusions",
     "record_runtime_exclusion",
+    "resolve_fault_class_and_reason",
     "sync_degraded_cooldowns_from_runs",
+    "write_routing_feedback_json",
 ]

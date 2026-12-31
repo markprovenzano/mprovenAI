@@ -5,6 +5,7 @@ from __future__ import annotations
 from collections.abc import Mapping, Sequence
 from typing import Any
 
+from adapters.eval_parts.exploration_cli import load_reliable_catch_floor
 from adapters.eval_parts.skill_lift_flips import format_top_case_regressions_line
 from adapters.model_check_parts.model_lineage import canonical_provider_key
 from adapters.model_check_parts.reviewer_routing import (
@@ -12,7 +13,7 @@ from adapters.model_check_parts.reviewer_routing import (
     resolve_reviewer_policy,
 )
 
-RELIABLE_CATCH_FLOOR = 0.80
+RELIABLE_CATCH_FLOOR = load_reliable_catch_floor()
 MAX_ACCEPTABLE_FP_RATE = 0.25
 
 

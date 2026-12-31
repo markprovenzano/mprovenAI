@@ -11,25 +11,44 @@ DEAD_MODEL_STATUS_CODES: frozenset[int] = frozenset({404, 410})
 TRANSIENT_STATUS_CODES: frozenset[int] = frozenset({408, 429, 500, 502, 503, 504})
 _HTTP_SERVER_ERROR_MIN = 500
 _AUTH_OR_BILLING_CODES: frozenset[int] = frozenset({401, 402, 403})
-_UNREACHABLE_MARKERS: tuple[str, ...] = (
+UNREACHABLE_ERROR_MARKERS: tuple[str, ...] = (
     "winerror 10061",
     "connection refused",
     "connectionrefusederror",
     "actively refused",
     "endpoint_unreachable",
+    "connection_refused",
+    "ollama unreachable",
     "unreachable",
     "failed to establish a new connection",
     "errno 111",
     "econnrefused",
 )
-_MISSING_MODEL_MARKERS: tuple[str, ...] = (
+MISSING_MODEL_MARKERS: tuple[str, ...] = (
     "not found",
     "does not exist",
     "model_not_found",
+    "http_404_not_found",
     "deprecated",
     "decommissioned",
     "no longer available",
     "unknown model",
+)
+_UNREACHABLE_MARKERS = UNREACHABLE_ERROR_MARKERS
+_MISSING_MODEL_MARKERS = MISSING_MODEL_MARKERS
+_VARIANT_QUARANTINE_REASONS: frozenset[str] = frozenset(
+    {
+        "internal_param_error",
+        "http_404_not_found",
+        "http_404",
+        "http_410",
+        "http_400_bad_request",
+        "http_400",
+        "model_unavailable",
+    }
+)
+_BASE_DEAD_QUARANTINE_REASONS: frozenset[str] = frozenset(
+    {"model_unavailable", "http_404", "http_404_not_found", "http_410"}
 )
 
 
@@ -50,7 +69,7 @@ def is_unreachable_error(part: Any) -> bool:
     if not err:
         return False
     fid = str(err.get("failure_id") or "").strip()
-    if fid == "endpoint_unreachable":
+    if fid in {"endpoint_unreachable", "connection_refused"}:
         return True
     code = err.get("status_code")
     if isinstance(code, int) and not isinstance(code, bool):
@@ -70,9 +89,14 @@ def is_transient_error(part: Any) -> bool:
         and (code in TRANSIENT_STATUS_CODES or code >= _HTTP_SERVER_ERROR_MIN)
     ):
         return True
-    return fid in {"rate_limit_exceeded", "provider_timeout", "endpoint_unreachable"} or (
-        is_unreachable_error(part)
-    )
+    return fid in {
+        "rate_limit_exceeded",
+        "provider_timeout",
+        "request_timeout",
+        "endpoint_unreachable",
+        "connection_refused",
+        "upstream_503_overloaded",
+    } or (is_unreachable_error(part))
 
 
 _NON_DEAD_FAULT_CLASSES: frozenset[str] = frozenset(
@@ -129,31 +153,38 @@ def is_dead_model_error(part: Any) -> bool:
             or code >= _HTTP_SERVER_ERROR_MIN
         ):
             return False
-    if fid not in {"model_unavailable", "http_404", "http_410"}:
+    if fid not in {"model_unavailable", "http_404", "http_404_not_found", "http_410"}:
         return False
     return any(marker in _error_detail(err) for marker in _MISSING_MODEL_MARKERS)
 
 
-def slot_quarantine_state(stats: Mapping[str, Any]) -> tuple[bool, str | None]:
-    """Return ``(quarantined, reason)`` for one aggregated slot summary bucket."""
+def is_variant_slot_key(slot_id: str) -> bool:
+    """Return True when ``slot_id`` identifies a bracket-scoped variant slug."""
+    clean = slot_id.strip()
+    return "[" in clean and clean.endswith("]")
+
+
+def slot_quarantine_state(
+    stats: Mapping[str, Any], *, slot_id: str | None = None
+) -> tuple[bool, str | None]:
+    """Return ``(quarantined, reason)`` for one aggregated slot or variant summary bucket."""
     reason = str(stats.get("failure_reason") or "").strip()
-    if reason == "endpoint_unreachable":
+    if reason in {"endpoint_unreachable", "connection_refused"}:
         return False, None
     dead_hits = int(stats.get("dead_model_hits") or 0)
     if dead_hits > 0:
-        return True, "model_unavailable"
+        return True, (reason if reason in _BASE_DEAD_QUARANTINE_REASONS else "http_404_not_found")
     evaluable = int(stats.get("evaluable_runs", stats.get("runs")) or 0)
     pass_rate = float(stats.get("pass_rate") or 0.0)
     transient_hits = int(stats.get("transient_error_hits") or 0)
     rate_hits = int(stats.get("rate_limit_hits") or 0)
-    if (
-        evaluable > 0
-        and pass_rate == 0.0
-        and reason in {"model_unavailable", "http_404", "http_410"}
-        and transient_hits == 0
-        and rate_hits == 0
-    ):
-        return True, "model_unavailable"
+    if evaluable <= 0 or pass_rate > 0.0 or transient_hits > 0 or rate_hits > 0:
+        return False, None
+    eff_slot = str(slot_id or stats.get("slot_id") or "").strip()
+    if is_variant_slot_key(eff_slot) and reason in _VARIANT_QUARANTINE_REASONS:
+        return True, reason
+    if reason in _BASE_DEAD_QUARANTINE_REASONS:
+        return True, reason
     return False, None
 
 

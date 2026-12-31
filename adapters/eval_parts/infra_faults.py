@@ -12,6 +12,7 @@ from adapters.quota import (
 )
 
 from .infra_fault_constants import (
+    BILLING_FAILURE_REASONS,
     BUDGET_EXEMPT_FAILURE_REASONS,
     BUDGET_EXEMPT_FAULT_CLASSES,
     INFRA_BOOL_FLAGS,
@@ -69,7 +70,9 @@ def is_neutral_reward_metric(run: Mapping[str, Any]) -> bool:
     ):
         return True
     reason = str(run.get("failure_reason") or "").strip().lower()
-    is_variant_billing = (bool(run.get("billing_required")) or reason == "billing_required") and (
+    is_variant_billing = (
+        bool(run.get("billing_required")) or reason in BILLING_FAILURE_REASONS
+    ) and (
         bool(run.get("is_exploration_variant"))
         or bool(str(run.get("upstream_model_override") or "").strip())
     )
@@ -202,7 +205,7 @@ def build_timeout_metric(job: Mapping[str, Any], elapsed_ms: int) -> dict[str, A
         **_base_infra_metric(job),
         "latency_ms": max(1, int(elapsed_ms)),
         "job_timed_out": True,
-        "failure_reason": "provider_timeout",
+        "failure_reason": "request_timeout",
         "last_error_reason": f"Per-job latency timeout exceeded ({elapsed_ms}ms).",
         "reward_signal": None,
     }

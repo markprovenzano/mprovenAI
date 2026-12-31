@@ -525,7 +525,7 @@ class TestCloudTimeoutAndSlowLaneIsolation(unittest.TestCase):
             self.assertLess(elapsed, 2.0)
             slow_runs = [r for r in runs if r["slot_id"] == "synth-cloud-slow"]
             slow_reasons = [r["failure_reason"] for r in slow_runs]
-            self.assertEqual(Counter(slow_reasons), {"provider_timeout": 2})
+            self.assertEqual(Counter(slow_reasons), {"request_timeout": 2})
             self.assertEqual(
                 ctx["short_circuited_slots"]["synth-cloud-slow"]["reason"],
                 "timeout_short_circuit",

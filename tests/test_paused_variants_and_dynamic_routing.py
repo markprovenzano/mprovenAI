@@ -182,7 +182,7 @@ class TestPausedVariantsAndDynamicRouting(unittest.TestCase):
             {**job, "slot_id": "paid"}, _rep("paid", None, d_err={"status_code": 402})
         )
         self.assertEqual((r_chk["fault_owner"], r_paid["fault_owner"]), ("checker", "drafter"))
-        self.assertEqual(r_paid["failure_reason"], "billing_required")
+        self.assertEqual(r_paid["failure_reason"], "billing_tier_unavailable")
         summ = eval_sweep.summarize_sweep_results([r_ok, r_chk, r_paid])
         recs = "\n".join(eval_sweep.derive_actionable_recommendations(summ))
         self.assertTrue(summ["by_slot"]["da"]["pass_rate"] == 1.0 and "[BILLING_REQUIRED]" in recs)

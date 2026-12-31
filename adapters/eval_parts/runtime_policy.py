@@ -2,59 +2,99 @@
 
 from __future__ import annotations
 
-import json
 import statistics
 import threading
 from collections.abc import Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
 from adapters.budget import CycleBudgetTracker
 from adapters.model_check_parts.gate_loop import _resolve_loop_harness_profile
-from adapters.model_check_parts.reports import _ensure_safe_output_path
 from adapters.model_check_parts.telemetry_log import (
     append_trajectory_jsonl,
     validate_and_redact_trajectory,
 )
 from mprovenAI.harness.catalog_hygiene import load_catalog_payload
-from mprovenAI.harness.runtime_policy import build_trajectory_record, redact_payload_values
+from mprovenAI.harness.runtime_policy import build_trajectory_record
+
+from .exploration_cli import (
+    default_eval_benchmarks_section,
+    extract_role_and_skill,
+    load_default_pareto_viability_floor,
+    parse_step_case_fields,
+)
+from .runtime_exclusions import (
+    cold_warm_latency_summary,
+    parse_json_mapping,
+    write_routing_feedback_json,
+)
 
 DEFAULT_EVAL_BENCHMARKS_PATH = Path("catalogs/eval_benchmarks.json")
+
+
+def _ei(key: str, floor: int = 1) -> Any:
+    return field(
+        default_factory=lambda: max(
+            floor, int(default_eval_benchmarks_section("eval_runtime_policy")[key])
+        )
+    )
+
+
+def _ef(key: str) -> Any:
+    return field(
+        default_factory=lambda: float(default_eval_benchmarks_section("eval_runtime_policy")[key])
+    )
+
+
+def _ci(key: str, floor: int = 1) -> Any:
+    return field(
+        default_factory=lambda: max(
+            floor, int(default_eval_benchmarks_section("coverage_targeting_policy")[key])
+        )
+    )
+
+
+def _cf(key: str) -> Any:
+    return field(
+        default_factory=lambda: float(
+            default_eval_benchmarks_section("coverage_targeting_policy")[key]
+        )
+    )
 
 
 @dataclass(frozen=True)
 class EvalRuntimePolicy:
     """Declarative slow-lane classification thresholds, short-circuit bounds, and VRAM headroom."""
 
-    slow_lane_latency_p95_ms: int = 2500
-    slow_lane_timeout_seconds: float = 90.0
-    slot_timeout_cooldown_seconds: float = 10.0
-    local_cold_load_timeout_seconds: float = 180.0
-    local_cold_load_swap_fallback_ms: int = 25000
-    local_untested_case_estimate_ms: int = 25000
-    local_pass1_fair_unit_cap: int = 5
-    checker_infra_repeat_limit: int = 2
-    variant_rate_limit_threshold: int = 1
-    slot_rate_limit_threshold: int = 2
-    variant_timeout_threshold: int = 1
-    slot_timeout_threshold: int = 2
-    min_samples_for_pareto: int = 2
-    min_samples_for_fast_reliable: int = 2
-    max_infra_fault_rate_for_fast_reliable: float = 0.25
-    executable_grader_timeout_seconds: float = 10.0
+    slow_lane_latency_p95_ms: int = _ei("slow_lane_latency_p95_ms")
+    slow_lane_timeout_seconds: float = _ef("slow_lane_timeout_seconds")
+    slot_timeout_cooldown_seconds: float = _ef("slot_timeout_cooldown_seconds")
+    local_cold_load_timeout_seconds: float = _ef("local_cold_load_timeout_seconds")
+    local_cold_load_swap_fallback_ms: int = _ei("local_cold_load_swap_fallback_ms", 0)
+    local_untested_case_estimate_ms: int = _ei("local_untested_case_estimate_ms")
+    local_pass1_fair_unit_cap: int = _ei("local_pass1_fair_unit_cap")
+    checker_infra_repeat_limit: int = _ei("checker_infra_repeat_limit")
+    variant_rate_limit_threshold: int = _ei("variant_rate_limit_threshold")
+    slot_rate_limit_threshold: int = _ei("slot_rate_limit_threshold")
+    variant_timeout_threshold: int = _ei("variant_timeout_threshold")
+    slot_timeout_threshold: int = _ei("slot_timeout_threshold")
+    min_samples_for_pareto: int = _ei("min_samples_for_pareto")
+    min_samples_for_fast_reliable: int = _ei("min_samples_for_fast_reliable")
+    max_infra_fault_rate_for_fast_reliable: float = _ef("max_infra_fault_rate_for_fast_reliable")
+    executable_grader_timeout_seconds: float = _ef("executable_grader_timeout_seconds")
 
 
 @dataclass(frozen=True)
 class CoverageTargetingPolicy:
     """Declarative thresholds governing coverage-first and weakness-targeted scheduling."""
 
-    proven_min_samples: int = 6
-    proven_pass_rate_floor: float = 0.9
-    maintenance_case_limit: int = 1
-    under_sampled_threshold: int = 3
-    weak_rubber_stamp_floor: float = 0.15
-    weak_false_positive_floor: float = 0.15
+    proven_min_samples: int = _ci("proven_min_samples")
+    proven_pass_rate_floor: float = _cf("proven_pass_rate_floor")
+    maintenance_case_limit: int = _ci("maintenance_case_limit")
+    under_sampled_threshold: int = _ci("under_sampled_threshold")
+    weak_rubber_stamp_floor: float = _cf("weak_rubber_stamp_floor")
+    weak_false_positive_floor: float = _cf("weak_false_positive_floor")
 
 
 def _int_at_least(raw: Mapping[str, Any], key: str, default: int, floor: int = 1) -> int:
@@ -63,17 +103,21 @@ def _int_at_least(raw: Mapping[str, Any], key: str, default: int, floor: int = 1
 
 
 def _pos_float(raw: Mapping[str, Any], key: str, default: float) -> float:
-    val = raw.get(key)
-    if isinstance(val, int | float) and not isinstance(val, bool) and float(val) > 0:
-        return float(val)
-    return default
+    v = raw.get(key)
+    return (
+        float(v)
+        if isinstance(v, int | float) and not isinstance(v, bool) and float(v) > 0
+        else default
+    )
 
 
 def _unit_float(raw: Mapping[str, Any], key: str, default: float) -> float:
-    val = raw.get(key)
-    if isinstance(val, int | float) and not isinstance(val, bool) and 0.0 <= float(val) <= 1.0:
-        return float(val)
-    return default
+    v = raw.get(key)
+    return (
+        float(v)
+        if isinstance(v, int | float) and not isinstance(v, bool) and 0.0 <= float(v) <= 1.0
+        else default
+    )
 
 
 def _load_benchmarks_doc(path: Path) -> Mapping[str, Any]:
@@ -84,34 +128,36 @@ def _load_benchmarks_doc(path: Path) -> Mapping[str, Any]:
 def eval_runtime_policy_from_catalog(catalog: Mapping[str, Any] | None) -> EvalRuntimePolicy:
     """Parse ``eval_runtime_policy`` from a loaded benchmarks catalog mapping."""
     raw = catalog.get("eval_runtime_policy") if isinstance(catalog, Mapping) else None
+    base = EvalRuntimePolicy()
     if not isinstance(raw, Mapping):
-        return EvalRuntimePolicy()
-    return EvalRuntimePolicy(
-        slow_lane_latency_p95_ms=_int_at_least(raw, "slow_lane_latency_p95_ms", 2500),
-        slow_lane_timeout_seconds=_pos_float(raw, "slow_lane_timeout_seconds", 90.0),
-        slot_timeout_cooldown_seconds=_pos_float(raw, "slot_timeout_cooldown_seconds", 10.0),
-        local_cold_load_timeout_seconds=_pos_float(raw, "local_cold_load_timeout_seconds", 180.0),
-        local_cold_load_swap_fallback_ms=_int_at_least(
-            raw, "local_cold_load_swap_fallback_ms", 25000, 0
-        ),
-        local_untested_case_estimate_ms=_int_at_least(
-            raw, "local_untested_case_estimate_ms", 25000
-        ),
-        local_pass1_fair_unit_cap=_int_at_least(raw, "local_pass1_fair_unit_cap", 5),
-        checker_infra_repeat_limit=_int_at_least(raw, "checker_infra_repeat_limit", 2),
-        variant_rate_limit_threshold=_int_at_least(raw, "variant_rate_limit_threshold", 1),
-        slot_rate_limit_threshold=_int_at_least(raw, "slot_rate_limit_threshold", 2),
-        variant_timeout_threshold=_int_at_least(raw, "variant_timeout_threshold", 1),
-        slot_timeout_threshold=_int_at_least(raw, "slot_timeout_threshold", 2),
-        min_samples_for_pareto=_int_at_least(raw, "min_samples_for_pareto", 2),
-        min_samples_for_fast_reliable=_int_at_least(raw, "min_samples_for_fast_reliable", 2),
-        max_infra_fault_rate_for_fast_reliable=_unit_float(
-            raw, "max_infra_fault_rate_for_fast_reliable", 0.25
-        ),
-        executable_grader_timeout_seconds=_pos_float(
-            raw, "executable_grader_timeout_seconds", 10.0
-        ),
+        return base
+    int_keys = (
+        "slow_lane_latency_p95_ms",
+        "local_untested_case_estimate_ms",
+        "local_pass1_fair_unit_cap",
+        "checker_infra_repeat_limit",
+        "variant_rate_limit_threshold",
+        "slot_rate_limit_threshold",
+        "variant_timeout_threshold",
+        "slot_timeout_threshold",
+        "min_samples_for_pareto",
+        "min_samples_for_fast_reliable",
     )
+    pos_keys = (
+        "slow_lane_timeout_seconds",
+        "slot_timeout_cooldown_seconds",
+        "local_cold_load_timeout_seconds",
+        "executable_grader_timeout_seconds",
+    )
+    vals: dict[str, Any] = {k: _int_at_least(raw, k, getattr(base, k)) for k in int_keys}
+    vals["local_cold_load_swap_fallback_ms"] = _int_at_least(
+        raw, "local_cold_load_swap_fallback_ms", base.local_cold_load_swap_fallback_ms, 0
+    )
+    vals.update({k: _pos_float(raw, k, getattr(base, k)) for k in pos_keys})
+    vals["max_infra_fault_rate_for_fast_reliable"] = _unit_float(
+        raw, "max_infra_fault_rate_for_fast_reliable", base.max_infra_fault_rate_for_fast_reliable
+    )
+    return EvalRuntimePolicy(**vals)
 
 
 def coverage_targeting_policy_from_catalog(
@@ -119,16 +165,14 @@ def coverage_targeting_policy_from_catalog(
 ) -> CoverageTargetingPolicy:
     """Parse ``coverage_targeting_policy`` from a loaded benchmarks catalog mapping."""
     raw = catalog.get("coverage_targeting_policy") if isinstance(catalog, Mapping) else None
+    base = CoverageTargetingPolicy()
     if not isinstance(raw, Mapping):
-        return CoverageTargetingPolicy()
-    return CoverageTargetingPolicy(
-        proven_min_samples=_int_at_least(raw, "proven_min_samples", 6),
-        proven_pass_rate_floor=_unit_float(raw, "proven_pass_rate_floor", 0.9),
-        maintenance_case_limit=_int_at_least(raw, "maintenance_case_limit", 1),
-        under_sampled_threshold=_int_at_least(raw, "under_sampled_threshold", 3),
-        weak_rubber_stamp_floor=_unit_float(raw, "weak_rubber_stamp_floor", 0.15),
-        weak_false_positive_floor=_unit_float(raw, "weak_false_positive_floor", 0.15),
-    )
+        return base
+    ik = ("proven_min_samples", "maintenance_case_limit", "under_sampled_threshold")
+    uk = ("proven_pass_rate_floor", "weak_rubber_stamp_floor", "weak_false_positive_floor")
+    vals: dict[str, Any] = {k: _int_at_least(raw, k, getattr(base, k)) for k in ik}
+    vals.update({k: _unit_float(raw, k, getattr(base, k)) for k in uk})
+    return CoverageTargetingPolicy(**vals)
 
 
 def load_eval_runtime_policy(
@@ -215,73 +259,16 @@ def record_bucket_latency_sample(
         warm_all.append(lat_val)
 
 
-def cold_warm_latency_summary(
-    warm_latencies: Sequence[int], cold_latencies: Sequence[int]
-) -> dict[str, Any]:
-    """Build compact warm and cold P50 plus overhead fields for bucket summaries."""
-    warm_p50 = round(float(statistics.median(warm_latencies)), 1) if warm_latencies else None
-    cold_p50 = round(float(statistics.median(cold_latencies)), 1) if cold_latencies else None
-    overhead = (
-        round(max(0.0, cold_p50 - warm_p50), 1)
-        if cold_p50 is not None and warm_p50 is not None
-        else None
-    )
-    return {
-        "warm_runs": len(warm_latencies),
-        "warm_p50_ms": warm_p50,
-        "cold_load_runs": len(cold_latencies),
-        "cold_load_latency_ms": cold_p50,
-        "cold_load_p50_ms": cold_p50,
-        "cold_load_overhead_ms": overhead,
-    }
-
-
-def parse_step_case_fields(
-    step_name: str, variant_prefix: str = "eval_variant_"
-) -> tuple[str, str | None, str | None]:
-    """Parse ``(case_id, role_id, skill_id)`` from a trajectory ``step_name``."""
-    clean = step_name.removeprefix(variant_prefix).strip() or "trajectory_step"
-    if clean.startswith("eval_role_") and len(clean) > len("eval_role_"):
-        return f"role:{clean[10:]}", clean[10:], None
-    if clean.startswith("eval_skill_") and len(clean) > len("eval_skill_"):
-        skill_id = clean[11:].replace("_", "-")
-        return f"skill:{skill_id}", None, skill_id
-    return clean, None, None
-
-
-def extract_role_and_skill(case_id: str, payload: Mapping[str, Any]) -> tuple[str, str]:
-    """Extract normalized ``(role_id, skill_id)`` from a trajectory payload or case ID."""
-    role = str(payload.get("role_id") or "").strip()
-    if not role and case_id.startswith("role:"):
-        role = case_id[5:].strip()
-    skill = str(payload.get("skill_id") or "").strip()
-    if not skill and isinstance(payload.get("skill_ids"), list) and payload["skill_ids"]:
-        skill = str(payload["skill_ids"][0] or "").strip()
-    if not skill and case_id.startswith("skill:"):
-        skill = case_id[6:].strip()
-    return role, skill
-
-
-def parse_json_mapping(raw: Any) -> Mapping[str, Any]:
-    """Decode a JSON string into a mapping, returning an empty mapping on malformed input."""
-    try:
-        parsed = json.loads(str(raw)) if raw else None
-    except json.JSONDecodeError:
-        return {}
-    return parsed if isinstance(parsed, Mapping) else {}
-
-
 def append_sweep_halt_trace(
     tracker: CycleBudgetTracker, ctx: Mapping[str, Any], log_lock: threading.Lock
 ) -> None:
     """Emit a redacted budget-halt trajectory trace when a sweep cycle halts cleanly."""
-    log_path = ctx.get("trajectory_log_path")
-    if log_path is None or not tracker.halted:
+    if (log_path := ctx.get("trajectory_log_path")) is None or not tracker.halted:
         return
-    shared_kw = ctx.get("shared_loop_kwargs") or {}
-    profile = _resolve_loop_harness_profile(str(shared_kw.get("harness_id") or "dev"))
+    profile = _resolve_loop_harness_profile(
+        str((ctx.get("shared_loop_kwargs") or {}).get("harness_id") or "dev")
+    )
     halt = tracker.to_trajectory_budget_halt()
-    reason = str(tracker.halt_reason or "budget_cap_reached")
     record = build_trajectory_record(
         profile=profile,
         step_name="eval_sweep_budget_halt",
@@ -290,7 +277,9 @@ def append_sweep_halt_trace(
         status="blocked",
         reward_signal=-0.5,
         stages_executed=["budget_guardrail_halt", "emit_telemetry"],
-        failure_ids=list(dict.fromkeys(["budget_cap_reached", reason])),
+        failure_ids=list(
+            dict.fromkeys(["budget_cap_reached", str(tracker.halt_reason or "budget_cap_reached")])
+        ),
         latency_ms=int(halt.get("elapsed_ms") or 0),
         estimated_cost_usd=float(halt.get("estimated_cost_usd") or 0.0),
         input_tokens=int(halt.get("total_tokens_used") or 0),
@@ -305,26 +294,14 @@ def append_sweep_halt_trace(
         )
 
 
-def write_routing_feedback_json(
-    feedback: Mapping[str, Any], output_path: Path | str, *, catalogs_dir: Path | None = None
-) -> str:
-    """Persist a redacted routing-feedback snapshot strictly outside ``catalogs/``."""
-    target = _ensure_safe_output_path(output_path, catalogs_dir=catalogs_dir)
-    target.parent.mkdir(parents=True, exist_ok=True)
-    redacted = dict(redact_payload_values(feedback, redact_pii=True))
-    target.write_text(json.dumps(redacted, indent=2, sort_keys=True) + "\n", encoding="utf-8")
-    return str(target)
-
-
 def resolve_job_local_load_state(
     job: Mapping[str, Any], *, local_slots: Any = None
 ) -> tuple[str | None, bool]:
     """Resolve ``(local_load_state, is_cold_load)`` strictly for local drafter jobs."""
     if local_slots is not None and str(job.get("slot_id") or "").strip() not in local_slots:
         return None, False
-    raw_state = str(job.get("local_load_state") or "").strip()
-    if raw_state in {"preloaded_warm", "cold_load"}:
-        return raw_state, raw_state == "cold_load"
+    if (raw := str(job.get("local_load_state") or "").strip()) in {"preloaded_warm", "cold_load"}:
+        return raw, raw == "cold_load"
     if job.get("local_cold_load") is None:
         return None, False
     is_cold = bool(job["local_cold_load"])
@@ -341,6 +318,7 @@ __all__ = [
     "eval_runtime_policy_from_catalog",
     "extract_role_and_skill",
     "load_coverage_targeting_policy",
+    "load_default_pareto_viability_floor",
     "load_eval_runtime_policy",
     "parse_json_mapping",
     "parse_step_case_fields",
