@@ -285,6 +285,19 @@
       "local_runtime_hint": null,
       "schema_maturity": "provisional",
       "status": "active"
+    },
+    {
+      "profile_id": "models:cloud_groq_openai_gpt_oss_20b",
+      "entity_catalog": "models.json",
+      "entity_id": "cloud_groq_openai_gpt_oss_20b",
+      "entity_kind": "model",
+      "deployment_mode": "cloud_direct",
+      "requires_api_key": true,
+      "endpoint_template": "https://api.groq.com/openai/v1",
+      "default_upstream_model": "openai/gpt-oss-20b",
+      "local_runtime_hint": null,
+      "schema_maturity": "provisional",
+      "status": "active"
     }
   ]
 }
