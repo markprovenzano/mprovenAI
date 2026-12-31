@@ -126,6 +126,7 @@ def _partition_lanes(
                     "slot_id": sid,
                     "provider": "local_gpu",
                     "upstream_model": str(slot.get("upstream_model") or sid),
+                    "endpoint_url": str(slot.get("endpoint_url") or "").strip() or None,
                     "lane_key": "local_gpu",
                     "checker_slot_id": _diverse_checker(slot, models),
                 }

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import re
 import shutil
 import tempfile
 import unittest
@@ -313,11 +314,10 @@ class TestIngestModelCompanions(unittest.TestCase):
                 {"models": [cloud_entry]}, workspace_root=root, apply=True
             )
             self.assertEqual(report["status"], "applied", report)
-            self.assertIn(
-                "catalogs/model_capabilities/02_cloud_capabilities.json", report["written_files"]
-            )
-            self.assertIn(
-                "catalogs/onboarding_profiles/04_cloud_model_profiles.json", report["written_files"]
+            wf = report["written_files"]
+            self.assertTrue(any(re.search(r"/\d{2}_cloud_capabilities\.json$", p) for p in wf), wf)
+            self.assertTrue(
+                any(re.search(r"/\d{2}_cloud_model_profiles\.json$", p) for p in wf), wf
             )
             self.assertEqual(validate_catalog_normalization(root), [])
             prof_doc, p_err = load_catalog_payload(root / "catalogs" / "onboarding_profiles.json")

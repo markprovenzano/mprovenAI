@@ -242,7 +242,9 @@ def build_failure_taxonomy(runs: Sequence[Mapping[str, Any]]) -> dict[str, int]:
                 if label:
                     counts[f"rubric:{label}"] += 1
             continue
-        counts[_resolved_taxonomy_reason(run, fallback="unclassified_failure")] += 1
+        rubric_fail = run.get("benchmark_passed") is False or run.get("screen_passed") is False
+        fallback = "rubric_failed" if rubric_fail else "unclassified_failure"
+        counts[_resolved_taxonomy_reason(run, fallback=fallback)] += 1
     return dict(sorted(counts.items(), key=lambda pair: (-pair[1], pair[0])))
 
 

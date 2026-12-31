@@ -210,24 +210,14 @@ def _append_missing_capabilities(
             to_add.append(dict(rec))
     if not to_add:
         return []
-    by_shard: dict[Path, list[dict[str, Any]]] = {}
-    extra_lines: dict[Path, int] = {}
-    extra_entries: dict[Path, int] = {}
+    staged_docs: dict[Path, dict[str, Any]] = {}
     for rec in to_add:
-        target = select_capability_shard(
-            workspace_root,
-            rec,
-            projected_lines_by_path=extra_lines,
-            projected_entries_by_path=extra_entries,
-        )
-        by_shard.setdefault(target, []).append(rec)
-        extra_lines[target] = extra_lines.get(target, 0) + len(dump_compact_json(rec).splitlines())
-        extra_entries[target] = extra_entries.get(target, 0) + 1
+        target = select_capability_shard(workspace_root, rec, staged_docs=staged_docs)
+        doc = staged_docs.setdefault(target, _load_shard_doc(target, "model_capabilities"))
+        doc["model_capabilities"] = [*list(doc.get("model_capabilities", [])), rec]
     written: list[str] = []
-    for shard_path, records in by_shard.items():
-        doc = _load_shard_doc(shard_path, "model_capabilities")
-        existing = list(doc.get("model_capabilities", []))
-        atomic_write_compact_json(shard_path, {**doc, "model_capabilities": [*existing, *records]})
+    for shard_path, doc in staged_docs.items():
+        atomic_write_compact_json(shard_path, doc)
         written.append(shard_path.relative_to(workspace_root).as_posix())
     return written
 
@@ -252,24 +242,14 @@ def _append_missing_profiles(
             to_add.append(dict(rec))
     if not to_add:
         return []
-    by_shard: dict[Path, list[dict[str, Any]]] = {}
-    extra_lines: dict[Path, int] = {}
-    extra_entries: dict[Path, int] = {}
+    staged_docs: dict[Path, dict[str, Any]] = {}
     for rec in to_add:
-        target = select_onboarding_profile_shard(
-            workspace_root,
-            rec,
-            projected_lines_by_path=extra_lines,
-            projected_entries_by_path=extra_entries,
-        )
-        by_shard.setdefault(target, []).append(rec)
-        extra_lines[target] = extra_lines.get(target, 0) + len(dump_compact_json(rec).splitlines())
-        extra_entries[target] = extra_entries.get(target, 0) + 1
+        target = select_onboarding_profile_shard(workspace_root, rec, staged_docs=staged_docs)
+        doc = staged_docs.setdefault(target, _load_shard_doc(target, "profiles"))
+        doc["profiles"] = [*list(doc.get("profiles", [])), rec]
     written: list[str] = []
-    for shard_path, records in by_shard.items():
-        doc = _load_shard_doc(shard_path, "profiles")
-        existing = list(doc.get("profiles", []))
-        atomic_write_compact_json(shard_path, {**doc, "profiles": [*existing, *records]})
+    for shard_path, doc in staged_docs.items():
+        atomic_write_compact_json(shard_path, doc)
         written.append(shard_path.relative_to(workspace_root).as_posix())
     return written
 

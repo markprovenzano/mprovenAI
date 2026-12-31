@@ -7,26 +7,21 @@ from collections.abc import Sequence
 
 from adapters.model_check_parts.fault_attribution import FAULT_UPSTREAM_ACCESS_GATE
 from adapters.model_check_parts.fault_classification import is_non_chat_endpoint_error
+from adapters.quota_engine.classifier_rules import HTTP_PAYMENT_REQUIRED, strip_urls
 from adapters.quota_parts.admission_policy import is_billing_exhaustion_error
+
+_HTTP_TOO_MANY_REQUESTS = 429
 
 HTTP_STATUS_IN_TEXT_RE = re.compile(
     r"(?:\bhttp[\s/_-]+|\bstatus(?:[\s_]*code)?[\s:=]+)([45]\d{2})\b", re.IGNORECASE
 )
 
-BILLING_FAILURE_REASONS: frozenset[str] = frozenset(
-    {"billing_required", "billing_tier_unavailable"}
-)
-TIMEOUT_FAILURE_REASONS: frozenset[str] = frozenset({"provider_timeout", "request_timeout"})
-UNREACHABLE_FAILURE_REASONS: frozenset[str] = frozenset(
-    {"endpoint_unreachable", "connection_refused"}
-)
-AUTH_FAILURE_REASONS: frozenset[str] = frozenset({"auth_error", "http_401", "http_403"})
-NOT_FOUND_FAILURE_REASONS: frozenset[str] = frozenset(
-    {"http_404_not_found", "http_404", "http_410"}
-)
-BAD_REQUEST_FAILURE_REASONS: frozenset[str] = frozenset(
-    {"http_400_bad_request", "http_400", "http_422"}
-)
+BILLING_FAILURE_REASONS = frozenset({"billing_required", "billing_tier_unavailable"})
+TIMEOUT_FAILURE_REASONS = frozenset({"provider_timeout", "request_timeout"})
+UNREACHABLE_FAILURE_REASONS = frozenset({"endpoint_unreachable", "connection_refused"})
+AUTH_FAILURE_REASONS = frozenset({"auth_error", "http_401", "http_403"})
+NOT_FOUND_FAILURE_REASONS = frozenset({"http_404_not_found", "http_404", "http_410"})
+BAD_REQUEST_FAILURE_REASONS = frozenset({"http_400_bad_request", "http_400", "http_422"})
 
 TIMEOUT_ERROR_MARKERS: tuple[str, ...] = (
     "timed out",
@@ -154,17 +149,10 @@ INFRA_BOOL_FLAGS: tuple[str, ...] = (
     "skipped_slot_timeout_cooling",
     "skipped_variant_quarantined",
 )
-BUDGET_EXEMPT_FAILURE_REASONS: frozenset[str] = (
-    NEUTRAL_REWARD_FAILURE_REASONS
-    | TRANSIENT_UPSTREAM_5XX_REASONS
-    | BILLING_FAILURE_REASONS
-    | TIMEOUT_FAILURE_REASONS
-    | UNREACHABLE_FAILURE_REASONS
-    | frozenset({"rate_limit_exceeded"})
+BUDGET_EXEMPT_FAILURE_REASONS = (
+    NEUTRAL_REWARD_FAILURE_REASONS | NEUTRAL_INFRA_REWARD_REASONS | BILLING_FAILURE_REASONS
 )
-BUDGET_EXEMPT_FAULT_CLASSES: frozenset[str] = NEUTRAL_REWARD_FAULT_CLASSES | frozenset(
-    {"UPSTREAM_PROVIDER_FAULT"}
-)
+BUDGET_EXEMPT_FAULT_CLASSES = NEUTRAL_REWARD_FAULT_CLASSES | frozenset({"UPSTREAM_PROVIDER_FAULT"})
 
 _EXPLICIT_PART_REASONS: frozenset[str] = frozenset(
     {
@@ -175,28 +163,14 @@ _EXPLICIT_PART_REASONS: frozenset[str] = frozenset(
         "skipped_by_modality",
     }
 )
-_UNREACHABLE_DETAIL_MARKERS: tuple[str, ...] = (
-    "winerror 10061",
-    "connection refused",
-    "connectionrefusederror",
-    "actively refused",
-    "endpoint_unreachable",
-    "connection_refused",
-    "ollama unreachable",
-    "unreachable",
-    "failed to establish a new connection",
-    "errno 111",
-    "econnrefused",
+_UNREACHABLE_DETAIL_RE = re.compile(
+    r"winerror 10061|connection refused|connectionrefusederror|actively refused|"
+    r"endpoint_unreachable|connection_refused|ollama unreachable|unreachable|"
+    r"failed to establish a new connection|errno 111|econnrefused"
 )
-_MISSING_DETAIL_MARKERS: tuple[str, ...] = (
-    "not found",
-    "does not exist",
-    "model_not_found",
-    "http_404_not_found",
-    "deprecated",
-    "decommissioned",
-    "no longer available",
-    "unknown model",
+_MISSING_DETAIL_RE = re.compile(
+    r"not found|does not exist|model_not_found|http_404_not_found|"
+    r"deprecated|decommissioned|no longer available|unknown model"
 )
 _TRANSPORT_FID_MAP: dict[str, str] = {
     "rate_limit_exceeded": "rate_limit_exceeded",
@@ -256,36 +230,59 @@ def trajectory_fault_flags(
     return rate_limited, billing, transient, dead
 
 
-def _detail_root_cause(lowered: str) -> str | None:
-    checks = (
-        (_UNREACHABLE_DETAIL_MARKERS, "connection_refused"),
+def _detail_root_cause(prose: str, *, status_code: int | None = None) -> str | None:
+    if is_billing_exhaustion_error(prose, status_code=status_code):
+        return "billing_tier_unavailable"
+    checks: tuple[tuple[re.Pattern[str] | tuple[str, ...], str], ...] = (
+        (_UNREACHABLE_DETAIL_RE, "connection_refused"),
         (TIMEOUT_ERROR_MARKERS, "request_timeout"),
         (BILLING_TIER_MARKERS, "billing_tier_unavailable"),
         (UPSTREAM_503_MARKERS, "upstream_503_overloaded"),
-        (_MISSING_DETAIL_MARKERS, "http_404_not_found"),
+        (_MISSING_DETAIL_RE, "http_404_not_found"),
         (AUTH_ERROR_MARKERS, "auth_error"),
         (BAD_REQUEST_MARKERS, "http_400_bad_request"),
     )
-    if is_billing_exhaustion_error(lowered):
+    for matcher, label in checks:
+        hit = (
+            matcher.search(prose)
+            if isinstance(matcher, re.Pattern)
+            else any(m in prose for m in matcher)
+        )
+        if hit:
+            return label
+    return None
+
+
+def _classify_billing_reason(raw_fid: str, text: str, prose: str, code: int | None) -> str | None:
+    if code == HTTP_PAYMENT_REQUIRED:
         return "billing_tier_unavailable"
-    return next((label for markers, label in checks if any(m in lowered for m in markers)), None)
+    billing_prose = bool(text) and (
+        is_billing_exhaustion_error(text, status_code=code)
+        or any(m in prose for m in BILLING_TIER_MARKERS)
+    )
+    if raw_fid in BILLING_FAILURE_REASONS:
+        return (
+            "rate_limit_exceeded"
+            if code == _HTTP_TOO_MANY_REQUESTS and text and not billing_prose
+            else "billing_tier_unavailable"
+        )
+    return "billing_tier_unavailable" if billing_prose else None
 
 
-def _classify_explicit_or_billing(raw_fid: str, fc: str, text: str, lowered: str) -> str | None:
-    if fc == "SKIPPED_BY_MODALITY" or raw_fid == "skipped_by_modality":
-        return "skipped_by_modality"
-    if text and is_non_chat_endpoint_error(text):
+def _classify_explicit_or_billing(
+    raw_fid: str, fc: str, text: str, prose: str, *, code: int | None = None
+) -> str | None:
+    if "SKIPPED_BY_MODALITY" in (fc, raw_fid.upper()) or (
+        text and is_non_chat_endpoint_error(text)
+    ):
         return "skipped_by_modality"
     if fc == FAULT_UPSTREAM_ACCESS_GATE or raw_fid == "access_gated":
         return "access_gated"
-    if raw_fid in _EXPLICIT_PART_REASONS:
-        return raw_fid
-    if raw_fid in BILLING_FAILURE_REASONS or (
-        text
-        and (is_billing_exhaustion_error(text) or any(m in lowered for m in BILLING_TIER_MARKERS))
-    ):
-        return "billing_tier_unavailable"
-    return None
+    return (
+        raw_fid
+        if raw_fid in _EXPLICIT_PART_REASONS
+        else _classify_billing_reason(raw_fid, text, prose, code)
+    )
 
 
 def _resolved_http_status(status_code: int | None, text: str) -> int | None:
@@ -306,14 +303,15 @@ def classify_concrete_failure_reason(
     raw_fid = str(failure_id or "").strip()
     fc = str(fault_class or "").strip().upper()
     text = str(detail or "").strip()
-    lowered = text.lower()
-    if explicit := _classify_explicit_or_billing(raw_fid, fc, text, lowered):
+    prose = strip_urls(text).lower()
+    code = _resolved_http_status(status_code, text)
+    if explicit := _classify_explicit_or_billing(raw_fid, fc, text, prose, code=code):
         return explicit
     if mapped := _TRANSPORT_FID_MAP.get(raw_fid):
         return mapped
-    if (code := _resolved_http_status(status_code, text)) is not None:
+    if code is not None:
         return status_code_failure_reason(code)
-    if text and (by_detail := _detail_root_cause(lowered)):
+    if prose and (by_detail := _detail_root_cause(prose, status_code=code)):
         return by_detail
     return raw_fid or None
 

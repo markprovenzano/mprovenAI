@@ -122,6 +122,41 @@ def count_shard_entries(path: Path, collection_key: str) -> int:
     return len(raw) if isinstance(raw, list) else 0
 
 
+def exact_post_append_size(
+    candidate: Path,
+    collection_key: str,
+    record: Mapping[str, Any],
+    *,
+    staged_docs: Mapping[Path, Mapping[str, Any]] | None = None,
+) -> tuple[int, int]:
+    """Return exact ``(line_count, entry_count)`` after appending ``record`` to ``candidate``."""
+    in_staged = staged_docs is not None and candidate in staged_docs
+    disk_lines = 0
+    if in_staged and staged_docs is not None:
+        base_doc = dict(staged_docs[candidate])
+    elif candidate.is_file():
+        try:
+            raw_text = candidate.read_text(encoding="utf-8")
+            disk_lines = len(raw_text.splitlines())
+            parsed = json.loads(raw_text)
+            base_doc = dict(parsed) if isinstance(parsed, Mapping) else {collection_key: []}
+        except (OSError, json.JSONDecodeError):
+            base_doc = {collection_key: []}
+    else:
+        base_doc = {collection_key: []}
+    base_rendered = len(dump_compact_json(base_doc).splitlines()) if disk_lines else 0
+    updated_entries = [*list(base_doc.get(collection_key) or ()), dict(record)]
+    after_rendered = len(
+        dump_compact_json({**base_doc, collection_key: updated_entries}).splitlines()
+    )
+    effective_lines = (
+        after_rendered
+        if in_staged or not disk_lines
+        else max(disk_lines + (after_rendered - base_rendered), after_rendered)
+    )
+    return effective_lines, len(updated_entries)
+
+
 def _has_shard_headroom(  # noqa: PLR0913
     path: Path,
     *,
@@ -145,6 +180,8 @@ def _pick_shard_with_headroom(  # noqa: PLR0913
     *,
     caps: tuple[int, int],
     collection_key: str,
+    record: Mapping[str, Any] | None = None,
+    staged_docs: Mapping[Path, Mapping[str, Any]] | None = None,
     projected_extra_lines: int = 0,
     projected_extra_entries: int = 0,
     projected_lines_by_path: Mapping[Path, int] | None = None,
@@ -153,8 +190,22 @@ def _pick_shard_with_headroom(  # noqa: PLR0913
     """Select the preferred domain shard when within line and entry headroom, else overflow."""
     max_lines, max_entries = caps
     preferred_name, overflow_suffix, overflow_start = naming
+    use_exact = record is not None and (
+        staged_docs is not None
+        or (
+            projected_lines_by_path is None
+            and projected_entries_by_path is None
+            and projected_extra_lines == 0
+            and projected_extra_entries == 0
+        )
+    )
 
     def _fits(candidate: Path) -> bool:
+        if use_exact and record is not None:
+            lines_after, entries_after = exact_post_append_size(
+                candidate, collection_key, record, staged_docs=staged_docs
+            )
+            return lines_after <= max_lines and entries_after <= max_entries
         extra_l = projected_extra_lines + (
             projected_lines_by_path.get(candidate, 0) if projected_lines_by_path else 0
         )
@@ -186,6 +237,7 @@ def select_capability_shard(  # noqa: PLR0913
     workspace_root: Path,
     record: Mapping[str, Any],
     *,
+    staged_docs: Mapping[Path, Mapping[str, Any]] | None = None,
     projected_extra_lines: int = 0,
     projected_extra_entries: int = 0,
     projected_lines_by_path: Mapping[Path, int] | None = None,
@@ -206,6 +258,8 @@ def select_capability_shard(  # noqa: PLR0913
         (preferred, suffix, 3),
         caps=caps,
         collection_key="model_capabilities",
+        record=record,
+        staged_docs=staged_docs,
         projected_extra_lines=projected_extra_lines,
         projected_extra_entries=projected_extra_entries,
         projected_lines_by_path=projected_lines_by_path,
@@ -217,6 +271,7 @@ def select_onboarding_profile_shard(  # noqa: PLR0913
     workspace_root: Path,
     record: Mapping[str, Any],
     *,
+    staged_docs: Mapping[Path, Mapping[str, Any]] | None = None,
     projected_extra_lines: int = 0,
     projected_extra_entries: int = 0,
     projected_lines_by_path: Mapping[Path, int] | None = None,
@@ -244,6 +299,8 @@ def select_onboarding_profile_shard(  # noqa: PLR0913
         (preferred, suffix, 5),
         caps=caps,
         collection_key="profiles",
+        record=record,
+        staged_docs=staged_docs,
         projected_extra_lines=projected_extra_lines,
         projected_extra_entries=projected_extra_entries,
         projected_lines_by_path=projected_lines_by_path,
@@ -257,6 +314,7 @@ __all__ = [
     "atomic_write_compact_json",
     "count_shard_entries",
     "dump_compact_json",
+    "exact_post_append_size",
     "read_catalog_curation_caps",
     "select_capability_shard",
     "select_onboarding_profile_shard",

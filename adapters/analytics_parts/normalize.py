@@ -96,13 +96,17 @@ def _explicit_bool(mapping: Mapping[str, Any], key: str) -> bool | None:
     return val if isinstance(val, bool) else None
 
 
-def _has_rubric_failure(record: Mapping[str, Any]) -> bool:
-    if _text(record.get("failure_reason"), default="").lower() == "rubric_failed":
+def _has_failure_token(record: Mapping[str, Any], tokens: frozenset[str]) -> bool:
+    if _text(record.get("failure_reason"), default="").lower() in tokens:
         return True
     raw_fids = record.get("failure_ids")
     return isinstance(raw_fids, list) and any(
-        _text(fid, default="").lower() == "rubric_failed" for fid in raw_fids
+        _text(fid, default="").lower() in tokens for fid in raw_fids
     )
+
+
+def _has_rubric_failure(record: Mapping[str, Any]) -> bool:
+    return _has_failure_token(record, frozenset({"rubric_failed"}))
 
 
 def _passed_flag(record: Mapping[str, Any]) -> int:
@@ -114,18 +118,22 @@ def _passed_flag(record: Mapping[str, Any]) -> int:
     gate = _explicit_bool(record, "gate_passed")
     checker_gate = _explicit_bool(checker, "gate_passed")
     explicit_passed = _explicit_bool(record, "passed")
-    if False in (bench, screen, gate, checker_gate, explicit_passed) or _has_rubric_failure(record):
-        return 0
-    if bench is True or explicit_passed is True:
-        return 1
     status = _text(record.get("status"), default="").lower()
-    if screen is True:
-        return int(status not in {"blocked", "error", "failed"})
     agreement = _text(checker.get("agreement_status"), default="").lower()
-    blocked_or_none = agreement in {"blocked", "disagreement_flagged"} or (
-        "passed" in record and record.get("passed") is None
+    rejected = (
+        False in (bench, screen, gate, checker_gate, explicit_passed)
+        or _has_rubric_failure(record)
+        or _has_failure_token(record, frozenset({"gate_rejected"}))
+        or status in {"blocked", "error", "failed"}
+        or agreement in {"blocked", "disagreement_flagged"}
     )
-    return 0 if blocked_or_none else int(status in {"committed", "reviewed", "ok"})
+    if rejected:
+        return 0
+    if bench is True or explicit_passed is True or screen is True:
+        return 1
+    if "passed" in record and record.get("passed") is None:
+        return 0
+    return int(status in {"committed", "reviewed", "ok"})
 
 
 def _verdict_status(record: Mapping[str, Any]) -> str:
