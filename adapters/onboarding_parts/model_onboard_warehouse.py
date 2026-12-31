@@ -64,7 +64,8 @@ def _load_last_evaluated_map(conn: sqlite3.Connection) -> dict[tuple[str, str], 
     return out
 
 
-def _read_dossier_rows(db_path: Path) -> list[dict[str, Any]]:
+def read_warehouse_dossier_rows(db_path: Path) -> list[dict[str, Any]]:
+    """Read normalized capability dossier rows read-only from ``eval_warehouse.sqlite``."""
     try:
         conn = sqlite3.connect(f"file:{db_path.resolve().as_posix()}?mode=ro", uri=True)
     except sqlite3.Error:
@@ -119,7 +120,7 @@ def lookup_warehouse_eval_priors(
     target_prov = canonical_onboard_provider(provider)
     target_key, target_lin = norm_model_key(upstream_model), normalize_model_lineage(upstream_model)
     total_samples, weighted_pass, latest = 0, 0.0, None
-    for row in _read_dossier_rows(db_path):
+    for row in read_warehouse_dossier_rows(db_path):
         row_prov = canonical_onboard_provider(row["provider"], slot_id=row.get("slot_id") or None)
         same_model = norm_model_key(row["upstream_model"]) == target_key or (
             bool(target_lin) and row["canonical_lineage"] == target_lin
@@ -196,7 +197,7 @@ def query_warehouse_graduation_candidates(  # noqa: PLR0913
     }
     if db_path is None:
         return [], meta
-    aggregated = _aggregate_dossier_rows(_read_dossier_rows(db_path))
+    aggregated = _aggregate_dossier_rows(read_warehouse_dossier_rows(db_path))
     ctx = build_availability_context(
         workspace_root,
         need_local=local_tags is not None or any(r["provider"] == "local_gpu" for r in aggregated),
@@ -330,6 +331,7 @@ __all__ = [
     "lookup_warehouse_eval_priors",
     "onboard_models_from_warehouse",
     "query_warehouse_graduation_candidates",
+    "read_warehouse_dossier_rows",
     "resolve_onboard_warehouse_path",
     "resolve_warehouse_graduation_floors",
 ]

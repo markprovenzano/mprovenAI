@@ -2,8 +2,11 @@
 
 import io
 import json
+import os
+import sys
 import tempfile
 import unittest
+import unittest.mock
 from contextlib import redirect_stdout
 from pathlib import Path
 from typing import Any
@@ -332,7 +335,12 @@ class TestSlice52DevPreflightCheck(unittest.TestCase):
                 ),
                 encoding="utf-8",
             )
-            with redirect_stdout(io.StringIO()) as buf:
+            with (
+                unittest.mock.patch.dict(os.environ, {}, clear=True),
+                unittest.mock.patch.object(sys, "executable", "/usr/bin/python3"),
+                unittest.mock.patch.object(sys, "prefix", sys.base_prefix),
+                redirect_stdout(io.StringIO()) as buf,
+            ):
                 rc = run_gates_from_catalog(
                     gates_path=gates_path,
                     failures_path=failures_path,

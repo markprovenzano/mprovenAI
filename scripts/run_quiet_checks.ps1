@@ -14,8 +14,54 @@ param(
 )
 $ErrorActionPreference = "Stop"
 $RepoRoot = Split-Path -Parent $PSScriptRoot
-$VenvPython = Join-Path $RepoRoot ".venv\Scripts\python.exe"
-$PythonExe = if (Test-Path $VenvPython) { $VenvPython } else { "python" }
+
+function Resolve-VenvPython {
+    param([string]$Root)
+    $localVenv = Join-Path $Root ".venv\Scripts\python.exe"
+    if (Test-Path $localVenv -PathType Leaf) {
+        return $localVenv
+    }
+    $gitMarker = Join-Path $Root ".git"
+    if (Test-Path $gitMarker -PathType Leaf) {
+        $raw = (Get-Content -Path $gitMarker -Raw).Trim()
+        if ($raw -match '^gitdir:\s*(.+)$') {
+            $gitDir = $Matches[1].Trim()
+            if (-not [System.IO.Path]::IsPathRooted($gitDir)) {
+                $gitDir = [System.IO.Path]::GetFullPath((Join-Path $Root $gitDir))
+            }
+            $commonFile = Join-Path $gitDir "commondir"
+            $commonGit = $null
+            if (Test-Path $commonFile -PathType Leaf) {
+                $relCommon = (Get-Content -Path $commonFile -Raw).Trim()
+                if ($relCommon) {
+                    $commonGit = [System.IO.Path]::GetFullPath((Join-Path $gitDir $relCommon))
+                }
+            }
+            elseif ((Split-Path -Leaf (Split-Path -Parent $gitDir)) -eq "worktrees") {
+                $commonGit = Split-Path -Parent (Split-Path -Parent $gitDir)
+            }
+            if ($commonGit) {
+                $commonRoot = Split-Path -Parent $commonGit
+                $commonVenv = Join-Path $commonRoot ".venv\Scripts\python.exe"
+                if (Test-Path $commonVenv -PathType Leaf) {
+                    return $commonVenv
+                }
+            }
+        }
+    }
+    return "python"
+}
+
+$PythonExe = Resolve-VenvPython -Root $RepoRoot
+if (Test-Path $PythonExe -PathType Leaf) {
+    $VenvScripts = Split-Path -Parent $PythonExe
+    if (-not $env:PATH) {
+        $env:PATH = $VenvScripts
+    }
+    elseif (-not ($env:PATH.Split(';') | Select-Object -First 1).TrimEnd('\').Equals($VenvScripts.TrimEnd('\'), [System.StringComparison]::OrdinalIgnoreCase)) {
+        $env:PATH = "$VenvScripts;$env:PATH"
+    }
+}
 
 $env:PYTHONPATH = Join-Path $RepoRoot "src"
 $env:PYTHONUTF8 = "1"

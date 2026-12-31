@@ -41,28 +41,15 @@ def _parse_header_pairs(raw_headers: Sequence[str]) -> dict[str, str]:
 
 def _build_arg_parser() -> argparse.ArgumentParser:
     """Create the CLI argument parser for ``python -m adapters.model_check``."""
-    parser = live_model_check("argparse").ArgumentParser(
-        description=(
-            "Inspect cataloged model slots and run read-only drafter, checker, or gate-loop checks."
-        )
-    )
+    desc = "Inspect cataloged model slots and run read-only drafter, checker, or gate-loop checks."
+    parser = live_model_check("argparse").ArgumentParser(description=desc)
     for flag, help_text in CLI_BOOL_FLAGS:
         parser.add_argument(flag, action="store_true", help=help_text)
-    parser.add_argument(
-        "--json",
-        action="store_true",
-        dest="json_output",
-        help="Emit full redacted JSON output on stdout.",
-    )
+    parser.add_argument("--json", action="store_true", dest="json_output", help="Emit JSON output.")
     for flag, default, help_text in CLI_STRING_FLAGS:
         parser.add_argument(flag, default=default, help=help_text)
     parser.add_argument("--header", action="append", default=[], help="Extra header as KEY=VALUE.")
-    parser.add_argument(
-        "--checker-header",
-        action="append",
-        default=[],
-        help="Extra mismatch-checker header as KEY=VALUE.",
-    )
+    parser.add_argument("--checker-header", action="append", default=[], help="Checker KEY=VALUE.")
     for flag, const_name in CLI_CATALOG_PATH_FLAGS:
         parser.add_argument(flag, default=str(live_model_check(const_name)))
     return parser
@@ -256,7 +243,18 @@ def _run_doctor_cli(
         import adapters.quota_parts.compute_cloud_bench as _ccb  # noqa: PLC0415
 
         _ccb.attach_compute_cloud_doctor_report(report, models_catalog)
-    if getattr(args, "quota", False):
+    unlock_prov = str(getattr(args, "unlock_billing_provider", None) or "").strip()
+    if unlock_prov:
+        from adapters.quota_engine.compat_bridge import shared_quota_engine  # noqa: PLC0415
+
+        report["billing_unlock"] = shared_quota_engine().clear_provider_tier_unavailable(
+            unlock_prov
+        )
+        report["catalogs_mutated"] = False
+    show_quota = bool(
+        getattr(args, "quota", False) or getattr(args, "show_billing_gated", False) or unlock_prov
+    )
+    if show_quota:
         import adapters.quota_engine.report as _qrep  # noqa: PLC0415
 
         _qrep.attach_quota_doctor_report(
@@ -277,7 +275,8 @@ def _run_doctor_cli(
                 show_deferred=bool(getattr(args, "show_deferred", False)),
                 show_discovered=bool(getattr(args, "show_discovered", False)),
                 show_compute_cloud=bool(getattr(args, "compute_cloud", False)),
-                show_quota=bool(getattr(args, "quota", False)),
+                show_quota=show_quota,
+                show_billing_gated=bool(getattr(args, "show_billing_gated", False)),
             )
         )
     return 0 if report.get("ready") or bool(report.get("ready_slots")) else 1

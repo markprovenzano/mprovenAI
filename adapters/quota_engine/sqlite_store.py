@@ -169,6 +169,25 @@ class RuntimeStateStore:
             rows = self._conn.execute(sql, [v for _, v in pairs]).fetchall()
         return [_row_to_window_dict(r) for r in rows]
 
+    def clear_provider_tier_unavailable(self, provider: str) -> int:
+        """Clear persisted ``tier_access`` and ``tier_unavailable`` flags for ``provider``."""
+        clean = str(provider or "").strip().lower()
+        if not clean:
+            return 0
+        now_iso = to_iso_utc(utc_now()) or ""
+        with self._lock, self._conn:
+            del_cur = self._conn.execute(
+                "DELETE FROM quota_windows_state "
+                "WHERE LOWER(provider)=? AND window_name='tier_access'",
+                (clean,),
+            )
+            upd_cur = self._conn.execute(
+                "UPDATE quota_windows_state SET tier_unavailable=0, blocked_until_utc=NULL, "
+                "updated_at_utc=? WHERE LOWER(provider)=? AND tier_unavailable!=0",
+                (now_iso, clean),
+            )
+        return int(del_cur.rowcount) + int(upd_cur.rowcount)
+
     def upsert_window(self, row: Mapping[str, Any]) -> None:
         """Atomically insert or update one ``quota_windows_state`` record."""
         updated = str(row.get("updated_at_utc") or to_iso_utc(utc_now()))
@@ -217,19 +236,9 @@ class RuntimeStateStore:
     ) -> None:
         """Persist one active in-flight lease row."""
         sql = "INSERT OR REPLACE INTO in_flight_leases VALUES (?, ?, ?, ?, ?, ?, ?)"
+        vals = (lease_id, provider, scope_type, scope_key, job_id, acquired_at_utc, expires_at_utc)
         with self._lock, self._conn:
-            self._conn.execute(
-                sql,
-                (
-                    lease_id,
-                    provider,
-                    scope_type,
-                    scope_key,
-                    job_id,
-                    acquired_at_utc,
-                    expires_at_utc,
-                ),
-            )
+            self._conn.execute(sql, vals)
 
     def release_lease(self, lease_id: str) -> bool:
         """Delete one in-flight lease row by primary key."""

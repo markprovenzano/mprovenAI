@@ -238,11 +238,11 @@ def add_drain_parser(verbs: Any) -> None:
 
 def handle_drain(args: argparse.Namespace, **overrides: Any) -> int:
     """Execute ``python -m adapters.cli drain`` with zero catalog mutation."""
-    from adapters.quota_engine.drain_modes import (  # noqa: PLC0415
+    from adapters.quota_engine.drain.modes import (  # noqa: PLC0415
         build_default_drain_job_runner,
         format_drain_plan,
     )
-    from adapters.quota_engine.drain_planner import run_drain_session  # noqa: PLC0415
+    from adapters.quota_engine.drain.planner import run_drain_session  # noqa: PLC0415
 
     models = overrides.pop("models_catalog", None)
     if models is None:
@@ -319,7 +319,7 @@ def compute_scarcity_signal(  # noqa: PLR0913
             "effective_multiplier": 1.0,
         }
     st, spec = min(longs, key=lambda p: p[1].limit or 10**9)
-    row = engine._refresh_row(quota, st, spec, current)  # noqa: SLF001
+    row = engine.refresh_window(quota, st, spec, current)
     pol = engine.catalog.scarcity_policy
     limit = int(row.get("limit_value") or spec.limit or 1)
     rem = max(0.0, min(1.0, (limit - int(row.get("used_value") or 0)) / float(max(1, limit))))

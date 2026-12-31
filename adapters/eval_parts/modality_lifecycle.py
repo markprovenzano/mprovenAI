@@ -26,6 +26,7 @@ _FALLBACK_MODALITY_HARNESSES: dict[str, dict[str, str]] = {
     "batch_endpoint": {"required_harness": "batch_async_eval", "status": "planned"},
     "document_parsing": {"required_harness": "document_parsing_eval", "status": "planned"},
     "translation": {"required_harness": "translation_eval", "status": "planned"},
+    "classification": {"required_harness": "classification_eval", "status": "planned"},
 }
 
 FALLBACK_NON_CHAT_PATTERNS: tuple[str, ...] = (
@@ -68,8 +69,11 @@ FALLBACK_NON_CHAT_MODALITY_PATTERNS: dict[str, str] = {
     "turn-detect": "audio_stt",
     "embed": "embeddings",
     "embedding": "embeddings",
+    "nvclip": "embeddings",
     "retriever": "embeddings",
     "rerank": "rerank",
+    "distilbert": "classification",
+    "-sst-": "classification",
     "moderation": "moderation",
     "guard": "moderation",
     "shield": "moderation",

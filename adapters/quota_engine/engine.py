@@ -114,8 +114,7 @@ class UnifiedQuotaEngine:
         self, quota: EffectiveModelQuota, scope_type: str, spec: QuotaWindowSpec, current: datetime
     ) -> dict[str, Any]:
         """Refresh an expired persisted window row in SQLite and return the live state."""
-        now_iso = to_iso_utc(current) or ""
-        skey = _skey(quota, scope_type)
+        now_iso, skey = to_iso_utc(current) or "", _skey(quota, scope_type)
         row = self.store.get_window(quota.provider_id, scope_type, skey, spec.window_name)
         if row is None:
             return blank_window_row(
@@ -136,8 +135,6 @@ class UnifiedQuotaEngine:
             row["updated_at_utc"] = now_iso
             self.store.upsert_window(row)
         return row
-
-    _refresh_row = refresh_window
 
     def resolve_outbound_max_tokens(
         self,
@@ -170,12 +167,26 @@ class UnifiedQuotaEngine:
             )
         )
 
+    def is_tier_unavailable(self, quota: EffectiveModelQuota) -> bool:
+        """Return True when ``quota`` is parked in the billing-gated ``tier_unavailable`` pen."""
+        return self._is_tier_unavailable(quota)
+
+    def clear_provider_tier_unavailable(self, provider: str) -> dict[str, Any]:
+        """Clear persisted ``tier_access`` / ``tier_unavailable`` flags for ``provider`` only."""
+        from adapters.model_check_parts.model_lineage import canonical_provider_key  # noqa: PLC0415
+
+        raw = str(provider or "").strip().lower()
+        canon = canonical_provider_key(raw) or raw
+        targets = tuple(dict.fromkeys(p for p in (canon, raw) if p))
+        cleared = sum(self.store.clear_provider_tier_unavailable(p) for p in targets)
+        return {"provider": canon, "cleared_rows": cleared, "catalogs_mutated": False}
+
     def _is_scarce_rpd(self, quota: EffectiveModelQuota, current: datetime) -> bool:
         ceil = self.catalog.scarcity_policy.scarce_rpd_ceiling
         for sc, w in _all_windows(quota):
             if w.reset_policy not in _LONG_POLICIES or w.metric != "requests":
                 continue
-            raw_lim = self._refresh_row(quota, sc, w, current).get("limit_value")
+            raw_lim = self.refresh_window(quota, sc, w, current).get("limit_value")
             lim = raw_lim if isinstance(raw_lim, int) and not isinstance(raw_lim, bool) else w.limit
             if lim is not None and lim <= ceil:
                 return True
@@ -195,7 +206,7 @@ class UnifiedQuotaEngine:
         """Evaluate pre-dispatch quota admission across applicable account and model windows."""
         current = self.now(now)
         quota = self.catalog.resolve(*_slot_identity(slot, upstream_model))
-        if self._is_tier_unavailable(quota):
+        if self.is_tier_unavailable(quota):
             return _reject(
                 quota, "tier_unavailable", wname="tier_access", scope="model", tier_unavailable=True
             )
@@ -212,7 +223,7 @@ class UnifiedQuotaEngine:
             else self.catalog.scarcity_policy.interactive_reserve_ratio
         )
         for scope_type, spec in _all_windows(quota):
-            row = self._refresh_row(quota, scope_type, spec, current)
+            row = self.refresh_window(quota, scope_type, spec, current)
             hit = evaluate_window_block(
                 spec,
                 row,
@@ -276,7 +287,7 @@ class UnifiedQuotaEngine:
         now_iso = to_iso_utc(current) or ""
         rows: dict[tuple[str, str], dict[str, Any]] = {}
         for st, spec in _all_windows(quota):
-            row = self._refresh_row(quota, st, spec, current)
+            row = self.refresh_window(quota, st, spec, current)
             delta = window_usage_delta(
                 spec,
                 count_req=count_req,

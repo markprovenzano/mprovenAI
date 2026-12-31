@@ -28,7 +28,7 @@ from adapters.onboarding_parts.model_onboard_cli import (
     handle_onboard_model,
 )
 from adapters.oss_scout import add_scout_oss_parser, handle_scout_oss
-from adapters.quota_engine.drain_planner import add_drain_parser, handle_drain
+from adapters.quota_engine.drain.planner import add_drain_parser, handle_drain
 from adapters.secret_parts.unlock_prompt import offer_bitwarden_unlock
 from adapters.trending_model_scout import (
     add_discover_trending_parser,
@@ -87,6 +87,8 @@ def _add_doctor(verbs: Any) -> None:
     parser.add_argument("--refresh-models", action="store_true")
     parser.add_argument("--compute-cloud", action="store_true")
     parser.add_argument("--quota", action="store_true")
+    parser.add_argument("--show-billing-gated", action="store_true")
+    parser.add_argument("--unlock-billing-provider", default=None, metavar="PROVIDER")
     _add_no_prompt(parser)
     _add_json_flag(parser)
 
@@ -145,6 +147,7 @@ _DOCTOR_BOOL_FLAGS: tuple[tuple[str, str], ...] = (
     ("refresh_models", "--refresh-models"),
     ("compute_cloud", "--compute-cloud"),
     ("quota", "--quota"),
+    ("show_billing_gated", "--show-billing-gated"),
     ("no_prompt", "--no-prompt"),
     ("json_output", "--json"),
 )
@@ -155,6 +158,8 @@ def doctor_argv(args: argparse.Namespace) -> list[str]:
     argv = ["--doctor", "--auto-probe"]
     if args.secret_backend:
         argv.extend(["--secret-backend", str(args.secret_backend)])
+    if getattr(args, "unlock_billing_provider", None):
+        argv.extend(["--unlock-billing-provider", str(args.unlock_billing_provider)])
     for attr, flag in _DOCTOR_BOOL_FLAGS:
         if getattr(args, attr, False):
             argv.append(flag)

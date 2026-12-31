@@ -243,7 +243,12 @@ def _append_optional_views(
     *,
     show_compute_cloud: bool,
     show_quota: bool,
+    show_billing_gated: bool = False,
 ) -> None:
+    if isinstance(unlock := redacted.get("billing_unlock"), Mapping):
+        prov = str(unlock.get("provider") or "provider")
+        cleared = int(unlock.get("cleared_rows") or 0)
+        lines.append(f"Billing unlock ({prov}): cleared {cleared} tier_unavailable row(s)")
     if show_compute_cloud:
         from adapters.quota_parts.compute_cloud import format_compute_cloud_bench  # noqa: PLC0415
 
@@ -253,18 +258,19 @@ def _append_optional_views(
         from adapters.quota_engine.report import format_quota_table  # noqa: PLC0415
 
         if isinstance(qpayload := redacted.get("quota_engine"), Mapping):
-            lines.append(format_quota_table(qpayload))
+            lines.append(format_quota_table(qpayload, show_billing_gated=show_billing_gated))
     if (show_compute_cloud or show_quota) and not any("Catalogs mutated:" in ln for ln in lines):
         lines.append("Catalogs mutated: False")
 
 
-def _append_doctor_extras(
+def _append_doctor_extras(  # noqa: PLR0913
     lines: list[str],
     redacted: Mapping[str, Any],
     *,
     show_discovered: bool,
     show_compute_cloud: bool,
     show_quota: bool,
+    show_billing_gated: bool = False,
 ) -> None:
     if disc_line := format_provider_discovery_line(
         redacted.get("provider_model_discovery"), show_discovered=show_discovered
@@ -277,7 +283,11 @@ def _append_doctor_extras(
     if saved := str(redacted.get("saved_output_path") or "").strip():
         lines.append(f"Saved report: {saved}")
     _append_optional_views(
-        lines, redacted, show_compute_cloud=show_compute_cloud, show_quota=show_quota
+        lines,
+        redacted,
+        show_compute_cloud=show_compute_cloud,
+        show_quota=show_quota,
+        show_billing_gated=show_billing_gated,
     )
 
 
@@ -290,6 +300,7 @@ def format_doctor_summary(  # noqa: PLR0913
     show_discovered: bool = False,
     show_compute_cloud: bool = False,
     show_quota: bool = False,
+    show_billing_gated: bool = False,
     routing_feedback: Mapping[str, Any] | None = None,
 ) -> str:
     """Render a concise, secret/PII-redacted plain-English ``--doctor`` summary card."""
@@ -320,6 +331,7 @@ def format_doctor_summary(  # noqa: PLR0913
         show_discovered=show_discovered,
         show_compute_cloud=show_compute_cloud,
         show_quota=show_quota,
+        show_billing_gated=show_billing_gated,
     )
     lines.append("Run with --json for full redacted diagnostics and usage_snapshot.")
     return "\n".join(lines)

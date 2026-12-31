@@ -46,6 +46,10 @@ CLI_BOOL_FLAGS: tuple[tuple[str, str], ...] = (
     ("--refresh-models", "Refresh the 24h cloud provider /models discovery cache in --doctor."),
     ("--compute-cloud", "Render the read-only Compute Cloud Bench summary in --doctor."),
     ("--quota", "Render the unified SQLite quota engine status table in --doctor."),
+    (
+        "--show-billing-gated",
+        "Expand billing-gated (tier_unavailable) quota rows in --doctor --quota.",
+    ),
     ("--no-prompt", "Disable interactive secret-backend prompts."),
     ("--setup", "Run interactive catalog-driven guided setup for local runtimes and secrets."),
     ("--expect-json", "Request JSON object output."),
@@ -98,6 +102,11 @@ CLI_STRING_FLAGS: tuple[tuple[str, str | None, str], ...] = (
     ("--checker-secret-ref", None, "Optional secret:// reference override for mismatch checker."),
     ("--checker-user-agent", None, "Optional HTTP User-Agent override for the mismatch checker."),
     ("--secret-backend", None, "Optional active secret backend from catalogs/secrets.json."),
+    (
+        "--unlock-billing-provider",
+        None,
+        "Clear persisted tier_unavailable billing flags for PROVIDER in runtime_state.sqlite.",
+    ),
     ("--harness-id", "dev", "Harness profile ID for --gate-loop."),
     ("--step-name", "drafter_checker_gate", "Step name recorded on emitted RL trajectory records."),
     ("--delegation-tier", None, "Optional delegation_tier hint for --gate-loop slot resolution."),

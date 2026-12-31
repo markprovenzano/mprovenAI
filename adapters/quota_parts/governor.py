@@ -78,6 +78,11 @@ class QuotaGovernor:
         """Return the catalog AIMD policy, or None when pacing is inactive."""
         return self._policy
 
+    @property
+    def state_path(self) -> Path | None:
+        """Return the optional disk state path, or None when purely in-memory."""
+        return self._state_path
+
     def now(self) -> float:
         """Return current governor clock epoch seconds."""
         return float(self._clock())
@@ -339,10 +344,7 @@ class QuotaGovernor:
 
     def _load(self) -> None:
         if self._policy is not None and self._state_path is not None:
+            min_c = self._policy.min_concurrency
             self._buckets = restore_governor_state(
-                self._state_path,
-                self._pools,
-                self._slots,
-                self._policy.min_concurrency,
-                now=self._clock(),
+                self._state_path, self._pools, self._slots, min_c, now=self._clock()
             )

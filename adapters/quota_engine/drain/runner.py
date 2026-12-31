@@ -11,14 +11,14 @@ from datetime import datetime, timedelta
 from typing import Any
 
 from adapters.quota_engine.clock_resets import parse_iso_utc
-from adapters.quota_engine.drain_funnel import (
+from adapters.quota_engine.drain.funnel import (
     DrainWaveState as _WaveState,
 )
-from adapters.quota_engine.drain_funnel import (
+from adapters.quota_engine.drain.funnel import (
     finalize_drain_metrics,
     load_real_work_suite_ids,
 )
-from adapters.quota_engine.drain_modes import (
+from adapters.quota_engine.drain.modes import (
     DEFAULT_DRAIN_TRACE_LOG,
     DrainJobRunner,
     build_default_drain_job_runner,

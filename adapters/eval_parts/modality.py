@@ -37,6 +37,7 @@ _SPECIALIZED_NON_CHAT_MODALITIES: frozenset[str] = frozenset(
         "batch_endpoint",
         "document_parsing",
         "translation",
+        "classification",
     }
 )
 

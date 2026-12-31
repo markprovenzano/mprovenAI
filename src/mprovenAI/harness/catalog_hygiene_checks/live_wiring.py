@@ -295,7 +295,7 @@ def _check_spec(base_dir: Path, spec: _Spec) -> list[str]:
 
 
 def _check_drain_planner_wiring(base_dir: Path) -> list[str]:
-    rel = "adapters/quota_engine/drain_planner.py"
+    rel = "adapters/quota_engine/drain/planner.py"
     tree, err = _parse_module(base_dir, rel)
     if err or tree is None:
         return [err or f"{rel}: parse failure"]
@@ -318,7 +318,7 @@ def _check_drain_planner_wiring(base_dir: Path) -> list[str]:
 
 
 def _check_drain_runner_wiring(base_dir: Path) -> list[str]:
-    rel = "adapters/quota_engine/drain_runner.py"
+    rel = "adapters/quota_engine/drain/runner.py"
     tree, err = _parse_module(base_dir, rel)
     if err or tree is None:
         return [err or f"{rel}: parse failure"]
