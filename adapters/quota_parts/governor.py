@@ -14,7 +14,11 @@ from adapters.quota_parts.buckets import (
     bucket_budget_delay,
     roll_bucket_window,
 )
-from adapters.quota_parts.headroom import compute_cooldown_detail, reserve_or_delay_permit
+from adapters.quota_parts.headroom import (
+    apply_aimd_concurrency_drop,
+    compute_cooldown_detail,
+    reserve_or_delay_permit,
+)
 from adapters.quota_parts.hooks import publish_quota_observation
 from adapters.quota_parts.policy import AimdPolicy
 from adapters.quota_parts.pools import (
@@ -56,7 +60,7 @@ class QuotaGovernor:
         self,
         policy: AimdPolicy | None,
         *,
-        state_path: Path,
+        state_path: Path | None = None,
         clock: Callable[[], float] | None = None,
         sleeper: Callable[[float], None] | None = None,
         trickle_enabled: bool = True,
@@ -93,20 +97,12 @@ class QuotaGovernor:
         if self._policy is None:
             return
         with self._cv:
-            bucket, pool = self._ensure_pair(
-                bucket_key,
-                pool_key,
-                rpm_limit,
-                tpm_limit,
-                daily_request_limit,
-                quota_windows,
-                slot_id,
-            )
+            args = (rpm_limit, tpm_limit, daily_request_limit, quota_windows, slot_id)
+            bucket, pool = self._ensure_pair(bucket_key, pool_key, *args)
         while True:
             with self._cv:
                 extra = self._slots.delay(bucket_key, slot_id, self._clock())
-                delay = self._reserve_or_delay(bucket, pool, extra)
-                if delay is None:
+                if (delay := self._reserve_or_delay(bucket, pool, extra)) is None:
                     return
             if delay > 0:
                 self._sleeper(delay)
@@ -141,6 +137,22 @@ class QuotaGovernor:
         """Record shared 429 pressure, lower concurrency, and open bucket + pool cooldown."""
         return self._record(bucket_key, observation, pressure=True, **kw)
 
+    def note_aimd_pressure(
+        self, bucket_key: str, observation: Mapping[str, Any], **kw: Any
+    ) -> dict[str, Any]:
+        """Lower in-memory AIMD concurrency only; cooldown authority stays in UnifiedQuotaEngine."""
+        stored = {**dict(observation), "pressure": True, "pressure_scope": "quota_engine"}
+        if pool_key := kw.get("pool_key"):
+            stored["pool_key"] = pool_key
+        if self._policy is not None:
+            with self._cv:
+                keys = ("rpm_limit", "tpm_limit", "daily_request_limit", "quota_windows", "slot_id")
+                bucket, pool = self._ensure_pair(bucket_key, pool_key, *(kw.get(k) for k in keys))
+                apply_aimd_concurrency_drop(bucket, pool, self._policy)
+                self._cv.notify_all()
+        publish_quota_observation(stored)
+        return stored
+
     def record_slot_fault(
         self,
         bucket_key: str,
@@ -158,11 +170,9 @@ class QuotaGovernor:
             publish_quota_observation(stored)
             return stored
         with self._cv:
-            self._ensure(bucket_key, rpm_limit, tpm_limit)
             now = self._clock()
-            policy = self._policy
-            if policy is not None:
-                self._slots.note(bucket_key, slot_id, now + cooldown_seconds(stored, policy, now))
+            self._ensure(bucket_key, rpm_limit, tpm_limit)
+            self._slots.note(bucket_key, slot_id, now + cooldown_seconds(stored, self._policy, now))
             self._persist()
             self._cv.notify_all()
         publish_quota_observation(stored)
@@ -267,15 +277,8 @@ class QuotaGovernor:
             return stored
         with self._cv:
             now = self._clock()
-            bucket, pool = self._ensure_pair(
-                bucket_key,
-                pool_key,
-                rpm_limit,
-                tpm_limit,
-                daily_request_limit,
-                quota_windows,
-                slot_id,
-            )
+            args = (rpm_limit, tpm_limit, daily_request_limit, quota_windows, slot_id)
+            bucket, pool = self._ensure_pair(bucket_key, pool_key, *args)
             apply_bucket_observation(
                 bucket,
                 stored,
@@ -292,16 +295,10 @@ class QuotaGovernor:
         publish_quota_observation(stored)
         return stored
 
-    def _ensure_pair(  # noqa: PLR0913, PLR0917
-        self,
-        bucket_key: str,
-        pool_key: str | None,
-        rpm_limit: int | None,
-        tpm_limit: int | None,
-        daily_request_limit: int | None,
-        quota_windows: Sequence[Any] | None,
-        slot_id: str | None,
+    def _ensure_pair(
+        self, bucket_key: str, pool_key: str | None, *args: Any
     ) -> tuple[BucketState, PoolState | None]:
+        rpm_limit, tpm_limit, daily_request_limit, quota_windows, slot_id = args
         return ensure_governor_pair(
             self._buckets,
             self._pools,
@@ -337,10 +334,11 @@ class QuotaGovernor:
         )
 
     def _persist(self) -> None:
-        persist_governor_state(self._state_path, self._buckets, self._pools, self._slots)
+        if self._state_path is not None:
+            persist_governor_state(self._state_path, self._buckets, self._pools, self._slots)
 
     def _load(self) -> None:
-        if self._policy is not None:
+        if self._policy is not None and self._state_path is not None:
             self._buckets = restore_governor_state(
                 self._state_path,
                 self._pools,

@@ -9,6 +9,10 @@ from typing import Any
 
 from adapters.model_check_parts.model_lineage import evaluate_slot_pair_diversity
 from adapters.quota_engine.clock_resets import parse_iso_utc
+from adapters.quota_engine.drain_funnel import (
+    append_brief_discovery_sections,
+    run_discovered_calibrate_funnel,
+)
 from mprovenAI.harness.runtime_policy import redact_payload_values
 
 DrainJobRunner = Callable[[Mapping[str, Any]], Mapping[str, Any]]
@@ -59,20 +63,38 @@ def select_eligible_drain_models(
 def _verified_checker(
     item: Mapping[str, Any], by_id: Mapping[str, Mapping[str, Any]]
 ) -> str | None:
-    sid = str(item.get("slot_id") or "").strip()
-    cid = str(item.get("checker_slot_id") or "").strip() or None
+    sid, cid = (
+        str(item.get("slot_id") or "").strip(),
+        str(item.get("checker_slot_id") or "").strip() or None,
+    )
     if not cid or sid not in by_id or cid not in by_id:
         return cid
-    return None if evaluate_slot_pair_diversity(by_id[sid], by_id[cid]) else cid
+    drafter = by_id[sid]
+    override = str(item.get("upstream_model_override") or "").strip()
+    if override:
+        drafter = {**drafter, "upstream_model": override}
+    return None if evaluate_slot_pair_diversity(drafter, by_id[cid]) else cid
 
 
-def _default_calibrate(
+def _default_calibrate(  # noqa: PLR0913
     item: Mapping[str, Any],
     cid: str | None,
     models: Any,
     backend: str | None,
     trace_log: Path | str | None,
+    *,
+    workspace_root: Path | None = None,
 ) -> dict[str, Any]:
+    if isinstance(raw := item.get("is_discovered_candidate"), bool) and raw:
+        return run_discovered_calibrate_funnel(
+            item,
+            cid,
+            models,
+            backend,
+            trace_log,
+            default_trace_log=DEFAULT_DRAIN_TRACE_LOG,
+            workspace_root=workspace_root,
+        )
     from adapters.eval_sweep import run_eval_sweep  # noqa: PLC0415
 
     rep = run_eval_sweep(
@@ -135,12 +157,14 @@ def build_default_drain_job_runner(  # noqa: PLR0913
     preferred_secret_backend: str | None = None,
     no_prompt: bool = False,
     trajectory_log_path: Path | str | None = None,
+    workspace_root: Path | str | None = None,
     eval_hook: Callable[..., Mapping[str, Any]] | None = None,
     work_hook: Callable[..., Mapping[str, Any]] | None = None,
 ) -> DrainJobRunner:
     """Build a mode-aware drain job runner enforcing per-job ``distinct_model_family_gate``."""
     by_id = {str(m["model_id"]).strip(): m for m in _models_seq(models_catalog)}
     clean_mode = str(mode or "mixed").strip().lower()
+    ws_root = Path(workspace_root) if workspace_root is not None else None
 
     def _run(item: Mapping[str, Any]) -> Mapping[str, Any]:
         cid = _verified_checker(item, by_id)
@@ -159,7 +183,12 @@ def build_default_drain_job_runner(  # noqa: PLR0913
                 res.setdefault("trials_recorded", 1 if res.get("succeeded", True) else 0)
                 return res
             return _default_calibrate(
-                item, cid, models_catalog, preferred_secret_backend, trajectory_log_path
+                item,
+                cid,
+                models_catalog,
+                preferred_secret_backend,
+                trajectory_log_path,
+                workspace_root=ws_root,
             )
         if work_hook is not None:
             res = dict(work_hook(item, **hkw))
@@ -207,6 +236,8 @@ def format_drain_plan(summary: Mapping[str, Any]) -> str:
         f"Standard cloud wave: {len(plan.get('standard_cloud_wave') or [])} model(s) | "
         f"Continuous local lanes: {len(plan.get('local_lanes') or [])}",
     ]
+    if disc_n := int(plan.get("discovered_candidates_planned") or 0):
+        lines.append(f"Discovery funnel candidates queued: {disc_n} untested chat model(s)")
     for label, key in (
         ("Wave 1 (expiring before wake)", "expiring_first_wave"),
         ("Wave 2 (remaining window)", "standard_cloud_wave"),
@@ -273,6 +304,7 @@ def format_morning_brief_markdown(summary: Mapping[str, Any]) -> str:
         lines.extend(["", "## Calls Consumed", ""])
         lines.extend(f"- Provider `{p}`: `{c}` call(s)" for p, c in sorted(by_prov.items()))
         lines.extend(f"- Model `{m}`: `{c}` call(s)" for m, c in sorted(by_model.items()))
+    append_brief_discovery_sections(lines, metrics)
     lines.extend(
         [
             "",

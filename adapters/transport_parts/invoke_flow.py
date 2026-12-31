@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import math
 from collections.abc import Mapping
 from typing import Any
 
@@ -13,6 +14,7 @@ from adapters.contracts import (
     SecretResolver,
 )
 from adapters.quota import latest_quota_observation, record_exchange_tokens, run_governed_http
+from adapters.quota_engine.compat_bridge import clamp_outbound_max_tokens
 
 from .constants import HTTP_OK_MAX, HTTP_OK_MIN
 from .endpoint_vars import resolve_endpoint_url_template, scrub_resolved_secrets
@@ -28,8 +30,12 @@ from .status import extract_http_error_detail
 
 
 def build_request_payload(adapter: Any, request: ModelInvocationRequest) -> dict[str, Any]:
-    """Construct a provider-agnostic JSON completion body purely from ``request``."""
+    """Construct a provider-agnostic JSON completion body with dynamic token-ceiling clamping."""
     system_text = request.system_instruction or adapter._default_system_instruction
+    est_input_tokens = math.ceil((len(system_text) + len(request.projected_prompt)) / 3)
+    effective_max_tokens = clamp_outbound_max_tokens(
+        request, estimated_input_tokens=est_input_tokens
+    )
     payload: dict[str, Any] = {
         "model": request.effective_model_name,
         "messages": [
@@ -38,7 +44,7 @@ def build_request_payload(adapter: Any, request: ModelInvocationRequest) -> dict
         ],
         "temperature": request.temperature,
         "top_p": request.top_p,
-        "max_tokens": request.max_output_tokens,
+        "max_tokens": effective_max_tokens,
     }
     if request.top_k is not None:
         payload["top_k"] = request.top_k

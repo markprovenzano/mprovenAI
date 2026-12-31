@@ -21,10 +21,15 @@ _LAZY_EXPORTS: dict[str, str] = {
         "parse_iso_utc parse_provider_reset_header resolve_timezone to_iso_utc utc_now"
     ),
     "adapters.quota_engine.compat_bridge": (
-        "cached_provider_quotas_catalog engine_slot_cooldown_detail "
+        "cached_provider_quotas_catalog clamp_outbound_max_tokens engine_slot_cooldown_detail "
         "engine_slot_headroom_and_signal is_provider_per_model "
         "provider_has_account_wide_windows reset_shared_quota_engine "
         "shared_quota_engine sync_exchange_to_engine"
+    ),
+    "adapters.quota_engine.drain_discovery": "collect_drain_discovery_candidates",
+    "adapters.quota_engine.drain_funnel": (
+        "DiscoveryFunnelState load_real_work_suite_ids load_screen_suite_id "
+        "query_drain_graduation_eligible"
     ),
     "adapters.quota_engine.drain_planner": (
         "DEFAULT_DRAIN_REPORTS_DIR DrainJobRunner add_drain_parser build_drain_plan "

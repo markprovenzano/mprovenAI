@@ -8,19 +8,19 @@ from datetime import datetime, timedelta, tzinfo
 from pathlib import Path
 from typing import Any
 
-from adapters.model_check_parts.model_lineage import (
-    canonical_provider_key,
-    evaluate_slot_pair_diversity,
-)
+from adapters.model_check_parts.model_lineage import canonical_provider_key
 from adapters.quota_engine.clock_resets import (
     format_reset_countdown_local,
     next_window_reset_utc,
     parse_drain_window,
     parse_iso_utc,
     to_iso_utc,
-    utc_now,
 )
 from adapters.quota_engine.compat_bridge import add_drain_parser, handle_drain
+from adapters.quota_engine.drain_discovery import diverse_checker_for_slot as _diverse_checker
+from adapters.quota_engine.drain_discovery import is_scarce_quota as _is_scarce_quota
+from adapters.quota_engine.drain_discovery import merge_discovered_lanes
+from adapters.quota_engine.drain_discovery import pick_budget_window as _pick_budget_window
 from adapters.quota_engine.drain_runner import (
     DrainJobRunner,
     execute_drain_waves,
@@ -31,7 +31,6 @@ from adapters.quota_engine.report import write_morning_brief_file
 from mprovenAI.harness.runtime_policy import redact_payload_values
 
 DEFAULT_DRAIN_REPORTS_DIR = Path("ledger/drain_reports")
-_LONG_POLICIES: frozenset[str] = frozenset({"calendar_midnight_tz", "calendar_month_utc"})
 
 
 def _slot_provider(slot: Mapping[str, Any]) -> str:
@@ -41,70 +40,39 @@ def _slot_provider(slot: Mapping[str, Any]) -> str:
     )
 
 
-def _diverse_checker(drafter: Mapping[str, Any], pool: Sequence[Mapping[str, Any]]) -> str | None:
-    mid = drafter.get("model_id")
-    for cand in pool:
-        if cand.get("model_id") != mid and not evaluate_slot_pair_diversity(drafter, cand):
-            return str(cand["model_id"])
-    return None
-
-
-def _pick_budget_window(quota: Any) -> tuple[str, Any, bool] | None:
-    windows = [("account", w) for w in quota.account_windows] + [
-        ("model", w) for w in quota.model_windows
-    ]
-    longs = [
-        (sc, w) for sc, w in windows if w.reset_policy in _LONG_POLICIES and w.limit is not None
-    ]
-    pool = longs or [(sc, w) for sc, w in windows if w.limit is not None]
-    if not pool:
-        return None
-    sc, spec = min(pool, key=lambda p: p[1].limit if p[1].limit is not None else 10**9)
-    return sc, spec, bool(longs)
-
-
 def _resolve_lane_budget(
     engine: UnifiedQuotaEngine, quota: Any, current: datetime
 ) -> tuple[datetime | None, int, int] | None:
+    for w_sc, w_spec in (
+        *[("account", w) for w in quota.account_windows],
+        *[("model", w) for w in quota.model_windows],
+    ):
+        engine.refresh_window(quota, w_sc, w_spec, current)
     picked = _pick_budget_window(quota)
     if picked is None:
         return None, 0, 0
     sc, spec, is_long = picked
-    skey = quota.provider_id if sc == "account" else quota.upstream_model
-    row = engine.store.get_window(quota.provider_id, sc, skey, spec.window_name) or {}
+    row = engine.refresh_window(quota, sc, spec, current)
     if row.get("tier_unavailable"):
         return None
     raw_lim = row.get("limit_value")
     lim = int(raw_lim if raw_lim is not None else (spec.limit if spec.limit is not None else 0))
     rem = max(0, lim - int(row.get("used_value") or 0))
+    persisted_rst = parse_iso_utc(row.get("reset_at_utc"))
+    if persisted_rst is not None and persisted_rst <= current:
+        persisted_rst = None
     reset_dt = (
-        parse_iso_utc(row.get("reset_at_utc"))
+        persisted_rst
         or next_window_reset_utc(
-            spec.reset_policy, now=current, tz_name=spec.timezone or quota.reset_timezone
+            spec.reset_policy,
+            now=current,
+            window_seconds=spec.window_seconds,
+            tz_name=spec.timezone or quota.reset_timezone,
         )
         if is_long
         else None
     )
     return reset_dt, rem, lim
-
-
-def _is_scarce_window(w: Any, ceiling: int, now: datetime) -> bool:
-    if w.reset_policy not in _LONG_POLICIES or w.metric != "requests" or w.limit is None:
-        return False
-    if w.limit <= 0:
-        return True
-    if w.reset_policy == "calendar_month_utc":
-        reset_dt = next_window_reset_utc("calendar_month_utc", now=now)
-        days = max(1.0, (reset_dt - now).total_seconds() / 86400.0) if reset_dt else 1.0
-        return (float(w.limit) / days) <= float(ceiling)
-    return w.limit <= ceiling
-
-
-def _is_scarce_quota(quota: Any, ceiling: int, *, current: datetime | None = None) -> bool:
-    now = utc_now(current)
-    return any(
-        _is_scarce_window(w, ceiling, now) for w in (*quota.account_windows, *quota.model_windows)
-    )
 
 
 def _cloud_lane_item(
@@ -114,15 +82,17 @@ def _cloud_lane_item(
     current: datetime,
     local_tz: tzinfo | None,
 ) -> dict[str, Any] | None:
-    sid = str(slot.get("model_id") or "")
-    up = str(slot.get("upstream_model") or "").strip()
+    sid, up = str(slot.get("model_id") or ""), str(slot.get("upstream_model") or "").strip()
     quota = engine.catalog.resolve(_slot_provider(slot), up)
     budget = _resolve_lane_budget(engine, quota, current) if quota.free_tier_supported else None
     if budget is None:
         return None
     reset_dt, rem, lim = budget
-    is_pm = quota.limit_scope == "per_model"
-    lane = f"{quota.provider_id}:{quota.upstream_model}" if is_pm else quota.provider_id
+    lane = (
+        f"{quota.provider_id}:{quota.upstream_model}"
+        if quota.limit_scope == "per_model"
+        else quota.provider_id
+    )
     return {
         "slot_id": sid,
         "provider": quota.provider_id,
@@ -190,8 +160,10 @@ def build_drain_plan(  # noqa: PLR0913
     use_post_reset_budget: bool | None = None,
     max_cost_usd: float | None = None,
     local_tz: tzinfo | None = None,
+    include_discovered_candidates: bool = True,
+    **discovery_opts: Any,
 ) -> dict[str, Any]:
-    """Plan expiring-quota-first cloud waves and continuous local GPU lanes."""
+    """Plan expiring-quota-first cloud waves, untested discovery lanes, and local GPU lanes."""
     p = engine.catalog.offline_drain_policy
     wake_m = (
         p.default_wake_buffer_minutes
@@ -205,12 +177,27 @@ def build_drain_plan(  # noqa: PLR0913
     )
     cost_c = p.default_max_cost_usd if max_cost_usd is None else max(0.0, float(max_cost_usd))
     eff_stop = max(started_at_utc, ends_at_utc - timedelta(minutes=wake_m))
+    eligible = select_eligible_drain_models(models_catalog, cost_c)
     local_l, exp, std = _partition_lanes(
-        engine,
-        select_eligible_drain_models(models_catalog, cost_c),
-        started=started_at_utc,
-        eff_stop=eff_stop,
-        local_tz=local_tz,
+        engine, eligible, started=started_at_utc, eff_stop=eff_stop, local_tz=local_tz
+    )
+    disc_count = (
+        merge_discovered_lanes(
+            engine,
+            eligible,
+            exp,
+            std,
+            started=started_at_utc,
+            eff_stop=eff_stop,
+            local_tz=local_tz,
+            resolve_budget_fn=_resolve_lane_budget,
+            is_scarce_fn=_is_scarce_quota,
+            diverse_checker_fn=_diverse_checker,
+            opts=discovery_opts,
+        )
+        if include_discovered_candidates
+        and str(mode or "").strip().lower() in {"calibrate", "mixed"}
+        else 0
     )
     return {
         "mode": mode,
@@ -221,6 +208,7 @@ def build_drain_plan(  # noqa: PLR0913
         "use_post_reset_budget": post_r,
         "max_cost_usd": cost_c,
         "max_consecutive_infra_errors_per_model": p.max_consecutive_infra_errors_per_model,
+        "discovered_candidates_planned": disc_count,
         "expiring_first_wave": exp,
         "standard_cloud_wave": std,
         "local_lanes": local_l,
@@ -235,6 +223,16 @@ def _execute_waves(  # noqa: PLR0913
     **kw: Any,
 ) -> dict[str, Any]:
     return execute_drain_waves(engine, plan, session, **kw)
+
+
+_DISCOVERY_PLAN_KEYS = (
+    "provider_cache_path",
+    "watchlist_path",
+    "explore_state_path",
+    "analytics_db_path",
+    "retired_models_path",
+    "workspace_root",
+)
 
 
 def run_drain_session(  # noqa: PLR0913
@@ -255,10 +253,10 @@ def run_drain_session(  # noqa: PLR0913
     sleeper: Callable[[float], None] | None = None,
     max_iterations: int | None = None,
     max_parallel_lanes: int | None = None,
-    warehouse_projector: Callable[[], Mapping[str, Any]] | None = None,
-    trajectory_log_path: Path | str | None = None,
+    include_discovered_candidates: bool = True,
     now: datetime | float | int | None = None,
     local_tz: tzinfo | None = None,
+    **extra_opts: Any,
 ) -> dict[str, Any]:
     """Plan and optionally execute an offline/sleep drain session, writing a Morning Brief."""
     eff_now = now if now is not None else (clock() if clock is not None else None)
@@ -270,6 +268,7 @@ def run_drain_session(  # noqa: PLR0913
         now=eff_now,
         local_tz=local_tz,
     )
+    disc_opts = {k: extra_opts[k] for k in _DISCOVERY_PLAN_KEYS if k in extra_opts}
     plan = build_drain_plan(
         engine,
         models_catalog,
@@ -280,6 +279,8 @@ def run_drain_session(  # noqa: PLR0913
         use_post_reset_budget=use_post_reset_budget,
         max_cost_usd=max_cost_usd,
         local_tz=local_tz,
+        include_discovered_candidates=include_discovered_candidates,
+        **disc_opts,
     )
     sid = f"drain_{started.strftime('%Y%m%d_%H%M%S')}_{uuid.uuid4().hex[:6]}"
     session: dict[str, Any] = {
@@ -306,10 +307,9 @@ def run_drain_session(  # noqa: PLR0913
                 sleeper=sleeper,
                 max_iterations=max_iterations,
                 max_parallel_lanes=max_parallel_lanes,
-                warehouse_projector=warehouse_projector,
-                trajectory_log_path=trajectory_log_path,
+                **extra_opts,
             )
-            session["status"] = "completed"
+            session["status"] = "interrupted" if metrics.get("interrupted") else "completed"
         except KeyboardInterrupt:
             metrics = {
                 "jobs_completed": 0,

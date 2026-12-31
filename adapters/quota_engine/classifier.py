@@ -21,8 +21,10 @@ from adapters.quota_engine.classifier_rules import (
     extract_header_reset,
     header_remaining_requests,
     is_rpd_window,
+    is_token_window_name,
     lower_headers,
     payload_target_reset,
+    update_row_from_header_fields,
 )
 from adapters.quota_engine.clock_resets import (
     next_window_reset_utc,
@@ -225,23 +227,6 @@ def _skey(quota: EffectiveModelQuota, scope_type: str) -> str:
     return quota.provider_id if scope_type == "account" else quota.upstream_model
 
 
-def _update_row_from_header_fields(
-    row: dict[str, Any], fields: Mapping[str, str], current: datetime
-) -> None:
-    if (lim_s := fields.get("limit")) and lim_s.isdigit():
-        row["limit_value"] = int(lim_s)
-    if (rst_s := fields.get("reset")) and (dt := parse_provider_reset_header(rst_s, now=current)):
-        row["reset_at_utc"] = to_iso_utc(dt)
-    if (rem_s := fields.get("remaining")) and rem_s.isdigit():
-        rem, lim = int(rem_s), row.get("limit_value")
-        if isinstance(lim, int) and lim >= 0:
-            row["used_value"] = max(0, lim - rem)
-        if rem == 0 and row.get("reset_at_utc"):
-            row["blocked_until_utc"] = row["reset_at_utc"]
-        elif rem > 0:
-            row["blocked_until_utc"] = None
-
-
 def apply_mapped_headers(
     store: RuntimeStateStore,
     quota: EffectiveModelQuota,
@@ -259,7 +244,7 @@ def apply_mapped_headers(
             grouped.setdefault((mspec.scope, mspec.window_name), {})[mspec.field] = val
     now_iso = to_iso_utc(current) or ""
     for (st, wname), fields in grouped.items():
-        metric = "tokens" if "tpm" in wname else "requests"
+        metric = "tokens" if is_token_window_name(wname) else "requests"
         row = rows.get((st, wname)) or blank_window_row(
             quota.provider_id,
             st,
@@ -270,8 +255,9 @@ def apply_mapped_headers(
             source="live_header",
         )
         rows[(st, wname)] = row
-        _update_row_from_header_fields(row, fields, current)
-        row["source"], row["updated_at_utc"] = "live_header", now_iso
+        kept_learned = update_row_from_header_fields(row, fields, current)
+        row["source"] = "learned_429" if kept_learned else "live_header"
+        row["updated_at_utc"] = now_iso
         store.upsert_window(row)
 
 
@@ -305,6 +291,7 @@ def persist_classified_fault(  # noqa: PLR0913
             fault.scope_type,
             _skey(quota, fault.scope_type),
             fault.window_name,
+            metric="tokens" if is_token_window_name(fault.window_name) else "requests",
             now_iso=now_iso,
         )
     )

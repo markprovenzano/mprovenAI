@@ -179,6 +179,40 @@ def _stored_int(value: object) -> int:
     return value
 
 
+def slot_cooldown_lookup_keys(
+    slot: Mapping[str, Any],
+    *,
+    secret_ref_override: str | None = None,
+    endpoint_url_override: str | None = None,
+    upstream_model_override: str | None = None,
+) -> tuple[str, str | None, str] | None:
+    """Resolve ``(bucket_key, pool_key, fault_slot_id)`` for cloud cooldown inspection."""
+    from adapters.quota_parts.buckets import (  # noqa: PLC0415
+        derive_bucket_key,
+        is_loopback_endpoint,
+        resolve_governor_pool_key,
+    )
+
+    ep = (
+        (endpoint_url_override or "").strip() or str(slot.get("endpoint_url") or "").strip() or None
+    )
+    if is_loopback_endpoint(ep):
+        return None
+    sec = (secret_ref_override or "").strip() or str(slot.get("secret_ref") or "").strip() or None
+    prov = str(slot.get("provider") or "").strip()
+    raw_bk = str(slot.get("quota_bucket_key") or "").strip() or None
+    raw_pk = str(slot.get("quota_pool_key") or "").strip() or None
+    bk = derive_bucket_key(provider=prov, endpoint_url=ep, secret_ref=sec, quota_bucket_key=raw_bk)
+    pk = resolve_governor_pool_key(
+        provider=prov, endpoint_url=ep, secret_ref=sec, quota_pool_key=raw_pk
+    )
+    sid = str(slot.get("model_id") or "").strip()
+    base_up = str(slot.get("upstream_model") or "").strip()
+    up_ovr = str(upstream_model_override or "").strip()
+    fault_sid = f"{sid}@{up_ovr}" if sid and up_ovr and up_ovr != base_up else sid
+    return bk, pk, fault_sid
+
+
 def evaluate_cloud_admission_gates(  # noqa: PLR0913
     slot_entry: Mapping[str, Any],
     ident: Mapping[str, Any],
@@ -191,7 +225,7 @@ def evaluate_cloud_admission_gates(  # noqa: PLR0913
     timeout_s: float | None,
     conc: int,
 ) -> Any:
-    """Evaluate governor cooldown, unified quota engine, and single-flight re-probe gates."""
+    """Evaluate UnifiedQuotaEngine first, then in-process governor backoff and re-probe gates."""
     from adapters.quota_parts.admission_state import reprobe_keys_for_identity  # noqa: PLC0415
     from adapters.quota_parts.admission_types import (  # noqa: PLC0415
         AdmissionDecision,
@@ -200,14 +234,6 @@ def evaluate_cloud_admission_gates(  # noqa: PLR0913
     )
     from adapters.quota_parts.headers import DAILY_QUOTA_CAP_SCOPE  # noqa: PLC0415
 
-    rem, ckey, scope, qsrc = inspect_cloud_admission(
-        governor, leases, ident, policy=policy, daily_scope=DAILY_QUOTA_CAP_SCOPE
-    )
-    if policy.hard_cooldown_gate and rem > 0.0:
-        reason = "slot_timeout_cooling" if scope == "slot_timeout" else "pool_cooling"
-        return AdmissionDecision(
-            False, reason, scope or "pool", round(rem, 3), ckey, qsrc, False, None, timeout_s, 0
-        )
     if quota_engine is not None:
         qdec = quota_engine.check_admission(
             slot_entry, upstream_model=ident["upstream_model"], now=now
@@ -226,6 +252,16 @@ def evaluate_cloud_admission_gates(  # noqa: PLR0913
                 timeout_s,
                 0,
             )
+    rem, ckey, scope, qsrc = inspect_cloud_admission(
+        governor, leases, ident, policy=policy, daily_scope=DAILY_QUOTA_CAP_SCOPE
+    )
+    if quota_engine is not None and scope != "slot_timeout":
+        rem, ckey, scope = 0.0, "", ""
+    if policy.hard_cooldown_gate and rem > 0.0:
+        reason = "slot_timeout_cooling" if scope == "slot_timeout" else "pool_cooling"
+        return AdmissionDecision(
+            False, reason, scope or "pool", round(rem, 3), ckey, qsrc, False, None, timeout_s, 0
+        )
     for cand_key in reprobe_keys_for_identity(ident):
         if dec := check_reprobe_gate(
             leases,

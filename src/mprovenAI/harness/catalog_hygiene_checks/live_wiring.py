@@ -7,6 +7,9 @@ from collections.abc import Mapping, Sequence
 from pathlib import Path
 from typing import Any
 
+from mprovenAI.harness.catalog_hygiene_checks.quota_wiring import (
+    validate_single_quota_authority_wiring,
+)
 from mprovenAI.harness.catalog_hygiene_checks.shard_loader import load_catalog_payload
 
 _BUILTIN_ROUTER_TARGETS: frozenset[str] = frozenset({"init_handler", "escalate_human"})
@@ -337,6 +340,7 @@ def validate_live_wiring_contracts(base_dir: Path = Path(".")) -> list[str]:
     errors = [err for spec in _LIVE_WIRING_SPECS for err in _check_spec(root, spec)]
     errors.extend(_check_drain_planner_wiring(root))
     errors.extend(_check_drain_runner_wiring(root))
+    errors.extend(validate_single_quota_authority_wiring(root))
     return errors
 
 

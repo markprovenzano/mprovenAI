@@ -75,14 +75,14 @@ class _VirtualUnitTestClock:
 
 
 def shared_governor() -> QuotaGovernor:
-    """Return the process-wide governor, reloading redacted ledger state on first use."""
+    """Return the process-wide in-memory AIMD permit governor (zero quota_state.json disk I/O)."""
     with _SharedGovernor.guard:
         if _SharedGovernor.governor is None:
             in_unittest = "unittest" in sys.modules
             vclock = _VirtualUnitTestClock() if in_unittest else None
             _SharedGovernor.governor = QuotaGovernor(
                 load_active_aimd_policy(),
-                state_path=resolve_quota_state_path(),
+                state_path=None,
                 clock=vclock.now if vclock is not None else None,
                 sleeper=vclock.sleep if vclock is not None else None,
                 trickle_enabled=not in_unittest,
@@ -218,7 +218,16 @@ def peek_slot_cooldown_detail(  # noqa: PLR0913
     endpoint_url_override: str | None = None,
     upstream_model_override: str | None = None,
 ) -> tuple[float, str, str]:
-    """Inspect open cooldown returning ``(remaining_seconds, key, scope)``."""
+    """Inspect open cooldown with ``UnifiedQuotaEngine`` as the sole quota/429 authority."""
+    use_engine = quota_engine is not None or governor is None
+    if use_engine:
+        e_rem, e_key, e_scope = engine_slot_cooldown_detail(
+            slot,
+            upstream_model=upstream_model_override,
+            engine=quota_engine,
+        )
+        if e_rem > 0.0:
+            return e_rem, e_key, e_scope
     active = governor if governor is not None else shared_governor()
     rem, key, scope = _peek_slot_cooldown_detail(
         slot,
@@ -227,14 +236,8 @@ def peek_slot_cooldown_detail(  # noqa: PLR0913
         endpoint_url_override=endpoint_url_override,
         upstream_model_override=upstream_model_override,
     )
-    if quota_engine is not None or governor is None:
-        e_rem, e_key, e_scope = engine_slot_cooldown_detail(
-            slot,
-            upstream_model=upstream_model_override,
-            engine=quota_engine,
-        )
-        if e_rem > rem:
-            return e_rem, e_key, e_scope
+    if use_engine and scope != "slot_timeout":
+        return 0.0, "", ""
     return rem, key, scope
 
 
