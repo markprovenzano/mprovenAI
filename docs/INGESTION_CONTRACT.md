@@ -315,11 +315,20 @@ Keep raw credentials outside the batch and record only `secret://` logical refer
 - `workspace-text-search`
 - `xenon`
 
-### models (32)
+### models (44)
 
 - `cloud_cloudflare_aisingapore_gemma_sea_lion_v4_27b_it`
+- `cloud_cloudflare_daily_co_phonellm_mini_alpha_2`
+- `cloud_cloudflare_google_gemma_4_26b_a4b_it`
+- `cloud_cloudflare_ibm_granite_granite_4_0_h_micro`
 - `cloud_cloudflare_meta_llama_3_3_70b_instruct_fp8_fast`
+- `cloud_cloudflare_meta_llama_4_scout_17b_16e_instruct`
+- `cloud_cloudflare_openai_gpt_oss_120b`
+- `cloud_cloudflare_openai_gpt_oss_20b`
+- `cloud_cloudflare_qwen_qwen3_8_27b`
 - `cloud_cohere_command_a_03_2025`
+- `cloud_cohere_command_a_plus_05_2026`
+- `cloud_cohere_command_a_reasoning_08_2025`
 - `cloud_cohere_command_a_vision_07_2025`
 - `cloud_fast_routine_routed`
 - `cloud_google_gemini_3_1_flash_lite_preview`
@@ -335,6 +344,9 @@ Keep raw credentials outside the batch and record only `secret://` logical refer
 - `cloud_nvidia_nim_minimax_m3_1_flash`
 - `cloud_nvidia_nim_nemotron_3_5_lightning_30b_a3b`
 - `cloud_nvidia_nim_nemotron_3_5_super_vl_120b_a12b`
+- `cloud_nvidia_nim_poolside_laguna_xs_2_1`
+- `cloud_nvidia_nim_thinkingmachines_inkling_2_mini`
+- `cloud_nvidia_nim_thinkingmachines_inkling_2_small`
 - `cloud_openai_compatible_direct`
 - `cloud_openrouter_free_router`
 - `cloud_reasoning_high_stakes`
