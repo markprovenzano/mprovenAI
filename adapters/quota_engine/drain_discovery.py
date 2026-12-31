@@ -11,6 +11,7 @@ from adapters.model_check_parts.model_lineage import (
     canonical_provider_key,
     evaluate_slot_pair_diversity,
 )
+from adapters.quota_engine.catalog import normalize_upstream_model_key
 from adapters.quota_engine.clock_resets import (
     format_reset_countdown_local,
     next_window_reset_utc,
@@ -48,23 +49,43 @@ def pick_budget_window(quota: Any) -> tuple[str, Any, bool] | None:
     return sc, spec, bool(longs)
 
 
-def _is_scarce_window(w: Any, ceiling: int, now: datetime) -> bool:
-    if w.reset_policy not in _LONG_POLICIES or w.metric != "requests" or w.limit is None:
+def _effective_window_limit(
+    engine: UnifiedQuotaEngine | None, quota: Any, scope_type: str, w: Any, now: datetime
+) -> int | None:
+    if engine is not None:
+        raw_lim = engine.refresh_window(quota, scope_type, w, now).get("limit_value")
+        if isinstance(raw_lim, int) and not isinstance(raw_lim, bool):
+            return raw_lim
+    return w.limit
+
+
+def _is_scarce_window(w: Any, limit: int | None, ceiling: int, now: datetime) -> bool:
+    if w.reset_policy not in _LONG_POLICIES or w.metric != "requests" or limit is None:
         return False
-    if w.limit <= 0:
+    if limit <= 0:
         return True
     if w.reset_policy == "calendar_month_utc":
         reset_dt = next_window_reset_utc("calendar_month_utc", now=now)
         days = max(1.0, (reset_dt - now).total_seconds() / 86400.0) if reset_dt else 1.0
-        return (float(w.limit) / days) <= float(ceiling)
-    return w.limit <= ceiling
+        return (float(limit) / days) <= float(ceiling)
+    return limit <= ceiling
 
 
-def is_scarce_quota(quota: Any, ceiling: int, *, current: datetime | None = None) -> bool:
+def is_scarce_quota(
+    quota: Any,
+    ceiling: int,
+    *,
+    current: datetime | None = None,
+    engine: UnifiedQuotaEngine | None = None,
+) -> bool:
     """Return True when ``quota`` contains a scarce daily or monthly request window."""
     now = utc_now(current)
+    scoped = [("account", w) for w in quota.account_windows] + [
+        ("model", w) for w in quota.model_windows
+    ]
     return any(
-        _is_scarce_window(w, ceiling, now) for w in (*quota.account_windows, *quota.model_windows)
+        _is_scarce_window(w, _effective_window_limit(engine, quota, sc, w, now), ceiling, now)
+        for sc, w in scoped
     )
 
 
@@ -73,17 +94,19 @@ BudgetResolver = Callable[
 ]
 
 
+def _slot_canon_provider(slot: Mapping[str, Any]) -> str:
+    ep = str(slot.get("endpoint_url") or "").strip() or None
+    return canonical_provider_key(
+        str(slot.get("provider") or ""), slot_id=str(slot.get("model_id") or ""), endpoint_url=ep
+    )
+
+
 def _base_slot_by_canonical_provider(
     eligible_models: Sequence[Mapping[str, Any]],
 ) -> dict[str, Mapping[str, Any]]:
     by_prov: dict[str, Mapping[str, Any]] = {}
     for slot in eligible_models:
-        ep = str(slot.get("endpoint_url") or "").strip() or None
-        prov = canonical_provider_key(
-            str(slot.get("provider") or ""),
-            slot_id=str(slot.get("model_id") or ""),
-            endpoint_url=ep,
-        )
+        prov = _slot_canon_provider(slot)
         if prov and prov != "local_gpu":
             by_prov.setdefault(prov, slot)
     return by_prov
@@ -96,12 +119,7 @@ def _candidate_lane_item(
     eligible_models: Sequence[Mapping[str, Any]],
     ctx: Mapping[str, Any],
 ) -> tuple[str, dict[str, Any]] | None:
-    ep = str(base_slot.get("endpoint_url") or "").strip() or None
-    canon_prov = canonical_provider_key(
-        str(base_slot.get("provider") or ""),
-        slot_id=str(base_slot.get("model_id") or ""),
-        endpoint_url=ep,
-    )
+    canon_prov = _slot_canon_provider(base_slot)
     quota = engine.catalog.resolve(canon_prov, candidate_upstream)
     started = ctx["started"]
     budget = ctx["resolve_budget_fn"](engine, quota, started) if quota.free_tier_supported else None
@@ -109,7 +127,7 @@ def _candidate_lane_item(
         return None
     reset_dt, rem, lim = budget
     is_scarce = ctx["is_scarce_fn"](
-        quota, engine.catalog.scarcity_policy.scarce_rpd_ceiling, current=started
+        quota, engine.catalog.scarcity_policy.scarce_rpd_ceiling, current=started, engine=engine
     )
     if reset_dt is not None and reset_dt < ctx["eff_stop"]:
         bucket = "expiring"
@@ -151,7 +169,6 @@ def _load_funnel_excluded_warehouse_keys(
     from adapters.onboarding_parts.model_onboard_exclusions import (  # noqa: PLC0415
         aggregate_dossier_rows,
     )
-    from adapters.onboarding_parts.provider_cache import norm_model_key  # noqa: PLC0415
 
     db_path = mow.resolve_onboard_warehouse_path(root, analytics_db_path)
     if db_path is None:
@@ -159,18 +176,45 @@ def _load_funnel_excluded_warehouse_keys(
     min_samples, _ = mow.resolve_warehouse_graduation_floors(root)
     rows = mow._read_dossier_rows(db_path)  # noqa: SLF001
     excluded: set[tuple[str, str]] = {
-        (str(it["provider"]).strip().lower(), norm_model_key(it["upstream_model"]))
+        (str(it["provider"]).strip().lower(), normalize_upstream_model_key(it["upstream_model"]))
         for it in aggregate_dossier_rows(rows)
         if (cnt := int(it.get("sample_count") or 0)) > 0
         and (cnt >= min_samples or float(it.get("weighted_pass") or 0.0) <= 0.0)
     }
     for row in rows:
         pl = str(row.get("provider") or "").strip().lower()
-        uk = norm_model_key(str(row.get("upstream_model") or ""))
+        uk = normalize_upstream_model_key(str(row.get("upstream_model") or ""))
         canon = canonical_provider_key(pl, slot_id=str(row.get("slot_id") or "") or None) or pl
         if pl and (canon, uk) in excluded:
             excluded.add((pl, uk))
     return excluded
+
+
+def _index_cataloged_by_canonical(
+    cataloged_map: dict[str, set[str]], eligible_models: Sequence[Mapping[str, Any]]
+) -> None:
+    for slot in eligible_models:
+        up = str(slot.get("upstream_model") or "").strip()
+        if up and (cp := _slot_canon_provider(slot)):
+            cataloged_map.setdefault(cp, set()).add(normalize_upstream_model_key(up))
+
+
+def _expand_cataloged_aliases(
+    engine: UnifiedQuotaEngine, canon_prov: str, cat_set: set[str]
+) -> set[str]:
+    """Expand cataloged upstream IDs with canonical IDs and aliases from provider_quotas.json."""
+    expanded = {normalize_upstream_model_key(m) for m in cat_set if str(m).strip()}
+    spec = engine.catalog.get_provider(canon_prov)
+    if spec is None or not expanded:
+        return expanded
+    for ovr in spec.model_overrides:
+        keys = {
+            normalize_upstream_model_key(ovr.upstream_model),
+            *(normalize_upstream_model_key(a) for a in ovr.aliases),
+        }
+        if keys & expanded:
+            expanded.update(keys)
+    return expanded
 
 
 def _collect_provider_candidates(  # noqa: PLR0913, PLR0917
@@ -190,9 +234,10 @@ def _collect_provider_candidates(  # noqa: PLR0913, PLR0917
     )
     raw_meta = entry.get("discovered_model_metadata")
     meta_map = raw_meta if isinstance(raw_meta, Mapping) else {}
-    cat_set = ctx["cataloged_map"].get(raw_prov, set()) | ctx["cataloged_map"].get(
+    raw_cat = ctx["cataloged_map"].get(raw_prov, set()) | ctx["cataloged_map"].get(
         canon_prov, set()
     )
+    cat_set = _expand_cataloged_aliases(engine, canon_prov, raw_cat)
     ret_set = ctx["retired_map"].get(raw_prov, set()) | ctx["retired_map"].get(canon_prov, set())
     buckets = ctx["partition_fn"](
         raw_prov,
@@ -207,7 +252,7 @@ def _collect_provider_candidates(  # noqa: PLR0913, PLR0917
     expiring: list[dict[str, Any]] = []
     standard: list[dict[str, Any]] = []
     for cand in buckets["untested_chat_candidates"]:
-        dedup_key = (canon_prov, cand.strip().lower())
+        dedup_key = (canon_prov, engine.catalog.resolve(canon_prov, cand).upstream_model)
         if dedup_key in seen:
             continue
         seen.add(dedup_key)
@@ -257,6 +302,7 @@ def collect_drain_discovery_candidates(  # noqa: PLR0913
         Path(retired_models_path) if retired_models_path else root / "catalogs/models_retired.json"
     )
     cataloged_map, retired_map = collect_cataloged_and_retired(eligible_models, None, ret_p)
+    _index_cataloged_by_canonical(cataloged_map, eligible_models)
     cat_dir = root / "catalogs"
     ctx: dict[str, Any] = {
         "cataloged_map": cataloged_map,

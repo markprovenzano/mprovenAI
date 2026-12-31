@@ -170,15 +170,16 @@ class UnifiedQuotaEngine:
             )
         )
 
-    def _is_scarce_rpd(self, quota: EffectiveModelQuota) -> bool:
+    def _is_scarce_rpd(self, quota: EffectiveModelQuota, current: datetime) -> bool:
         ceil = self.catalog.scarcity_policy.scarce_rpd_ceiling
-        return any(
-            w.reset_policy in _LONG_POLICIES
-            and w.metric == "requests"
-            and w.limit is not None
-            and w.limit <= ceil
-            for _sc, w in _all_windows(quota)
-        )
+        for sc, w in _all_windows(quota):
+            if w.reset_policy not in _LONG_POLICIES or w.metric != "requests":
+                continue
+            raw_lim = self._refresh_row(quota, sc, w, current).get("limit_value")
+            lim = raw_lim if isinstance(raw_lim, int) and not isinstance(raw_lim, bool) else w.limit
+            if lim is not None and lim <= ceil:
+                return True
+        return False
 
     def check_admission(  # noqa: PLR0913
         self,
@@ -198,7 +199,7 @@ class UnifiedQuotaEngine:
             return _reject(
                 quota, "tier_unavailable", wname="tier_access", scope="model", tier_unavailable=True
             )
-        if is_probe and self._is_scarce_rpd(quota):
+        if is_probe and self._is_scarce_rpd(quota, current):
             return _reject(quota, "scarce_rpd_probe_blocked", wname="rpd", scope="model")
         sess = (
             active_drain_session
@@ -264,13 +265,25 @@ class UnifiedQuotaEngine:
         return lid
 
     def _increment_windows(
-        self, quota: EffectiveModelQuota, *, count_req: bool, tokens: int, current: datetime
+        self,
+        quota: EffectiveModelQuota,
+        *,
+        count_req: bool,
+        tokens: int,
+        completion_tokens: int = 0,
+        current: datetime,
     ) -> dict[tuple[str, str], dict[str, Any]]:
         now_iso = to_iso_utc(current) or ""
         rows: dict[tuple[str, str], dict[str, Any]] = {}
         for st, spec in _all_windows(quota):
             row = self._refresh_row(quota, st, spec, current)
-            delta = window_usage_delta(spec, count_req=count_req, tokens=tokens)
+            delta = window_usage_delta(
+                spec,
+                count_req=count_req,
+                tokens=tokens,
+                completion_tokens=completion_tokens,
+                last_429_reason=row.get("last_429_reason"),
+            )
             if delta > 0:
                 row["used_value"] = int(row.get("used_value") or 0) + delta
                 if not row.get("reset_at_utc"):
@@ -296,6 +309,7 @@ class UnifiedQuotaEngine:
         headers: Mapping[str, str] | None = None,
         error_body: str | None = None,
         total_tokens: int = 0,
+        completion_tokens: int = 0,
         succeeded: bool = True,
         now: datetime | float | int | None = None,
     ) -> dict[str, Any]:
@@ -306,7 +320,11 @@ class UnifiedQuotaEngine:
         quota = self.catalog.resolve(*_slot_identity(slot, upstream_model))
         count_req = bool(succeeded) or quota.count_failed_requests_against_quota
         rows = self._increment_windows(
-            quota, count_req=count_req, tokens=max(0, int(total_tokens)), current=current
+            quota,
+            count_req=count_req,
+            tokens=max(0, int(total_tokens)),
+            completion_tokens=max(0, int(completion_tokens)),
+            current=current,
         )
         apply_mapped_headers(self.store, quota, headers, rows, current)
         cls = None

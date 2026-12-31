@@ -284,6 +284,101 @@ class TestQuotaOtpmClassifierVariantIsolationAndReportExpiry(unittest.TestCase):
         self.assertNotIn("1/30 | 0s (15:58", table)
         self.assertIn("0/30", table)
 
+    def test_proof_a_billing_url_past_char_200_in_429_otpm_preserves_short_window(self) -> None:
+        now = datetime(2026, 12, 30, 16, 0, 0, tzinfo=UTC)
+        eng = self._mem_engine(now)
+        slot = _synth_groq_slot()
+        otpm_json = json.dumps(
+            {
+                "error": {
+                    "message": (
+                        "Request too large for model `synth_org/synth_free_chat` in workspace "
+                        "`tenant-placeholder-00000000000000` service tier `on_demand` on output "
+                        "tokens per minute (OTPM): Limit 1000, Requested 1205, please reduce "
+                        "your message size and try again. Need more tokens? Upgrade your tier at "
+                        "https://provider.invalid/settings/billing"
+                    ),
+                    "type": "tokens",
+                    "code": "rate_limit_exceeded",
+                }
+            }
+        )
+        self.assertGreater(len(otpm_json), 200)
+        self.assertGreater(otpm_json.index("https://provider.invalid/settings/billing"), 200)
+
+        quota = eng.catalog.resolve("groq", "synth_org/synth_free_chat")
+        fault = classify_quota_fault(
+            status_code=429,
+            error_body=otpm_json,
+            headers={
+                "x-ratelimit-limit-requests": "1000",
+                "x-ratelimit-remaining-requests": "990",
+                "x-ratelimit-reset-requests": "2h",
+            },
+            effective_quota=quota,
+            now=now,
+        )
+        self.assertEqual(fault.category, "short_window_exhausted")
+        self.assertEqual(fault.learned_limit, 1000)
+        self.assertFalse(fault.tier_unavailable)
+
+        rec = eng.record_call_result(
+            slot,
+            upstream_model="synth_org/synth_free_chat",
+            status_code=429,
+            error_body=otpm_json,
+            succeeded=False,
+            now=now,
+        )
+        assert rec["classification"] is not None
+        self.assertEqual(rec["classification"]["category"], "short_window_exhausted")
+        self.assertFalse(rec["classification"]["tier_unavailable"])
+        self.assertIsNone(
+            eng.store.get_window("groq", "model", "synth_org/synth_free_chat", "tier_access")
+        )
+        self.assertTrue(
+            eng.check_admission(
+                slot,
+                upstream_model="synth_org/synth_free_chat",
+                now=now + timedelta(seconds=65),
+            ).admitted
+        )
+
+        # HTTP 402 and Z.ai code 1113 balance exhaustion still classify as tier_unavailable=True.
+        f402 = classify_quota_fault(
+            status_code=402,
+            error_body='{"error":{"message":"Payment required for this endpoint"}}',
+            headers=None,
+            effective_quota=quota,
+            now=now,
+        )
+        self.assertEqual(f402.category, "tier_unavailable")
+        self.assertTrue(f402.tier_unavailable)
+
+        zai_quota = eng.catalog.resolve("zai", "synth_zai_chat")
+        zai_1113 = classify_quota_fault(
+            status_code=429,
+            error_body=(
+                '{"error":{"code":"1113",'
+                '"message":"Insufficient balance or no resource package. Please recharge."}}'
+            ),
+            headers=None,
+            effective_quota=zai_quota,
+            now=now,
+        )
+        self.assertEqual(zai_1113.category, "tier_unavailable")
+        self.assertTrue(zai_1113.tier_unavailable)
+
+        billing_only = classify_quota_fault(
+            status_code=429,
+            error_body="Account billing setup required before calling this model.",
+            headers=None,
+            effective_quota=quota,
+            now=now,
+        )
+        self.assertEqual(billing_only.category, "tier_unavailable")
+        self.assertTrue(billing_only.tier_unavailable)
+
 
 if __name__ == "__main__":
     unittest.main()

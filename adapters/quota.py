@@ -268,9 +268,17 @@ def run_governed_http(
     )
 
 
-def record_exchange_tokens(request: ModelInvocationRequest, tokens: int) -> None:
+def record_exchange_tokens(
+    request: ModelInvocationRequest, tokens: int, *, completion_tokens: int = 0
+) -> None:
     """Account parsed tokens on the shared governor and unified quota engine."""
-    note_exchange_tokens(request, tokens, shared_governor(), quota_engine=shared_quota_engine())
+    note_exchange_tokens(
+        request,
+        tokens,
+        shared_governor(),
+        completion_tokens=completion_tokens,
+        quota_engine=shared_quota_engine(),
+    )
 
 
 __all__ = [

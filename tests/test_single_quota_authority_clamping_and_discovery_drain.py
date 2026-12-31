@@ -27,7 +27,7 @@ from adapters.quota import (
 from adapters.quota_engine.catalog import load_provider_quotas_catalog
 from adapters.quota_engine.clock_resets import to_iso_utc
 from adapters.quota_engine.compat_bridge import reset_shared_quota_engine
-from adapters.quota_engine.drain_funnel import DiscoveryFunnelState
+from adapters.quota_engine.drain_funnel import DiscoveryFunnelState, _summarize_funnel_runs
 from adapters.quota_engine.drain_modes import build_default_drain_job_runner
 from adapters.quota_engine.drain_planner import build_drain_plan, run_drain_session
 from adapters.quota_engine.engine import UnifiedQuotaEngine
@@ -997,6 +997,287 @@ class TestSingleQuotaAuthorityClampingAndDiscoveryDrain(unittest.TestCase):
                 discovered_names,
                 {"synth_partial_1pass", "synth_partial_2pass", "synth_brand_new_chat"},
             )
+
+    def test_proof_b_account_wide_drain_rotates_round_robin_across_cataloged_and_discovered(
+        self,
+    ) -> None:
+        now = datetime(2026, 12, 30, 12, 0, 0, tzinfo=UTC)
+        eng = self._mem_engine(lambda: now)
+        cf_base = _synth_slot(
+            "synth_cf_rr", "cloudflare_workers_ai", _CF_EP, "synth_cf_cataloged_0"
+        )
+        models = {"models": [cf_base]}
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            cache_path = root / "provider_models_cache.json"
+            ret_path = root / "models_retired.json"
+            ret_path.write_text(json.dumps({"retired_models": []}), encoding="utf-8")
+            save_provider_models_cache(
+                cache_path,
+                {
+                    "version": 1,
+                    "ttl_seconds": 86400,
+                    "providers": {
+                        f"cloudflare_workers_ai|{_CF_EP}": {
+                            "provider": "cloudflare_workers_ai",
+                            "endpoint_url": _CF_EP,
+                            "reachable": True,
+                            "discovered_models": [
+                                "synth_cf_cataloged_0",
+                                "synth_cf_cand_1",
+                                "synth_cf_cand_2",
+                            ],
+                        }
+                    },
+                },
+            )
+            plan = build_drain_plan(
+                eng,
+                models,
+                mode="calibrate",
+                started_at_utc=now,
+                ends_at_utc=now + timedelta(hours=4),
+                provider_cache_path=cache_path,
+                retired_models_path=ret_path,
+            )
+            cf_items = [
+                r
+                for r in (*plan["expiring_first_wave"], *plan["standard_cloud_wave"])
+                if r["provider"] == "cloudflare_workers_ai"
+            ]
+            self.assertEqual(len(cf_items), 3)
+            self.assertEqual({r["lane_key"] for r in cf_items}, {"cloudflare_workers_ai"})
+
+            dispatched_order: list[str] = []
+
+            def rr_runner(item: Mapping[str, Any]) -> Mapping[str, Any]:
+                dispatched_order.append(str(item["upstream_model"]))
+                return {
+                    "succeeded": True,
+                    "screen_passed": True,
+                    "benchmark_passed": True,
+                    "status_code": 200,
+                    "trials_recorded": 1,
+                }
+
+            run_drain_session(
+                eng,
+                models,
+                mode="calibrate",
+                for_duration="2h",
+                reports_dir=root / "reports",
+                job_runner=rr_runner,
+                warehouse_projector=lambda: {"rows_ingested": 6},
+                provider_cache_path=cache_path,
+                retired_models_path=ret_path,
+                max_iterations=6,
+                max_parallel_lanes=1,
+                now=now,
+            )
+            self.assertEqual(len(dispatched_order), 6)
+            self.assertEqual(
+                set(dispatched_order[:3]),
+                {"synth_cf_cataloged_0", "synth_cf_cand_1", "synth_cf_cand_2"},
+            )
+            self.assertEqual(
+                set(dispatched_order[3:6]),
+                {"synth_cf_cataloged_0", "synth_cf_cand_1", "synth_cf_cand_2"},
+            )
+
+    def test_proof_c_live_header_scarce_rpd_and_catalog_alias_dedup(self) -> None:
+        now = datetime(2026, 12, 30, 12, 0, 0, tzinfo=UTC)
+        eng = self._mem_engine(lambda: now)
+        scarce_live = _synth_slot("synth_groq_live100", "groq", _GROQ_EP, "synth_live_100_rpd")
+        abundant = _synth_slot("synth_groq_full1000", "groq", _GROQ_EP, "synth_static_1000_rpd")
+
+        # Sync a live provider header tightening static 1000 RPD down to 100 RPD.
+        eng.record_call_result(
+            scarce_live,
+            status_code=200,
+            headers={
+                "x-ratelimit-limit-requests": "100",
+                "x-ratelimit-remaining-requests": "95",
+                "x-ratelimit-reset-requests": "12h",
+            },
+            succeeded=True,
+            now=now,
+        )
+        rpd_row = eng.store.get_window("groq", "model", "synth_live_100_rpd", "rpd")
+        assert rpd_row is not None
+        self.assertEqual((rpd_row["source"], rpd_row["limit_value"]), ("live_header", 100))
+
+        # Non-expiring 2h window (UTC midnight is 12h away): live 100-RPD excluded from Wave 2!
+        plan = build_drain_plan(
+            eng,
+            {"models": [scarce_live, abundant]},
+            mode="calibrate",
+            started_at_utc=now,
+            ends_at_utc=now + timedelta(hours=2),
+            include_discovered_candidates=False,
+        )
+        std_models = {r["upstream_model"] for r in plan["standard_cloud_wave"]}
+        self.assertNotIn("synth_live_100_rpd", std_models)
+        self.assertIn("synth_static_1000_rpd", std_models)
+        self.assertEqual(
+            eng.check_admission(scarce_live, is_probe=True, now=now).reason,
+            "scarce_rpd_probe_blocked",
+        )
+
+        # Catalog alias deduplication against live provider_quotas.json (no hardcoded model names).
+        gem_spec = eng.catalog.get_provider("google_gemini")
+        assert gem_spec is not None
+        alias_ovr = next(o for o in gem_spec.model_overrides if o.aliases)
+        gem_slot = _synth_slot(
+            "synth_gem_alias_slot", "google_gemini", _GEM_EP, alias_ovr.upstream_model
+        )
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            cache_path = root / "provider_models_cache.json"
+            ret_path = root / "models_retired.json"
+            ret_path.write_text(json.dumps({"retired_models": []}), encoding="utf-8")
+            save_provider_models_cache(
+                cache_path,
+                {
+                    "version": 1,
+                    "ttl_seconds": 86400,
+                    "providers": {
+                        f"google_gemini|{_GEM_EP}": {
+                            "provider": "google_gemini",
+                            "endpoint_url": _GEM_EP,
+                            "reachable": True,
+                            "discovered_models": [
+                                f"models/{alias_ovr.aliases[0]}",
+                                alias_ovr.aliases[0],
+                                f"models/{alias_ovr.upstream_model}",
+                            ],
+                        },
+                        f"groq|{_GROQ_EP}": {
+                            "provider": "groq",
+                            "endpoint_url": _GROQ_EP,
+                            "reachable": True,
+                            "discovered_models": [
+                                "synth_live_100_rpd",
+                                "synth_static_1000_rpd",
+                                "synth_distinct_groq_chat",
+                            ],
+                        },
+                    },
+                },
+            )
+            alias_plan = build_drain_plan(
+                eng,
+                {"models": [gem_slot, scarce_live, abundant]},
+                mode="calibrate",
+                started_at_utc=now,
+                ends_at_utc=now + timedelta(hours=14),
+                provider_cache_path=cache_path,
+                retired_models_path=ret_path,
+            )
+            disc_items = [
+                r
+                for r in (*alias_plan["expiring_first_wave"], *alias_plan["standard_cloud_wave"])
+                if r.get("is_discovered_candidate")
+            ]
+            disc_gem = [r for r in disc_items if r["provider"] == "google_gemini"]
+            self.assertEqual(disc_gem, [])
+            self.assertEqual(
+                {r["upstream_model"] for r in disc_items}, {"synth_distinct_groq_chat"}
+            )
+
+    def test_proof_d_otpm_completion_tokens_metering_and_mixed_503_stage1_safety(self) -> None:
+        clock = [datetime(2026, 12, 30, 16, 0, 0, tzinfo=UTC)]
+        eng = self._mem_engine(lambda: clock[0])
+        reset_shared_quota_engine(eng)
+        otpm_slot = _synth_slot("synth_groq_otpm_d", "groq", _GROQ_EP, "synth_groq_otpm_meter")
+        tpm_slot = _synth_slot("synth_groq_tpm_d", "groq", _GROQ_EP, "synth_groq_tpm_meter")
+
+        # Learn tight OTPM limit=1000 on otpm_slot, then advance past 60s short cooldown.
+        eng.record_call_result(
+            otpm_slot,
+            status_code=429,
+            error_body=(
+                "Request too large on output tokens per minute (OTPM): Limit 1000, Requested 1205"
+            ),
+            succeeded=False,
+            now=clock[0],
+        )
+        clock[0] += timedelta(seconds=65)
+
+        # 200 OK via run_governed_http with prompt=900, completion=200 (total=1100) + looser hdrs.
+        resp_body = json.dumps(
+            {
+                "choices": [{"message": {"content": '{"phase_delta": "ok"}'}}],
+                "usage": {
+                    "prompt_tokens": 900,
+                    "completion_tokens": 200,
+                    "total_tokens": 1100,
+                },
+            }
+        )
+        looser_hdrs = {
+            "x-ratelimit-limit-tokens": "8000",
+            "x-ratelimit-remaining-tokens": "6900",
+        }
+        otpm_req = build_model_request_from_catalog(otpm_slot, {"phase": "INIT"})
+        run_governed_http(otpm_req, lambda: HttpTransportResponse(200, resp_body, looser_hdrs, 20))
+        otpm_row = eng.store.get_window("groq", "model", "synth_groq_otpm_meter", "tpm")
+        assert otpm_row is not None
+        self.assertEqual(
+            (otpm_row["limit_value"], otpm_row["source"], otpm_row["used_value"]),
+            (1000, "learned_429", 200),
+        )
+
+        # Standard non-OTPM TPM row meters total_tokens=1100 on the same usage body.
+        tpm_req = build_model_request_from_catalog(tpm_slot, {"phase": "INIT"})
+        run_governed_http(tpm_req, lambda: HttpTransportResponse(200, resp_body, {}, 20))
+        tpm_row = eng.store.get_window("groq", "model", "synth_groq_tpm_meter", "tpm")
+        assert tpm_row is not None
+        self.assertEqual(tpm_row["used_value"], 1100)
+
+        # Stage 1 _summarize_funnel_runs() with 1 passing + 1 transient infra_fault -> retryable.
+        mixed = _summarize_funnel_runs(
+            [
+                {
+                    "status": "ok",
+                    "infra_fault": False,
+                    "benchmark_passed": True,
+                    "total_tokens": 80,
+                },
+                {
+                    "status": "error",
+                    "infra_fault": True,
+                    "benchmark_passed": None,
+                    "total_tokens": 0,
+                },
+            ],
+            "screen",
+        )
+        self.assertFalse(mixed["succeeded"])
+        self.assertEqual(mixed["status_code"], 503)
+
+        fstate = DiscoveryFunnelState()
+        cand = {
+            "is_discovered_candidate": True,
+            "funnel_stage": "screen",
+            "provider": "groq",
+            "upstream_model": "synth_mixed_503_chat",
+        }
+        fstate.note_outcome("groq:synth_mixed_503_chat", cand, "failed", mixed, 2)
+        self.assertNotIn("groq:synth_mixed_503_chat", fstate.fast_failed)
+        self.assertNotIn("groq:synth_mixed_503_chat", fstate.evaluated)
+        self.assertIsNotNone(fstate.prepare_item(cand, "groq:synth_mixed_503_chat", ("rw_a",)))
+
+        # Clean quality failure + infra_fault in Stage 1 still fast-fails cleanly.
+        clean_fail = _summarize_funnel_runs(
+            [
+                {"status": "ok", "infra_fault": False, "benchmark_passed": False},
+                {"status": "error", "infra_fault": True, "benchmark_passed": None},
+            ],
+            "screen",
+        )
+        self.assertTrue(clean_fail["succeeded"])
+        self.assertFalse(clean_fail["screen_passed"])
 
 
 if __name__ == "__main__":

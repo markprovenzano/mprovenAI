@@ -249,7 +249,7 @@ def invoke(
         raise error
 
     delta, in_tokens, out_tokens, excerpt = adapter.parse_response_body(http_resp.body)
-    record_exchange_tokens(request, in_tokens + out_tokens)
+    record_exchange_tokens(request, in_tokens + out_tokens, completion_tokens=out_tokens)
     return ModelInvocationResponse(
         model_id=request.model_id,
         delta=delta,

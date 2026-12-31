@@ -9,7 +9,7 @@ from typing import TYPE_CHECKING, Any
 
 from adapters.contracts import AdapterTransportError, ModelInvocationRequest
 from adapters.quota_engine.compat_bridge import (
-    extract_response_total_tokens,
+    extract_response_token_usage,
     request_slot_payload,
     sync_exchange_to_engine,
     sync_tokens_to_engine,
@@ -85,13 +85,14 @@ class _ExchangeScope:
         self.tokens_synced = False
         self.observation: dict[str, Any] | None = None
 
-    def _sync_engine(
+    def _sync_engine(  # noqa: PLR0913
         self,
         *,
         status_code: int,
         headers: Mapping[str, str] | None,
         error_body: str | None,
         total_tokens: int,
+        completion_tokens: int = 0,
         succeeded: bool,
     ) -> None:
         if self._quota_engine is None:
@@ -104,11 +105,12 @@ class _ExchangeScope:
             headers=headers,
             error_body=error_body,
             total_tokens=total_tokens,
+            completion_tokens=completion_tokens,
             succeeded=succeeded,
             engine=self._quota_engine,
         )
         self.lease_id = None
-        self.tokens_synced = total_tokens > 0
+        self.tokens_synced = total_tokens > 0 or completion_tokens > 0
 
     def _record_pressure(
         self,
@@ -153,12 +155,13 @@ class _ExchangeScope:
         """Record a completed HTTP response, including non-2xx quota responses."""
         headers = response.headers or response.quota_headers
         is_ok = _HTTP_OK_MIN <= response.status_code <= _HTTP_OK_MAX
-        tokens = extract_response_total_tokens(response.body) if is_ok else 0
+        tokens, completion = extract_response_token_usage(response.body) if is_ok else (0, 0)
         self._sync_engine(
             status_code=int(response.status_code),
             headers=headers,
             error_body=None if is_ok else response.body,
             total_tokens=tokens,
+            completion_tokens=completion,
             succeeded=is_ok,
         )
         if is_ok:
@@ -332,18 +335,20 @@ def note_exchange_tokens(
     tokens: int,
     governor: QuotaGovernor | None,
     *,
+    completion_tokens: int = 0,
     quota_engine: Any = None,
 ) -> None:
     """Add parsed completion tokens to the governor and quota engine without double-counting."""
-    if is_loopback_endpoint(request.endpoint_url) or tokens <= 0:
+    if is_loopback_endpoint(request.endpoint_url) or (tokens <= 0 and completion_tokens <= 0):
         return
     if quota_engine is not None and not _TOKENS_SYNCED.get():
         sync_tokens_to_engine(
             request_slot_payload(request),
             tokens,
+            completion_tokens=completion_tokens,
             upstream_model=request.effective_model_name,
             engine=quota_engine,
         )
-    if governor is not None and governor.policy is not None:
+    if governor is not None and governor.policy is not None and tokens > 0:
         bucket_key, pool_key = _bucket_and_pool(request)
         governor.add_tokens(bucket_key, tokens, pool_key=pool_key)

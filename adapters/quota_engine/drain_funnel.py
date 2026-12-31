@@ -120,13 +120,11 @@ class DiscoveryFunnelState:
 
 def _summarize_funnel_runs(runs: list[Mapping[str, Any]], stage: str) -> dict[str, Any]:
     """Summarize screening or real-work sweep runs into a drain job result."""
-    ok = any(r.get("status") == "ok" and not r.get("infra_fault") for r in runs)
-    bench_ok = bool(runs) and all(
-        r.get("status") == "ok"
-        and not r.get("infra_fault")
-        and r.get("benchmark_passed") is not False
-        for r in runs
-    )
+    clean_ok = [r for r in runs if r.get("status") == "ok" and not r.get("infra_fault")]
+    has_infra = any(bool(r.get("infra_fault")) or r.get("status") != "ok" for r in runs)
+    has_qfail = any(r.get("benchmark_passed") is False for r in clean_ok)
+    ok = bool(clean_ok) and not (stage == "screen" and has_infra and not has_qfail)
+    bench_ok = bool(runs) and not has_infra and not has_qfail
     return {
         "succeeded": ok,
         "screen_passed": bench_ok,
@@ -260,6 +258,7 @@ class DrainWaveState:
     by_model: dict[str, int] = field(default_factory=dict)
     resets: set[str] = field(default_factory=set)
     post_reset_seen: set[str] = field(default_factory=set)
+    lane_cursors: dict[str, int] = field(default_factory=dict)
     funnel: DiscoveryFunnelState = field(default_factory=DiscoveryFunnelState)
 
     def note(

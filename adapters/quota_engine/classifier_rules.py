@@ -22,11 +22,13 @@ MIN_BURST_COOLDOWN_SECONDS = 60  # safety-invariant: minimum transient burst bac
 MAX_BURST_COOLDOWN_SECONDS = 300  # safety-invariant: maximum transient burst backoff
 
 TIER_UNAVAILABLE_RE = re.compile(
-    r"payment required|insufficient credits|insufficient balance|billing|credit balance|"
+    r"payment required|insufficient credits|insufficient balance|credit balance|"
     r"free tier is not available|not available on the free tier|quota limit is 0|"
     r'limit: 0|"limit":\s*0|limit=0',
     re.IGNORECASE,
 )
+BILLING_PROSE_RE = re.compile(r"\bbilling\b", re.IGNORECASE)
+URL_RE = re.compile(r"https?://[^\s\"'<>]+", re.IGNORECASE)
 LONG_WINDOW_RE = re.compile(
     r"4006|daily neuron|neurons per day|per day|daily limit|daily quota|daily cap|"
     r"requests per day|tokens per day|monthly limit|monthly quota|trial limit|"
@@ -44,6 +46,11 @@ PAYLOAD_LIMIT_RE = re.compile(
     re.IGNORECASE,
 )
 LEARNED_LIMIT_RE = re.compile(r"\blimit\s*[:=]?\s*([1-9][0-9,]*)", re.IGNORECASE)
+
+
+def strip_urls(text: str) -> str:
+    """Remove http/https URLs so upgrade links never trigger billing prose heuristics."""
+    return URL_RE.sub(" ", text)
 
 
 def lower_headers(headers: Mapping[str, str] | None) -> dict[str, str]:
@@ -253,11 +260,20 @@ def clamp_request_max_tokens(
     )
 
 
-def window_usage_delta(spec: QuotaWindowSpec, *, count_req: bool, tokens: int) -> int:
+def window_usage_delta(
+    spec: QuotaWindowSpec,
+    *,
+    count_req: bool,
+    tokens: int,
+    completion_tokens: int = 0,
+    last_429_reason: str | None = None,
+) -> int:
     """Compute metered increment for one window spec from request and token counts."""
     if spec.metric == "requests":
         return 1 if count_req else 0
     if spec.metric == "tokens":
+        if completion_tokens > 0 and OUTPUT_TOKEN_LIMIT_RE.search(str(last_429_reason or "")):
+            return completion_tokens
         return tokens
     if spec.metric == "neurons":
         if not count_req and tokens <= 0:
@@ -267,6 +283,7 @@ def window_usage_delta(spec: QuotaWindowSpec, *, count_req: bool, tokens: int) -
 
 
 __all__ = [
+    "BILLING_PROSE_RE",
     "HTTP_PAYMENT_REQUIRED",
     "LEARNED_LIMIT_RE",
     "LONG_WINDOW_RE",
@@ -279,6 +296,7 @@ __all__ = [
     "SHORT_HEADER_CEILING_SECONDS",
     "SHORT_WINDOW_RE",
     "TIER_UNAVAILABLE_RE",
+    "URL_RE",
     "clamp_request_max_tokens",
     "compute_clamped_max_tokens",
     "extract_body_limit",
@@ -288,6 +306,7 @@ __all__ = [
     "is_token_window_name",
     "lower_headers",
     "payload_target_reset",
+    "strip_urls",
     "update_row_from_header_fields",
     "window_usage_delta",
 ]
