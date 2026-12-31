@@ -239,6 +239,86 @@
       "speed_tier": "balanced",
       "cost_profile": "free_tier_or_low_cost",
       "schema_maturity": "provisional"
+    },
+    {
+      "model_id": "cloud_cohere_command_a_plus_05_2026",
+      "runtime_class": "cloud_openai_compatible",
+      "provider_family": "cohere",
+      "workflow_roles": ["drafter", "routine_executor", "code_reviewer", "fallback_responder"],
+      "strengths": ["structured_json", "code_generation", "compact_handoff", "openai_compatible"],
+      "speed_tier": "balanced",
+      "cost_profile": "free_tier_or_low_cost",
+      "schema_maturity": "provisional"
+    },
+    {
+      "model_id": "cloud_cohere_command_a_reasoning_08_2025",
+      "runtime_class": "cloud_openai_compatible",
+      "provider_family": "cohere",
+      "workflow_roles": ["drafter", "routine_executor", "code_reviewer", "fallback_responder"],
+      "strengths": ["structured_json", "code_generation", "compact_handoff", "openai_compatible"],
+      "speed_tier": "balanced",
+      "cost_profile": "free_tier_or_low_cost",
+      "schema_maturity": "provisional"
+    },
+    {
+      "model_id": "cloud_cloudflare_daily_co_phonellm_mini_alpha_2",
+      "runtime_class": "cloud_openai_compatible",
+      "provider_family": "cloudflare_workers_ai",
+      "workflow_roles": ["drafter", "routine_executor", "code_reviewer", "fallback_responder"],
+      "strengths": ["structured_json", "code_generation", "compact_handoff", "openai_compatible"],
+      "speed_tier": "balanced",
+      "cost_profile": "free_tier_or_low_cost",
+      "schema_maturity": "provisional"
+    },
+    {
+      "model_id": "cloud_cloudflare_google_gemma_4_26b_a4b_it",
+      "runtime_class": "cloud_openai_compatible",
+      "provider_family": "cloudflare_workers_ai",
+      "workflow_roles": ["drafter", "routine_executor", "code_reviewer", "fallback_responder"],
+      "strengths": ["structured_json", "code_generation", "compact_handoff", "openai_compatible"],
+      "speed_tier": "balanced",
+      "cost_profile": "free_tier_or_low_cost",
+      "schema_maturity": "provisional"
+    },
+    {
+      "model_id": "cloud_cloudflare_ibm_granite_granite_4_0_h_micro",
+      "runtime_class": "cloud_openai_compatible",
+      "provider_family": "cloudflare_workers_ai",
+      "workflow_roles": ["drafter", "routine_executor", "code_reviewer", "fallback_responder"],
+      "strengths": ["structured_json", "code_generation", "compact_handoff", "openai_compatible"],
+      "speed_tier": "balanced",
+      "cost_profile": "free_tier_or_low_cost",
+      "schema_maturity": "provisional"
+    },
+    {
+      "model_id": "cloud_cloudflare_meta_llama_4_scout_17b_16e_instruct",
+      "runtime_class": "cloud_openai_compatible",
+      "provider_family": "cloudflare_workers_ai",
+      "workflow_roles": ["drafter", "routine_executor", "code_reviewer", "fallback_responder"],
+      "strengths": ["structured_json", "code_generation", "compact_handoff", "openai_compatible"],
+      "speed_tier": "balanced",
+      "cost_profile": "free_tier_or_low_cost",
+      "schema_maturity": "provisional"
+    },
+    {
+      "model_id": "cloud_cloudflare_mistral_7b_instruct_v0_2_lora",
+      "runtime_class": "cloud_openai_compatible",
+      "provider_family": "cloudflare_workers_ai",
+      "workflow_roles": ["drafter", "routine_executor", "code_reviewer", "fallback_responder"],
+      "strengths": ["structured_json", "code_generation", "compact_handoff", "openai_compatible"],
+      "speed_tier": "balanced",
+      "cost_profile": "free_tier_or_low_cost",
+      "schema_maturity": "provisional"
+    },
+    {
+      "model_id": "cloud_cloudflare_mistral_small_3_1_24b_instruct",
+      "runtime_class": "cloud_openai_compatible",
+      "provider_family": "cloudflare_workers_ai",
+      "workflow_roles": ["drafter", "routine_executor", "code_reviewer", "fallback_responder"],
+      "strengths": ["structured_json", "code_generation", "compact_handoff", "openai_compatible"],
+      "speed_tier": "balanced",
+      "cost_profile": "free_tier_or_low_cost",
+      "schema_maturity": "provisional"
     }
   ]
 }
