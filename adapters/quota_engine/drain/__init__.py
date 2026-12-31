@@ -22,6 +22,15 @@ _LAZY_EXPORTS: dict[str, str] = {
         "format_drain_plan format_morning_brief_markdown is_drain_session_active "
         "project_drain_warehouse select_eligible_drain_models write_morning_brief_file"
     ),
+    "adapters.quota_engine.drain.budget_ledger": (
+        "SessionBudgetLedger transition_item_after_reset"
+    ),
+    "adapters.quota_engine.drain.pacing": (
+        "budget_scope_key_for_item classify_standard_wave_pacing "
+        "compute_proportional_budget load_bootstrap_sample_floor "
+        "load_warehouse_sample_counts lookup_model_sample_count "
+        "plan_cloud_lane_bucket rpm_only_pacing window_duration_seconds_for_reset"
+    ),
     "adapters.quota_engine.drain.planner": (
         "DEFAULT_DRAIN_REPORTS_DIR add_drain_parser build_drain_plan handle_drain "
         "parse_drain_window run_drain_session"

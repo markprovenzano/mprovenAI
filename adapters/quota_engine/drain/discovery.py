@@ -16,6 +16,10 @@ from adapters.quota_engine.drain.helpers import (
     pick_budget_window,
     slot_canonical_provider,
 )
+from adapters.quota_engine.drain.pacing import (
+    load_bootstrap_sample_floor,
+    plan_cloud_lane_bucket,
+)
 from adapters.quota_engine.engine import UnifiedQuotaEngine
 
 BudgetResolver = Callable[
@@ -69,12 +73,22 @@ def _candidate_lane_item(
     is_scarce = ctx["is_scarce_fn"](
         quota, engine.catalog.scarcity_policy.scarce_rpd_ceiling, current=started, engine=engine
     )
-    if reset_dt is not None and reset_dt < ctx["eff_stop"]:
-        bucket = "expiring"
-    elif not is_scarce:
-        bucket = "standard"
-    else:
+    planned = plan_cloud_lane_bucket(
+        quota,
+        reset_dt=reset_dt,
+        eff_stop=ctx["eff_stop"],
+        remaining=rem,
+        limit=lim,
+        is_scarce_rpd=is_scarce,
+        mode=str(ctx.get("mode") or "calibrate"),
+        sample_count=0,
+        min_samples=int(ctx["min_samples"]),
+        ignore_proportional_pacing=bool(ctx.get("ignore_proportional_pacing")),
+        is_discovered_candidate=True,
+    )
+    if planned is None:
         return None
+    bucket, pacing = planned
     lane = (
         f"{quota.provider_id}:{quota.upstream_model}"
         if quota.limit_scope == "per_model"
@@ -98,6 +112,7 @@ def _candidate_lane_item(
         "checker_slot_id": ctx["diverse_checker_fn"](pseudo_slot, eligible_models),
         "is_discovered_candidate": True,
         "funnel_stage": "screen",
+        **pacing,
     }
 
 
@@ -219,6 +234,9 @@ def collect_drain_discovery_candidates(  # noqa: PLR0913
     analytics_db_path: Path | str | None = None,
     retired_models_path: Path | str | None = None,
     workspace_root: Path | None = None,
+    mode: str = "calibrate",
+    min_samples: int | None = None,
+    ignore_proportional_pacing: bool = False,
 ) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
     """Draw untested chat-capable candidates from the 24h discovery cache with quota guards."""
     from adapters.onboarding_parts.provider_cache import (  # noqa: PLC0415
@@ -263,6 +281,11 @@ def collect_drain_discovery_candidates(  # noqa: PLR0913
         "resolve_budget_fn": resolve_budget_fn,
         "is_scarce_fn": is_scarce_fn,
         "diverse_checker_fn": diverse_checker_fn,
+        "mode": mode,
+        "min_samples": (
+            int(min_samples) if min_samples is not None else load_bootstrap_sample_floor(root)
+        ),
+        "ignore_proportional_pacing": bool(ignore_proportional_pacing),
     }
     expiring: list[dict[str, Any]] = []
     standard: list[dict[str, Any]] = []
@@ -297,6 +320,9 @@ def merge_discovered_lanes(  # noqa: PLR0913
     diverse_checker_fn: Callable[[Mapping[str, Any], Sequence[Mapping[str, Any]]], str | None],
     opts: Mapping[str, Any],
     all_catalog_models: Mapping[str, Any] | Sequence[Mapping[str, Any]] | None = None,
+    mode: str = "calibrate",
+    min_samples: int | None = None,
+    ignore_proportional_pacing: bool = False,
 ) -> int:
     """Append qualifying discovered candidates into Wave 1/Wave 2 and re-sort deterministically."""
     d_exp, d_std = collect_drain_discovery_candidates(
@@ -309,6 +335,9 @@ def merge_discovered_lanes(  # noqa: PLR0913
         is_scarce_fn=is_scarce_fn,
         diverse_checker_fn=diverse_checker_fn,
         all_catalog_models=all_catalog_models,
+        mode=mode,
+        min_samples=min_samples,
+        ignore_proportional_pacing=ignore_proportional_pacing,
         **opts,
     )
     exp.extend(d_exp)

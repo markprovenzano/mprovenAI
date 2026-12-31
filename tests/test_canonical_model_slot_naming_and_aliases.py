@@ -291,9 +291,21 @@ class CanonicalModelSlotNamingAndAliasesTests(unittest.TestCase):
             wake_buffer_minutes=15,
         )
         self.assertIn("synth_scarce_pac", {r["slot_id"] for r in plan["expiring_first_wave"]})
-        wave2 = {r["slot_id"] for r in plan["standard_cloud_wave"]}
-        self.assertNotIn("synth_scarce_utc", wave2)
-        self.assertIn("synth_high_rpd", wave2)
+        wave2_by_id = {r["slot_id"]: r for r in plan["standard_cloud_wave"]}
+        self.assertEqual(wave2_by_id["synth_scarce_utc"]["pacing_layer"], "activation_bootstrap")
+        self.assertEqual(wave2_by_id["synth_scarce_utc"]["session_budget_cap"], 3)
+        self.assertIn("synth_high_rpd", wave2_by_id)
+        work_plan = build_drain_plan(
+            engine,
+            synth_models,
+            mode="work",
+            started_at_utc=now,
+            ends_at_utc=now + timedelta(hours=8),
+            wake_buffer_minutes=15,
+        )
+        self.assertNotIn(
+            "synth_scarce_utc", {r["slot_id"] for r in work_plan["standard_cloud_wave"]}
+        )
 
         buf = io.StringIO()
         with redirect_stdout(buf):
@@ -320,7 +332,15 @@ class CanonicalModelSlotNamingAndAliasesTests(unittest.TestCase):
             all(r["provider"] not in {"litellm", "openai_compatible_cloud"} for r in lanes)
         )
         self.assertTrue(
-            all(not item.get("is_scarce_rpd") for item in cli_plan["standard_cloud_wave"])
+            all(
+                (not item.get("is_scarce_rpd"))
+                or (
+                    item.get("pacing_layer") in {"activation_bootstrap", "reset_proportional"}
+                    and isinstance(item.get("session_budget_cap"), int)
+                    and item["session_budget_cap"] > 0
+                )
+                for item in cli_plan["standard_cloud_wave"]
+            )
         )
 
 
