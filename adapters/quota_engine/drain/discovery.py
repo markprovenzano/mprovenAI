@@ -7,98 +7,20 @@ from datetime import datetime, tzinfo
 from pathlib import Path
 from typing import Any
 
-from adapters.model_check_parts.model_lineage import (
-    canonical_provider_key,
-    evaluate_slot_pair_diversity,
-)
+from adapters.model_check_parts.model_lineage import canonical_provider_key
 from adapters.quota_engine.catalog import normalize_upstream_model_key
-from adapters.quota_engine.clock_resets import (
-    format_reset_countdown_local,
-    next_window_reset_utc,
-    to_iso_utc,
-    utc_now,
+from adapters.quota_engine.clock_resets import format_reset_countdown_local, to_iso_utc
+from adapters.quota_engine.drain.helpers import (
+    diverse_checker_for_slot,
+    is_scarce_quota,
+    pick_budget_window,
+    slot_canonical_provider,
 )
 from adapters.quota_engine.engine import UnifiedQuotaEngine
-
-_LONG_POLICIES: frozenset[str] = frozenset({"calendar_midnight_tz", "calendar_month_utc"})
-
-
-def diverse_checker_for_slot(
-    drafter: Mapping[str, Any], pool: Sequence[Mapping[str, Any]]
-) -> str | None:
-    """Select the first distinct-provider, distinct-family checker in ``pool``."""
-    mid = drafter.get("model_id")
-    for cand in pool:
-        if cand.get("model_id") != mid and not evaluate_slot_pair_diversity(drafter, cand):
-            return str(cand["model_id"])
-    return None
-
-
-def pick_budget_window(quota: Any) -> tuple[str, Any, bool] | None:
-    """Pick the governing long (or tightest short) quota window for drain budgeting."""
-    windows = [("account", w) for w in quota.account_windows] + [
-        ("model", w) for w in quota.model_windows
-    ]
-    longs = [
-        (sc, w) for sc, w in windows if w.reset_policy in _LONG_POLICIES and w.limit is not None
-    ]
-    pool = longs or [(sc, w) for sc, w in windows if w.limit is not None]
-    if not pool:
-        return None
-    sc, spec = min(pool, key=lambda p: p[1].limit if p[1].limit is not None else 10**9)
-    return sc, spec, bool(longs)
-
-
-def _effective_window_limit(
-    engine: UnifiedQuotaEngine | None, quota: Any, scope_type: str, w: Any, now: datetime
-) -> int | None:
-    if engine is not None:
-        raw_lim = engine.refresh_window(quota, scope_type, w, now).get("limit_value")
-        if isinstance(raw_lim, int) and not isinstance(raw_lim, bool):
-            return raw_lim
-    return w.limit
-
-
-def _is_scarce_window(w: Any, limit: int | None, ceiling: int, now: datetime) -> bool:
-    if w.reset_policy not in _LONG_POLICIES or w.metric != "requests" or limit is None:
-        return False
-    if limit <= 0:
-        return True
-    if w.reset_policy == "calendar_month_utc":
-        reset_dt = next_window_reset_utc("calendar_month_utc", now=now)
-        days = max(1.0, (reset_dt - now).total_seconds() / 86400.0) if reset_dt else 1.0
-        return (float(limit) / days) <= float(ceiling)
-    return limit <= ceiling
-
-
-def is_scarce_quota(
-    quota: Any,
-    ceiling: int,
-    *,
-    current: datetime | None = None,
-    engine: UnifiedQuotaEngine | None = None,
-) -> bool:
-    """Return True when ``quota`` contains a scarce daily or monthly request window."""
-    now = utc_now(current)
-    scoped = [("account", w) for w in quota.account_windows] + [
-        ("model", w) for w in quota.model_windows
-    ]
-    return any(
-        _is_scarce_window(w, _effective_window_limit(engine, quota, sc, w, now), ceiling, now)
-        for sc, w in scoped
-    )
-
 
 BudgetResolver = Callable[
     [UnifiedQuotaEngine, Any, datetime], tuple[datetime | None, int, int] | None
 ]
-
-
-def _slot_canon_provider(slot: Mapping[str, Any]) -> str:
-    ep = str(slot.get("endpoint_url") or "").strip() or None
-    return canonical_provider_key(
-        str(slot.get("provider") or ""), slot_id=str(slot.get("model_id") or ""), endpoint_url=ep
-    )
 
 
 def _base_slot_by_canonical_provider(
@@ -106,10 +28,28 @@ def _base_slot_by_canonical_provider(
 ) -> dict[str, Mapping[str, Any]]:
     by_prov: dict[str, Mapping[str, Any]] = {}
     for slot in eligible_models:
-        prov = _slot_canon_provider(slot)
+        prov = slot_canonical_provider(slot)
         if prov and prov != "local_gpu":
             by_prov.setdefault(prov, slot)
     return by_prov
+
+
+def _all_catalog_entries(
+    eligible_models: Sequence[Mapping[str, Any]],
+    all_catalog_models: Mapping[str, Any] | Sequence[Mapping[str, Any]] | None,
+) -> list[Mapping[str, Any]]:
+    """Combine full catalog entries (including paused slots) with eligible drain slots."""
+    raw = (
+        all_catalog_models.get("models", [])
+        if isinstance(all_catalog_models, Mapping)
+        else (all_catalog_models or ())
+    )
+    entries = (
+        [m for m in raw if isinstance(m, Mapping)]
+        if isinstance(raw, Sequence) and not isinstance(raw, str | bytes)
+        else []
+    )
+    return [*entries, *eligible_models] if entries else list(eligible_models)
 
 
 def _candidate_lane_item(
@@ -119,7 +59,7 @@ def _candidate_lane_item(
     eligible_models: Sequence[Mapping[str, Any]],
     ctx: Mapping[str, Any],
 ) -> tuple[str, dict[str, Any]] | None:
-    canon_prov = _slot_canon_provider(base_slot)
+    canon_prov = slot_canonical_provider(base_slot)
     quota = engine.catalog.resolve(canon_prov, candidate_upstream)
     started = ctx["started"]
     budget = ctx["resolve_budget_fn"](engine, quota, started) if quota.free_tier_supported else None
@@ -174,7 +114,7 @@ def _load_funnel_excluded_warehouse_keys(
     if db_path is None:
         return set()
     min_samples, _ = mow.resolve_warehouse_graduation_floors(root)
-    rows = mow._read_dossier_rows(db_path)  # noqa: SLF001
+    rows = mow.read_warehouse_dossier_rows(db_path)
     excluded: set[tuple[str, str]] = {
         (str(it["provider"]).strip().lower(), normalize_upstream_model_key(it["upstream_model"]))
         for it in aggregate_dossier_rows(rows)
@@ -191,11 +131,11 @@ def _load_funnel_excluded_warehouse_keys(
 
 
 def _index_cataloged_by_canonical(
-    cataloged_map: dict[str, set[str]], eligible_models: Sequence[Mapping[str, Any]]
+    cataloged_map: dict[str, set[str]], catalog_entries: Sequence[Mapping[str, Any]]
 ) -> None:
-    for slot in eligible_models:
+    for slot in catalog_entries:
         up = str(slot.get("upstream_model") or "").strip()
-        if up and (cp := _slot_canon_provider(slot)):
+        if up and (cp := slot_canonical_provider(slot)):
             cataloged_map.setdefault(cp, set()).add(normalize_upstream_model_key(up))
 
 
@@ -272,6 +212,7 @@ def collect_drain_discovery_candidates(  # noqa: PLR0913
     resolve_budget_fn: BudgetResolver,
     is_scarce_fn: Callable[..., bool],
     diverse_checker_fn: Callable[[Mapping[str, Any], Sequence[Mapping[str, Any]]], str | None],
+    all_catalog_models: Mapping[str, Any] | Sequence[Mapping[str, Any]] | None = None,
     provider_cache_path: Path | str | None = None,
     watchlist_path: Path | str | None = None,
     explore_state_path: Path | str | None = None,
@@ -301,8 +242,9 @@ def collect_drain_discovery_candidates(  # noqa: PLR0913
     ret_p = (
         Path(retired_models_path) if retired_models_path else root / "catalogs/models_retired.json"
     )
-    cataloged_map, retired_map = collect_cataloged_and_retired(eligible_models, None, ret_p)
-    _index_cataloged_by_canonical(cataloged_map, eligible_models)
+    full_catalog = _all_catalog_entries(eligible_models, all_catalog_models)
+    cataloged_map, retired_map = collect_cataloged_and_retired(full_catalog, None, ret_p)
+    _index_cataloged_by_canonical(cataloged_map, full_catalog)
     cat_dir = root / "catalogs"
     ctx: dict[str, Any] = {
         "cataloged_map": cataloged_map,
@@ -354,6 +296,7 @@ def merge_discovered_lanes(  # noqa: PLR0913
     is_scarce_fn: Callable[..., bool],
     diverse_checker_fn: Callable[[Mapping[str, Any], Sequence[Mapping[str, Any]]], str | None],
     opts: Mapping[str, Any],
+    all_catalog_models: Mapping[str, Any] | Sequence[Mapping[str, Any]] | None = None,
 ) -> int:
     """Append qualifying discovered candidates into Wave 1/Wave 2 and re-sort deterministically."""
     d_exp, d_std = collect_drain_discovery_candidates(
@@ -365,6 +308,7 @@ def merge_discovered_lanes(  # noqa: PLR0913
         resolve_budget_fn=resolve_budget_fn,
         is_scarce_fn=is_scarce_fn,
         diverse_checker_fn=diverse_checker_fn,
+        all_catalog_models=all_catalog_models,
         **opts,
     )
     exp.extend(d_exp)

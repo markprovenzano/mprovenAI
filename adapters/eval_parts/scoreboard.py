@@ -37,9 +37,8 @@ def _num_float(value: Any) -> float:
 
 
 def _num_int(value: Any) -> int:
-    return (
-        max(0, int(value)) if isinstance(value, int | float) and not isinstance(value, bool) else 0
-    )
+    is_num = isinstance(value, int | float) and not isinstance(value, bool)
+    return max(0, int(value)) if is_num else 0
 
 
 def _pos_float_or_none(value: Any) -> float | None:
@@ -57,10 +56,8 @@ def _promotion_finding(
     policy: EvalRuntimePolicy | None = None,
 ) -> str | None:
     pol = policy or load_eval_runtime_policy()
-    pass_rate, verdict_rate = (
-        _num_float(stats.get("pass_rate")),
-        _num_float(stats.get("verdict_compliance_rate")),
-    )
+    pass_rate = _num_float(stats.get("pass_rate"))
+    verdict_rate = _num_float(stats.get("verdict_compliance_rate"))
     med_ms = _pos_float_or_none(stats.get("median_latency_ms"))
     total_runs = max(evaluable, _num_int(stats.get("runs")))
     infra_rate = (
@@ -156,15 +153,20 @@ def _pad_recommendations(deduped: list[str], by_slot: Mapping[str, Any]) -> list
         ),
     )
     top_id, top_stats = ordered[0]
+    top_cap = _capability_run_count(top_stats)
+    top_pass = _num_float(top_stats.get("pass_rate"))
     top_med = _pos_float_or_none(top_stats.get("median_latency_ms"))
-    med_label = f"{top_med:.0f}ms median" if top_med is not None else "pending positive latency"
+    if top_cap > 0 and top_pass > 0.0 and top_med is not None:
+        lead = f"[PROMOTE_CANDIDATE] {top_id}: leads sweep at {top_pass:.0%} pass, {top_med:.0f}ms."
+    else:
+        lead = f"[EXPAND_SAMPLES] {top_id}: awaiting passing trials (n={top_cap}) before promotion."
     extras = [
-        f"[PROMOTE_CANDIDATE] {top_id}: leads current sweep at "
-        f"{_num_float(top_stats.get('pass_rate')):.0%} pass and {med_label}.",
+        lead,
         "[EXPAND_SAMPLES] Increase --passes (for example --passes 3) and add "
         "--rotate-checker to widen empirical confidence before promoting slots.",
-        "[PROMOTE_CANDIDATE] Export --feedback-out outside catalogs/ to feed observed "
+        "[CAPTURE_FEEDBACK] Export --feedback-out outside catalogs/ to feed observed "
         "pass rates and usage totals into future auto-probe routing.",
+        "[CHECK_HEALTH] Run python -m adapters.cli doctor --quota to inspect open quota windows.",
     ]
     for line in extras:
         if line not in deduped:
@@ -181,7 +183,7 @@ def derive_actionable_recommendations(summary: Mapping[str, Any]) -> list[str]:
         return [
             "[UNRELIABLE] Zero evaluated runs found; run python -m adapters.model_check "
             "--doctor to verify ready slots.",
-            "[PROMOTE_CANDIDATE] Run python -m adapters.eval_sweep --passes 2 to gather "
+            "[EXPAND_SAMPLES] Run python -m adapters.eval_sweep --passes 2 to gather "
             "multi-pass baseline evidence.",
             "[FAST+RELIABLE] Pass --trajectory-log ledger/trajectories.jsonl and "
             "--feedback-out to capture routing feedback.",
@@ -215,20 +217,17 @@ def _render_slot_table(by_slot: Mapping[str, Any]) -> list[str]:
         cap_runs = _capability_run_count(stats)
         infra_runs = _num_int(stats.get("infra_fault_runs"))
         pass_cell = f"{_num_float(stats.get('pass_rate')):>5.0%}" if cap_runs > 0 else f"{'n=0':>5}"
-        verd_cell = (
-            f"{_num_float(stats.get('verdict_compliance_rate')):>5.0%}"
-            if cap_runs > 0
-            else f"{'-':>5}"
-        )
+        verd_rate = _num_float(stats.get("verdict_compliance_rate"))
+        verd_cell = f"{verd_rate:>5.0%}" if cap_runs > 0 else f"{'-':>5}"
         med_val = _pos_float_or_none(stats.get("median_latency_ms"))
         med_cell = f"{med_val:>6.0f}" if med_val is not None else f"{'-':>6}"
         issue = format_scoreboard_issue(stats)
+        out_tok = _num_float(stats.get("avg_output_tokens"))
+        rl_hits = _num_int(stats.get("rate_limit_hits"))
+        avg_rew = _num_float(stats.get("avg_reward"))
         rows.append(
-            f"{label:<{width}}  {f'n={cap_runs}':>4}  {pass_cell}  {verd_cell}  "
-            f"{med_cell}  "
-            f"{_num_float(stats.get('avg_output_tokens')):>6.0f}  "
-            f"{infra_runs:>5}  {_num_int(stats.get('rate_limit_hits')):>3}  "
-            f"{_num_float(stats.get('avg_reward')):>+6.2f}  {issue}"
+            f"{label:<{width}}  {f'n={cap_runs}':>4}  {pass_cell}  {verd_cell}  {med_cell}  "
+            f"{out_tok:>6.0f}  {infra_runs:>5}  {rl_hits:>3}  {avg_rew:>+6.2f}  {issue}"
         )
     return rows
 

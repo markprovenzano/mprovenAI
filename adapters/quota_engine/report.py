@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections import Counter
 from collections.abc import Mapping, Sequence
 from datetime import datetime, tzinfo
 from typing import Any
@@ -14,7 +15,7 @@ from adapters.quota_engine.clock_resets import (
     parse_iso_utc,
     to_iso_utc,
 )
-from adapters.quota_engine.drain_modes import (
+from adapters.quota_engine.drain.modes import (
     format_drain_plan,
     format_morning_brief_markdown,
     write_morning_brief_file,
@@ -22,10 +23,6 @@ from adapters.quota_engine.drain_modes import (
 from adapters.quota_engine.engine import UnifiedQuotaEngine
 from adapters.quota_engine.probes import probe_provider_live_quota, resolve_slot_provider_and_model
 from mprovenAI.harness.runtime_policy import redact_payload_values
-
-
-def _as_map(raw: Any) -> Mapping[str, Any]:
-    return raw if isinstance(raw, Mapping) else {}
 
 
 def _window_status(row: Mapping[str, Any], limit: int | None, current: datetime) -> str:
@@ -114,16 +111,15 @@ def _append_account_rows(
         for spec in p.account_windows:
             key = (p.provider_id, "account", p.provider_id, spec.window_name)
             seen.add(key)
-            rows.append(
-                _row_from_spec(
-                    engine,
-                    key=key,
-                    spec=spec,
-                    default_tz=p.reset_timezone,
-                    current=current,
-                    local_tz=local_tz,
-                )
+            row = _row_from_spec(
+                engine,
+                key=key,
+                spec=spec,
+                default_tz=p.reset_timezone,
+                current=current,
+                local_tz=local_tz,
             )
+            rows.append(row)
 
 
 def _append_model_rows(  # noqa: PLR0913
@@ -136,19 +132,15 @@ def _append_model_rows(  # noqa: PLR0913
     local_tz: tzinfo | None,
 ) -> None:
     raw = (
-        models_catalog.get("models", [])
-        if isinstance(models_catalog, Mapping)
-        else (models_catalog or [])
+        models_catalog.get("models", []) if isinstance(models_catalog, Mapping) else models_catalog
     )
     if not isinstance(raw, Sequence) or isinstance(raw, str | bytes):
         return
     for entry in raw:
         if not isinstance(entry, Mapping) or str(entry.get("status") or "") == "paused":
             continue
-        sid, ep = (
-            str(entry.get("model_id") or "").strip(),
-            str(entry.get("endpoint_url") or "").strip() or None,
-        )
+        sid = str(entry.get("model_id") or "").strip()
+        ep = str(entry.get("endpoint_url") or "").strip() or None
         prov = canonical_provider_key(
             str(entry.get("provider") or ""), slot_id=sid, endpoint_url=ep
         )
@@ -157,16 +149,15 @@ def _append_model_rows(  # noqa: PLR0913
             key = (quota.provider_id, "model", quota.upstream_model, spec.window_name)
             if key not in seen:
                 seen.add(key)
-                rows.append(
-                    _row_from_spec(
-                        engine,
-                        key=key,
-                        spec=spec,
-                        default_tz=quota.reset_timezone,
-                        current=current,
-                        local_tz=local_tz,
-                    )
+                row = _row_from_spec(
+                    engine,
+                    key=key,
+                    spec=spec,
+                    default_tz=quota.reset_timezone,
+                    current=current,
+                    local_tz=local_tz,
                 )
+                rows.append(row)
 
 
 def _extra_row_spec(
@@ -198,6 +189,12 @@ def _append_extra_persisted_rows(
         )
 
 
+def _billing_gated_summary(rows: Sequence[Mapping[str, Any]]) -> dict[str, Any]:
+    parked = [r for r in rows if r.get("status") == "tier_unavailable"]
+    counts = Counter(str(r.get("provider") or "unknown") for r in parked)
+    return {"count": len(parked), "by_provider": dict(sorted(counts.items()))}
+
+
 def build_quota_report_payload(
     engine: UnifiedQuotaEngine,
     models_catalog: Mapping[str, Any] | Sequence[Mapping[str, Any]] | None = None,
@@ -213,43 +210,80 @@ def build_quota_report_payload(
     _append_model_rows(engine, models_catalog, rows, seen, current=current, local_tz=local_tz)
     _append_extra_persisted_rows(engine, rows, seen, current=current, local_tz=local_tz)
     rows.sort(key=lambda r: (r["provider"], r["scope_type"], r["scope_key"], r["window_name"]))
-    return dict(
-        redact_payload_values(
-            {
-                "generated_at_utc": to_iso_utc(current),
-                "row_count": len(rows),
-                "rows": rows,
-                "catalogs_mutated": False,
-            },
-            redact_pii=True,
-        )
+    payload = {
+        "generated_at_utc": to_iso_utc(current),
+        "row_count": len(rows),
+        "billing_gated": _billing_gated_summary(rows),
+        "rows": rows,
+        "catalogs_mutated": False,
+    }
+    return dict(redact_payload_values(payload, redact_pii=True))
+
+
+def _format_quota_row(row: Mapping[str, Any]) -> str:
+    scope_label = (
+        f"{row.get('scope_key')} ({row.get('scope_type')})"
+        if row.get("scope_type") == "account"
+        else str(row.get("scope_key") or "-")
+    )
+    lim = row.get("limit_value")
+    usage = f"{row.get('used_value', 0)}/{'Unlimited' if lim is None else lim}"
+    return (
+        f"{row.get('provider')} | {scope_label} | {row.get('window_name')} | "
+        f"{usage} | {row.get('reset_countdown_local', '-')} | "
+        f"{row.get('source', 'catalog_seed')} | {row.get('status', 'open')}"
     )
 
 
-def format_quota_table(payload: Mapping[str, Any]) -> str:
-    """Format redacted quota rows into a compact aligned plain-text table."""
+def _partition_quota_rows(
+    rows: Sequence[Mapping[str, Any]], *, show_billing_gated: bool
+) -> tuple[list[Mapping[str, Any]], list[Mapping[str, Any]]]:
+    parked = [r for r in rows if r.get("status") == "tier_unavailable"]
+    if show_billing_gated:
+        return list(rows), parked
+    p_models = {
+        (str(r.get("provider") or ""), str(r.get("scope_key") or ""))
+        for r in parked
+        if r.get("scope_type") == "model"
+    }
+    p_accts = {str(r.get("provider") or "") for r in parked if r.get("scope_type") == "account"}
+    visible = [
+        r
+        for r in rows
+        if r.get("status") != "tier_unavailable"
+        and str(r.get("provider") or "") not in p_accts
+        and (str(r.get("provider") or ""), str(r.get("scope_key") or "")) not in p_models
+    ]
+    return visible, parked
+
+
+def _format_billing_gated_summary(
+    parked: Sequence[Mapping[str, Any]], *, show_billing_gated: bool
+) -> str | None:
+    if not parked:
+        return None
+    counts = Counter(str(r.get("provider") or "unknown") for r in parked)
+    breakdown = ", ".join(f"{p}={c}" for p, c in sorted(counts.items()))
+    summary = f"Billing-gated (tier_unavailable): {len(parked)} parked ({breakdown})"
+    return summary if show_billing_gated else f"{summary} — pass --show-billing-gated for details"
+
+
+def format_quota_table(payload: Mapping[str, Any], *, show_billing_gated: bool = False) -> str:
+    """Format redacted quota rows into a compact table, collapsing ``tier_unavailable`` rows."""
     redacted = dict(redact_payload_values(dict(payload), redact_pii=True))
-    rows = redacted.get("rows") if isinstance(redacted.get("rows"), list) else []
+    raw_rows = redacted.get("rows")
+    rows: list[Mapping[str, Any]] = (
+        [r for r in raw_rows if isinstance(r, Mapping)] if isinstance(raw_rows, list) else []
+    )
+    visible, parked = _partition_quota_rows(rows, show_billing_gated=show_billing_gated)
     header = "Provider | Model/Scope | Window | Used/Limit | Reset (Local) | Source | Status"
     lines = ["=== Unified Quota Engine Status ===", header, "-" * len(header)]
-    if not rows:
+    if visible:
+        lines.extend(_format_quota_row(r) for r in visible)
+    elif not parked:
         lines.append("(no active quota windows recorded)")
-        return "\n".join(lines)
-    for row in rows:
-        if not isinstance(row, Mapping):
-            continue
-        scope_label = (
-            f"{row.get('scope_key')} ({row.get('scope_type')})"
-            if row.get("scope_type") == "account"
-            else str(row.get("scope_key") or "-")
-        )
-        lim = row.get("limit_value")
-        usage = f"{row.get('used_value', 0)}/{'Unlimited' if lim is None else lim}"
-        lines.append(
-            f"{row.get('provider')} | {scope_label} | {row.get('window_name')} | "
-            f"{usage} | {row.get('reset_countdown_local', '-')} | "
-            f"{row.get('source', 'catalog_seed')} | {row.get('status', 'open')}"
-        )
+    if footer := _format_billing_gated_summary(parked, show_billing_gated=show_billing_gated):
+        lines.append(footer)
     return "\n".join(lines)
 
 

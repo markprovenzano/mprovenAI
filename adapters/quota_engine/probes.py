@@ -16,7 +16,7 @@ from adapters.quota_engine.clock_resets import (
     to_iso_utc,
     utc_now,
 )
-from adapters.quota_engine.drain_modes import is_drain_session_active
+from adapters.quota_engine.drain.modes import is_drain_session_active
 from adapters.quota_engine.sqlite_store import RuntimeStateStore, blank_window_row
 from mprovenAI.harness.runtime_policy import redact_payload_values
 

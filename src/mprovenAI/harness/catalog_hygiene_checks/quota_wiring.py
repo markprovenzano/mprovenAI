@@ -177,7 +177,7 @@ def _check_token_clamping_and_drain_safety(base_dir: Path) -> list[str]:
                 f"{inv_rel}::build_request_payload must clamp max_tokens via "
                 "clamp_outbound_max_tokens"
             )
-    dp_rel = "adapters/quota_engine/drain_planner.py"
+    dp_rel = "adapters/quota_engine/drain/planner.py"
     dp_tree, dp_err = _parse(base_dir, dp_rel)
     if dp_err or dp_tree is None:
         errors.append(dp_err or f"{dp_rel}: parse failure")
@@ -187,7 +187,7 @@ def _check_token_clamping_and_drain_safety(base_dir: Path) -> list[str]:
             errors.append(
                 f"{dp_rel}::_resolve_lane_budget must refresh expired windows via refresh_window"
             )
-    dr_rel = "adapters/quota_engine/drain_runner.py"
+    dr_rel = "adapters/quota_engine/drain/runner.py"
     dr_tree, dr_err = _parse(base_dir, dr_rel)
     if dr_err or dr_tree is None:
         errors.append(dr_err or f"{dr_rel}: parse failure")
@@ -202,7 +202,7 @@ def _check_token_clamping_and_drain_safety(base_dir: Path) -> list[str]:
 
 
 def _check_drain_discovery_mode_wiring(base_dir: Path) -> list[str]:
-    rel = "adapters/quota_engine/drain_modes.py"
+    rel = "adapters/quota_engine/drain/modes.py"
     tree, err = _parse(base_dir, rel)
     if err or tree is None:
         return [err or f"{rel}: parse failure"]

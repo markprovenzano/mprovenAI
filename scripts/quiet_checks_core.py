@@ -134,12 +134,40 @@ def format_report(outcomes: Sequence[CheckOutcome], *, total_elapsed: float) -> 
     return "\n".join(lines)
 
 
+def resolve_git_common_repo_root(repo_root: Path) -> Path | None:
+    """Resolve the parent repository root when ``repo_root`` is a linked Git worktree."""
+    git_marker = repo_root / ".git"
+    if not git_marker.is_file():
+        return None
+    try:
+        raw = git_marker.read_text(encoding="utf-8").strip()
+    except OSError:
+        return None
+    if not raw.lower().startswith("gitdir:"):
+        return None
+    git_dir = Path(raw.split(":", 1)[1].strip())
+    if not git_dir.is_absolute():
+        git_dir = (repo_root / git_dir).resolve()
+    commondir_file = git_dir / "commondir"
+    if commondir_file.is_file():
+        try:
+            rel_common = commondir_file.read_text(encoding="utf-8").strip()
+        except OSError:
+            rel_common = ""
+        if rel_common:
+            return (git_dir / rel_common).resolve().parent
+    if git_dir.parent.name == "worktrees" and git_dir.parent.parent.name == ".git":
+        return git_dir.parent.parent.parent
+    return None
+
+
 __all__ = [
     "CheckOutcome",
     "CheckSpec",
     "CommandRunner",
     "default_runner",
     "format_report",
+    "resolve_git_common_repo_root",
     "run_check",
     "summarize_output_tail",
 ]

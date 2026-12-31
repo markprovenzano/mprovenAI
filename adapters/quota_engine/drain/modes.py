@@ -9,7 +9,7 @@ from typing import Any
 
 from adapters.model_check_parts.model_lineage import evaluate_slot_pair_diversity
 from adapters.quota_engine.clock_resets import parse_iso_utc
-from adapters.quota_engine.drain_funnel import (
+from adapters.quota_engine.drain.funnel import (
     append_brief_discovery_sections,
     run_discovered_calibrate_funnel,
 )

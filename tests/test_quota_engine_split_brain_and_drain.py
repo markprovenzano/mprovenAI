@@ -31,7 +31,7 @@ from adapters.quota_engine import (
     reset_shared_quota_engine,
     shared_quota_engine,
 )
-from adapters.quota_engine.drain_modes import _default_calibrate, _default_work
+from adapters.quota_engine.drain.modes import _default_calibrate, _default_work
 from adapters.quota_parts.admission import TelemetryAdmissionController
 from adapters.transport_parts.constants import HttpTransportResponse
 

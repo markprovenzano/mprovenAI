@@ -20,6 +20,7 @@ _REPO_ROOT = Path(__file__).resolve().parent.parent
 if str(_REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(_REPO_ROOT))
 
+from scripts.quiet_checks_core import resolve_git_common_repo_root  # noqa: E402
 from scripts.quiet_checks_parallel import (  # noqa: E402
     DEFAULT_SHARD_TIMEOUT_SECONDS,
     CheckOutcome,
@@ -66,13 +67,17 @@ def resolve_repo_root(start: Path | None = None) -> Path:
 
 
 def resolve_python_executable(repo_root: Path) -> str:
-    """Prefer the project ``.venv`` Python across Windows and POSIX, else ``sys.executable``."""
-    for candidate in (
-        repo_root / ".venv" / "Scripts" / "python.exe",
-        repo_root / ".venv" / "bin" / "python",
-    ):
-        if candidate.is_file():
-            return str(candidate)
+    """Prefer local or worktree common-dir ``.venv`` Python, else ``sys.executable``."""
+    roots = [repo_root]
+    if (common_root := resolve_git_common_repo_root(repo_root)) and common_root != repo_root:
+        roots.append(common_root)
+    for root in roots:
+        for candidate in (
+            root / ".venv" / "Scripts" / "python.exe",
+            root / ".venv" / "bin" / "python",
+        ):
+            if candidate.is_file():
+                return str(candidate)
     return sys.executable
 
 
@@ -98,14 +103,25 @@ def build_check_env(
     base_env: Mapping[str, str] | None = None,
     *,
     scrub_mprovenai: bool = False,
+    python_exe: str | None = None,
 ) -> dict[str, str]:
-    """Construct a UTF-8, ``PYTHONPATH=src`` environment dictionary without shell syntax."""
+    """Construct a UTF-8, ``PYTHONPATH=src``, ``.venv``-PATH-injected environment dictionary."""
     raw_env = dict(os.environ if base_env is None else base_env)
     env = scrub_live_env_overrides(raw_env) if scrub_mprovenai else raw_env
     src_dir = str((repo_root / "src").resolve())
     existing = env.get("PYTHONPATH", "").strip()
     env["PYTHONPATH"] = f"{src_dir}{os.pathsep}{existing}" if existing else src_dir
     env["PYTHONUTF8"] = "1"
+    active_py = python_exe or resolve_python_executable(repo_root)
+    bin_dir = str(Path(os.path.abspath(active_py)).parent)
+    path_key = next((k for k in env if k.upper() == "PATH"), "PATH")
+    existing_path = env.get(path_key, "").strip()
+    if existing_path:
+        first = existing_path.split(os.pathsep)[0].strip().rstrip("/\\")
+        if os.path.normcase(first) != os.path.normcase(bin_dir.rstrip("/\\")):
+            env[path_key] = f"{bin_dir}{os.pathsep}{existing_path}"
+    else:
+        env[path_key] = bin_dir
     return env
 
 
@@ -289,7 +305,7 @@ def main(
     args = build_arg_parser().parse_args(list(argv) if argv is not None else None)
     root = resolve_repo_root(repo_root)
     python_exe = resolve_python_executable(root)
-    env = build_check_env(root)
+    env = build_check_env(root, python_exe=python_exe)
     workers = int(args.workers) if int(args.workers) > 0 else default_worker_count()
     if bool(args.profile_tests):
         return _run_profile_tests(

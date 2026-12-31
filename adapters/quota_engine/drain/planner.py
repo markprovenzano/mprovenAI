@@ -8,7 +8,6 @@ from datetime import datetime, timedelta, tzinfo
 from pathlib import Path
 from typing import Any
 
-from adapters.model_check_parts.model_lineage import canonical_provider_key
 from adapters.quota_engine.clock_resets import (
     format_reset_countdown_local,
     next_window_reset_utc,
@@ -17,11 +16,12 @@ from adapters.quota_engine.clock_resets import (
     to_iso_utc,
 )
 from adapters.quota_engine.compat_bridge import add_drain_parser, handle_drain
-from adapters.quota_engine.drain_discovery import diverse_checker_for_slot as _diverse_checker
-from adapters.quota_engine.drain_discovery import is_scarce_quota as _is_scarce_quota
-from adapters.quota_engine.drain_discovery import merge_discovered_lanes
-from adapters.quota_engine.drain_discovery import pick_budget_window as _pick_budget_window
-from adapters.quota_engine.drain_runner import (
+from adapters.quota_engine.drain.discovery import merge_discovered_lanes
+from adapters.quota_engine.drain.helpers import diverse_checker_for_slot as _diverse_checker
+from adapters.quota_engine.drain.helpers import is_scarce_quota as _is_scarce_quota
+from adapters.quota_engine.drain.helpers import pick_budget_window as _pick_budget_window
+from adapters.quota_engine.drain.helpers import slot_canonical_provider as _slot_provider
+from adapters.quota_engine.drain.runner import (
     DrainJobRunner,
     execute_drain_waves,
     select_eligible_drain_models,
@@ -33,16 +33,25 @@ from mprovenAI.harness.runtime_policy import redact_payload_values
 DEFAULT_DRAIN_REPORTS_DIR = Path("ledger/drain_reports")
 
 
-def _slot_provider(slot: Mapping[str, Any]) -> str:
-    ep = str(slot.get("endpoint_url") or "").strip() or None
-    return canonical_provider_key(
-        str(slot.get("provider") or ""), slot_id=str(slot.get("model_id") or ""), endpoint_url=ep
+def _compute_long_reset_dt(
+    spec: Any, quota: Any, row: Mapping[str, Any], current: datetime
+) -> datetime | None:
+    persisted_rst = parse_iso_utc(row.get("reset_at_utc"))
+    if persisted_rst is not None and persisted_rst > current:
+        return persisted_rst
+    return next_window_reset_utc(
+        spec.reset_policy,
+        now=current,
+        window_seconds=spec.window_seconds,
+        tz_name=spec.timezone or quota.reset_timezone,
     )
 
 
 def _resolve_lane_budget(
     engine: UnifiedQuotaEngine, quota: Any, current: datetime
 ) -> tuple[datetime | None, int, int] | None:
+    if engine.is_tier_unavailable(quota):
+        return None
     for w_sc, w_spec in (
         *[("account", w) for w in quota.account_windows],
         *[("model", w) for w in quota.model_windows],
@@ -58,20 +67,7 @@ def _resolve_lane_budget(
     raw_lim = row.get("limit_value")
     lim = int(raw_lim if raw_lim is not None else (spec.limit if spec.limit is not None else 0))
     rem = max(0, lim - int(row.get("used_value") or 0))
-    persisted_rst = parse_iso_utc(row.get("reset_at_utc"))
-    if persisted_rst is not None and persisted_rst <= current:
-        persisted_rst = None
-    reset_dt = (
-        persisted_rst
-        or next_window_reset_utc(
-            spec.reset_policy,
-            now=current,
-            window_seconds=spec.window_seconds,
-            tz_name=spec.timezone or quota.reset_timezone,
-        )
-        if is_long
-        else None
-    )
+    reset_dt = _compute_long_reset_dt(spec, quota, row, current) if is_long else None
     return reset_dt, rem, lim
 
 
@@ -194,6 +190,7 @@ def build_drain_plan(  # noqa: PLR0913
             is_scarce_fn=_is_scarce_quota,
             diverse_checker_fn=_diverse_checker,
             opts=discovery_opts,
+            all_catalog_models=models_catalog,
         )
         if include_discovered_candidates
         and str(mode or "").strip().lower() in {"calibrate", "mixed"}

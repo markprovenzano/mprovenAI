@@ -26,16 +26,16 @@ _LAZY_EXPORTS: dict[str, str] = {
         "provider_has_account_wide_windows reset_shared_quota_engine "
         "shared_quota_engine sync_exchange_to_engine"
     ),
-    "adapters.quota_engine.drain_discovery": "collect_drain_discovery_candidates",
-    "adapters.quota_engine.drain_funnel": (
+    "adapters.quota_engine.drain.discovery": "collect_drain_discovery_candidates",
+    "adapters.quota_engine.drain.funnel": (
         "DiscoveryFunnelState load_real_work_suite_ids load_screen_suite_id "
         "query_drain_graduation_eligible"
     ),
-    "adapters.quota_engine.drain_planner": (
+    "adapters.quota_engine.drain.planner": (
         "DEFAULT_DRAIN_REPORTS_DIR DrainJobRunner add_drain_parser build_drain_plan "
         "handle_drain parse_drain_window run_drain_session"
     ),
-    "adapters.quota_engine.drain_runner": (
+    "adapters.quota_engine.drain.runner": (
         "DEFAULT_DRAIN_TRACE_LOG build_default_drain_job_runner execute_drain_waves "
         "project_drain_warehouse"
     ),

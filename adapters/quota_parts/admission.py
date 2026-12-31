@@ -55,7 +55,7 @@ class TelemetryAdmissionController:
         from adapters.quota_engine.compat_bridge import shared_quota_engine  # noqa: PLC0415
 
         self._governor = governor
-        use_eng = governor is None or getattr(governor, "_state_path", None) is None
+        use_eng = governor is None or governor.state_path is None
         default_eng = shared_quota_engine() if use_eng else None
         self._quota_engine = default_eng if quota_engine is None else (quota_engine or None)
         self._policy, self._clock = policy or load_admission_policy(), clock or time.time

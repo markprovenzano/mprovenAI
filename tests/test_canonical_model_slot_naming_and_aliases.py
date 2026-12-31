@@ -26,8 +26,8 @@ from adapters.onboarding_parts.model_onboard_synth import (
     synthesize_model_entry,
 )
 from adapters.quota_engine.catalog import load_provider_quotas_catalog
-from adapters.quota_engine.drain_modes import select_eligible_drain_models
-from adapters.quota_engine.drain_planner import build_drain_plan
+from adapters.quota_engine.drain.modes import select_eligible_drain_models
+from adapters.quota_engine.drain.planner import build_drain_plan
 from adapters.quota_engine.engine import UnifiedQuotaEngine
 from adapters.quota_engine.sqlite_store import RuntimeStateStore
 from adapters.quota_parts.buckets import derive_bucket_key
