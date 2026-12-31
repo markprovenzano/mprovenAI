@@ -10,7 +10,7 @@ from adapters.model_check_parts.model_lineage import (
     canonical_provider_key,
     evaluate_slot_pair_diversity,
 )
-from adapters.quota_engine.clock_resets import next_window_reset_utc, utc_now
+from adapters.quota_engine.clock_resets import next_window_reset_utc, parse_iso_utc, utc_now
 from adapters.quota_engine.engine import UnifiedQuotaEngine
 
 _LONG_POLICIES: frozenset[str] = frozenset({"calendar_midnight_tz", "calendar_month_utc"})
@@ -92,9 +92,42 @@ def is_scarce_quota(
     )
 
 
+def min_optional_float(a: float | None, b: float | None) -> float | None:
+    """Return the smaller of two optional floats, ignoring ``None``."""
+    return b if a is None else (a if b is None else min(a, b))
+
+
+def group_items_by_lane(items: Sequence[Mapping[str, Any]]) -> dict[str, list[Mapping[str, Any]]]:
+    """Group planned drain items by their concurrency ``lane_key``."""
+    by_lane: dict[str, list[Mapping[str, Any]]] = {}
+    for item in items:
+        key = f"{item['provider']}:{item['upstream_model']}"
+        by_lane.setdefault(str(item.get("lane_key") or key), []).append(item)
+    return by_lane
+
+
+def is_drain_reset_blocked(
+    *, post_reset: bool, item: Mapping[str, Any], key: str, state: Any, cur: datetime
+) -> bool:
+    """Record crossed resets and return True when post-reset budget protection skips ``item``."""
+    rdt = parse_iso_utc(item.get("reset_at_utc"))
+    if not rdt or cur < rdt:
+        return False
+    state.resets.add(f"{key}@{item['reset_at_utc']}")
+    if post_reset:
+        return False
+    if key not in state.post_reset_seen:
+        state.post_reset_seen.add(key)
+        state.skipped += 1
+    return True
+
+
 __all__ = [
     "diverse_checker_for_slot",
+    "group_items_by_lane",
+    "is_drain_reset_blocked",
     "is_scarce_quota",
+    "min_optional_float",
     "pick_budget_window",
     "slot_canonical_provider",
 ]
