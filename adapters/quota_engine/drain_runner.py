@@ -81,6 +81,7 @@ def run_drain_wave_item(  # noqa: PLR0913
             headers=res.get("headers"),
             error_body=str(res.get("error_body") or "") if not ok else None,
             total_tokens=int(res.get("total_tokens") or 0),
+            completion_tokens=int(res.get("completion_tokens") or 0),
             succeeded=ok,
             now=current,
         )
@@ -107,21 +108,30 @@ def _is_reset_blocked(
     return True
 
 
-def _select_cloud(
-    ctx: _WaveCtx, items: Sequence[Mapping[str, Any]], state: _WaveState, cur: datetime
-) -> tuple[list[Mapping[str, Any]], float | None]:
-    batch: list[Mapping[str, Any]] = []
-    lanes: set[str] = set()
+def _min_opt(a: float | None, b: float | None) -> float | None:
+    if a is None:
+        return b
+    return a if b is None else min(a, b)
+
+
+def _pick_lane_item(
+    ctx: _WaveCtx,
+    lane: str,
+    group: Sequence[Mapping[str, Any]],
+    state: _WaveState,
+    cur: datetime,
+) -> tuple[Mapping[str, Any] | None, float | None]:
+    n = len(group)
+    start = state.lane_cursors.get(lane, 0) % n
     min_wait: float | None = None
-    for item in items:
+    for offset in range(n):
+        idx = (start + offset) % n
+        item = group[idx]
         key = f"{item['provider']}:{item['upstream_model']}"
         if state.streaks.get(key, 0) >= ctx.max_err:
             continue
         prepared = state.funnel.prepare_item(item, key, ctx.real_work_suites)
         if prepared is None or _is_reset_blocked(ctx, prepared, key, state, cur):
-            continue
-        lane = str(prepared.get("lane_key") or key)
-        if lane in lanes:
             continue
         dec = ctx.engine.check_admission(
             prepared["provider"],
@@ -131,14 +141,27 @@ def _select_cloud(
             now=cur,
         )
         if dec.admitted:
-            lanes.add(lane)
-            batch.append(prepared)
-        elif not dec.tier_unavailable and dec.retry_after_seconds > 0:
-            min_wait = (
-                dec.retry_after_seconds
-                if min_wait is None
-                else min(min_wait, dec.retry_after_seconds)
-            )
+            state.lane_cursors[lane] = (idx + 1) % n
+            return prepared, min_wait
+        if not dec.tier_unavailable and dec.retry_after_seconds > 0:
+            min_wait = _min_opt(min_wait, dec.retry_after_seconds)
+    return None, min_wait
+
+
+def _select_cloud(
+    ctx: _WaveCtx, items: Sequence[Mapping[str, Any]], state: _WaveState, cur: datetime
+) -> tuple[list[Mapping[str, Any]], float | None]:
+    by_lane: dict[str, list[Mapping[str, Any]]] = {}
+    for item in items:
+        key = f"{item['provider']}:{item['upstream_model']}"
+        by_lane.setdefault(str(item.get("lane_key") or key), []).append(item)
+    batch: list[Mapping[str, Any]] = []
+    min_wait: float | None = None
+    for lane, group in by_lane.items():
+        picked, wait_s = _pick_lane_item(ctx, lane, group, state, cur)
+        if picked is not None:
+            batch.append(picked)
+        min_wait = _min_opt(min_wait, wait_s)
     return batch, min_wait
 
 
@@ -152,7 +175,7 @@ def _pick_batch(
     batch, wait_s = _select_cloud(ctx, exp, state, cur)
     if not batch:
         batch, w2 = _select_cloud(ctx, std, state, cur)
-        wait_s = wait_s if w2 is None else (w2 if wait_s is None else min(wait_s, w2))
+        wait_s = _min_opt(wait_s, w2)
     if loc and (batch or state.prev_local_ts != cur or ctx.max_iterations is not None):
         cand = loc[state.loc_idx % len(loc)]
         if state.streaks.get(f"{cand['provider']}:{cand['upstream_model']}", 0) < ctx.max_err:

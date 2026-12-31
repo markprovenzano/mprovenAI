@@ -9,10 +9,12 @@ from typing import Any
 
 from adapters.quota_engine.catalog import EffectiveModelQuota, QuotaWindowSpec, ScarcityPolicy
 from adapters.quota_engine.classifier_rules import (
+    BILLING_PROSE_RE,
     HTTP_PAYMENT_REQUIRED,
     LONG_WINDOW_RE,
     MAX_BURST_COOLDOWN_SECONDS,
     MIN_BURST_COOLDOWN_SECONDS,
+    OUTPUT_TOKEN_LIMIT_RE,
     PAYLOAD_LIMIT_RE,
     SHORT_HEADER_CEILING_SECONDS,
     SHORT_WINDOW_RE,
@@ -24,6 +26,7 @@ from adapters.quota_engine.classifier_rules import (
     is_token_window_name,
     lower_headers,
     payload_target_reset,
+    strip_urls,
     update_row_from_header_fields,
 )
 from adapters.quota_engine.clock_resets import (
@@ -67,8 +70,55 @@ def _find_window(
     return matched[0] if matched else (candidates[0] if candidates else ("model", None))
 
 
-def _is_tier_unavailable(status_code: int | None, lowered_body: str) -> bool:
-    return status_code == HTTP_PAYMENT_REQUIRED or bool(TIER_UNAVAILABLE_RE.search(lowered_body))
+def _is_tier_unavailable(status_code: int | None, prose_lowered: str) -> bool:
+    return status_code == HTTP_PAYMENT_REQUIRED or bool(TIER_UNAVAILABLE_RE.search(prose_lowered))
+
+
+def _tier_unavailable_fault(quota: EffectiveModelQuota, redacted: str) -> QuotaFaultClassification:
+    scope = "account" if quota.limit_scope == "account_wide" else "model"
+    return QuotaFaultClassification(
+        "tier_unavailable",
+        "tier_access",
+        scope,
+        None,
+        0,
+        0,
+        True,
+        redacted or "tier_unavailable",
+    )
+
+
+def _extract_reset_signals(
+    headers: Mapping[str, str] | None, current: datetime
+) -> tuple[int | None, datetime | None, datetime | None, float | None]:
+    lower_hdrs = lower_headers(headers)
+    rem_req = header_remaining_requests(lower_hdrs)
+    ra_raw = lower_hdrs.get("retry-after")
+    retry_after_dt = parse_provider_reset_header(ra_raw, now=current) if ra_raw else None
+    header_reset = extract_header_reset(lower_hdrs, current)
+    header_wait_s = max(0.0, (header_reset - current).total_seconds()) if header_reset else None
+    return rem_req, retry_after_dt, header_reset, header_wait_s
+
+
+def _classify_transient_burst(
+    quota: EffectiveModelQuota,
+    scarcity_policy: ScarcityPolicy | None,
+    current: datetime,
+    redacted: str,
+) -> QuotaFaultClassification:
+    base_burst = int((scarcity_policy or ScarcityPolicy()).default_upstream_burst_cooldown_seconds)
+    clamped = max(MIN_BURST_COOLDOWN_SECONDS, min(MAX_BURST_COOLDOWN_SECONDS, base_burst))
+    scope, spec = _find_window(quota, long_window=False)
+    return QuotaFaultClassification(
+        "upstream_transient_burst",
+        spec.window_name if spec else "burst",
+        scope,
+        current + timedelta(seconds=clamped),
+        clamped,
+        None,
+        False,
+        redacted or "upstream_transient_burst",
+    )
 
 
 def _is_long_window_signal(lowered_body: str, header_wait_s: float | None) -> bool:
@@ -141,6 +191,13 @@ def _classify_short_window(  # noqa: PLR0913
         used = int(used_by_window.get(wname) or 0)
         if used > 0 and (spec is None or spec.limit is None or used < spec.limit):
             learned = used
+    reason = redacted or "short_window_exhausted"
+    if (
+        is_payload_limit
+        and OUTPUT_TOKEN_LIMIT_RE.search(lowered)
+        and not OUTPUT_TOKEN_LIMIT_RE.search(reason)
+    ):
+        reason = f"OTPM: {reason}"[:200]
     return QuotaFaultClassification(
         "short_window_exhausted",
         wname,
@@ -149,7 +206,7 @@ def _classify_short_window(  # noqa: PLR0913
         wait_s,
         learned,
         False,
-        redacted or "short_window_exhausted",
+        reason,
     )
 
 
@@ -167,24 +224,10 @@ def classify_quota_fault(  # noqa: PLR0913
     current = utc_now(now)
     full_redacted = redact_sensitive_text(str(error_body or "").strip(), redact_pii=True)
     redacted, lowered = full_redacted[:200], full_redacted.lower()
-    if _is_tier_unavailable(status_code, lowered):
-        scope = "account" if effective_quota.limit_scope == "account_wide" else "model"
-        return QuotaFaultClassification(
-            "tier_unavailable",
-            "tier_access",
-            scope,
-            None,
-            0,
-            0,
-            True,
-            redacted or "tier_unavailable",
-        )
-    lower_hdrs = lower_headers(headers)
-    rem_req = header_remaining_requests(lower_hdrs)
-    ra_raw = lower_hdrs.get("retry-after")
-    retry_after_dt = parse_provider_reset_header(ra_raw, now=current) if ra_raw else None
-    header_reset = extract_header_reset(lower_hdrs, current)
-    header_wait_s = max(0.0, (header_reset - current).total_seconds()) if header_reset else None
+    prose_lowered = strip_urls(lowered)
+    if _is_tier_unavailable(status_code, prose_lowered):
+        return _tier_unavailable_fault(effective_quota, redacted)
+    rem_req, retry_after_dt, header_reset, header_wait_s = _extract_reset_signals(headers, current)
 
     def _short(payload: bool = False) -> QuotaFaultClassification:
         return _classify_short_window(
@@ -208,18 +251,10 @@ def classify_quota_fault(  # noqa: PLR0913
         )
     if _is_short_window_signal(lowered, header_wait_s):
         return _short()
-    base_burst = int((scarcity_policy or ScarcityPolicy()).default_upstream_burst_cooldown_seconds)
-    clamped = max(MIN_BURST_COOLDOWN_SECONDS, min(MAX_BURST_COOLDOWN_SECONDS, base_burst))
-    scope, spec = _find_window(effective_quota, long_window=False)
-    return QuotaFaultClassification(
-        "upstream_transient_burst",
-        spec.window_name if spec else "burst",
-        scope,
-        current + timedelta(seconds=clamped),
-        clamped,
-        None,
-        False,
-        redacted or "upstream_transient_burst",
+    return (
+        _tier_unavailable_fault(effective_quota, redacted)
+        if BILLING_PROSE_RE.search(prose_lowered)
+        else _classify_transient_burst(effective_quota, scarcity_policy, current, redacted)
     )
 
 

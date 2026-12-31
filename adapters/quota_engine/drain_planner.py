@@ -102,7 +102,7 @@ def _cloud_lane_item(
         "remaining_requests": rem,
         "limit_requests": lim,
         "is_scarce_rpd": _is_scarce_quota(
-            quota, engine.catalog.scarcity_policy.scarce_rpd_ceiling, current=current
+            quota, engine.catalog.scarcity_policy.scarce_rpd_ceiling, current=current, engine=engine
         ),
         "reset_at_utc": to_iso_utc(reset_dt),
         "reset_countdown_local": format_reset_countdown_local(

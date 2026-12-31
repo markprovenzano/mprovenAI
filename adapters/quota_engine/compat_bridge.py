@@ -134,6 +134,7 @@ def sync_exchange_to_engine(  # noqa: PLR0913
     headers: Mapping[str, str] | None = None,
     error_body: str | None = None,
     total_tokens: int = 0,
+    completion_tokens: int = 0,
     succeeded: bool = True,
     engine: UnifiedQuotaEngine | None = None,
 ) -> dict[str, Any] | None:
@@ -148,6 +149,7 @@ def sync_exchange_to_engine(  # noqa: PLR0913
         headers=headers,
         error_body=error_body,
         total_tokens=total_tokens,
+        completion_tokens=completion_tokens,
         succeeded=succeeded,
     )
 
@@ -160,25 +162,30 @@ def _extract_request_int(usage: Mapping[str, Any], *keys: str) -> int:
     return 0
 
 
-def extract_response_total_tokens(raw_body: str | None) -> int:
-    """Extract total token usage from an OpenAI or Cloudflare JSON response body."""
+def extract_response_token_usage(raw_body: str | None) -> tuple[int, int]:
+    """Extract ``(total_tokens, completion_tokens)`` from an HTTP JSON response body."""
     if not isinstance(raw_body, str) or "usage" not in raw_body:
-        return 0
+        return 0, 0
     try:
         parsed = json.loads(raw_body)
     except (TypeError, ValueError):
-        return 0
+        return 0, 0
     if not isinstance(parsed, Mapping):
-        return 0
+        return 0, 0
     usage = parsed.get("usage")
     if not isinstance(usage, Mapping) and isinstance(res := parsed.get("result"), Mapping):
         usage = res.get("usage")
     if not isinstance(usage, Mapping):
-        return 0
-    return _extract_request_int(usage, "total_tokens") or (
-        _extract_request_int(usage, "prompt_tokens", "input_tokens")
-        + _extract_request_int(usage, "completion_tokens", "output_tokens")
-    )
+        return 0, 0
+    prompt = _extract_request_int(usage, "prompt_tokens", "input_tokens")
+    completion = _extract_request_int(usage, "completion_tokens", "output_tokens")
+    total = _extract_request_int(usage, "total_tokens") or (prompt + completion)
+    return total, completion
+
+
+def extract_response_total_tokens(raw_body: str | None) -> int:
+    """Extract total token usage from an OpenAI or Cloudflare JSON response body."""
+    return extract_response_token_usage(raw_body)[0]
 
 
 def request_slot_payload(request: Any) -> dict[str, Any]:
@@ -195,17 +202,24 @@ def sync_tokens_to_engine(
     slot: Mapping[str, Any] | str,
     tokens: int,
     *,
+    completion_tokens: int = 0,
     upstream_model: str | None = None,
     engine: UnifiedQuotaEngine | None = None,
 ) -> None:
     """Account parsed token usage into ``UnifiedQuotaEngine`` without double-counting requests."""
-    if tokens <= 0 or _is_local_slot(slot):
+    if (tokens <= 0 and completion_tokens <= 0) or _is_local_slot(slot):
         return
     from adapters.quota_engine.probes import resolve_slot_provider_and_model  # noqa: PLC0415
 
     active = engine or shared_quota_engine()
     resolved = active.catalog.resolve(*resolve_slot_provider_and_model(slot, upstream_model))
-    active._increment_windows(resolved, count_req=False, tokens=int(tokens), current=active.now())  # noqa: SLF001
+    active._increment_windows(  # noqa: SLF001
+        resolved,
+        count_req=False,
+        tokens=max(0, int(tokens)),
+        completion_tokens=max(0, int(completion_tokens)),
+        current=active.now(),
+    )
 
 
 def add_drain_parser(verbs: Any) -> None:
@@ -338,6 +352,7 @@ __all__ = [
     "compute_scarcity_signal",
     "engine_slot_cooldown_detail",
     "engine_slot_headroom_and_signal",
+    "extract_response_token_usage",
     "extract_response_total_tokens",
     "handle_drain",
     "is_provider_per_model",
