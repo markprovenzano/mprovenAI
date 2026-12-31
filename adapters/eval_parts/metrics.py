@@ -20,24 +20,32 @@ from .failure_reasons import (
     part_failure_id,
     trajectory_failure_reason,
 )
-from .infra_fault_constants import trajectory_fault_flags
+from .infra_fault_constants import (
+    AUTH_FAILURE_REASONS,
+    BILLING_FAILURE_REASONS,
+    TIMEOUT_FAILURE_REASONS,
+    TRANSIENT_UPSTREAM_5XX_REASONS,
+    UNREACHABLE_FAILURE_REASONS,
+    trajectory_fault_flags,
+)
 from .infra_faults import (
     extract_rate_limit_metadata,
     is_infra_fault_metric,
     is_neutral_reward_metric,
 )
-from .job_guards import (
-    classify_fault_owner,
-    clean_failure_ids,
-    extract_case_dimension_fields,
-)
+from .job_guards import classify_fault_owner, clean_failure_ids, extract_case_dimension_fields
 from .quarantine import is_dead_model_error, is_transient_error
 from .runtime_exclusions import estimated_run_cost, resolve_fault_class_and_reason
 from .runtime_policy import attach_cold_load_overhead, resolve_job_local_load_state
 
 VARIANT_STEP_PREFIX = "eval_variant_"
-_CHECKER_INFRA_IDS = frozenset(
-    {"model_unavailable", "endpoint_unreachable", "provider_timeout", "rate_limit_exceeded"}
+_CHECKER_INFRA_IDS = (
+    frozenset({"model_unavailable", "rate_limit_exceeded"})
+    | UNREACHABLE_FAILURE_REASONS
+    | TIMEOUT_FAILURE_REASONS
+    | TRANSIENT_UPSTREAM_5XX_REASONS
+    | AUTH_FAILURE_REASONS
+    | BILLING_FAILURE_REASONS
 )
 
 
@@ -87,11 +95,6 @@ def _isolate_variant_slot(
         return clean_slot
     clean_up = upstream_model.strip() if isinstance(upstream_model, str) else ""
     return f"{clean_slot}[{clean_up}]" if clean_up else f"{clean_slot}[eval_variant]"
-
-
-def _copy_bool_flag(dest: dict[str, Any], src: Mapping[str, Any], key: str) -> None:
-    if isinstance(src.get(key), bool):
-        dest[key] = src[key]
 
 
 def _opt_str(mapping: Mapping[str, Any], key: str) -> str | None:
@@ -172,8 +175,9 @@ def trajectory_to_run_record(record: Mapping[str, Any]) -> dict[str, Any]:
         "reward_signal": _num_float(record.get("reward_signal")),
     }
     row["infra_fault"] = is_infra_fault_metric(row)
-    _copy_bool_flag(row, record, "benchmark_passed")
-    _copy_bool_flag(row, record, "screen_passed")
+    for flag_key in ("benchmark_passed", "screen_passed"):
+        if isinstance(record.get(flag_key), bool):
+            row[flag_key] = record[flag_key]
     if is_neutral_reward_metric(row):
         row["reward_signal"] = None
     return row
@@ -203,10 +207,8 @@ def _as_map(value: Any) -> Mapping[str, Any]:
 
 
 def _report_has_failure(report: Mapping[str, Any], target_fid: str) -> bool:
-    if any(
-        part_failure_id(p) == target_fid
-        for p in (report.get("drafter"), report.get("mismatch_checker"))
-    ):
+    parts = (report.get("drafter"), report.get("mismatch_checker"))
+    if any(part_failure_id(p) == target_fid for p in parts):
         return True
     fids = _as_map(report.get("rl_trajectory_record")).get("failure_ids")
     return isinstance(fids, list) and target_fid in fids
@@ -219,7 +221,7 @@ def is_rate_limited_report(report: Mapping[str, Any]) -> bool:
 
 def is_billing_required_report(report: Mapping[str, Any]) -> bool:
     """Return True when drafter, checker, or trajectory signals HTTP 402 billing required."""
-    return _report_has_failure(report, "billing_required")
+    return any(_report_has_failure(report, fid) for fid in BILLING_FAILURE_REASONS)
 
 
 extract_failure_reason = classify_specific_failure_reason
@@ -229,62 +231,44 @@ def extract_run_metric(
     job: Mapping[str, Any], report: Mapping[str, Any], *, local_slots: Any = None
 ) -> dict[str, Any]:
     """Build one compact per-run metric record from a gate-loop ``report``."""
-    case, drafter, checker = (
-        _as_map(job.get("case")),
-        _as_map(report.get("drafter")),
-        _as_map(report.get("mismatch_checker")),
-    )
-    gates, metrics, traj = (
-        _as_map(report.get("gates")),
-        _as_map(report.get("metrics")),
-        _as_map(report.get("rl_trajectory_record")),
-    )
+    case = _as_map(job.get("case"))
+    drafter = _as_map(report.get("drafter"))
+    checker = _as_map(report.get("mismatch_checker"))
+    gates = _as_map(report.get("gates"))
+    metrics = _as_map(report.get("metrics"))
+    traj = _as_map(report.get("rl_trajectory_record"))
     verdict_ok = _verdict_is_valid(report, checker)
-    rate_limited, billing_required = (
-        is_rate_limited_report(report),
-        is_billing_required_report(report),
-    )
+    rate_limited = is_rate_limited_report(report)
+    billing_required = is_billing_required_report(report)
     agreement = str(report.get("agreement_status") or "blocked").strip()
     status = "ok" if report.get("status") == "ok" and agreement == "agreed" else "blocked"
     infra = _checker_infra_active(drafter, checker, gates)
-    fault_owner = (
-        "checker"
-        if infra
-        else (
-            None
-            if status == "ok"
-            else classify_fault_owner(
-                drafter,
-                checker,
-                gates,
-                agreement,
-                checker_infra_ids=_CHECKER_INFRA_IDS,
-                failure_id_fn=part_failure_id,
-            )
+    fault_owner = "checker" if infra else None
+    if not infra and status != "ok":
+        fault_owner = classify_fault_owner(
+            drafter,
+            checker,
+            gates,
+            agreement,
+            checker_infra_ids=_CHECKER_INFRA_IDS,
+            failure_id_fn=part_failure_id,
         )
-    )
     lat_ms = max(0, int(drafter.get("latency_ms") or metrics.get("total_latency_ms") or 0))
     local_load_state, is_cold = resolve_job_local_load_state(job, local_slots=local_slots)
     in_tok = max(0, int(drafter.get("input_tokens") or metrics.get("input_tokens") or 0))
     out_tok = max(0, int(drafter.get("output_tokens") or metrics.get("output_tokens") or 0))
-    failure_reason = (
-        infra
-        if infra
-        else None
-        if status == "ok" and verdict_ok
-        else extract_failure_reason(
+    failure_reason = infra
+    if not infra and not (status == "ok" and verdict_ok):
+        failure_reason = extract_failure_reason(
             report,
             verdict_valid=verdict_ok,
             rate_limited=rate_limited,
             billing_required=billing_required,
         )
-    )
     last_http_status, last_error_reason = extract_http_diagnostics(drafter)
     retry_after, quota_source = extract_rate_limit_metadata(drafter)
-    drafter_err, fault_attr = (
-        _as_map(drafter.get("error")),
-        _as_map(drafter.get("fault_attribution")),
-    )
+    drafter_err = _as_map(drafter.get("error"))
+    fault_attr = _as_map(drafter.get("fault_attribution"))
     fc_val, failure_reason = resolve_fault_class_and_reason(
         drafter_err, fault_attr, failure_reason, last_error_reason
     )

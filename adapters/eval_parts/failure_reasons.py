@@ -90,12 +90,11 @@ def specific_part_reason(part: Any) -> str | None:
     """Return a concrete root-cause failure label for a failed drafter or checker part."""
     if not isinstance(part, Mapping):
         return None
-    err = _as_map(part.get("error"))
-    if not err:
-        is_err = is_unreachable_error(part) or part.get("status") == "error"
-        return "connection_refused" if is_err else None
     if is_unreachable_error(part):
         return "connection_refused"
+    err = _as_map(part.get("error"))
+    if not err:
+        return "model_unavailable" if part.get("status") == "error" else None
     raw_fid = str(err.get("failure_id") or "").strip()
     detail = str(err.get("detail") or err.get("message") or "").strip()
     attr_fc = _as_map(part.get("fault_attribution")).get("fault_class")
@@ -103,7 +102,7 @@ def specific_part_reason(part: Any) -> str | None:
     classified = classify_concrete_failure_reason(
         status_code=_status_code(err), failure_id=raw_fid, detail=detail, fault_class=fc
     )
-    return classified or ("connection_refused" if part.get("status") == "error" else None)
+    return classified or ("model_unavailable" if part.get("status") == "error" else None)
 
 
 def _checker_verdict_reason(checker: Mapping[str, Any]) -> str | None:

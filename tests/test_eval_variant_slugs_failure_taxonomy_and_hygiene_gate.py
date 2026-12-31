@@ -16,14 +16,23 @@ from typing import Any
 from adapters.analytics_parts.project import project_eval_analytics
 from adapters.eval_parts.cli import main as eval_sweep_main
 from adapters.eval_parts.digest import digest_trajectory_jsonl, format_actionable_scoreboard
-from adapters.eval_parts.failure_reasons import classify_concrete_failure_reason
-from adapters.eval_parts.metrics import extract_run_metric, trajectory_to_run_record
+from adapters.eval_parts.failure_reasons import (
+    classify_concrete_failure_reason,
+    specific_part_reason,
+)
+from adapters.eval_parts.job_guards import enrich_trajectory_for_case
+from adapters.eval_parts.metrics import (
+    extract_run_metric,
+    is_billing_required_report,
+    trajectory_to_run_record,
+)
 from adapters.eval_parts.taxonomy import build_failure_taxonomy
 from adapters.onboarding_parts.local_roster_hygiene import load_local_roster_hygiene_policy
 from adapters.onboarding_parts.model_onboard_warehouse import read_warehouse_dossier_rows
 
 from mprovenAI.harness.catalog_hygiene import load_catalog_payload
 from mprovenAI.harness.code_check_rules.policy_cap_gate import uncataloged_policy_cap_check
+from mprovenAI.harness.validate import load_schema, validate_payload
 
 
 def _variant_trace(  # noqa: PLR0913
@@ -73,6 +82,56 @@ def _variant_trace(  # noqa: PLR0913
     if extra:
         record.update(extra)
     return record
+
+
+def _live_failed_job_and_report(
+    slot_id: str,
+    case_id: str,
+    *,
+    status_code: int,
+    detail: str,
+    raw_failure_id: str = "model_unavailable",
+) -> tuple[dict[str, Any], dict[str, Any]]:
+    job = {
+        "pass_index": 1,
+        "tested_role": "drafter",
+        "slot_id": slot_id,
+        "display_slot_id": slot_id,
+        "checker_slot_id": "synth_checker",
+        "case": {"case_id": case_id},
+    }
+    report = {
+        "status": "error",
+        "agreement_status": "blocked",
+        "drafter": {
+            "status": "error",
+            "error": {
+                "status_code": status_code,
+                "failure_id": raw_failure_id,
+                "detail": detail,
+            },
+        },
+        "rl_trajectory_record": {
+            "harness_id": "dev",
+            "step_name": f"eval_{case_id}",
+            "phase_before": "DRAFT_AND_CHECK",
+            "phase_after": None,
+            "status": "blocked",
+            "reward_signal": -1.0,
+            "goal_complexity": "standard",
+            "selected_model_id": slot_id,
+            "timestamp_utc": "2026-12-31T01:30:00Z",
+            "failure_ids": [raw_failure_id],
+            "checker_evaluation": {
+                "drafter_model_id": slot_id,
+                "checker_model_id": "synth_checker",
+                "agreement_status": "blocked",
+                "gate_passed": False,
+                "gate_hit_count": 1,
+            },
+        },
+    }
+    return job, report
 
 
 class TestEvalVariantSlugsFailureTaxonomyAndHygieneGate(unittest.TestCase):
@@ -252,32 +311,107 @@ class TestEvalVariantSlugsFailureTaxonomyAndHygieneGate(unittest.TestCase):
             "model_unavailable",
         )
 
-        # Live extract_run_metric maps concrete HTTP codes cleanly without vague collapse.
-        live_401 = extract_run_metric(
-            {
+        # End-to-end persistence round-trip: live failed reports -> extract_run_metric ->
+        # enrich_trajectory_for_case -> schema validation -> JSONL -> digest_trajectory_jsonl.
+        traj_schema = load_schema(Path("catalogs/schemas/rl_trajectory_record.json"))
+        live_specs = (
+            (
+                "synth_live_503",
+                "synth_c503",
+                503,
+                "upstream service overloaded",
+                "upstream_503_overloaded",
+            ),
+            ("synth_live_401", "synth_c401", 401, "Unauthorized", "auth_error"),
+        )
+        persisted_traces: list[dict[str, Any]] = []
+        for slot_id, case_id, code, detail, expected in live_specs:
+            job, report = _live_failed_job_and_report(
+                slot_id, case_id, status_code=code, detail=detail
+            )
+            metric = extract_run_metric(job, report)
+            self.assertEqual(metric["failure_reason"], expected)
+            self.assertTrue(metric["infra_fault"])
+            enriched = enrich_trajectory_for_case(
+                report["rl_trajectory_record"], job["case"], metric
+            )
+            self.assertEqual(enriched["failure_ids"], [expected])
+            self.assertEqual(validate_payload(enriched, traj_schema), [])
+            persisted_traces.append(enriched)
+
+        with tempfile.TemporaryDirectory() as tmp:
+            rt_path = Path(tmp) / "live_roundtrip_traces.jsonl"
+            rt_path.write_text(
+                "\n".join(json.dumps(t) for t in persisted_traces) + "\n", encoding="utf-8"
+            )
+            digested = digest_trajectory_jsonl(rt_path)
+            self.assertEqual(
+                digested["summary"]["by_slot"]["synth_live_503"]["failure_reason"],
+                "upstream_503_overloaded",
+            )
+            self.assertEqual(
+                digested["summary"]["by_slot"]["synth_live_401"]["failure_reason"],
+                "auth_error",
+            )
+            rt_taxonomy = digested["summary"]["failure_taxonomy"]
+            self.assertEqual(rt_taxonomy["upstream_503_overloaded"], 1)
+            self.assertEqual(rt_taxonomy["auth_error"], 1)
+            self.assertNotIn("model_unavailable", rt_taxonomy)
+
+        # (a) Generic Cloudflare detail without 401/403/1010 must not classify as auth_error.
+        cf_generic = classify_concrete_failure_reason(
+            failure_id="model_unavailable",
+            detail="cloudflare workers ai internal failure",
+        )
+        self.assertNotEqual(cf_generic, "auth_error")
+        self.assertEqual(cf_generic, "model_unavailable")
+        self.assertEqual(
+            classify_concrete_failure_reason(detail="Cloudflare Error 1010 access denied"),
+            "auth_error",
+        )
+        # (b) Unattributed error part without unreachable signal returns model_unavailable.
+        self.assertEqual(specific_part_reason({"status": "error"}), "model_unavailable")
+        self.assertEqual(
+            specific_part_reason({"status": "error", "error": {}}), "model_unavailable"
+        )
+
+    def test_proof2_checker_infra_faults_and_billing_tier_sync(self) -> None:
+        checker_faults = (
+            "connection_refused",
+            "request_timeout",
+            "upstream_503_overloaded",
+            "auth_error",
+            "billing_tier_unavailable",
+        )
+        for fid in checker_faults:
+            job = {
                 "pass_index": 1,
                 "tested_role": "drafter",
-                "slot_id": "synth_live_auth",
-                "display_slot_id": "synth_live_auth",
-                "checker_slot_id": "synth_checker",
-                "case": {"case_id": "synth_c1"},
-            },
-            {
+                "slot_id": "synth_drafter_ok",
+                "display_slot_id": "synth_drafter_ok",
+                "checker_slot_id": "synth_checker_bad",
+                "case": {"case_id": f"synth_chk_{fid}"},
+            }
+            report = {
                 "status": "error",
                 "agreement_status": "blocked",
-                "drafter": {
-                    "status": "error",
-                    "error": {
-                        "status_code": 401,
-                        "failure_id": "model_unavailable",
-                        "detail": "Unauthorized",
-                    },
-                },
+                "drafter": {"status": "ok", "output_text": "valid"},
+                "mismatch_checker": {"status": "error", "error": {"failure_id": fid}},
+                "gates": {"passed": True},
                 "rl_trajectory_record": {"reward_signal": -1.0},
-            },
+            }
+            metric = extract_run_metric(job, report)
+            self.assertTrue(metric["checker_infra"], msg=f"expected checker_infra for {fid}")
+            self.assertEqual(metric["fault_owner"], "checker", msg=f"wrong owner for {fid}")
+            self.assertIsNone(metric["reward_signal"])
+
+        for billing_id in ("billing_required", "billing_tier_unavailable"):
+            self.assertTrue(
+                is_billing_required_report({"rl_trajectory_record": {"failure_ids": [billing_id]}})
+            )
+        self.assertFalse(
+            is_billing_required_report({"rl_trajectory_record": {"failure_ids": ["auth_error"]}})
         )
-        self.assertEqual(live_401["failure_reason"], "auth_error")
-        self.assertTrue(live_401["infra_fault"])
 
     def test_proof3_digest_only_since_and_active_only_filters(self) -> None:
         now = datetime(2026, 12, 31, 12, 0, 0, tzinfo=UTC)

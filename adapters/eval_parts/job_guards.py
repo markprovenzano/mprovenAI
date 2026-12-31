@@ -32,6 +32,9 @@ DEFAULT_SLOT_RATE_LIMIT_THRESHOLD = int(_EVAL_RUNTIME_POLICY.slot_rate_limit_thr
 DEFAULT_VARIANT_TIMEOUT_THRESHOLD = int(_EVAL_RUNTIME_POLICY.variant_timeout_threshold)
 DEFAULT_SLOT_TIMEOUT_THRESHOLD = int(_EVAL_RUNTIME_POLICY.slot_timeout_threshold)
 _HTTP_TOO_MANY_REQUESTS = 429
+_VAGUE_LEGACY_FAILURE_IDS: frozenset[str] = frozenset(
+    {"model_unavailable", "endpoint_unreachable", "provider_timeout", "billing_required"}
+)
 
 
 def _is_variant_target(job: Mapping[str, Any], metric: Mapping[str, Any], key: str) -> bool:
@@ -213,6 +216,19 @@ def _attach_grade_and_load_fields(enriched: dict[str, Any], metric: Mapping[str,
             enriched["cold_load_overhead_ms"] = overhead
 
 
+def _attach_concrete_failure_reason(enriched: dict[str, Any], metric: Mapping[str, Any]) -> None:
+    raw_reason = metric.get("failure_reason")
+    if not isinstance(raw_reason, str) or not (reason := raw_reason.strip()):
+        return
+    if reason in _VAGUE_LEGACY_FAILURE_IDS:
+        return
+    existing = clean_failure_ids(enriched.get("failure_ids"))
+    replaced = [reason if fid in _VAGUE_LEGACY_FAILURE_IDS else fid for fid in existing]
+    if reason not in replaced:
+        replaced.insert(0, reason)
+    enriched["failure_ids"] = list(dict.fromkeys(replaced))
+
+
 def enrich_trajectory_for_case(
     traj: Mapping[str, Any],
     case: Mapping[str, Any],
@@ -236,6 +252,7 @@ def enrich_trajectory_for_case(
     if isinstance((vp := metric.get("version_provenance")), Mapping):
         enriched["version_provenance"] = dict(vp)
     _attach_grade_and_load_fields(enriched, metric)
+    _attach_concrete_failure_reason(enriched, metric)
     return enriched
 
 

@@ -48,7 +48,8 @@ AUTH_ERROR_MARKERS: tuple[str, ...] = (
     "permission denied",
     "missing secret",
     "secret not found",
-    "cloudflare",
+    "cloudflare 1010",
+    "cloudflare error 1010",
     "error 1010",
 )
 BILLING_TIER_MARKERS: tuple[str, ...] = (
