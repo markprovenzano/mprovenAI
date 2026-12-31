@@ -210,13 +210,14 @@ def _err_failure_id(err: Mapping[str, Any]) -> str | None:
     raw_fid = str(err.get("failure_id") or "").strip()
     detail = str(err.get("detail") or err.get("message") or "").strip()
     code = err.get("status_code")
+    int_code = code if isinstance(code, int) and not isinstance(code, bool) else None
     if (
         raw_fid in BILLING_FAILURE_REASONS
-        or code == BILLING_REQUIRED_STATUS_CODE
-        or is_billing_exhaustion_error(detail)
+        or int_code == BILLING_REQUIRED_STATUS_CODE
+        or is_billing_exhaustion_error(detail, status_code=int_code)
     ):
         return "billing_required"
-    if code == RATE_LIMIT_STATUS_CODE:
+    if int_code == RATE_LIMIT_STATUS_CODE:
         return "rate_limit_exceeded"
     return raw_fid or ("model_unavailable" if code is not None else None)
 
@@ -232,6 +233,10 @@ def part_failure_id(part: Any) -> str | None:
     return "model_unavailable" if part.get("status") == "error" else None
 
 
+def _ok_rubric_reason(bench: bool | None, screen: bool | None) -> str | None:
+    return "rubric_failed" if (bench is False or screen is False) else None
+
+
 def trajectory_failure_reason(  # noqa: PLR0913
     status: str,
     agreement: str,
@@ -242,10 +247,12 @@ def trajectory_failure_reason(  # noqa: PLR0913
     error_detail: str | None = None,
     fault_class: str | None = None,
     explicit_reason: str | None = None,
+    benchmark_passed: bool | None = None,
+    screen_passed: bool | None = None,
 ) -> str | None:
     """Extract a concrete root-cause failure reason from one offline RL trajectory record."""
     if status == "ok":
-        return None
+        return _ok_rubric_reason(benchmark_passed, screen_passed)
     pri = (
         *sorted(VALID_HALT_CONDITIONS),
         "budget_cap_reached",
@@ -255,12 +262,9 @@ def trajectory_failure_reason(  # noqa: PLR0913
     )
     if hit := next((t for t in pri if t in failure_ids), None):
         return "billing_tier_unavailable" if hit == "billing_required" else hit
-    candidate = str(explicit_reason or (failure_ids[0] if failure_ids else "")).strip()
+    candidate = str(explicit_reason or (failure_ids[0] if failure_ids else "")).strip() or None
     refined = classify_concrete_failure_reason(
-        status_code=status_code,
-        failure_id=candidate or None,
-        detail=error_detail,
-        fault_class=fault_class,
+        status_code=status_code, failure_id=candidate, detail=error_detail, fault_class=fault_class
     )
     if refined:
         return refined

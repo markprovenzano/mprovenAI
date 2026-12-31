@@ -28,7 +28,10 @@ TIER_UNAVAILABLE_RE = re.compile(
     re.IGNORECASE,
 )
 BILLING_PROSE_RE = re.compile(r"\bbilling\b", re.IGNORECASE)
-URL_RE = re.compile(r"https?://[^\s\"'<>]+", re.IGNORECASE)
+URL_RE = re.compile(r"https?://[^\s\"'<>)]+", re.IGNORECASE)
+RELATIVE_URL_PATH_RE = re.compile(
+    r"(?:^|(?<=[\s(\[\"'=,:]))/[a-z0-9._~-]+(?:/[a-z0-9._~-]+)*", re.IGNORECASE
+)
 LONG_WINDOW_RE = re.compile(
     r"4006|daily neuron|neurons per day|per day|daily limit|daily quota|daily cap|"
     r"requests per day|tokens per day|monthly limit|monthly quota|trial limit|"
@@ -49,8 +52,8 @@ LEARNED_LIMIT_RE = re.compile(r"\blimit\s*[:=]?\s*([1-9][0-9,]*)", re.IGNORECASE
 
 
 def strip_urls(text: str) -> str:
-    """Remove http/https URLs so upgrade links never trigger billing prose heuristics."""
-    return URL_RE.sub(" ", text)
+    """Remove http/https URLs and relative URL paths so doc links stay off billing heuristics."""
+    return RELATIVE_URL_PATH_RE.sub(" ", URL_RE.sub(" ", text))
 
 
 def lower_headers(headers: Mapping[str, str] | None) -> dict[str, str]:
@@ -293,6 +296,7 @@ __all__ = [
     "PAYLOAD_COOLDOWN_SECONDS",
     "PAYLOAD_LIMIT_RE",
     "PAYLOAD_RETRY_AFTER_MAX_SECONDS",
+    "RELATIVE_URL_PATH_RE",
     "SHORT_HEADER_CEILING_SECONDS",
     "SHORT_WINDOW_RE",
     "TIER_UNAVAILABLE_RE",

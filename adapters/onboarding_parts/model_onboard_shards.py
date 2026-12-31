@@ -12,6 +12,7 @@ from adapters.ingest_parts.companion_shards import (
     ONBOARDING_PROFILES_CATALOG,
     count_shard_entries,
     dump_compact_json,
+    exact_post_append_size,
     read_catalog_curation_caps,
     select_capability_shard,
     select_onboarding_profile_shard,
@@ -62,13 +63,20 @@ def _candidate_model_shard_fits(  # noqa: PLR0913
     *,
     require_existing: bool,
     caps: tuple[int, int],
-    projected_extra_lines: int,
-    projected_extra_entries: int,
-    projected_lines_by_path: Mapping[Path, int] | None,
-    projected_entries_by_path: Mapping[Path, int] | None,
+    record: Mapping[str, Any] | None = None,
+    staged_docs: Mapping[Path, Mapping[str, Any]] | None = None,
+    projected_extra_lines: int = 0,
+    projected_extra_entries: int = 0,
+    projected_lines_by_path: Mapping[Path, int] | None = None,
+    projected_entries_by_path: Mapping[Path, int] | None = None,
 ) -> bool:
     if require_existing and not candidate.is_file():
         return False
+    if record is not None:
+        lines_after, entries_after = exact_post_append_size(
+            candidate, "models", record, staged_docs=staged_docs
+        )
+        return lines_after <= caps[0] and entries_after <= caps[1]
     extra_l = projected_extra_lines + (
         projected_lines_by_path.get(candidate, 0) if projected_lines_by_path else 0
     )
@@ -91,6 +99,8 @@ def select_target_model_shard(  # noqa: PLR0913
     *,
     is_local: bool,
     provider: str | None = None,
+    record: Mapping[str, Any] | None = None,
+    staged_docs: Mapping[Path, Mapping[str, Any]] | None = None,
     projected_extra_lines: int = 0,
     projected_extra_entries: int = 0,
     projected_lines_by_path: Mapping[Path, int] | None = None,
@@ -107,29 +117,27 @@ def select_target_model_shard(  # noqa: PLR0913
         default_entries=_DEFAULT_MAX_SHARD_ENTRIES,
     )
     preferred, overflow_suffix = _preferred_model_shards(is_local, provider)
-    for name in preferred:
-        candidate = models_dir / name
-        if _candidate_model_shard_fits(
+
+    def _fits(candidate: Path, *, require_existing: bool) -> bool:
+        return _candidate_model_shard_fits(
             candidate,
-            require_existing=True,
+            require_existing=require_existing,
             caps=caps,
+            record=record,
+            staged_docs=staged_docs,
             projected_extra_lines=projected_extra_lines,
             projected_extra_entries=projected_extra_entries,
             projected_lines_by_path=projected_lines_by_path,
             projected_entries_by_path=projected_entries_by_path,
-        ):
+        )
+
+    for name in preferred:
+        candidate = models_dir / name
+        if _fits(candidate, require_existing=True):
             return candidate
     for idx in range(5, 99):
         candidate = models_dir / f"{idx:02d}_{overflow_suffix}.json"
-        if _candidate_model_shard_fits(
-            candidate,
-            require_existing=False,
-            caps=caps,
-            projected_extra_lines=projected_extra_lines,
-            projected_extra_entries=projected_extra_entries,
-            projected_lines_by_path=projected_lines_by_path,
-            projected_entries_by_path=projected_entries_by_path,
-        ):
+        if _fits(candidate, require_existing=False):
             return candidate
     return models_dir / f"98_{overflow_suffix}.json"
 
@@ -275,6 +283,8 @@ def stage_batch_candidates(
             ws,
             is_local=is_local,
             provider=req.provider,
+            record=entry,
+            staged_docs=staged_docs,
             projected_lines_by_path=shard_lines,
             projected_entries_by_path=shard_entries,
         )
@@ -285,6 +295,7 @@ def stage_batch_candidates(
         cap_shard = select_capability_shard(
             ws,
             cap_rec,
+            staged_docs=staged_docs,
             projected_lines_by_path=shard_lines,
             projected_entries_by_path=shard_entries,
         )
@@ -295,6 +306,7 @@ def stage_batch_candidates(
         prof_shard = select_onboarding_profile_shard(
             ws,
             prof_rec,
+            staged_docs=staged_docs,
             projected_lines_by_path=shard_lines,
             projected_entries_by_path=shard_entries,
         )

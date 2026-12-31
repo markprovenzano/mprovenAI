@@ -101,6 +101,24 @@ def _opt_str(mapping: Mapping[str, Any], key: str) -> str | None:
     return str(mapping.get(key) or "").strip() or None
 
 
+def _opt_bool(mapping: Mapping[str, Any], key: str) -> bool | None:
+    return val if isinstance((val := mapping.get(key)), bool) else None
+
+
+def _attach_optional_trajectory_fields(
+    row: dict[str, Any], record: Mapping[str, Any], bench: bool | None, screen: bool | None
+) -> None:
+    if isinstance(raw_fc := record.get("failed_checks"), list) and raw_fc:
+        row["failed_checks"] = [str(c).strip() for c in raw_fc if str(c).strip()]
+    row["infra_fault"] = is_infra_fault_metric(row)
+    if bench is not None:
+        row["benchmark_passed"] = bench
+    if screen is not None:
+        row["screen_passed"] = screen
+    if is_neutral_reward_metric(row):
+        row["reward_signal"] = None
+
+
 def trajectory_to_run_record(record: Mapping[str, Any]) -> dict[str, Any]:
     """Normalize one ``rl_trajectory_record`` mapping into a digestable run metric dict."""
     ce = _as_map(record.get("checker_evaluation"))
@@ -129,6 +147,8 @@ def trajectory_to_run_record(record: Mapping[str, Any]) -> dict[str, Any]:
     verdict_valid = agreement in {"agreed", "disagreement_flagged"} and gate_passed
     ok_run = ok_st and agreement == "agreed"
     status = "ok" if ok_run else "blocked"
+    bench_flag = _opt_bool(record, "benchmark_passed")
+    screen_flag = _opt_bool(record, "screen_passed")
     reason = trajectory_failure_reason(
         status,
         agreement,
@@ -138,6 +158,8 @@ def trajectory_to_run_record(record: Mapping[str, Any]) -> dict[str, Any]:
         error_detail=err_detail,
         fault_class=fault_class,
         explicit_reason=explicit_reason,
+        benchmark_passed=bench_flag,
+        screen_passed=screen_flag,
     )
     rate_limited, billing, transient, dead = trajectory_fault_flags(fids, reason)
     drafter_lat = _num_int(ce.get("drafter_latency_ms"))
@@ -174,12 +196,7 @@ def trajectory_to_run_record(record: Mapping[str, Any]) -> dict[str, Any]:
         "timestamp_utc": _opt_str(record, "timestamp_utc") or _opt_str(record, "recorded_at_utc"),
         "reward_signal": _num_float(record.get("reward_signal")),
     }
-    row["infra_fault"] = is_infra_fault_metric(row)
-    for flag_key in ("benchmark_passed", "screen_passed"):
-        if isinstance(record.get(flag_key), bool):
-            row[flag_key] = record[flag_key]
-    if is_neutral_reward_metric(row):
-        row["reward_signal"] = None
+    _attach_optional_trajectory_fields(row, record, bench_flag, screen_flag)
     return row
 
 

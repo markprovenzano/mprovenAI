@@ -2,13 +2,17 @@
 
 from __future__ import annotations
 
-from collections.abc import Mapping, Sequence
+from collections.abc import Collection, Mapping, Sequence
 from datetime import datetime
 from typing import Any
 
 from adapters.model_check_parts.model_lineage import (
     canonical_provider_key,
     evaluate_slot_pair_diversity,
+)
+from adapters.onboarding_parts.local_vram import (
+    is_model_loaded_in_vram,
+    probe_loaded_local_models,
 )
 from adapters.quota_engine.clock_resets import next_window_reset_utc, parse_iso_utc, utc_now
 from adapters.quota_engine.engine import UnifiedQuotaEngine
@@ -142,12 +146,56 @@ def is_drain_reset_blocked(
     return True
 
 
+def _probe_warm_local_models(
+    local_lanes: Sequence[Mapping[str, Any]],
+    *,
+    warm_local_models: Collection[str] | None,
+    probe_transport: Any = None,
+) -> list[str]:
+    if warm_local_models is not None:
+        return [str(m).strip() for m in warm_local_models if str(m).strip()]
+    endpoints: list[str] = []
+    for lane in local_lanes:
+        ep = str(lane.get("endpoint_url") or "").strip() or "http://localhost:11434/v1"
+        if ep not in endpoints:
+            endpoints.append(ep)
+    found: list[str] = []
+    for ep in endpoints:
+        loaded = probe_loaded_local_models(ep, probe_transport=probe_transport)
+        if loaded:
+            found.extend(sorted(loaded))
+    return found
+
+
+def order_local_lanes_warm_first(
+    local_lanes: Sequence[dict[str, Any]],
+    *,
+    warm_local_models: Collection[str] | None = None,
+    probe_transport: Any = None,
+) -> list[dict[str, Any]]:
+    """Place a currently VRAM-resident local model at block index 0 when available."""
+    lanes = list(local_lanes)
+    if len(lanes) <= 1:
+        return lanes
+    loaded = _probe_warm_local_models(
+        lanes, warm_local_models=warm_local_models, probe_transport=probe_transport
+    )
+    if not loaded:
+        return lanes
+    for idx, lane in enumerate(lanes):
+        tag = str(lane.get("upstream_model") or "").strip()
+        if tag and is_model_loaded_in_vram(tag, loaded) is True:
+            return [lane, *lanes[:idx], *lanes[idx + 1 :]]
+    return lanes
+
+
 __all__ = [
     "diverse_checker_for_slot",
     "group_items_by_lane",
     "is_drain_reset_blocked",
     "is_scarce_quota",
     "min_optional_float",
+    "order_local_lanes_warm_first",
     "pick_budget_window",
     "resolve_drain_worker_count",
     "slot_canonical_provider",

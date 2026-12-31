@@ -5,6 +5,7 @@ from __future__ import annotations
 import io
 import json
 import os
+import re
 import shutil
 import sqlite3
 import tempfile
@@ -109,12 +110,12 @@ class TestOnboardModelHardeningAndWarehousePR(unittest.TestCase):
             gemini_shard = select_target_model_shard(ws, is_local=False, provider="google_gemini")
             nim_shard = select_target_model_shard(ws, is_local=False, provider="nvidia_nim")
 
-            self.assertEqual(groq_shard.name, "05_graduated_cloud_slots.json")
-            self.assertEqual(cohere_shard.name, "05_graduated_cloud_slots.json")
-            self.assertEqual(gemini_shard.name, "05_graduated_cloud_slots.json")
+            self.assertRegex(groq_shard.name, r"^\d{2}_graduated_cloud_slots\.json$")
+            self.assertRegex(cohere_shard.name, r"^\d{2}_graduated_cloud_slots\.json$")
+            self.assertRegex(gemini_shard.name, r"^\d{2}_graduated_cloud_slots\.json$")
             self.assertEqual(nim_shard.name, "04_nvidia_nim_candidate_slots.json")
 
-            # Apply a synthetic groq slot -> writes 05_graduated_cloud_slots.json & passes gates
+            # Apply a synthetic groq slot -> writes graduated cloud shard & passes gates
             res = onboard_model_slot(
                 ModelOnboardRequest(
                     provider="groq",
@@ -125,8 +126,10 @@ class TestOnboardModelHardeningAndWarehousePR(unittest.TestCase):
                 )
             )
             self.assertEqual(res["status"], "applied", res["errors"])
-            self.assertEqual(res["target_shard"], "catalogs/models/05_graduated_cloud_slots.json")
-            self.assertTrue((ws / "catalogs/models/05_graduated_cloud_slots.json").is_file())
+            self.assertRegex(
+                res["target_shard"], r"^catalogs/models/\d{2}_graduated_cloud_slots\.json$"
+            )
+            self.assertTrue((ws / res["target_shard"]).is_file())
             loaded, err = load_catalog_payload(ws / "catalogs/models.json")
             self.assertIsNone(err)
             assert isinstance(loaded, dict)
@@ -317,7 +320,9 @@ class TestOnboardModelHardeningAndWarehousePR(unittest.TestCase):
             self.assertEqual(dry["skipped_counts"]["below_floor"], 1)
             self.assertTrue(
                 all(
-                    c["target_shard"] == "catalogs/models/05_graduated_cloud_slots.json"
+                    re.fullmatch(
+                        r"catalogs/models/\d{2}_graduated_cloud_slots\.json", c["target_shard"]
+                    )
                     and c["validation_status"] == "valid"
                     for c in dry["candidates"]
                 )

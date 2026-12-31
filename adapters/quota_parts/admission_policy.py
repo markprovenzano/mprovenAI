@@ -3,11 +3,17 @@
 from __future__ import annotations
 
 import json
+import re
 from collections.abc import Mapping
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
+from adapters.quota_engine.classifier_rules import (
+    HTTP_PAYMENT_REQUIRED,
+    TIER_UNAVAILABLE_RE,
+    strip_urls,
+)
 from adapters.quota_parts.policy import DEFAULT_RESILIENCE_CATALOG_PATH
 
 _REPO_ROOT = Path(__file__).resolve().parents[2]
@@ -70,23 +76,40 @@ _SINGLE_MODEL_400_MARKERS: tuple[str, ...] = (
     "incompatible with this model",
     "modality not supported",
 )
-BILLING_EXHAUSTION_MARKERS: tuple[str, ...] = (
+_HARD_BILLING_MARKERS: tuple[str, ...] = (
     "insufficient balance",
     "no resource package",
     "please recharge",
-    "insufficient_quota",
     "billing_not_active",
+)
+_SOFT_BILLING_BOILERPLATE_MARKERS: tuple[str, ...] = (
+    "insufficient_quota",
     "check your plan and billing",
     "billing details",
 )
+BILLING_EXHAUSTION_MARKERS: tuple[str, ...] = (
+    *_HARD_BILLING_MARKERS,
+    *_SOFT_BILLING_BOILERPLATE_MARKERS,
+)
+_RATE_LIMIT_OR_FREE_QUOTA_RE = re.compile(
+    r"rate[\s_-]*limit|free[\s_-]*tier|requests per|tokens per|per minute|per day|"
+    r"\b(?:rpm|tpm|otpm|rpd|tpd)\b|retry in|limit\s*[:=]\s*[1-9]",
+    re.IGNORECASE,
+)
 
 
-def is_billing_exhaustion_error(detail: str | None) -> bool:
-    """Return True when an HTTP error detail indicates billing or balance exhaustion."""
+def is_billing_exhaustion_error(detail: str | None, *, status_code: int | None = None) -> bool:
+    """Return True when non-URL error prose signals billing or balance exhaustion."""
     if not isinstance(detail, str) or not detail.strip():
         return False
-    lowered = detail.lower()
-    return any(marker in lowered for marker in BILLING_EXHAUSTION_MARKERS)
+    if status_code == HTTP_PAYMENT_REQUIRED:
+        return True
+    prose = strip_urls(detail).lower()
+    if TIER_UNAVAILABLE_RE.search(prose) or any(m in prose for m in _HARD_BILLING_MARKERS):
+        return True
+    if any(m in prose for m in _SOFT_BILLING_BOILERPLATE_MARKERS):
+        return not _RATE_LIMIT_OR_FREE_QUOTA_RE.search(prose)
+    return False
 
 
 @dataclass(frozen=True)
@@ -140,6 +163,27 @@ def _unit_float(raw: Mapping[str, Any], key: str, default: float) -> float:
     return default
 
 
+_FLOAT_POLICY_FIELDS: tuple[tuple[str, float, float], ...] = (
+    ("single_429_max_lockout_seconds", 300.0, 1.0),
+    ("multi_429_max_lockout_seconds", 900.0, 1.0),
+    ("daily_quota_reprobe_interval_seconds", 1800.0, 1.0),
+    ("daily_header_min_seconds", 3600.0, 1.0),
+    ("stale_header_grace_seconds", 60.0, 0.0),
+    ("p95_timeout_headroom_multiplier", 1.5, 1.0),
+    ("min_adaptive_timeout_seconds", 15.0, 1.0),
+    ("max_adaptive_timeout_seconds", 180.0, 1.0),
+    ("max_timeout_backoff_seconds", 60.0, 1.0),
+    ("variant_quarantine_ttl_seconds", 86400.0, 1.0),
+    ("maintain_recency_window_seconds", 86400.0, 60.0),
+)
+_INT_POLICY_FIELDS: tuple[tuple[str, int], ...] = (
+    ("reprobe_max_in_flight", 1),
+    ("rolling_window_size", 20),
+    ("timeout_backoff_min_streak", 2),
+    ("maintain_min_recent_failures", 2),
+)
+
+
 def admission_policy_from_catalog(catalog: Mapping[str, Any] | None) -> AdmissionPolicy:
     """Parse ``admission_policy`` from a loaded ``catalogs/resilience.json`` mapping."""
     entries = catalog.get("resilience") if isinstance(catalog, Mapping) else None
@@ -151,47 +195,17 @@ def admission_policy_from_catalog(catalog: Mapping[str, Any] | None) -> Admissio
         raw = entry.get("admission_policy")
         if not isinstance(raw, Mapping):
             continue
-        return AdmissionPolicy(
-            hard_cooldown_gate=bool(raw.get("hard_cooldown_gate", True)),
-            reprobe_max_in_flight=_pos_int(raw, "reprobe_max_in_flight", 1),
-            single_429_max_lockout_seconds=_pos_float(
-                raw, "single_429_max_lockout_seconds", 300.0, floor=1.0
-            ),
-            multi_429_max_lockout_seconds=_pos_float(
-                raw, "multi_429_max_lockout_seconds", 900.0, floor=1.0
-            ),
-            daily_quota_reprobe_interval_seconds=_pos_float(
-                raw, "daily_quota_reprobe_interval_seconds", 1800.0, floor=1.0
-            ),
-            daily_header_min_seconds=_pos_float(raw, "daily_header_min_seconds", 3600.0, floor=1.0),
-            stale_header_grace_seconds=_pos_float(
-                raw, "stale_header_grace_seconds", 60.0, floor=0.0
-            ),
-            rolling_window_size=_pos_int(raw, "rolling_window_size", 20),
-            timeout_rate_degrade_threshold=_unit_float(
+        kwargs: dict[str, Any] = {
+            "hard_cooldown_gate": bool(raw.get("hard_cooldown_gate", True)),
+            "timeout_rate_degrade_threshold": _unit_float(
                 raw, "timeout_rate_degrade_threshold", _default_timeout_rate_threshold()
             ),
-            p95_timeout_headroom_multiplier=_pos_float(
-                raw, "p95_timeout_headroom_multiplier", 1.5, floor=1.0
-            ),
-            min_adaptive_timeout_seconds=_pos_float(
-                raw, "min_adaptive_timeout_seconds", 15.0, floor=1.0
-            ),
-            max_adaptive_timeout_seconds=_pos_float(
-                raw, "max_adaptive_timeout_seconds", 180.0, floor=1.0
-            ),
-            max_timeout_backoff_seconds=_pos_float(
-                raw, "max_timeout_backoff_seconds", 60.0, floor=1.0
-            ),
-            timeout_backoff_min_streak=_pos_int(raw, "timeout_backoff_min_streak", 2),
-            variant_quarantine_ttl_seconds=_pos_float(
-                raw, "variant_quarantine_ttl_seconds", 86400.0, floor=1.0
-            ),
-            maintain_recency_window_seconds=_pos_float(
-                raw, "maintain_recency_window_seconds", 86400.0, floor=60.0
-            ),
-            maintain_min_recent_failures=_pos_int(raw, "maintain_min_recent_failures", 2),
-        )
+        }
+        for key, default, floor in _FLOAT_POLICY_FIELDS:
+            kwargs[key] = _pos_float(raw, key, default, floor=floor)
+        for key, default in _INT_POLICY_FIELDS:
+            kwargs[key] = _pos_int(raw, key, default)
+        return AdmissionPolicy(**kwargs)
     return AdmissionPolicy()
 
 
@@ -258,7 +272,7 @@ def classify_fault_scope(  # noqa: PLR0913
         billing_required
         or reason in {"billing_required", "billing_tier_unavailable"}
         or fc == "BILLING_REQUIRED"
-        or is_billing_exhaustion_error(detail)
+        or is_billing_exhaustion_error(detail, status_code=status_code)
     )
     if is_billing and is_variant:
         return "variant"
@@ -338,7 +352,7 @@ def resolve_outcome_fault_scope(  # noqa: PLR0913
         billing_required
         or str(failure_reason or "").strip().lower()
         in {"billing_required", "billing_tier_unavailable"}
-        or is_billing_exhaustion_error(error_detail)
+        or is_billing_exhaustion_error(error_detail, status_code=status_code)
     )
     scope = classify_fault_scope(
         status_code=status_code,

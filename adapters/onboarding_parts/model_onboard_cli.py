@@ -115,7 +115,9 @@ def onboard_model_slot(request: ModelOnboardRequest) -> dict[str, Any]:
     slot_id = str(model_entry["model_id"])
     cap_rec = synthesize_model_capability_record(model_entry)
     prof_rec = synthesize_model_onboarding_profile(model_entry)
-    target_shard = select_target_model_shard(ws, is_local=is_local, provider=request.provider)
+    target_shard = select_target_model_shard(
+        ws, is_local=is_local, provider=request.provider, record=model_entry
+    )
     cap_path = select_capability_shard(ws, cap_rec)
     prof_path = select_onboarding_profile_shard(ws, prof_rec)
 

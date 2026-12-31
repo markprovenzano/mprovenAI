@@ -14,7 +14,11 @@ from adapters.quota_engine.drain.funnel import (
     finalize_drain_metrics,
     load_real_work_suite_ids,
 )
-from adapters.quota_engine.drain.helpers import group_items_by_lane, resolve_drain_worker_count
+from adapters.quota_engine.drain.helpers import (
+    group_items_by_lane,
+    order_local_lanes_warm_first,
+    resolve_drain_worker_count,
+)
 from adapters.quota_engine.drain.modes import (
     DEFAULT_DRAIN_TRACE_LOG,
     DrainJobRunner,
@@ -85,14 +89,20 @@ def execute_drain_waves(  # noqa: PLR0913
     **post_opts: Any,
 ) -> dict[str, Any]:
     """Run independent per-lane drain loop preserving partial metrics and projection on Ctrl+C."""
+    started_at = parse_iso_utc(plan.get("started_at_utc"))
     eff_stop = parse_iso_utc(plan.get("effective_stop_utc")) or parse_iso_utc(
         plan.get("ends_at_utc")
     )
     tag = lambda k, w: [{**i, "wave": w} for i in (plan.get(k) or []) if isinstance(i, Mapping)]  # noqa: E731
+    ordered_local = order_local_lanes_warm_first(
+        tag("local_lanes", "local"),
+        warm_local_models=post_opts.get("warm_local_models"),
+        probe_transport=post_opts.get("probe_transport"),
+    )
     waves = (
         tag("expiring_first_wave", "expiring_first"),
         tag("standard_cloud_wave", "standard"),
-        tag("local_lanes", "local"),
+        ordered_local,
     )
     parallel = resolve_drain_worker_count(waves[0], waves[1], waves[2], max_parallel_lanes)
     ctx = _WaveCtx(
@@ -106,6 +116,7 @@ def execute_drain_waves(  # noqa: PLR0913
         max_iterations,
         parallel,
         load_real_work_suite_ids(post_opts.get("workspace_root")),
+        started_at,
     )
     now_fn, sleep_fn, state = clock or engine.now, sleeper or time.sleep, DrainWaveState()
     if job_runner is None:

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import io
 import json
+import re
 import shutil
 import subprocess
 import tempfile
@@ -166,15 +167,18 @@ class ShardedCompanionsAndCompactWriterTests(unittest.TestCase):
                 ],
             }
             written = write_model_companions_atomically(ws, plan)
-            self.assertEqual(
-                set(written),
-                {
-                    "catalogs/model_capabilities/01_local_capabilities.json",
-                    "catalogs/model_capabilities/02_cloud_capabilities.json",
-                    "catalogs/onboarding_profiles/03_local_model_profiles.json",
-                    "catalogs/onboarding_profiles/04_cloud_model_profiles.json",
-                },
+            self.assertEqual(len(written), 4)
+            expected_patterns = (
+                r"catalogs/model_capabilities/\d{2}_local_capabilities\.json",
+                r"catalogs/model_capabilities/\d{2}_cloud_capabilities\.json",
+                r"catalogs/onboarding_profiles/\d{2}_local_model_profiles\.json",
+                r"catalogs/onboarding_profiles/\d{2}_cloud_model_profiles\.json",
             )
+            for pat in expected_patterns:
+                self.assertTrue(
+                    any(re.fullmatch(pat, rel) for rel in written),
+                    f"expected companion shard matching {pat} in {written}",
+                )
             self.assertEqual(write_model_companions_atomically(ws, plan), [])
 
 
