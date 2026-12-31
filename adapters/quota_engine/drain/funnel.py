@@ -271,14 +271,17 @@ class DrainWaveState:
         rw_suite_count: int = 0,
     ) -> None:
         mkey, prov = f"{item['provider']}:{item['upstream_model']}", str(item["provider"])
+        trials = max(0, int(res.get("trials_recorded") or 0))
         if out == "done":
             self.done += 1
-            self.spent += cost
-            self.by_prov[prov] = self.by_prov.get(prov, 0) + 1
-            self.by_model[mkey] = self.by_model.get(mkey, 0) + 1
-            self.cal_trials += int(res.get("trials_recorded") or 0)
         elif out == "halted":
             self.halted.append(mkey)
+        if out == "done" or (trials > 0 and out in {"failed", "halted"}):
+            calls = max(1, trials)
+            self.spent += max(cost, float(res.get("cost_usd") or 0.0))
+            self.by_prov[prov] = self.by_prov.get(prov, 0) + calls
+            self.by_model[mkey] = self.by_model.get(mkey, 0) + calls
+            self.cal_trials += trials
         self.funnel.note_outcome(mkey, item, out, res, rw_suite_count)
 
     def metrics(
