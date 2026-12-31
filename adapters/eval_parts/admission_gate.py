@@ -90,7 +90,7 @@ def evaluate_job_admission(  # noqa: PLR0913
     *,
     controller: TelemetryAdmissionController,
     base_timeout_seconds: float | None,
-    base_concurrency: int = 4,
+    base_concurrency: int | None = None,
 ) -> tuple[AdmissionDecision | None, dict[str, Any] | None]:
     """Run read-before-dispatch admission, returning ``(decision, skip_metric)``."""
     slot_entry = find_catalog_slot_entry(ctx.get("models_catalog"), slot_id)

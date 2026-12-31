@@ -91,14 +91,41 @@ def resolve_split(record: Mapping[str, Any]) -> str:
     return raw if raw in VALID_SPLITS else "dev"
 
 
+def _explicit_bool(mapping: Mapping[str, Any], key: str) -> bool | None:
+    val = mapping.get(key)
+    return val if isinstance(val, bool) else None
+
+
+def _has_rubric_failure(record: Mapping[str, Any]) -> bool:
+    if _text(record.get("failure_reason"), default="").lower() == "rubric_failed":
+        return True
+    raw_fids = record.get("failure_ids")
+    return isinstance(raw_fids, list) and any(
+        _text(fid, default="").lower() == "rubric_failed" for fid in raw_fids
+    )
+
+
 def _passed_flag(record: Mapping[str, Any]) -> int:
     if (canary_score := canary_passed_flag(record)) is not None:
         return canary_score
-    if "passed" in record:
-        return int(bool(record.get("passed")))
-    if "benchmark_passed" in record:
-        return int(bool(record.get("benchmark_passed")))
-    return int(_text(record.get("status"), default="") in {"committed", "reviewed", "ok"})
+    checker = _mapping(record.get("checker_evaluation"))
+    bench = _explicit_bool(record, "benchmark_passed")
+    screen = _explicit_bool(record, "screen_passed")
+    gate = _explicit_bool(record, "gate_passed")
+    checker_gate = _explicit_bool(checker, "gate_passed")
+    explicit_passed = _explicit_bool(record, "passed")
+    if False in (bench, screen, gate, checker_gate, explicit_passed) or _has_rubric_failure(record):
+        return 0
+    if bench is True or explicit_passed is True:
+        return 1
+    status = _text(record.get("status"), default="").lower()
+    if screen is True:
+        return int(status not in {"blocked", "error", "failed"})
+    agreement = _text(checker.get("agreement_status"), default="").lower()
+    blocked_or_none = agreement in {"blocked", "disagreement_flagged"} or (
+        "passed" in record and record.get("passed") is None
+    )
+    return 0 if blocked_or_none else int(status in {"committed", "reviewed", "ok"})
 
 
 def _verdict_status(record: Mapping[str, Any]) -> str:

@@ -39,6 +39,14 @@
       "enum": ["committed", "reviewed", "blocked"],
       "description": "Final deterministic outcome of the microstep execution."
     },
+    "benchmark_passed": {
+      "type": ["boolean", "null"],
+      "description": "Provisional deterministic benchmark rubric pass outcome for graded evaluation runs."
+    },
+    "screen_passed": {
+      "type": ["boolean", "null"],
+      "description": "Provisional discovery screening quality pass outcome for graded screening runs."
+    },
     "reward_signal": {
       "type": "number",
       "description": "Deterministic scalar reward computed from profile reward weights and gate outcomes."

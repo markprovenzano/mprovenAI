@@ -38,14 +38,12 @@ _TRANSIENT_TRAJ_IDS = (
 )
 
 
-def _num_int(value: Any) -> int:
-    return (
-        max(0, int(value)) if isinstance(value, int | float) and not isinstance(value, bool) else 0
-    )
+def _num_int(v: Any) -> int:
+    return max(0, int(v)) if isinstance(v, int | float) and not isinstance(v, bool) else 0
 
 
-def _num_float(value: Any) -> float:
-    return float(value) if isinstance(value, int | float) and not isinstance(value, bool) else 0.0
+def _num_float(v: Any) -> float:
+    return float(v) if isinstance(v, int | float) and not isinstance(v, bool) else 0.0
 
 
 def _response_passed(run: Mapping[str, Any]) -> bool:
@@ -78,6 +76,11 @@ def _isolate_variant_slot(slot_id: str, step_name: str) -> str:
         if step_name.startswith(VARIANT_STEP_PREFIX) and slot_id
         else slot_id
     )
+
+
+def _copy_bool_flag(dest: dict[str, Any], src: Mapping[str, Any], key: str) -> None:
+    if isinstance(src.get(key), bool):
+        dest[key] = src[key]
 
 
 def trajectory_to_run_record(record: Mapping[str, Any]) -> dict[str, Any]:
@@ -141,6 +144,7 @@ def trajectory_to_run_record(record: Mapping[str, Any]) -> dict[str, Any]:
         "reward_signal": _num_float(record.get("reward_signal")),
     }
     row["infra_fault"] = is_infra_fault_metric(row)
+    _copy_bool_flag(row, record, "benchmark_passed")
     if is_neutral_reward_metric(row):
         row["reward_signal"] = None
     return row
@@ -166,18 +170,14 @@ def _checker_infra_active(
 def _is_transport_fault(part: Mapping[str, Any]) -> bool:
     if not part:
         return False
-    fid = part_failure_id(part)
-    has_code = _as_map(part.get("error")).get("status_code") is not None
+    fid, has_code = part_failure_id(part), _as_map(part.get("error")).get("status_code") is not None
     return fid in (_CHECKER_INFRA_IDS | {"billing_required"}) or (
         part.get("status") != "ok" and (has_code or fid is not None)
     )
 
 
 def _classify_fault_owner(
-    drafter: Mapping[str, Any],
-    checker: Mapping[str, Any],
-    gates: Mapping[str, Any],
-    agreement: str,
+    drafter: Mapping[str, Any], checker: Mapping[str, Any], gates: Mapping[str, Any], agreement: str
 ) -> str | None:
     """Attribute failure ownership to ``drafter``, ``checker``, ``both``, or ``None``."""
     d_err, c_err = drafter.get("status") != "ok", _is_transport_fault(checker)
@@ -185,9 +185,7 @@ def _classify_fault_owner(
         return "both"
     if d_err or (gates and not bool(gates.get("passed", True))):
         return "drafter"
-    if c_err:
-        return "checker"
-    return "drafter" if agreement == "disagreement_flagged" else None
+    return "checker" if c_err else ("drafter" if agreement == "disagreement_flagged" else None)
 
 
 def _as_map(value: Any) -> Mapping[str, Any]:

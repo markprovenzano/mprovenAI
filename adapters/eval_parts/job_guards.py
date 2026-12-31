@@ -196,6 +196,19 @@ def _build_skill_lift_payload(
     return payload
 
 
+def _attach_grade_and_load_fields(enriched: dict[str, Any], metric: Mapping[str, Any]) -> None:
+    for flag_key in ("benchmark_passed", "screen_passed"):
+        if isinstance(metric.get(flag_key), bool):
+            enriched[flag_key] = metric[flag_key]
+    load_state = metric.get("local_load_state")
+    if isinstance(load_state, str) and load_state in {"preloaded_warm", "cold_load"}:
+        enriched["local_load_state"] = load_state
+        enriched["local_cold_load"] = load_state == "cold_load"
+        overhead = metric.get("cold_load_overhead_ms")
+        if isinstance(overhead, int) and not isinstance(overhead, bool) and overhead >= 0:
+            enriched["cold_load_overhead_ms"] = overhead
+
+
 def enrich_trajectory_for_case(
     traj: Mapping[str, Any],
     case: Mapping[str, Any],
@@ -218,13 +231,7 @@ def enrich_trajectory_for_case(
         enriched["panel_provider_diversity"] = dict(panel_provider_diversity)
     if isinstance((vp := metric.get("version_provenance")), Mapping):
         enriched["version_provenance"] = dict(vp)
-    load_state = metric.get("local_load_state")
-    if isinstance(load_state, str) and load_state in {"preloaded_warm", "cold_load"}:
-        enriched["local_load_state"] = load_state
-        enriched["local_cold_load"] = load_state == "cold_load"
-        overhead = metric.get("cold_load_overhead_ms")
-        if isinstance(overhead, int) and not isinstance(overhead, bool) and overhead >= 0:
-            enriched["cold_load_overhead_ms"] = overhead
+    _attach_grade_and_load_fields(enriched, metric)
     return enriched
 
 

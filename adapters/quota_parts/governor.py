@@ -124,7 +124,7 @@ class QuotaGovernor:
                 pool.in_flight = max(0, pool.in_flight - 1)
             self._cv.notify_all()
 
-    def cap_pool_concurrency(self, pool_key: str, max_concurrency: int = 1) -> None:
+    def cap_pool_concurrency(self, pool_key: str, max_concurrency: int) -> None:
         """Cap shared pool concurrency (for example to 1 on free/quota-constrained pools)."""
         with self._cv:
             self._pools.set_concurrency_cap(pool_key, max_concurrency)

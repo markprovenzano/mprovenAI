@@ -235,6 +235,10 @@ def ingest_normalized_event(conn: WarehouseConnection, event: Mapping[str, Any])
     """Insert one normalized event or report a duplicate ``event_hash``."""
     event_hash = str(event["event_hash"])
     if event_already_ingested(conn, event_hash):
+        conn.execute(
+            "UPDATE fact_trials SET passed = ? WHERE event_hash = ? AND passed != ?",
+            (int(event["passed"]), event_hash, int(event["passed"])),
+        )
         return "deduplicated"
     model_sk = upsert_model_scd2(conn, event)
     case_sk = upsert_case(conn, event)

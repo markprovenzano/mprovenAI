@@ -20,15 +20,16 @@ from adapters.transport import HttpProbeCallable
 from mprovenAI.harness.catalog_hygiene import load_catalog_payload
 
 DEFAULT_HYGIENE_POLICY_PATH = Path("catalogs/eval_benchmarks.json")
+_REPO_ROOT = Path(__file__).resolve().parents[2]
 
 
 @dataclass(frozen=True)
 class LocalRosterHygienePolicy:
     """Declarative read-only advisory thresholds loaded from ``eval_benchmarks.json``."""
 
-    min_samples_for_advisory: int = 3
+    min_samples_for_advisory: int
+    high_pass_keep_floor: float
     weak_pass_rate_ceiling: float = 0.65
-    high_pass_keep_floor: float = 0.85
     slow_warm_p50_ms_ceiling: int = 12000
     keep_top_n_fast_reliable: int = 2
 
@@ -45,6 +46,18 @@ def _cfg_unit(raw: Mapping[str, Any], key: str, default: float) -> float:
     return default
 
 
+def _load_default_hygiene_mapping() -> Mapping[str, Any]:
+    loaded, err = load_catalog_payload(_REPO_ROOT / DEFAULT_HYGIENE_POLICY_PATH)
+    raw = (
+        loaded.get("local_roster_hygiene_policy")
+        if err is None and isinstance(loaded, Mapping)
+        else None
+    )
+    if not isinstance(raw, Mapping):
+        raise ValueError("missing declarative local_roster_hygiene_policy in catalogs")
+    return raw
+
+
 def load_local_roster_hygiene_policy(
     path: Path = DEFAULT_HYGIENE_POLICY_PATH,
     *,
@@ -56,14 +69,16 @@ def load_local_roster_hygiene_policy(
         loaded, err = load_catalog_payload(path)
         doc = loaded if err is None and isinstance(loaded, Mapping) else {}
     raw = doc.get("local_roster_hygiene_policy") if isinstance(doc, Mapping) else None
-    if not isinstance(raw, Mapping):
-        return LocalRosterHygienePolicy()
+    fallback = _load_default_hygiene_mapping()
+    src = raw if isinstance(raw, Mapping) else fallback
+    base_samples = max(1, int(fallback["min_samples_for_advisory"]))
+    base_keep = min(1.0, max(0.0, float(fallback["high_pass_keep_floor"])))
     return LocalRosterHygienePolicy(
-        min_samples_for_advisory=_cfg_int(raw, "min_samples_for_advisory", 3, 1),
-        weak_pass_rate_ceiling=_cfg_unit(raw, "weak_pass_rate_ceiling", 0.65),
-        high_pass_keep_floor=_cfg_unit(raw, "high_pass_keep_floor", 0.85),
-        slow_warm_p50_ms_ceiling=_cfg_int(raw, "slow_warm_p50_ms_ceiling", 12000, 100),
-        keep_top_n_fast_reliable=_cfg_int(raw, "keep_top_n_fast_reliable", 2, 1),
+        min_samples_for_advisory=_cfg_int(src, "min_samples_for_advisory", base_samples, 1),
+        high_pass_keep_floor=_cfg_unit(src, "high_pass_keep_floor", base_keep),
+        weak_pass_rate_ceiling=_cfg_unit(src, "weak_pass_rate_ceiling", 0.65),
+        slow_warm_p50_ms_ceiling=_cfg_int(src, "slow_warm_p50_ms_ceiling", 12000, 100),
+        keep_top_n_fast_reliable=_cfg_int(src, "keep_top_n_fast_reliable", 2, 1),
     )
 
 
