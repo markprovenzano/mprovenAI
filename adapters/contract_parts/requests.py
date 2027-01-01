@@ -50,6 +50,20 @@ def _optional_limit(value: Any) -> int | None:
     return value
 
 
+def _should_rewrite_var_backend(
+    var_backend: str, declared_backend: str | None, override_backend: str | None
+) -> bool:
+    """Return True when an explicit override backend should replace ``var_backend``.
+
+    Entries following the declared backend move to the override. When the slot arrives
+    pre-overwritten (declared equals override) or declares no ``secret_ref``, every entry
+    on another backend moves too, so direct callers stay consistent with the override.
+    """
+    if override_backend is None or var_backend == override_backend:
+        return False
+    return declared_backend in (None, override_backend, var_backend)
+
+
 def _resolve_endpoint_secret_vars(
     model_entry: Mapping[str, Any],
     *,
@@ -67,11 +81,8 @@ def _resolve_endpoint_secret_vars(
         if clean_key is None or clean_ref is None:
             continue
         parsed_var = live_contract("parse_secret_ref")(clean_ref)
-        should_rewrite = (
-            override_backend is not None
-            and declared_backend is not None
-            and parsed_var.adapter_id == declared_backend
-            and override_backend != parsed_var.adapter_id
+        should_rewrite = _should_rewrite_var_backend(
+            parsed_var.adapter_id, declared_backend, override_backend
         )
         cleaned_vars[clean_key] = (
             f"secret://{override_backend}/{parsed_var.scope}/{parsed_var.key_name}"

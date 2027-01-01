@@ -30,12 +30,15 @@ class BitwardenCommandResult:
 
 
 BitwardenCommandRunner = Callable[[Sequence[str]], BitwardenCommandResult]
+_CacheKey = tuple[Any, ...]
 
 _CACHE_LOCK = threading.Lock()
+_BW_CLI_LOCK = threading.Lock()
 _CACHE_EPOCH: list[int] = [0]
-_RUNNER_CACHES: weakref.WeakKeyDictionary[Any, dict[tuple[str, str, int], SecretValue]] = (
+_RUNNER_CACHES: weakref.WeakKeyDictionary[Any, dict[_CacheKey, SecretValue]] = (
     weakref.WeakKeyDictionary()
 )
+_DEFAULT_CLI_CACHE: dict[_CacheKey, SecretValue] = {}
 
 
 def session_fingerprint(session_token: str | None) -> str:
@@ -49,38 +52,50 @@ def clear_cache() -> None:
     with _CACHE_LOCK:
         _CACHE_EPOCH[0] += 1
         _RUNNER_CACHES.clear()
+        _DEFAULT_CLI_CACHE.clear()
 
 
-def _runner_cache_bucket(
-    runner: Any, fallback: dict[tuple[str, str, int], SecretValue]
-) -> dict[tuple[str, str, int], SecretValue]:
+def _cache_slot(
+    runner: Any,
+    fallback: dict[_CacheKey, SecretValue],
+    shared_prefix: _CacheKey | None,
+    item_name: str,
+    fingerprint: str,
+) -> tuple[dict[_CacheKey, SecretValue], _CacheKey]:
+    """Return ``(bucket, key)``; default-CLI resolvers share one process-wide bucket."""
+    key: _CacheKey = (item_name, fingerprint, _CACHE_EPOCH[0])
+    if shared_prefix is not None:
+        return _DEFAULT_CLI_CACHE, (*shared_prefix, *key)
     try:
-        return _RUNNER_CACHES.setdefault(runner, {})
+        return _RUNNER_CACHES.setdefault(runner, {}), key
     except TypeError:
-        return fallback
+        return fallback, key
 
 
 def _cached_secret(
     runner: Any,
-    fallback: dict[tuple[str, str, int], SecretValue],
+    fallback: dict[_CacheKey, SecretValue],
+    shared_prefix: _CacheKey | None,
     item_name: str,
     fingerprint: str,
 ) -> SecretValue | None:
     with _CACHE_LOCK:
-        bucket = _runner_cache_bucket(runner, fallback)
-        return bucket.get((item_name, fingerprint, _CACHE_EPOCH[0]))
+        bucket, key = _cache_slot(runner, fallback, shared_prefix, item_name, fingerprint)
+        return bucket.get(key)
 
 
-def _store_cached_secret(
+def _store_cached_secret(  # noqa: PLR0913
     runner: Any,
-    fallback: dict[tuple[str, str, int], SecretValue],
+    fallback: dict[_CacheKey, SecretValue],
+    shared_prefix: _CacheKey | None,
     item_name: str,
     fingerprint: str,
+    *,
     value: SecretValue,
 ) -> None:
     with _CACHE_LOCK:
-        bucket = _runner_cache_bucket(runner, fallback)
-        bucket[(item_name, fingerprint, _CACHE_EPOCH[0])] = value
+        bucket, key = _cache_slot(runner, fallback, shared_prefix, item_name, fingerprint)
+        bucket[key] = value
 
 
 def _run_bitwarden_cli(
@@ -89,7 +104,11 @@ def _run_bitwarden_cli(
     executable: str = "bw",
     timeout_seconds: int = DEFAULT_BITWARDEN_TIMEOUT_SECONDS,
 ) -> BitwardenCommandResult:
-    """Execute the Bitwarden CLI safely with ``shell=False`` and bounded timeout."""
+    """Execute the Bitwarden CLI safely with ``shell=False``, bounded timeout, and serialization.
+
+    ``_BW_CLI_LOCK`` keeps concurrent worker threads from spawning overlapping ``bw``
+    subprocesses that contend on the shared Bitwarden CLI state file.
+    """
     shutil_mod = live_secret("shutil")
     subprocess_mod = live_secret("subprocess")
     resolved = shutil_mod.which(executable)
@@ -103,15 +122,16 @@ def _run_bitwarden_cli(
     if "--nointeraction" not in cli_args:
         cli_args.append("--nointeraction")
     try:
-        proc = subprocess_mod.run(
-            cli_args,
-            capture_output=True,
-            text=True,
-            check=False,
-            shell=False,
-            timeout=max(1, int(timeout_seconds)),
-            stdin=subprocess_mod.DEVNULL,
-        )
+        with _BW_CLI_LOCK:
+            proc = subprocess_mod.run(
+                cli_args,
+                capture_output=True,
+                text=True,
+                check=False,
+                shell=False,
+                timeout=max(1, int(timeout_seconds)),
+                stdin=subprocess_mod.DEVNULL,
+            )
     except (OSError, subprocess_mod.TimeoutExpired) as exc:
         return BitwardenCommandResult(
             returncode=_CLI_TIMEOUT_EXIT_CODE,
@@ -221,7 +241,10 @@ class BitwardenSecretResolver:
         self._session_getter: Callable[[str], str | None] = (
             os_mod.environ.get if session_getter is None else session_getter
         )
-        self._local_cache: dict[tuple[str, str, int], SecretValue] = {}
+        self._local_cache: dict[_CacheKey, SecretValue] = {}
+        self._shared_cache_prefix: _CacheKey | None = (
+            (self._bw_executable, self._timeout_seconds) if command_runner is None else None
+        )
 
     @property
     def adapter_id(self) -> str:
@@ -296,9 +319,8 @@ class BitwardenSecretResolver:
         fingerprint = session_fingerprint(
             session_token.strip() if isinstance(session_token, str) else None
         )
-        if cached := _cached_secret(
-            self._command_runner, self._local_cache, item_name, fingerprint
-        ):
+        cache_args = (self._command_runner, self._local_cache, self._shared_cache_prefix, item_name)
+        if cached := _cached_secret(*cache_args, fingerprint):
             return cached
         result = self._command_runner(["get", "item", item_name, *self._session_args()])
         if result.returncode == _CLI_NOT_FOUND_EXIT_CODE:
@@ -320,7 +342,5 @@ class BitwardenSecretResolver:
                 f"{parsed.raw_ref}"
             )
         wrapped = SecretValue(raw_secret, ref=parsed.raw_ref)
-        _store_cached_secret(
-            self._command_runner, self._local_cache, item_name, fingerprint, wrapped
-        )
+        _store_cached_secret(*cache_args, fingerprint, value=wrapped)
         return wrapped

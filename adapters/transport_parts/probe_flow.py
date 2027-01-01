@@ -9,6 +9,7 @@ from adapters.contracts import AdapterTransportError, SecretResolver
 
 from .constants import DEFAULT_PROBE_TIMEOUT_SECONDS, HttpProbeCallable
 from .endpoint_vars import (
+    propagate_secret_ref_override_backend,
     resolve_endpoint_url_template,
     scrub_resolved_secrets_in_payload,
 )
@@ -32,6 +33,7 @@ def _apply_transport_overrides(
     if isinstance(upstream_model_override, str) and upstream_model_override.strip():
         effective["upstream_model"] = upstream_model_override.strip()
     if isinstance(secret_ref_override, str) and secret_ref_override.strip():
+        propagate_secret_ref_override_backend(effective, secret_ref_override)
         effective["secret_ref"] = secret_ref_override.strip()
     return effective
 
