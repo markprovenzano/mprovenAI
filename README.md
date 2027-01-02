@@ -82,7 +82,7 @@ For full pre-PR verification (gates + sharded `unittest` with `>= 80%` coverage 
 
 <!-- BEGIN_REFLECT_STATUS -->
 Derived from `catalogs/gates.json`: catalogs/gates.json (gates): 52 active, 11 planned (63 total).
-Derived from `docs/public_snapshot.json` (`v0.1.0`, commit `51a2cb0`): 52/63 active gates, 846 unit tests, 88.0% coverage, 11/11 golden trajectories, 2/2 gate-ratchet canaries promotable, 1,366 verified eval runs.
+Derived from `docs/public_snapshot.json` (`v0.1.0`, commit `c0c8888`): 52/63 active gates, 850 unit tests, 88.0% coverage, 11/11 golden trajectories, 2/2 gate-ratchet canaries promotable, 1,366 verified eval runs.
 <!-- END_REFLECT_STATUS -->
 
 Refresh this derived status block anytime via `PYTHONPATH=src PYTHONUTF8=1 .venv/Scripts/python.exe -m mprovenAI.harness.reflect_readme` (reading `catalogs/gates.json` and `docs/public_snapshot.json` via `catalogs/file_relationships.json`).
