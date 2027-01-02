@@ -7,6 +7,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
+from adapters.quota_engine.compat_bridge import is_provider_per_model
 from adapters.quota_parts.admission_policy import is_billing_exhaustion_error
 from adapters.quota_parts.buckets import safe_bucket_token
 from mprovenAI.harness.catalog_hygiene import load_catalog_payload
@@ -32,8 +33,6 @@ def prune_legacy_per_model_pools(raw_pools: Any) -> dict[str, Any]:
     """Drop stale persisted pools belonging to ``per_model`` or ``unlimited`` providers."""
     if not isinstance(raw_pools, Mapping):
         return {}
-    from adapters.quota_engine.compat_bridge import is_provider_per_model  # noqa: PLC0415
-
     return {
         str(k): v
         for k, v in raw_pools.items()

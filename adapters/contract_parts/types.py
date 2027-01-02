@@ -7,15 +7,13 @@ from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from typing import Any, Protocol, runtime_checkable
 
-from adapters.quota_parts.headers import sanitize_quota_response_headers
-
+from .http_headers import REDACTED_SECRET_PLACEHOLDER, sanitize_quota_response_headers
 from .namespace import live_contract
 
 SECRET_REF_SCHEME = "secret://"
 SECRET_REF_PATTERN = re.compile(
     r"^secret://([a-z0-9][a-z0-9_-]*)/([a-z0-9][a-z0-9_.-]*)/([A-Za-z0-9][A-Za-z0-9_.-]*)$"
 )
-REDACTED_SECRET_PLACEHOLDER = "[REDACTED_SECRET]"
 DEFAULT_ENV_SECRET_PREFIX = "MPROVENAI_SECRET_"
 _ENV_TOKEN_SANITIZE_RE = re.compile(r"[^A-Za-z0-9]+")
 

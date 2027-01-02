@@ -14,14 +14,14 @@ from pathlib import Path
 from typing import Any
 
 from adapters.cli import _LIVE_UNLOCK_VERBS, build_unified_cli_parser, run_unified_cli
-from adapters.quota_engine.catalog import load_provider_quotas_catalog
-from adapters.quota_engine.drain.planner import (
+from adapters.drain.planning.planner import (
     build_drain_plan,
     parse_drain_window,
     run_drain_session,
 )
+from adapters.drain.reporting.brief import format_drain_plan
+from adapters.quota_engine.catalog import load_provider_quotas_catalog
 from adapters.quota_engine.engine import UnifiedQuotaEngine
-from adapters.quota_engine.report import format_drain_plan
 from adapters.quota_engine.sqlite_store import RuntimeStateStore
 
 

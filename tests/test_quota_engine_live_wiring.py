@@ -16,6 +16,7 @@ from typing import Any
 
 from adapters.cli import build_unified_cli_parser
 from adapters.contracts import ModelInvocationRequest, SecretValue
+from adapters.drain import build_drain_plan, handle_drain
 from adapters.eval_parts.exploration_cooling import long_cooling_slot_ids
 from adapters.model_check_parts.doctor_summary import format_doctor_summary
 from adapters.model_check_parts.fault_attribution import attribute_http_fault
@@ -26,8 +27,6 @@ from adapters.quota_engine import (
     DEFAULT_RUNTIME_STATE_DB_PATH,
     RuntimeStateStore,
     UnifiedQuotaEngine,
-    build_drain_plan,
-    handle_drain,
     load_provider_quotas_catalog,
     reset_shared_quota_engine,
     shared_quota_engine,

@@ -2,12 +2,13 @@
 
 from __future__ import annotations
 
+import sys
 from collections import Counter
 from collections.abc import Mapping, Sequence
 from datetime import datetime, tzinfo
 from typing import Any
 
-from adapters.model_check_parts.model_lineage import canonical_provider_key
+from adapters.contract_parts.lineage import canonical_provider_key
 from adapters.quota_engine.catalog import QuotaWindowSpec
 from adapters.quota_engine.clock_resets import (
     format_reset_countdown_local,
@@ -15,11 +16,7 @@ from adapters.quota_engine.clock_resets import (
     parse_iso_utc,
     to_iso_utc,
 )
-from adapters.quota_engine.drain.modes import (
-    format_drain_plan,
-    format_morning_brief_markdown,
-    write_morning_brief_file,
-)
+from adapters.quota_engine.compat_bridge import shared_quota_engine
 from adapters.quota_engine.engine import UnifiedQuotaEngine
 from adapters.quota_engine.probes import probe_provider_live_quota, resolve_slot_provider_and_model
 from mprovenAI.harness.runtime_policy import redact_payload_values
@@ -329,10 +326,6 @@ def attach_quota_doctor_report(  # noqa: PLR0913
     no_prompt: bool = False,
 ) -> dict[str, Any]:
     """Attach a read-only ``quota_engine`` visibility table (with live zero-token probes)."""
-    import sys  # noqa: PLC0415
-
-    from adapters.quota_engine.compat_bridge import shared_quota_engine  # noqa: PLC0415
-
     del no_prompt
     active = engine or shared_quota_engine()
     do_probe = (
@@ -374,8 +367,5 @@ def attach_quota_doctor_report(  # noqa: PLR0913
 __all__ = [
     "attach_quota_doctor_report",
     "build_quota_report_payload",
-    "format_drain_plan",
-    "format_morning_brief_markdown",
     "format_quota_table",
-    "write_morning_brief_file",
 ]

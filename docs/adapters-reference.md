@@ -10,7 +10,7 @@ Authoritative layer-by-layer reference for the isolated **Adapter boundary** pac
 
 | Layer | Package / Facade | Responsibility | Key Entrypoints / CLI |
 | :--- | :--- | :--- | :--- |
-| Layer 0 | `adapters/contracts.py` (`contract_parts/`) | Stdlib protocols (`ModelAdapter`, `SecretResolver`, `TelemetryExporter`), redacting `SecretValue` wrappers, `secret://` URI validation, companion map loaders, and fallback/routed step-handler builders. | `build_routed_step_handler`, `build_fallback_step_handler`, `validate_secret_ref_setup`, `AdapterTransportError` |
+| Layer 0 | `adapters/contracts.py` (`contract_parts/`) | Stdlib protocols (`ModelAdapter`, `SecretResolver`, `TelemetryExporter`), redacting `SecretValue` wrappers, `secret://` URI validation, companion map loaders, pure provider-key/lineage normalization (`lineage.py`), HTTP rate-limit header and secret scrubbing (`http_headers.py`), modality metadata classification (`modality_metadata.py`), and fallback/routed step-handler builders. | `build_routed_step_handler`, `build_fallback_step_handler`, `validate_secret_ref_setup`, `AdapterTransportError` |
 | Layer 0 | `adapters/secrets.py` (`secret_parts/`) | Edge-only multi-backend secret resolution across Bitwarden CLI, OS Keyring, and ephemeral `local_env` governed declaratively by `catalogs/secrets.json` and `catalogs/onboarding_profiles/`. | `BitwardenSecretResolver`, `OsKeyringSecretResolver`, `build_default_secret_resolver_registry`, `offer_bitwarden_unlock` |
 
 `BitwardenSecretResolver` invokes `bw` with `--nointeraction` and `DEVNULL` stdin while caching `SecretValue` instances in process memory. `offer_bitwarden_unlock` skips interactive `input()` under `unittest` while honoring injected `input_fn` callables.
@@ -30,11 +30,8 @@ Authoritative layer-by-layer reference for the isolated **Adapter boundary** pac
 | Layer 2 | `adapters/budget.py` (`budget_parts/`) | Per-cycle iteration, retry, wall-clock, latency, token, USD spend, and consecutive-failure caps with structured `budget_halt` telemetry. | `resolve_cycle_budget`, `CycleBudgetTracker` |
 | Layer 2 | `adapters/quota.py` (`quota_parts/`) | Thin in-memory AIMD **Quota governor**, **Telemetry admission gate** (`admission.py`), rolling timeout backoff, **Compute cloud bench**, and **Headroom-aware routing**. | `run_governed_http`, `TelemetryAdmissionController`, `build_provider_model_bench`, `rank_slots_with_compute_cloud` |
 | Layer 2 | `adapters/quota_engine/` | Pure-stdlib **Unified quota engine** backed by WAL-mode `ledger/runtime_state.sqlite` as the sole persistent authority for cloud quota windows, DST-aware calendar resets, 4-way 429/402 classification, scarcity reserves, and zero-token probes. | `shared_quota_engine`, `UnifiedQuotaEngine`, `UnifiedQuotaEngine.is_tier_unavailable`, `UnifiedQuotaEngine.clear_provider_tier_unavailable`, `python -m adapters.cli doctor --quota` |
-| Layer 2 *(PR C2 -> Layer 6)* | `adapters/quota_engine/drain/` | **Offline drain mode** scheduler executing expiring-quota-first cloud waves and warm-block local GPU lanes with `DrainOutcome(StrEnum)`, activation bootstrap, reset-proportional pacing, cooperative cutoffs, and Morning Brief reports. | `build_drain_plan`, `run_drain_session`, `execute_drain_waves`, `SessionBudgetLedger`, `python -m adapters.cli drain` |
 
-`ledger/runtime_state.sqlite` isolates to `:memory:` under `unittest` and retires legacy `ledger/quota_state.json` cooldown writes. In drain mode, `DrainOutcome` enforces exhaustive `match` handling via `typing.assert_never` across budget settling and wave accounting.
-
-`adapters/quota_engine/drain/` refreshes expired SQLite windows ahead of Wave 1 and Wave 2 planning, excludes `tier_unavailable`, `paused`, and actively blocked windows at plan time, and excludes zero-HTTP cooling skips from `trials_recorded`.
+`ledger/runtime_state.sqlite` isolates to `:memory:` under `unittest` and retires legacy `ledger/quota_state.json` cooldown writes.
 
 ## Layer 3 — Model Check & Structured Verdicts
 
@@ -69,12 +66,15 @@ Authoritative layer-by-layer reference for the isolated **Adapter boundary** pac
 
 Warehouse model self-graduation derives canonical `<scope>_<provider>_<endpoint_model_slug>` IDs, computes exact post-append line/entry counts to spill overflow shards cleanly within `<= 500` lines, regenerates `docs/INGESTION_CONTRACT.md`, and rolls back atomically on any gate hit.
 
-## Layer 6 — Pipeline & Unified CLI
+## Layer 6 — Drain, Pipeline & Unified CLI
 
 | Layer | Package / Facade | Responsibility | Key Entrypoints / CLI |
 | :--- | :--- | :--- | :--- |
+| Layer 6 | `adapters/drain/` (`planning/`, `execution/`, `reporting/`, `helpers.py`) | **Offline drain mode** nested subpackage executing expiring-quota-first cloud waves and warm-block local GPU lanes with `DrainOutcome(StrEnum)`, activation bootstrap, reset-proportional pacing, cooperative cutoffs, CLI parser/dispatch (`reporting/cli.py`), and Morning Brief reports. | `build_drain_plan`, `run_drain_session`, `execute_drain_waves`, `SessionBudgetLedger`, `add_drain_parser`, `handle_drain`, `python -m adapters.cli drain` |
 | Layer 6 | `adapters/pipeline.py` (`pipeline_parts/`) | Dynamic six-stage **SYS-001 end-to-end pipeline**, **Bounded branching sub-loop** routing, and ephemeral **Bounded task-graph worktrees** wave execution behind the human-approved PR boundary. | `run_e2e_pipeline`, `select_pipeline_route`, `run_task_graph_in_worktrees` |
 | Layer 6 | `adapters/cli.py` | Thin **Unified CLI** facade dispatching all operator verbs (`doctor`, `check`, `drain`, `ingest`, `build`, `maintain`, `onboard-model`, `discover-trending`, `scout-oss`, `triage`) with dry-run defaults and Bitwarden unlock handoff. | `python -m adapters.cli <verb>` |
+
+In `adapters/drain/`, `DrainOutcome` (`execution/outcomes.py`) enforces exhaustive `match` handling via `typing.assert_never` across budget settling and wave accounting, while `planning/planner.py` refreshes expired SQLite windows ahead of Wave 1 and Wave 2 planning, excludes `tier_unavailable`, `paused`, and actively blocked windows at plan time, and excludes zero-HTTP cooling skips from `trials_recorded`.
 
 ## Layer 7 — Offline Runtime Invariants
 

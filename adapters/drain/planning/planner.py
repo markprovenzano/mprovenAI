@@ -1,4 +1,4 @@
-"""Offline / Sleep Window Drain planner and executor."""
+"""Offline / Sleep Window Drain planner and session orchestrator."""
 
 from __future__ import annotations
 
@@ -9,6 +9,29 @@ from datetime import datetime, timedelta, tzinfo
 from pathlib import Path
 from typing import Any
 
+from adapters.drain.execution.runner import (
+    DrainJobRunner,
+    execute_drain_waves,
+    select_eligible_drain_models,
+)
+from adapters.drain.helpers import (
+    _LONG_POLICIES,
+    build_cloud_lane_item,
+    partition_drain_lanes,
+)
+from adapters.drain.helpers import diverse_checker_for_slot as _diverse_checker
+from adapters.drain.helpers import is_scarce_quota as _is_scarce_quota
+from adapters.drain.helpers import pick_budget_window as _pick_budget_window
+from adapters.drain.planning.discovery import merge_discovered_lanes
+from adapters.drain.planning.pacing import (
+    load_bootstrap_sample_floor,
+    load_warehouse_sample_counts,
+)
+from adapters.drain.planning.preflight import (
+    PREFLIGHT_OPT_KEYS,
+    preflight_drain_cloud_credentials,
+)
+from adapters.drain.reporting.brief import write_morning_brief_file
 from adapters.quota_engine.clock_resets import (
     format_reset_countdown_local,
     next_window_reset_utc,
@@ -16,31 +39,7 @@ from adapters.quota_engine.clock_resets import (
     parse_iso_utc,
     to_iso_utc,
 )
-from adapters.quota_engine.compat_bridge import add_drain_parser, handle_drain
-from adapters.quota_engine.drain.discovery import merge_discovered_lanes
-from adapters.quota_engine.drain.helpers import (
-    _LONG_POLICIES,
-    build_cloud_lane_item,
-    partition_drain_lanes,
-)
-from adapters.quota_engine.drain.helpers import diverse_checker_for_slot as _diverse_checker
-from adapters.quota_engine.drain.helpers import is_scarce_quota as _is_scarce_quota
-from adapters.quota_engine.drain.helpers import pick_budget_window as _pick_budget_window
-from adapters.quota_engine.drain.pacing import (
-    load_bootstrap_sample_floor,
-    load_warehouse_sample_counts,
-)
-from adapters.quota_engine.drain.preflight import (
-    PREFLIGHT_OPT_KEYS,
-    preflight_drain_cloud_credentials,
-)
-from adapters.quota_engine.drain.runner import (
-    DrainJobRunner,
-    execute_drain_waves,
-    select_eligible_drain_models,
-)
 from adapters.quota_engine.engine import UnifiedQuotaEngine
-from adapters.quota_engine.report import write_morning_brief_file
 from mprovenAI.harness.runtime_policy import redact_payload_values
 
 DEFAULT_DRAIN_REPORTS_DIR = Path("ledger/drain_reports")
@@ -380,9 +379,7 @@ def run_drain_session(  # noqa: PLR0913
 __all__ = [
     "DEFAULT_DRAIN_REPORTS_DIR",
     "DrainJobRunner",
-    "add_drain_parser",
     "build_drain_plan",
-    "handle_drain",
     "parse_drain_window",
     "run_drain_session",
 ]

@@ -15,6 +15,9 @@ from unittest.mock import patch
 
 from adapters.analytics_parts.ddl import TABLE_DDL, VIEW_DDL
 from adapters.contracts import AdapterTransportError, build_model_request_from_catalog
+from adapters.drain.execution.funnel import DiscoveryFunnelState, _summarize_funnel_runs
+from adapters.drain.execution.modes import build_default_drain_job_runner
+from adapters.drain.planning.planner import build_drain_plan, run_drain_session
 from adapters.onboarding_parts.model_watchlist import save_model_watchlist
 from adapters.onboarding_parts.provider_cache import save_provider_models_cache
 from adapters.quota import (
@@ -27,9 +30,6 @@ from adapters.quota import (
 from adapters.quota_engine.catalog import load_provider_quotas_catalog
 from adapters.quota_engine.clock_resets import to_iso_utc
 from adapters.quota_engine.compat_bridge import reset_shared_quota_engine
-from adapters.quota_engine.drain.funnel import DiscoveryFunnelState, _summarize_funnel_runs
-from adapters.quota_engine.drain.modes import build_default_drain_job_runner
-from adapters.quota_engine.drain.planner import build_drain_plan, run_drain_session
 from adapters.quota_engine.engine import UnifiedQuotaEngine
 from adapters.quota_engine.sqlite_store import RuntimeStateStore, blank_window_row
 from adapters.quota_parts.admission import TelemetryAdmissionController
@@ -54,10 +54,10 @@ _WIRING_FILES = (
     "adapters/quota_parts/integration.py",
     "adapters/quota_parts/slot_faults.py",
     "adapters/quota_parts/state.py",
-    "adapters/quota_engine/compat_bridge.py",
-    "adapters/quota_engine/drain/modes.py",
-    "adapters/quota_engine/drain/planner.py",
-    "adapters/quota_engine/drain/runner.py",
+    "adapters/drain/reporting/cli.py",
+    "adapters/drain/execution/modes.py",
+    "adapters/drain/planning/planner.py",
+    "adapters/drain/execution/runner.py",
     "adapters/transport_parts/invoke_flow.py",
     "adapters/onboarding_parts/watchlist_probe.py",
 )
@@ -576,26 +576,26 @@ class TestSingleQuotaAuthorityClampingAndDiscoveryDrain(unittest.TestCase):
                     "clamp_outbound_max_tokens",
                 ),
                 (
-                    "adapters/quota_engine/drain/planner.py",
+                    "adapters/drain/planning/planner.py",
                     "engine.refresh_window(quota, sc, spec, current)",
                     "engine.store.get_window(quota.provider_id, sc, "
                     "quota.upstream_model, spec.window_name) or {}",
                     "refresh_window",
                 ),
                 (
-                    "adapters/quota_engine/drain/runner.py",
+                    "adapters/drain/execution/runner.py",
                     "except KeyboardInterrupt:",
                     "except ValueError:",
                     "KeyboardInterrupt",
                 ),
                 (
-                    "adapters/quota_engine/drain/modes.py",
+                    "adapters/drain/execution/modes.py",
                     "return run_discovered_calibrate_funnel(",
                     "return _noop_funnel(",
                     "run_discovered_calibrate_funnel",
                 ),
                 (
-                    "adapters/quota_engine/drain/modes.py",
+                    "adapters/drain/execution/modes.py",
                     '"upstream_model_override"',
                     '"ignored_override_key"',
                     "upstream_model_override",

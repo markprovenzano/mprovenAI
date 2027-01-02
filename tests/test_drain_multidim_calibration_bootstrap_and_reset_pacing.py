@@ -14,21 +14,21 @@ from typing import Any
 from unittest.mock import patch
 
 from adapters.cli import build_unified_cli_parser
-from adapters.eval_sweep import run_eval_sweep
-from adapters.quota_engine.catalog import load_provider_quotas_catalog
-from adapters.quota_engine.clock_resets import to_iso_utc
-from adapters.quota_engine.drain.budget_ledger import transition_item_after_reset
-from adapters.quota_engine.drain.helpers import _probe_warm_local_models
-from adapters.quota_engine.drain.modes import (
+from adapters.drain.execution.budget_ledger import transition_item_after_reset
+from adapters.drain.execution.modes import (
     build_default_drain_job_runner,
     format_drain_plan,
     format_morning_brief_markdown,
 )
-from adapters.quota_engine.drain.pacing import (
+from adapters.drain.helpers import _probe_warm_local_models
+from adapters.drain.planning.pacing import (
     compute_proportional_budget,
     window_duration_seconds_for_reset,
 )
-from adapters.quota_engine.drain.planner import build_drain_plan, run_drain_session
+from adapters.drain.planning.planner import build_drain_plan, run_drain_session
+from adapters.eval_sweep import run_eval_sweep
+from adapters.quota_engine.catalog import load_provider_quotas_catalog
+from adapters.quota_engine.clock_resets import to_iso_utc
 from adapters.quota_engine.engine import UnifiedQuotaEngine
 from adapters.quota_engine.sqlite_store import RuntimeStateStore, blank_window_row
 from adapters.transport import HttpTransportResponse
@@ -599,7 +599,7 @@ class TestDrainMultidimCalibrationBootstrapAndResetPacing(unittest.TestCase):
 
         # Safe unittest guard skips live HTTP localhost:11434 probing when probe_transport is None.
         lanes = [{"endpoint_url": "http://localhost:11434/v1", "upstream_model": "synth_loc_a"}]
-        with patch("adapters.quota_engine.drain.helpers.probe_loaded_local_models") as spy_probe:
+        with patch("adapters.drain.helpers.probe_loaded_local_models") as spy_probe:
             self.assertEqual(_probe_warm_local_models(lanes, warm_local_models=None), [])
             spy_probe.assert_not_called()
 

@@ -7,6 +7,14 @@ from collections.abc import Mapping
 from datetime import datetime, timedelta
 from typing import Any
 
+from adapters.contract_parts.http_headers import (
+    HTTP_PAYMENT_REQUIRED,
+    RELATIVE_URL_PATH_RE,
+    TIER_UNAVAILABLE_RE,
+    URL_RE,
+    strip_urls,
+)
+from adapters.contract_parts.lineage import is_loopback_endpoint
 from adapters.quota_engine.catalog import QuotaWindowSpec
 from adapters.quota_engine.clock_resets import (
     parse_iso_utc,
@@ -14,7 +22,6 @@ from adapters.quota_engine.clock_resets import (
     to_iso_utc,
 )
 
-HTTP_PAYMENT_REQUIRED = 402
 TOKENS_PER_NEURON = 10  # safety-invariant: shared neuron-to-token conversion factor
 SHORT_HEADER_CEILING_SECONDS = 3600  # safety-invariant: short vs daily reset boundary
 PAYLOAD_COOLDOWN_SECONDS = 60  # safety-invariant: bounded per-request token ceiling backoff
@@ -22,17 +29,7 @@ PAYLOAD_RETRY_AFTER_MAX_SECONDS = 120  # safety-invariant: max Retry-After on pa
 MIN_BURST_COOLDOWN_SECONDS = 60  # safety-invariant: minimum transient burst backoff
 MAX_BURST_COOLDOWN_SECONDS = 300  # safety-invariant: maximum transient burst backoff
 
-TIER_UNAVAILABLE_RE = re.compile(
-    r"payment required|insufficient credits|insufficient balance|credit balance|"
-    r"free tier is not available|not available on the free tier|quota limit is 0|"
-    r'limit: 0|"limit":\s*0|limit=0',
-    re.IGNORECASE,
-)
 BILLING_PROSE_RE = re.compile(r"\bbilling\b", re.IGNORECASE)
-URL_RE = re.compile(r"https?://[^\s\"'<>)]+", re.IGNORECASE)
-RELATIVE_URL_PATH_RE = re.compile(
-    r"(?:^|(?<=[\s(\[\"'=,:]))/[a-z0-9._~-]+(?:/[a-z0-9._~-]+)*", re.IGNORECASE
-)
 LONG_WINDOW_RE = re.compile(
     r"4006|daily neuron|neurons per day|per day|daily limit|daily quota|daily cap|"
     r"requests per day|tokens per day|monthly limit|monthly quota|trial limit|"
@@ -50,11 +47,6 @@ PAYLOAD_LIMIT_RE = re.compile(
     re.IGNORECASE,
 )
 LEARNED_LIMIT_RE = re.compile(r"\blimit\s*[:=]?\s*([1-9][0-9,]*)", re.IGNORECASE)
-
-
-def strip_urls(text: str) -> str:
-    """Remove http/https URLs and relative URL paths so doc links stay off billing heuristics."""
-    return RELATIVE_URL_PATH_RE.sub(" ", URL_RE.sub(" ", text))
 
 
 def lower_headers(headers: Mapping[str, str] | None) -> dict[str, str]:
@@ -251,7 +243,6 @@ def clamp_request_max_tokens(
         request_slot_payload,
         shared_quota_engine,
     )
-    from adapters.quota_parts.buckets import is_loopback_endpoint  # noqa: PLC0415
 
     req_cap = int(getattr(request, "max_output_tokens", 0) or 0)
     if req_cap <= 0 or is_loopback_endpoint(getattr(request, "endpoint_url", None)):

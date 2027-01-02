@@ -6,6 +6,10 @@ from collections.abc import Mapping, Sequence
 from pathlib import Path
 from typing import Any
 
+from adapters.contract_parts.modality_metadata import (
+    FALLBACK_NON_CHAT_MODALITY_PATTERNS,
+    FALLBACK_NON_CHAT_PATTERNS,
+)
 from mprovenAI.harness.catalog_hygiene import load_catalog_payload
 
 LIFECYCLE_ACTIVE = "active"
@@ -28,78 +32,6 @@ _FALLBACK_MODALITY_HARNESSES: dict[str, dict[str, str]] = {
     "translation": {"required_harness": "translation_eval", "status": "planned"},
     "classification": {"required_harness": "classification_eval", "status": "planned"},
     "specialized_agent": {"required_harness": "specialized_agent_eval", "status": "planned"},
-}
-
-FALLBACK_NON_CHAT_PATTERNS: tuple[str, ...] = (
-    "embed",
-    "embedding",
-    "rerank",
-    "tts",
-    "stt",
-    "transcribe",
-    "speech",
-    "audio",
-    "voice",
-    "music",
-    "diffusion",
-    "video",
-    "moderation",
-    "guard",
-    "shield",
-    "safeguard",
-    "ocr",
-    "retriever",
-)
-
-FALLBACK_NON_CHAT_MODALITY_PATTERNS: dict[str, str] = {
-    "fim": "completions_fim",
-    "infill": "completions_fim",
-    "ner": "ner_extraction",
-    ":batch": "batch_endpoint",
-    "tts": "audio_tts",
-    "speech": "audio_tts",
-    "voice": "audio_tts",
-    "audio": "audio_tts",
-    "music": "audio_tts",
-    "sound": "audio_tts",
-    "realtime": "audio_tts",
-    "lyria": "audio_tts",
-    "stt": "audio_stt",
-    "transcribe": "audio_stt",
-    "transcription": "audio_stt",
-    "smart-turn": "audio_stt",
-    "turn-detect": "audio_stt",
-    "-live": "audio_stt",
-    "live-": "audio_stt",
-    "embed": "embeddings",
-    "embedding": "embeddings",
-    "nvclip": "embeddings",
-    "retriever": "embeddings",
-    "rerank": "rerank",
-    "distilbert": "classification",
-    "-sst-": "classification",
-    "moderation": "moderation",
-    "guard": "moderation",
-    "shield": "moderation",
-    "safeguard": "moderation",
-    "diffusion": "image_video",
-    "image-gen": "image_video",
-    "text-to-image": "image_video",
-    "-image-": "image_video",
-    "-image": "image_video",
-    "video": "image_video",
-    "ocr": "image_video",
-    "genie": "image_video",
-    "robotics": "specialized_agent",
-    "computer-use": "specialized_agent",
-    "deep-research": "specialized_agent",
-    "aqa": "specialized_agent",
-    "parse-": "document_parsing",
-    "-parse": "document_parsing",
-    "docparse": "document_parsing",
-    "-translate": "translation",
-    "translate-": "translation",
-    "translation": "translation",
 }
 
 

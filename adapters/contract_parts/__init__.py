@@ -7,6 +7,7 @@ from .catalog_maps import (
     load_onboarding_profiles_map,
 )
 from .fallback_handler import build_fallback_step_handler, build_routed_step_handler
+from .namespace import register_contract_default as _register_contract_default
 from .onboarding_bundle import validate_model_onboarding_bundle
 from .requests import build_model_request_from_catalog, expand_catalog_fallback_chain
 from .secret_setup import (
@@ -69,3 +70,13 @@ __all__ = [
     "validate_model_onboarding_bundle",
     "validate_secret_ref_setup",
 ]
+
+for _name, _obj in (
+    ("build_fallback_step_handler", build_fallback_step_handler),
+    ("build_model_request_from_catalog", build_model_request_from_catalog),
+    ("expand_catalog_fallback_chain", expand_catalog_fallback_chain),
+    ("load_onboarding_profiles_map", load_onboarding_profiles_map),
+    ("parse_secret_ref", parse_secret_ref),
+    ("validate_secret_ref_setup", validate_secret_ref_setup),
+):
+    _register_contract_default(_name, _obj)

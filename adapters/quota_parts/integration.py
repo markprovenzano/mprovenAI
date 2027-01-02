@@ -7,6 +7,10 @@ from collections.abc import Callable, Iterator, Mapping
 from contextlib import contextmanager
 from typing import TYPE_CHECKING, Any
 
+from adapters.contract_parts.http_headers import (
+    LATEST_QUOTA_OBSERVATION as _LATEST,
+)
+from adapters.contract_parts.http_headers import latest_quota_observation
 from adapters.contracts import AdapterTransportError, ModelInvocationRequest
 from adapters.quota_engine.compat_bridge import (
     extract_response_token_usage,
@@ -37,17 +41,9 @@ if TYPE_CHECKING:
     from adapters.transport_parts.constants import HttpTransportResponse
 
 _HTTP_OK_MIN, _HTTP_OK_MAX = 200, 299
-_LATEST: contextvars.ContextVar[dict[str, Any] | None] = contextvars.ContextVar(
-    "mproven_quota_observation", default=None
-)
 _TOKENS_SYNCED: contextvars.ContextVar[bool] = contextvars.ContextVar(
     "mproven_quota_engine_tokens_synced", default=False
 )
-
-
-def latest_quota_observation() -> dict[str, Any] | None:
-    """Return the quota observation recorded by the active exchange, when present."""
-    return _LATEST.get()
 
 
 def _opt_str(value: Any) -> str | None:
@@ -352,3 +348,14 @@ def note_exchange_tokens(
     if governor is not None and governor.policy is not None and tokens > 0:
         bucket_key, pool_key = _bucket_and_pool(request)
         governor.add_tokens(bucket_key, tokens, pool_key=pool_key)
+
+
+__all__ = [
+    "DEFAULT_SWEEP_COOLDOWN_SKIP_SECONDS",
+    "execute_governed_http",
+    "latest_quota_observation",
+    "note_exchange_tokens",
+    "open_cloud_scope",
+    "peek_slot_cooldown_detail",
+    "peek_slot_cooldown_seconds",
+]

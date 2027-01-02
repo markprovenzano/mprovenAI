@@ -6,12 +6,11 @@ from collections.abc import Collection, Mapping, Sequence
 from pathlib import Path
 from typing import Any
 
-from adapters.model_check_parts.model_lineage import (
+from adapters.contract_parts.lineage import (
     canonical_provider_key,
     is_same_model_family,
     is_same_model_lineage,
 )
-from adapters.model_check_parts.routing_signals import index_feedback_slots
 from adapters.quota_parts.compute_cloud_scoring import (
     failover_cooling_lineage_host,
     rank_slots_with_compute_cloud,
@@ -19,6 +18,7 @@ from adapters.quota_parts.compute_cloud_scoring import (
 from adapters.quota_parts.compute_cloud_signals import (
     ANALYTICS_DB_PATH_ENV,
     DEFAULT_WAREHOUSE_PATH,
+    index_feedback_slots,
     load_calibrated_slot_weights,
     merge_empirical_slot_signals,
     resolve_readonly_telemetry_path,

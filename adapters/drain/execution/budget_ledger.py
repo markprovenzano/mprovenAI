@@ -8,18 +8,18 @@ from dataclasses import dataclass, field
 from datetime import datetime
 from typing import Any
 
-from adapters.quota_engine.catalog import EffectiveModelQuota, QuotaWindowSpec
-from adapters.quota_engine.classifier_rules import window_usage_delta
-from adapters.quota_engine.clock_resets import next_window_reset_utc, parse_iso_utc, to_iso_utc
-from adapters.quota_engine.drain.helpers import is_scarce_quota, pick_budget_window
-from adapters.quota_engine.drain.outcomes import DrainOutcome, parse_drain_outcome
-from adapters.quota_engine.drain.pacing import (
+from adapters.drain.execution.outcomes import DrainOutcome, parse_drain_outcome
+from adapters.drain.helpers import is_scarce_quota, pick_budget_window
+from adapters.drain.planning.pacing import (
     budget_scope_key_for_item,
     classify_standard_wave_pacing,
     load_bootstrap_sample_floor,
     rpm_only_pacing,
 )
-from adapters.quota_engine.drain.preflight import did_drain_result_consume_call
+from adapters.drain.planning.preflight import did_drain_result_consume_call
+from adapters.quota_engine.catalog import EffectiveModelQuota, QuotaWindowSpec
+from adapters.quota_engine.classifier_rules import window_usage_delta
+from adapters.quota_engine.clock_resets import next_window_reset_utc, parse_iso_utc, to_iso_utc
 from adapters.quota_engine.engine import UnifiedQuotaEngine
 
 

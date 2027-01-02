@@ -28,7 +28,7 @@
           "adapters"
         ],
         "max_function_lines": 60,
-        "grandfathered_baseline_count": 120,
+        "grandfathered_baseline_count": 119,
         "grandfathered_function_ceilings": {
           "adapters/analytics_parts/income_reach.py::shape_income_reach_reward": 73,
           "adapters/analytics_parts/ingest.py::ingest_normalized_event": 78,
@@ -46,6 +46,12 @@
           "adapters/dogfood_parts/loop.py::_run_attempt_loop": 119,
           "adapters/dogfood_parts/loop.py::run_dogfood_builder_loop": 128,
           "adapters/dogfood_parts/verifier.py::run_dogfood_verification": 90,
+          "adapters/drain/execution/budget_ledger.py::transition_item_after_reset": 93,
+          "adapters/drain/execution/runner.py::execute_drain_waves": 66,
+          "adapters/drain/planning/discovery.py::collect_drain_discovery_candidates": 80,
+          "adapters/drain/planning/planner.py::build_drain_plan": 100,
+          "adapters/drain/planning/planner.py::run_drain_session": 98,
+          "adapters/drain/planning/preflight.py::preflight_drain_cloud_credentials": 66,
           "adapters/eval_parts/admission_gate.py::collect_bucket_series": 67,
           "adapters/eval_parts/canary_eval.py::summarize_skill_lift_telemetry": 63,
           "adapters/eval_parts/canary_runner.py::run_reviewer_canary_job": 83,
@@ -103,13 +109,6 @@
           "adapters/promote_parts/one_change.py::run_one_change_experiment": 73,
           "adapters/promote_parts/pr_boundary.py::_execute_branch_pr_flow": 62,
           "adapters/promote_parts/scorecard_diff.py::generate_scorecard_diff": 84,
-          "adapters/quota_engine/drain/budget_ledger.py::transition_item_after_reset": 93,
-          "adapters/quota_engine/drain/discovery.py::collect_drain_discovery_candidates": 90,
-          "adapters/quota_engine/drain/helpers.py::build_cloud_lane_item": 64,
-          "adapters/quota_engine/drain/planner.py::build_drain_plan": 100,
-          "adapters/quota_engine/drain/planner.py::run_drain_session": 98,
-          "adapters/quota_engine/drain/preflight.py::preflight_drain_cloud_credentials": 73,
-          "adapters/quota_engine/drain/runner.py::execute_drain_waves": 66,
           "adapters/quota_parts/admission.py::TelemetryAdmissionController.admit": 67,
           "adapters/quota_parts/buckets.py::apply_bucket_observation": 69,
           "adapters/runtime_invariants/budget_and_cutoff_checks.py::_verify_cooperative_cutoffs": 67,
@@ -190,6 +189,7 @@
           "contracts": 0,
           "dogfood": 5,
           "dogfood_parts": 5,
+          "drain": 6,
           "eval_parts": 4,
           "eval_sweep": 4,
           "ingest": 5,
@@ -218,53 +218,30 @@
           "triage_parts": 5
         },
         "legacy_allowed_edges": {
-          "contract_parts->quota_parts": 1,
           "eval_parts->onboarding_parts": 10,
-          "eval_parts->triage_parts": 2,
-          "eval_sweep->promote_parts": 1,
           "model_check->onboarding": 1,
           "model_check_parts->eval_parts": 1,
           "model_check_parts->onboarding": 2,
-          "model_check_parts->onboarding_parts": 6,
-          "quota_engine->analytics_parts": 1,
-          "quota_engine->eval_sweep": 2,
-          "quota_engine->model_check_parts": 9,
-          "quota_engine->onboarding_parts": 6,
-          "quota_parts->eval_parts": 1,
-          "quota_parts->model_check_parts": 5,
-          "quota_parts->onboarding_parts": 4,
-          "transport_parts->eval_parts": 1,
+          "model_check_parts->onboarding_parts": 5,
           "transport_parts->quota": 1,
-          "transport_parts->quota_engine": 1,
-          "transport_parts->quota_parts": 2
+          "transport_parts->quota_engine": 1
         },
         "max_cycle_components": 1,
         "legacy_allowed_cycle_members": [
           "analytics_parts",
-          "contract_parts",
-          "contracts",
           "dogfood_parts",
           "eval_parts",
-          "eval_sweep",
           "model_check",
           "model_check_parts",
           "onboarding",
           "onboarding_parts",
-          "promote_parts",
-          "quota",
-          "quota_engine",
-          "quota_parts",
-          "secret_parts",
-          "secrets",
-          "transport",
-          "transport_parts",
-          "triage_parts"
+          "promote_parts"
         ],
         "plc0415_scan_roots": [
           "src",
           "adapters"
         ],
-        "max_plc0415_count": 106
+        "max_plc0415_count": 61
       },
       "description": "Enforces explicit one-way adapter package layer ordering, non-increasing inter-subpackage cycle ceilings, and a non-increasing PLC0415 function-level lazy-import ratchet across core and adapter modules."
     }

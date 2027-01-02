@@ -93,7 +93,7 @@ Rather than hiding legacy technical debt or forcing artificial file fragmentatio
 
 - **Complexity & Function Discipline:** McCabe cyclomatic complexity `<= 10` (`complexity_cap`), a strict `<= 60`-line cap on all newly added functions with legacy oversized functions locked in a non-increasing per-function baseline (`function_length_ratchet_gate`), and an industry-standard `1,000`-line God-file backstop (`max_file_lines = 1000`, aligned with pylint C0302 / SonarQube).
 - **One-Way Adapter Layer DAG & Cycle Ratchet (`adapter_layer_dag_gate`):** Enforces explicit `adapters/` layers (`0..7`), tracks legacy upward edges and the current inter-package cycle via Tarjan SCC so zero new upward edges or cycle members can enter, and locks `# noqa: PLC0415` lazy imports under a non-increasing ceiling.
-- **Upcoming Clean-State Refactors:** Follow-on slices promote `adapters/quota_engine/drain/` to Layer 6 to break the 19-package legacy cycle and consolidate flat `eval_parts/` and `model_check_parts/` helpers into nested bounded subpackages (`<= 15` modules per package under `package_sprawl_and_doc_budget_gate`).
+- **Clean-State Refactor Progress:** `adapters/drain/` sits at Layer 6 in cohesive nested bounded subpackages (`planning/`, `execution/`, `reporting/`) with Layers 0–2 cycle-free (Tarjan SCC shrunk from 19 to 8 members); follow-on PR C3 consolidates flat `eval_parts/` and `model_check_parts/` helpers into nested bounded subpackages (`<= 15` modules per package under `package_sprawl_and_doc_budget_gate`).
 
 ## Unified CLI Quick Reference
 

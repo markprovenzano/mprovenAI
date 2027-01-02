@@ -8,25 +8,40 @@ from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
 
+from adapters.onboarding_parts import model_onboard_warehouse as mow
+from adapters.onboarding_parts.model_onboard_exclusions import aggregate_dossier_rows
 from adapters.quota_engine.catalog import (
     EffectiveModelQuota,
     QuotaWindowSpec,
     normalize_upstream_model_key,
 )
 from adapters.quota_engine.clock_resets import resolve_timezone, utc_now
-from adapters.quota_engine.drain.helpers import pick_budget_window
 
 _BOOTSTRAP_MODES: frozenset[str] = frozenset({"calibrate", "mixed"})
+_LONG_POLICIES: frozenset[str] = frozenset(
+    {"calendar_midnight_tz", "calendar_month_utc", "rolling_24h"}
+)
+
+
+def pick_budget_window(quota: Any) -> tuple[str, Any, bool] | None:
+    """Pick the governing long (or tightest short) quota window for drain budgeting."""
+    windows = [("account", w) for w in quota.account_windows] + [
+        ("model", w) for w in quota.model_windows
+    ]
+    longs = [
+        (sc, w) for sc, w in windows if w.reset_policy in _LONG_POLICIES and w.limit is not None
+    ]
+    pool = longs or [(sc, w) for sc, w in windows if w.limit is not None]
+    if not pool:
+        return None
+    sc, spec = min(pool, key=lambda p: p[1].limit if p[1].limit is not None else 10**9)
+    return sc, spec, bool(longs)
 
 
 def load_bootstrap_sample_floor(workspace_root: Path | str | None = None) -> int:
     """Load ``min_samples_for_advisory`` declaratively from ``catalogs/eval_benchmarks/``."""
-    from adapters.onboarding_parts.model_onboard_warehouse import (  # noqa: PLC0415
-        resolve_warehouse_graduation_floors,
-    )
-
     root = Path(workspace_root) if workspace_root is not None else Path(".")
-    min_samples, _min_pass = resolve_warehouse_graduation_floors(root)
+    min_samples, _min_pass = mow.resolve_warehouse_graduation_floors(root)
     return max(1, int(min_samples))
 
 
@@ -36,11 +51,6 @@ def load_warehouse_sample_counts(
     analytics_db_path: Path | str | None = None,
 ) -> dict[tuple[str, str], int]:
     """Read per-model verified capability sample counts read-only (failing safe to empty)."""
-    from adapters.onboarding_parts import model_onboard_warehouse as mow  # noqa: PLC0415
-    from adapters.onboarding_parts.model_onboard_exclusions import (  # noqa: PLC0415
-        aggregate_dossier_rows,
-    )
-
     db_path = mow.resolve_onboard_warehouse_path(
         Path(workspace_root) if workspace_root is not None else Path("."), analytics_db_path
     )
@@ -325,12 +335,14 @@ def plan_cloud_lane_bucket(  # noqa: PLR0913
 
 
 __all__ = [
+    "_LONG_POLICIES",
     "budget_scope_key_for_item",
     "classify_standard_wave_pacing",
     "compute_proportional_budget",
     "load_bootstrap_sample_floor",
     "load_warehouse_sample_counts",
     "lookup_model_sample_count",
+    "pick_budget_window",
     "plan_cloud_lane_bucket",
     "rpm_only_pacing",
     "window_duration_seconds_for_reset",

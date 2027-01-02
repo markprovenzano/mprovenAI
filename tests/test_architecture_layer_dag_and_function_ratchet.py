@@ -2,6 +2,10 @@
 
 from __future__ import annotations
 
+import contextlib
+import io
+import json
+import os
 import tempfile
 import unittest
 from collections.abc import Mapping
@@ -9,7 +13,17 @@ from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
 
+import adapters.drain as drain_pkg
+from adapters import cli as unified_cli
+from adapters.cli import build_unified_cli_parser, run_unified_cli
+from adapters.contract_parts import http_headers, lineage, modality_metadata
 from adapters.contracts import EnvSecretResolver, SecretResolverRegistry
+from adapters.drain import add_drain_parser, handle_drain
+from adapters.drain.execution import funnel, modes
+from adapters.drain.execution.runner import execute_drain_waves
+from adapters.drain.planning.preflight import build_sweep_control_opts
+from adapters.drain.reporting import brief
+from adapters.drain.reporting import cli as drain_cli
 from adapters.eval_parts import (
     digest as eval_digest,
 )
@@ -18,6 +32,7 @@ from adapters.eval_parts import (
     infra_fault_constants,
     infra_faults,
     metrics,
+    modality_lifecycle,
     pareto_bias,
     quarantine,
     trace_regression,
@@ -37,12 +52,12 @@ from adapters.eval_parts.faults import (
 )
 from adapters.model_check_parts import prompt_assembly, summary_card
 from adapters.model_check_parts import runner as mc_runner
+from adapters.onboarding_parts import local_vram, provider_cache
 from adapters.quota_engine import catalog as qe_catalog
 from adapters.quota_engine import compat_bridge, scarcity
+from adapters.quota_engine import report as qe_report
 from adapters.quota_engine.classifier_rules import TOKENS_PER_NEURON, neurons_to_max_tokens
-from adapters.quota_engine.drain import brief, funnel, modes
-from adapters.quota_engine.drain.preflight import build_sweep_control_opts
-from adapters.quota_engine.drain.runner import execute_drain_waves
+from adapters.quota_parts import admission_types, compute_cloud_signals
 from adapters.runtime_invariants.drain_and_discovery_checks import _chat_or_verdict_http
 from adapters.runtime_invariants.fixtures import (
     MINI_BENCHMARKS,
@@ -55,6 +70,13 @@ from adapters.transport import HttpTransportResponse
 from mprovenAI.harness.architecture_checks import (
     adapter_layer_dag_check,
     function_length_ratchet_check,
+)
+from mprovenAI.harness.architecture_checks.adapter_layer_dag import (
+    _load_gate_policy as _load_dag_policy,
+)
+from mprovenAI.harness.architecture_checks.adapter_layer_dag import (
+    analyze_adapter_import_graph,
+    count_plc0415_lazy_imports,
 )
 from mprovenAI.harness.code_check_rules.sprawl_and_doc_budget import (
     count_package_modules,
@@ -121,6 +143,53 @@ class AdapterLayerDagGateTests(unittest.TestCase):
 
     def test_live_repository_passes_adapter_layer_dag(self) -> None:
         self.assertEqual(adapter_layer_dag_check(REPO_ROOT), [])
+
+    def test_drain_promoted_to_layer6_legacy_dir_retired_and_cli_dry_run_routes_cleanly(
+        self,
+    ) -> None:
+        # 1. Legacy Layer 2 drain directory is retired with zero L2 -> L6 shim back-edges.
+        self.assertFalse((REPO_ROOT / "adapters" / "quota_engine" / "drain").exists())
+        self.assertFalse(hasattr(compat_bridge, "handle_drain"))
+        self.assertFalse(hasattr(compat_bridge, "add_drain_parser"))
+        graph = analyze_adapter_import_graph(REPO_ROOT)
+        self.assertNotIn(("quota_engine", "drain"), graph["edges"])
+
+        # 2. "drain" sits at Layer 6 with tightened DAG, SCC, and PLC0415 ceilings.
+        policy = _load_dag_policy(REPO_ROOT)
+        self.assertEqual(policy["package_layers"].get("drain"), 6)
+        self.assertLessEqual(len(policy["legacy_allowed_edges"]), 7)
+        self.assertLessEqual(len(policy["legacy_allowed_cycle_members"]), 8)
+        self.assertLessEqual(policy["max_cycle_components"], 1)
+        plc_count, _ = count_plc0415_lazy_imports(REPO_ROOT)
+        self.assertLessEqual(plc_count, policy["max_plc0415_count"])
+        self.assertEqual(adapter_layer_dag_check(REPO_ROOT), [])
+
+        # 3. Unified CLI drain --dry-run routes cleanly through Layer 6 adapters.drain.
+        self.assertIs(add_drain_parser, drain_cli.add_drain_parser)
+        self.assertIs(handle_drain, drain_cli.handle_drain)
+        self.assertIs(unified_cli._default_handlers()["drain"], drain_cli.handle_drain)
+        parser = build_unified_cli_parser()
+        args = parser.parse_args(["drain", "--for", "1h", "--dry-run", "--no-prompt", "--json"])
+        self.assertEqual(args.verb, "drain")
+        self.assertTrue(args.dry_run)
+        engine, store = make_memory_engine(datetime(2026, 6, 1, 0, 0, 0, tzinfo=UTC))
+        try:
+            buf = io.StringIO()
+            with contextlib.redirect_stdout(buf):
+                rc = run_unified_cli(
+                    ["drain", "--for", "1h", "--dry-run", "--no-prompt", "--json"],
+                    handlers={
+                        "drain": lambda ns: handle_drain(
+                            ns, engine=engine, models_catalog={"models": []}
+                        )
+                    },
+                )
+            self.assertEqual(rc, 0)
+            payload = json.loads(buf.getvalue())
+            self.assertEqual(payload["status"], "dry_run")
+            self.assertFalse(payload["catalogs_mutated"])
+        finally:
+            store.close()
 
     def _base_policy(self) -> dict[str, Any]:
         return {
@@ -404,6 +473,103 @@ class NestedBoundedSubpackageAndCohesionTests(unittest.TestCase):
         self.assertTrue(callable(checker_fault_from_trajectory))
         self.assertFalse(hasattr(trace_regression, "CHECKER_INFRA_IDS"))
         self.assertFalse(hasattr(trace_regression, "verdict_is_valid"))
+
+    def test_public_all_exports_resolve_on_refactored_modules(self) -> None:
+        modules = (
+            qe_report,
+            compat_bridge,
+            drain_pkg,
+            http_headers,
+            lineage,
+            modality_metadata,
+        )
+        self.assertNotIn("write_morning_brief_file", qe_report.__all__)
+        for mod in modules:
+            exported = getattr(mod, "__all__", ())
+            self.assertTrue(exported, f"{mod.__name__} defines empty __all__")
+            for sym in exported:
+                self.assertTrue(
+                    hasattr(mod, sym), f"{mod.__name__}.__all__ lists missing symbol {sym!r}"
+                )
+
+    def test_downward_single_source_reexports_eliminate_cross_layer_duplicates(self) -> None:
+        self.assertIs(
+            modality_lifecycle.FALLBACK_NON_CHAT_PATTERNS,
+            modality_metadata.FALLBACK_NON_CHAT_PATTERNS,
+        )
+        self.assertIs(
+            modality_lifecycle.FALLBACK_NON_CHAT_MODALITY_PATTERNS,
+            modality_metadata.FALLBACK_NON_CHAT_MODALITY_PATTERNS,
+        )
+        self.assertIs(
+            provider_cache.DEFAULT_PROVIDER_MODELS_CACHE_PATH,
+            compute_cloud_signals.DEFAULT_PROVIDER_MODELS_CACHE_PATH,
+        )
+        self.assertEqual(
+            provider_cache.DEFAULT_PROVIDER_CACHE_TTL_SECONDS,
+            compute_cloud_signals.DEFAULT_PROVIDER_CACHE_TTL_SECONDS,
+        )
+        self.assertIs(
+            provider_cache.load_provider_models_cache,
+            compute_cloud_signals.load_provider_models_cache,
+        )
+        self.assertIs(local_vram.build_ollama_ps_url, admission_types.build_ollama_ps_url)
+        self.assertIs(local_vram.parse_ollama_ps_entries, admission_types.parse_ollama_ps_entries)
+        self.assertIs(
+            local_vram.probe_loaded_local_models, admission_types.probe_loaded_local_models
+        )
+        # Unittest guard blocks live HTTP when probe_transport is None, while accepting fakes.
+        self.assertIsNone(admission_types.probe_vram_tags("http://localhost:11434/v1"))
+        seen_urls: list[str] = []
+
+        def fake_ps(url: str, _headers: Mapping[str, str], _timeout: int) -> HttpTransportResponse:
+            seen_urls.append(url)
+            return HttpTransportResponse(
+                status_code=200,
+                body=json.dumps({"models": [{"name": "synth-local:8b", "size_vram": 4096}]}),
+                headers={},
+                latency_ms=1,
+            )
+
+        self.assertEqual(
+            admission_types.probe_vram_tags("http://0.0.0.0:11434/v1", probe_transport=fake_ps),
+            {"synth-local:8b"},
+        )
+        self.assertEqual(seen_urls, ["http://127.0.0.1:11434/api/ps"])
+
+    def test_http_headers_resolve_resilience_catalog_from_repo_root_outside_cwd(self) -> None:
+        prev_cwd = Path.cwd()
+        http_headers.clear_rate_limit_header_pattern_cache()
+        try:
+            with tempfile.TemporaryDirectory() as tmp:
+                os.chdir(tmp)
+                try:
+                    self.assertFalse(Path("catalogs/resilience.json").exists())
+                    patterns = http_headers.active_rate_limit_header_patterns()
+                    self.assertIn("x-ratelimit-limit-*", patterns)
+                    self.assertIn("x-ratelimit-remaining-*", patterns)
+                    self.assertIn("x-ratelimit-reset-*", patterns)
+                    self.assertIn("retry-after", patterns)
+                    captured = http_headers.capture_live_rate_limit_headers(
+                        {
+                            "X-RateLimit-Remaining-Requests": "42",
+                            "X-RateLimit-Custom-Noise": "ignore-me",
+                            "Retry-After": "12",
+                            "Authorization": "Bearer secret-token",
+                        }
+                    )
+                    self.assertEqual(
+                        captured,
+                        {
+                            "X-RateLimit-Remaining-Requests": "42",
+                            "Retry-After": "12",
+                        },
+                    )
+                finally:
+                    os.chdir(prev_cwd)
+        finally:
+            os.chdir(prev_cwd)
+            http_headers.clear_rate_limit_header_pattern_cache()
 
 
 if __name__ == "__main__":

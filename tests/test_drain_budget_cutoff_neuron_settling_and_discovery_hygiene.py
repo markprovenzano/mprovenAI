@@ -15,24 +15,24 @@ from typing import Any
 from unittest.mock import patch
 
 from adapters.cli import build_unified_cli_parser
+from adapters.drain.execution.budget_ledger import SessionBudgetLedger
+from adapters.drain.execution.modes import _default_calibrate, _default_work
+from adapters.drain.execution.runner import execute_drain_waves
+from adapters.drain.helpers import (
+    diverse_checker_for_slot,
+    is_scarce_quota,
+    resolve_drain_worker_count,
+)
+from adapters.drain.planning.discovery import collect_drain_discovery_candidates
+from adapters.drain.planning.planner import _resolve_lane_budget, build_drain_plan
+from adapters.drain.planning.preflight import did_drain_result_consume_call
+from adapters.drain.reporting.cli import handle_drain
 from adapters.eval_parts.jobs import run_scheduled_jobs
 from adapters.eval_parts.modality import classify_model_modality
 from adapters.eval_parts.runner import run_eval_sweep
 from adapters.onboarding_parts.provider_cache import save_provider_models_cache
 from adapters.onboarding_parts.provider_probe_helpers import partition_discovered_models
 from adapters.quota_engine.catalog import load_provider_quotas_catalog
-from adapters.quota_engine.compat_bridge import handle_drain
-from adapters.quota_engine.drain.budget_ledger import SessionBudgetLedger
-from adapters.quota_engine.drain.discovery import collect_drain_discovery_candidates
-from adapters.quota_engine.drain.helpers import (
-    diverse_checker_for_slot,
-    is_scarce_quota,
-    resolve_drain_worker_count,
-)
-from adapters.quota_engine.drain.modes import _default_calibrate, _default_work
-from adapters.quota_engine.drain.planner import _resolve_lane_budget, build_drain_plan
-from adapters.quota_engine.drain.preflight import did_drain_result_consume_call
-from adapters.quota_engine.drain.runner import execute_drain_waves
 from adapters.quota_engine.engine import UnifiedQuotaEngine
 from adapters.quota_engine.sqlite_store import RuntimeStateStore
 
@@ -810,7 +810,7 @@ class TestDrainBudgetCutoffNeuronSettlingAndDiscoveryHygiene(unittest.TestCase):
 
         with (
             patch(
-                "adapters.quota_engine.drain.planner.run_drain_session",
+                "adapters.drain.reporting.cli.run_drain_session",
                 side_effect=spy_run_drain_session,
             ),
             patch("builtins.print"),

@@ -20,6 +20,7 @@ import json
 import os
 import shutil
 import subprocess
+import sys as _sys
 
 from adapters.contracts import (
     EnvSecretResolver,
@@ -42,6 +43,7 @@ from adapters.secret_parts import (
     list_secret_backend_options,
     offer_bitwarden_unlock,
 )
+from adapters.secret_parts.namespace import bind_secrets_facade as _bind_secrets_facade
 
 __all__ = [
     "DEFAULT_BITWARDEN_ITEM_PREFIX",
@@ -67,3 +69,5 @@ __all__ = [
     "shutil",
     "subprocess",
 ]
+
+_bind_secrets_facade(_sys.modules[__name__])

@@ -9,25 +9,104 @@ from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 from typing import Any
 
-from adapters.quota_engine.drain.budget_ledger import (
+from adapters.drain.execution.budget_ledger import (
     SessionBudgetLedger,
     read_item_window_used,
 )
-from adapters.quota_engine.drain.funnel import DrainWaveState
-from adapters.quota_engine.drain.helpers import is_drain_reset_blocked, min_optional_float
-from adapters.quota_engine.drain.modes import DrainJobRunner
-from adapters.quota_engine.drain.outcomes import DrainOutcome
+from adapters.drain.execution.funnel import DrainWaveState
+from adapters.drain.execution.modes import DrainJobRunner
+from adapters.drain.execution.outcomes import DrainOutcome
+from adapters.drain.helpers import is_drain_reset_blocked, min_optional_float
+from adapters.drain.planning.preflight import is_checker_only_drain_result
+from adapters.quota_engine.clock_resets import parse_iso_utc
 from adapters.quota_engine.engine import UnifiedQuotaEngine
 
 _FutureResult = tuple[Mapping[str, Any], DrainOutcome, float, Mapping[str, Any]]
 _PickedItem = tuple[str, str, Mapping[str, Any]]
 
 
-def run_drain_wave_item(*args: Any, **kwargs: Any) -> tuple[DrainOutcome, float, Mapping[str, Any]]:
-    """Delegate execution of one planned drain wave item to ``drain.runner``."""
-    from adapters.quota_engine.drain.runner import run_drain_wave_item as _exec  # noqa: PLC0415
+def _update_wave_streak(  # noqa: PLR0913
+    streaks: dict[str, int],
+    key: str,
+    res: Mapping[str, Any],
+    *,
+    max_err: int,
+    checker_only: bool,
+    checker_streaks: dict[str, int] | None = None,
+) -> DrainOutcome:
+    if checker_only:
+        if bool(res.get("drafter_succeeded", True)):
+            streaks[key] = 0
+        if checker_streaks is not None:
+            checker_streaks[key] = checker_streaks.get(key, 0) + 1
+        return DrainOutcome.CHECKER_SKIPPED
+    if checker_streaks is not None:
+        checker_streaks[key] = 0
+    if bool(res.get("succeeded", True)):
+        streaks[key] = 0
+        return DrainOutcome.DONE
+    streaks[key] = streaks.get(key, 0) + 1
+    return DrainOutcome.HALTED if streaks[key] >= max_err else DrainOutcome.FAILED
 
-    return _exec(*args, **kwargs)
+
+def run_drain_wave_item(  # noqa: PLR0913
+    engine: UnifiedQuotaEngine,
+    item: Mapping[str, Any],
+    session: Mapping[str, Any],
+    *,
+    current: datetime,
+    post_reset: bool,
+    job_runner: DrainJobRunner | None,
+    streaks: dict[str, int],
+    max_err: int,
+    lock: threading.Lock | None = None,
+    checker_streaks: dict[str, int] | None = None,
+) -> tuple[DrainOutcome, float, Mapping[str, Any]]:
+    """Execute one planned drain wave item honoring reset guards, admission, and error caps."""
+    key, guard = f"{item['provider']}:{item['upstream_model']}", lock or threading.Lock()
+    with guard:
+        if streaks.get(key, 0) >= max_err or (
+            checker_streaks is not None and checker_streaks.get(key, 0) >= max_err
+        ):
+            return DrainOutcome.SKIP, 0.0, {}
+    rdt = parse_iso_utc(item.get("reset_at_utc"))
+    if not post_reset and rdt is not None and current >= rdt:
+        return DrainOutcome.POST_RESET_SKIP, 0.0, {}
+    dec = engine.check_admission(
+        item["provider"],
+        item["upstream_model"],
+        stakes="drain",
+        active_drain_session=session,
+        now=current,
+    )
+    if not dec.admitted or job_runner is None:
+        return DrainOutcome.SKIP, 0.0, {}
+    res = job_runner(item)
+    checker_only = is_checker_only_drain_result(res)
+    ok = bool(res.get("succeeded", True))
+    if not bool(res.get("already_recorded")) and not checker_only:
+        engine.record_call_result(
+            item["provider"],
+            item["upstream_model"],
+            status_code=int(res.get("status_code") or (200 if ok else 503)),
+            headers=res.get("headers"),
+            error_body=str(res.get("error_body") or "") if not ok else None,
+            total_tokens=int(res.get("total_tokens") or 0),
+            completion_tokens=int(res.get("completion_tokens") or 0),
+            succeeded=ok,
+            now=current,
+        )
+    cost = float(res.get("cost_usd") or 0.0)
+    with guard:
+        status = _update_wave_streak(
+            streaks,
+            key,
+            res,
+            max_err=max_err,
+            checker_only=checker_only,
+            checker_streaks=checker_streaks,
+        )
+    return status, cost, res
 
 
 @dataclass(frozen=True)

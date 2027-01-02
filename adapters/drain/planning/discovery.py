@@ -7,33 +7,42 @@ from datetime import datetime, tzinfo
 from pathlib import Path
 from typing import Any
 
-from adapters.model_check_parts.model_lineage import canonical_provider_key
-from adapters.quota_engine.clock_resets import format_reset_countdown_local, to_iso_utc
-from adapters.quota_engine.drain.discovery_index import (
-    all_catalog_entries as _all_catalog_entries,
-)
-from adapters.quota_engine.drain.discovery_index import (
-    base_slot_by_canonical_provider as _base_slot_by_canonical_provider,
-)
-from adapters.quota_engine.drain.discovery_index import (
-    expand_cataloged_aliases as _expand_cataloged_aliases,
-)
-from adapters.quota_engine.drain.discovery_index import (
-    index_cataloged_by_canonical as _index_cataloged_by_canonical,
-)
-from adapters.quota_engine.drain.discovery_index import (
-    load_funnel_excluded_warehouse_keys as _load_funnel_excluded_warehouse_keys,
-)
-from adapters.quota_engine.drain.helpers import (
+from adapters.drain.helpers import (
     diverse_checker_for_slot,
     is_scarce_quota,
     pick_budget_window,
     slot_canonical_provider,
 )
-from adapters.quota_engine.drain.pacing import (
+from adapters.drain.planning.discovery_index import (
+    all_catalog_entries as _all_catalog_entries,
+)
+from adapters.drain.planning.discovery_index import (
+    base_slot_by_canonical_provider as _base_slot_by_canonical_provider,
+)
+from adapters.drain.planning.discovery_index import (
+    expand_cataloged_aliases as _expand_cataloged_aliases,
+)
+from adapters.drain.planning.discovery_index import (
+    index_cataloged_by_canonical as _index_cataloged_by_canonical,
+)
+from adapters.drain.planning.discovery_index import (
+    load_funnel_excluded_warehouse_keys as _load_funnel_excluded_warehouse_keys,
+)
+from adapters.drain.planning.pacing import (
     load_bootstrap_sample_floor,
     plan_cloud_lane_bucket,
 )
+from adapters.model_check_parts.model_lineage import canonical_provider_key
+from adapters.onboarding_parts.provider_cache import (
+    load_provider_models_cache,
+    resolve_provider_cache_path,
+)
+from adapters.onboarding_parts.provider_probe_helpers import (
+    collect_cataloged_and_retired,
+    load_watchlisted_and_excluded_keys,
+    partition_discovered_models,
+)
+from adapters.quota_engine.clock_resets import format_reset_countdown_local, to_iso_utc
 from adapters.quota_engine.engine import UnifiedQuotaEngine
 
 BudgetResolver = Callable[
@@ -169,16 +178,6 @@ def collect_drain_discovery_candidates(  # noqa: PLR0913
     max_cost_usd: float = 0.0,
 ) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
     """Draw untested chat-capable candidates from the 24h discovery cache with quota guards."""
-    from adapters.onboarding_parts.provider_cache import (  # noqa: PLC0415
-        load_provider_models_cache,
-        resolve_provider_cache_path,
-    )
-    from adapters.onboarding_parts.provider_probe_helpers import (  # noqa: PLC0415
-        collect_cataloged_and_retired,
-        load_watchlisted_and_excluded_keys,
-        partition_discovered_models,
-    )
-
     root = workspace_root or Path(".")
     cache_path = resolve_provider_cache_path(provider_cache_path, workspace_root=root)
     if cache_path is None or not cache_path.is_file():

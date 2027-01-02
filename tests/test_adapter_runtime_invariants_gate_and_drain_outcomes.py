@@ -14,17 +14,17 @@ from pathlib import Path
 from typing import Any
 from unittest.mock import patch
 
-from adapters.quota_engine.clock_resets import to_iso_utc
-from adapters.quota_engine.drain.budget_ledger import SessionBudgetLedger
-from adapters.quota_engine.drain.funnel import DiscoveryFunnelState, DrainWaveState
-from adapters.quota_engine.drain.outcomes import DrainOutcome, parse_drain_outcome
-from adapters.quota_engine.drain.planner import build_drain_plan
-from adapters.quota_engine.drain.preflight import (
+from adapters.drain.execution.budget_ledger import SessionBudgetLedger
+from adapters.drain.execution.funnel import DiscoveryFunnelState, DrainWaveState
+from adapters.drain.execution.outcomes import DrainOutcome, parse_drain_outcome
+from adapters.drain.execution.runner import run_drain_wave_item
+from adapters.drain.planning.planner import build_drain_plan
+from adapters.drain.planning.preflight import (
     did_drain_result_consume_call,
     summarize_calibrate_runs,
     summarize_funnel_runs,
 )
-from adapters.quota_engine.drain.runner import run_drain_wave_item
+from adapters.quota_engine.clock_resets import to_iso_utc
 from adapters.runtime_invariants import (
     ALL_INVARIANT_CHECKS,
     run_adapter_runtime_invariants,

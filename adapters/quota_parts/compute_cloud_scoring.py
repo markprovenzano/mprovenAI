@@ -6,8 +6,7 @@ import math
 from collections.abc import Collection, Mapping, Sequence
 from typing import Any
 
-from adapters.model_check_parts.model_lineage import derive_runtime_host, normalize_model_lineage
-from adapters.model_check_parts.vram_routing import effective_expected_latency_ms
+from adapters.contract_parts.lineage import derive_runtime_host, normalize_model_lineage
 from adapters.quota_engine.compat_bridge import (
     engine_slot_headroom_and_signal,
     shared_quota_engine,
@@ -16,6 +15,7 @@ from adapters.quota_parts.compute_cloud_headroom import index_quota_rows, slot_h
 from adapters.quota_parts.compute_cloud_policy import (
     ComputeCloudRoutingPolicy,
     clamp_ratio,
+    effective_expected_latency_ms,
     load_compute_cloud_policy,
     token_efficiency,
 )

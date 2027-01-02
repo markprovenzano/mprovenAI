@@ -9,7 +9,7 @@ from collections.abc import Mapping
 from pathlib import Path
 from typing import Any
 
-from adapters.onboarding_parts.slots import match_local_model_tag
+from adapters.contract_parts.lineage import match_local_model_tag
 from mprovenAI.harness.catalog_hygiene import load_catalog_payload
 from mprovenAI.harness.code_checks import build_legacy_slot_alias_map
 

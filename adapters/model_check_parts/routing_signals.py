@@ -12,6 +12,7 @@ from typing import Any
 
 from adapters.onboarding_parts.local_roster_hygiene import load_local_roster_hygiene_policy
 from adapters.quota_parts.buckets import derive_bucket_key, resolve_governor_pool_key
+from adapters.quota_parts.compute_cloud_signals import index_feedback_slots
 from adapters.quota_parts.policy import DEFAULT_RESILIENCE_CATALOG_PATH
 from adapters.quota_parts.slot_faults import slot_fault_key
 from adapters.quota_parts.state import empty_quota_state, load_quota_state
@@ -199,39 +200,6 @@ def cooled_slot_ids(
         ):
             cooled.add(slot_id)
     return cooled
-
-
-def _merge_usage(
-    merged: dict[str, dict[str, Any]], raw_models: Any, aliases: Mapping[str, str]
-) -> None:
-    if not isinstance(raw_models, Sequence) or isinstance(raw_models, str | bytes):
-        return
-    for entry in raw_models:
-        raw_mid = str(entry.get("model_id") or "").strip() if isinstance(entry, Mapping) else ""
-        if mid := aliases.get(raw_mid, raw_mid):
-            cur = merged.setdefault(mid, {})
-            cur.update({k: v for k, v in entry.items() if k not in cur or k == "requests"})
-
-
-def index_feedback_slots(
-    feedback: Mapping[str, Any] | None,
-    *,
-    models: Sequence[Mapping[str, Any]] | None = None,
-    alias_map: Mapping[str, str] | None = None,
-) -> dict[str, dict[str, Any]]:
-    """Merge slot outcomes with observed usage rows, resolving legacy slot aliases."""
-    if not isinstance(feedback, Mapping):
-        return {}
-    aliases = resolve_routing_slot_aliases(models, alias_map)
-    merged: dict[str, dict[str, Any]] = {}
-    for k, v in (feedback.get("slot_outcomes") or {}).items():
-        if isinstance(v, Mapping) and (raw_sid := str(k).strip()):
-            sid = aliases.get(raw_sid, raw_sid)
-            if sid not in merged or raw_sid == sid:
-                merged[sid] = dict(v)
-    usage = feedback.get("observed_usage")
-    _merge_usage(merged, usage.get("models") if isinstance(usage, Mapping) else None, aliases)
-    return merged
 
 
 def _health_tier(stats: Mapping[str, Any]) -> int:

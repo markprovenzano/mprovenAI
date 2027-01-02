@@ -7,14 +7,18 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, assert_never
 
-from adapters.quota_engine.drain.brief import append_brief_discovery_sections
-from adapters.quota_engine.drain.outcomes import DrainOutcome, parse_drain_outcome
-from adapters.quota_engine.drain.preflight import (
+from adapters import eval_sweep as _eval_sweep
+from adapters.drain.execution.outcomes import DrainOutcome, parse_drain_outcome
+from adapters.drain.planning.preflight import (
     build_sweep_control_opts,
     did_drain_result_consume_call,
 )
-from adapters.quota_engine.drain.preflight import (
+from adapters.drain.planning.preflight import (
     summarize_funnel_runs as _summarize_funnel_runs,
+)
+from adapters.drain.reporting.brief import append_brief_discovery_sections
+from adapters.onboarding_parts.model_onboard_warehouse import (
+    query_warehouse_graduation_candidates,
 )
 from mprovenAI.harness.catalog_hygiene import load_catalog_payload
 
@@ -139,8 +143,6 @@ def run_discovered_calibrate_funnel(  # noqa: PLR0913
     workspace_root: Path | None = None,
 ) -> dict[str, Any]:
     """Run fast-fail Stage 1 screening or Stage 2 Layer 2 real-work trials for a candidate."""
-    from adapters.eval_sweep import run_eval_sweep  # noqa: PLC0415
-
     sid = str(item["slot_id"])
     upstream = str(item.get("upstream_model_override") or item.get("upstream_model") or "").strip()
     stage = str(item.get("funnel_stage") or "screen").strip().lower()
@@ -151,7 +153,7 @@ def run_discovered_calibrate_funnel(  # noqa: PLR0913
         else load_screen_suite_id(workspace_root)
     )
     extra = build_sweep_control_opts(item)
-    rep = run_eval_sweep(
+    rep = _eval_sweep.run_eval_sweep(
         explicit_slots=[],
         variants=[f"{sid}={upstream}"] if upstream else [],
         checker_slot_id=cid,
@@ -182,10 +184,6 @@ def query_drain_graduation_eligible(  # noqa: PLR0913
     """Query read-only warehouse self-graduation eligibility with zero catalog mutation."""
     if graduation_checker is not None:
         return [dict(r) for r in graduation_checker() if isinstance(r, Mapping)]
-    from adapters.onboarding_parts.model_onboard_warehouse import (  # noqa: PLC0415
-        query_warehouse_graduation_candidates,
-    )
-
     eligible, _meta = query_warehouse_graduation_candidates(
         workspace_root or Path("."),
         analytics_db_path=analytics_db_path,
