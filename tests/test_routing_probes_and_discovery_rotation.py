@@ -856,9 +856,29 @@ class DiscoveryGapsAndExplorationRotationTests(unittest.TestCase):
             board = format_actionable_scoreboard(sweep)
             self.assertIn("Exploration rotation (80/15/5):", board)
 
-    def test_roadmap_delta_audit_slices_and_handoff_pr134_sha_sync(self) -> None:
+    def test_roadmap_delta_audit_slices_and_handoff_structure(self) -> None:
         handoff_text = Path("HANDOFF.md").read_text(encoding="utf-8")
-        self.assertIn("8e2e424", handoff_text)
+        for heading in (
+            "## Current repository state",
+            "## Key design decisions for fresh sessions",
+            "## Checks",
+            "## Transition note",
+            "## Fresh-session starter",
+        ):
+            self.assertIn(heading, handoff_text)
+        state_section = handoff_text.split("## Current repository state", 1)[1].split("\n## ", 1)[0]
+        state_bullets = [ln for ln in state_section.splitlines() if ln.strip().startswith("- ")]
+        self.assertTrue(state_bullets, "HANDOFF.md Current repository state requires bullets")
+        normalized_handoff = handoff_text.replace("\\", "/")
+        for required_path in (
+            "docs/architecture.md",
+            "docs/adapters-reference.md",
+            "GLOSSARY.md",
+            "catalogs/roadmap.json",
+            "scripts/run_quiet_checks.ps1",
+        ):
+            self.assertIn(required_path, normalized_handoff)
+            self.assertTrue(Path(required_path).exists(), required_path)
         roadmap = json.loads(Path("catalogs/roadmap.json").read_text(encoding="utf-8"))
         open_ids = {s["slice_id"] for s in roadmap["slices"]}
         completed, completed_err = load_catalog_payload(Path("catalogs/roadmap_completed.json"))

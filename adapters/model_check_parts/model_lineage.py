@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import os
 import re
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
@@ -34,6 +35,28 @@ _LOCAL_RUNTIME_PROVIDERS: frozenset[str] = frozenset(
     {"local", "local_gpu", "local_cpu", "ollama", "vllm", "llama_cpp", "lm_studio"}
 )
 _LETTER_DIGIT_RE = re.compile(r"([a-z])([0-9])")
+_LINEAGE_POLICY_CACHE: dict[str, tuple[tuple[tuple[str, int, int], ...], ModelLineagePolicy]] = {}
+
+
+def _catalog_mtime_signature(path: Path) -> tuple[tuple[str, int, int], ...]:
+    if path.is_file():
+        try:
+            st = os.stat(path)
+            return ((path.name, st.st_mtime_ns, st.st_size),)
+        except OSError:
+            return ()
+    shard_dir = path.with_suffix("") if path.suffix == ".json" else path
+    if not shard_dir.is_dir():
+        return ()
+    try:
+        with os.scandir(shard_dir) as it:
+            entries = sorted(
+                (e for e in it if e.name.endswith(".json") and e.is_file()),
+                key=lambda e: e.name,
+            )
+            return tuple((e.name, (st := e.stat()).st_mtime_ns, st.st_size) for e in entries)
+    except OSError:
+        return ()
 
 
 @dataclass(frozen=True)
@@ -83,15 +106,25 @@ def load_model_lineage_policy(
     catalog: Mapping[str, Any] | None = None,
 ) -> ModelLineagePolicy:
     """Load declarative ``model_lineage_policy`` from catalogs with generic fallbacks."""
+    cache_key: str | None = None
+    sig: tuple[tuple[str, int, int], ...] = ()
     doc = catalog
     if doc is None:
+        cache_key = os.path.abspath(path)
+        sig = _catalog_mtime_signature(path)
+        cached = _LINEAGE_POLICY_CACHE.get(cache_key)
+        if cached is not None and cached[0] == sig:
+            return cached[1]
         loaded, err = load_catalog_payload(path)
         doc = loaded if err is None and isinstance(loaded, Mapping) else {}
     raw = doc.get("model_lineage_policy") if isinstance(doc, Mapping) else None
     if not isinstance(raw, Mapping):
-        return ModelLineagePolicy()
+        policy = ModelLineagePolicy()
+        if cache_key is not None:
+            _LINEAGE_POLICY_CACHE[cache_key] = (sig, policy)
+        return policy
     sep = str(raw.get("namespace_separator") or "/").strip() or "/"
-    return ModelLineagePolicy(
+    policy = ModelLineagePolicy(
         namespace_separator=sep,
         host_tier_suffixes=frozenset(
             _str_tuple(raw.get("host_tier_suffixes"), _DEFAULT_HOST_TIER_SUFFIXES)
@@ -118,6 +151,9 @@ def load_model_lineage_policy(
             _str_tuple(raw.get("family_variant_suffix_tokens"), _DEFAULT_FAMILY_VARIANT_SUFFIXES)
         ),
     )
+    if cache_key is not None:
+        _LINEAGE_POLICY_CACHE[cache_key] = (sig, policy)
+    return policy
 
 
 def _strip_trailing_date(text: str, patterns: Sequence[re.Pattern[str]]) -> str:

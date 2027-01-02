@@ -34,7 +34,15 @@ _WORK_RUNTIME_KEYS: tuple[str, ...] = (
     "secrets_catalog",
     "env_getter",
 )
-_CAL_RUNTIME_KEYS: tuple[str, ...] = (*_WORK_RUNTIME_KEYS, "benchmarks_catalog")
+_CAL_RUNTIME_KEYS: tuple[str, ...] = (
+    *_WORK_RUNTIME_KEYS,
+    "benchmarks_catalog",
+    "roles_catalog",
+    "skills_catalog",
+    "routers_catalog",
+    "model_capabilities",
+    "onboarding_profiles",
+)
 
 
 def is_drain_session_active(session: Mapping[str, Any] | None, current: datetime) -> bool:

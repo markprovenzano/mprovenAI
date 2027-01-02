@@ -21,11 +21,11 @@ from adapters.quota_engine.drain.runner import execute_drain_waves
 from adapters.runtime_invariants.drain_and_discovery_checks import _chat_or_verdict_http
 from adapters.runtime_invariants.fixtures import (
     APPROVED_VERDICT_JSON,
-    MINI_BENCHMARKS,
     make_memory_engine,
     make_models_probe_response,
     make_ok_chat_response,
     synth_cloud_slot,
+    synth_eval_runtime_catalogs,
 )
 from adapters.transport import HttpTransportResponse
 
@@ -200,12 +200,12 @@ def _verify_end_to_end_drain_budget_caps(
                 mode="calibrate",
                 models_catalog=neuron_models,
                 trajectory_log_path=Path(tmp) / "neuron_cal.jsonl",
-                benchmarks_catalog=MINI_BENCHMARKS,
                 http_transport=_chat_or_verdict_http(cal_seen, prompt_tokens=600, comp_tokens=400),
                 probe_transport=probe_fn,
                 secrets_catalog=fast_secrets,
                 secret_resolver=fast_reg,
                 env_getter=lambda _k: None,
+                **synth_eval_runtime_catalogs(),
             )
             cal_metrics = execute_drain_waves(
                 engine,
@@ -279,7 +279,7 @@ def check_budget_caps_neuron_settling_and_cooperative_cutoff() -> list[str]:
             None,
             Path(tmp) / "cal_traces.jsonl",
             runtime_opts={
-                "benchmarks_catalog": MINI_BENCHMARKS,
+                **synth_eval_runtime_catalogs(),
                 "http_transport": _chat_or_verdict_http(seen, prompt_tokens=600, comp_tokens=400),
                 "probe_transport": fake_probe,
                 "secrets_catalog": fast_secrets,

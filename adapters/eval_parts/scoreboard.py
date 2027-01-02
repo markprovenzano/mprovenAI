@@ -92,6 +92,34 @@ def _capability_run_count(stats: Mapping[str, Any]) -> int:
     return _num_int(stats.get("evaluable_runs", stats.get("runs", 1)))
 
 
+def _rate_limit_finding_detail(stats: Mapping[str, Any], last_err: str) -> str:
+    """Resolve rate-limit-specific parenthetical detail without unrelated failure labels."""
+    if explicit := str(stats.get("rate_limit_detail") or "").strip():
+        return explicit
+    parts: list[str] = []
+    raw_ra = stats.get("retry_after_seconds")
+    if isinstance(raw_ra, int) and not isinstance(raw_ra, bool) and raw_ra >= 0:
+        parts.append(f"retry_after={raw_ra}s")
+    if qsrc := str(stats.get("quota_source") or "").strip():
+        parts.append(f"quota_source={qsrc}")
+    if parts:
+        return f"rate_limit_exceeded; {', '.join(parts)}"
+    low = last_err.lower()
+    if last_err and any(
+        tok in low
+        for tok in (
+            "429",
+            "rate_limit",
+            "rate limit",
+            "too many requests",
+            "quota_source=",
+            "retry_after=",
+        )
+    ):
+        return last_err
+    return "rate_limit_exceeded"
+
+
 def _slot_findings(slot_id: str, stats: Mapping[str, Any]) -> list[str]:
     """Generate affirmative tagged finding lines for one evaluated model slot."""
     pass_rate = _num_float(stats.get("pass_rate"))
@@ -108,9 +136,9 @@ def _slot_findings(slot_id: str, stats: Mapping[str, Any]) -> list[str]:
     )
     cap_runs = _capability_run_count(stats)
     if rate_hits > 0:
-        detail = f" ({last_err})" if last_err else ""
+        rl_detail = _rate_limit_finding_detail(stats, last_err)
         findings.append(
-            f"[RATE_LIMITED] {slot_id}: recorded {rate_hits} rate-limit hit(s){detail}; "
+            f"[RATE_LIMITED] {slot_id}: recorded {rate_hits} rate-limit hit(s) ({rl_detail}); "
             "spread traffic across alternate ready slots or lower concurrency."
         )
     elif cooling_skips > 0:

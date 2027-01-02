@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import os
 from collections.abc import Mapping, Sequence
 from pathlib import Path
 from typing import Any
@@ -37,19 +38,16 @@ def discover_catalog_paths(catalogs_dir: Path) -> list[tuple[str, Path]]:
     """Return sorted ``(canonical_name, target_path)`` pairs for files and shard folders."""
     if not catalogs_dir.is_dir():
         return []
-    discovered: dict[str, Path] = {}
-    for file_path in sorted(catalogs_dir.glob("*.json"), key=lambda p: p.name):
-        if file_path.is_file():
-            discovered[file_path.name] = file_path
+    discovered = {
+        p.name: p for p in sorted(catalogs_dir.glob("*.json"), key=lambda p: p.name) if p.is_file()
+    }
     for entry in sorted(catalogs_dir.iterdir(), key=lambda p: p.name):
         if (
-            not entry.is_dir()
-            or entry.name in RESERVED_CATALOG_SUBDIRS
-            or entry.name.startswith((".", "_"))
+            entry.is_dir()
+            and entry.name not in RESERVED_CATALOG_SUBDIRS
+            and not entry.name.startswith((".", "_"))
         ):
-            continue
-        canonical = f"{entry.name}.json"
-        discovered.setdefault(canonical, entry)
+            discovered.setdefault(f"{entry.name}.json", entry)
     return sorted(discovered.items(), key=lambda item: item[0])
 
 
@@ -66,9 +64,7 @@ def _read_single_json_object(path: Path) -> tuple[dict[str, Any] | None, str | N
 
 def _non_blank_str(value: Any) -> str | None:
     """Return a stripped non-blank string or None."""
-    if isinstance(value, str) and value.strip():
-        return value.strip()
-    return None
+    return value.strip() if isinstance(value, str) and value.strip() else None
 
 
 def _lookup_registry_hints(
@@ -333,6 +329,38 @@ def _load_sharded_directory(
     return {**merged_meta, resolved_coll: merged_entries}, None
 
 
+_CATALOG_PAYLOAD_CACHE: dict[
+    tuple[str, str, str | None, str | None, str | None],
+    tuple[tuple[tuple[str, int, int], ...], str],
+] = {}
+
+
+def _stat_signature(
+    kind: str, target: Path, meta_path: Path | None
+) -> tuple[tuple[str, int, int], ...]:
+    if kind == "file":
+        try:
+            st = os.stat(target)
+        except OSError:
+            return ()
+        return ((target.name, st.st_mtime_ns, st.st_size),)
+    try:
+        with os.scandir(target) as it:
+            entries = sorted(
+                (e for e in it if e.name.endswith(".json") and e.is_file()), key=lambda e: e.name
+            )
+            sig = [(e.name, (st := e.stat()).st_mtime_ns, st.st_size) for e in entries]
+    except OSError:
+        return ()
+    meta = meta_path if meta_path is not None else (target.parent / "meta.json")
+    try:
+        mst = os.stat(meta)
+        sig.append(("meta.json", mst.st_mtime_ns, mst.st_size))
+    except OSError:
+        pass
+    return tuple(sig)
+
+
 def load_catalog_payload(
     catalog_path: Path,
     *,
@@ -344,11 +372,25 @@ def load_catalog_payload(
     kind, target = _resolve_catalog_target(catalog_path)
     if kind == "missing" or target is None:
         return None, f"catalog file missing: {catalog_path}"
-    if kind == "file":
-        return _read_single_json_object(target)
-    return _load_sharded_directory(
-        target,
-        collection_key=collection_key,
-        entry_id_field=entry_id_field,
-        meta_path=meta_path,
+    sig = _stat_signature(kind, target, meta_path)
+    key = (
+        kind,
+        os.path.abspath(target),
+        collection_key,
+        entry_id_field,
+        os.path.abspath(meta_path) if meta_path is not None else None,
     )
+    if sig and (hit := _CATALOG_PAYLOAD_CACHE.get(key)) is not None and hit[0] == sig:
+        return json.loads(hit[1]), None
+    if kind == "file":
+        payload, err = _read_single_json_object(target)
+    else:
+        payload, err = _load_sharded_directory(
+            target,
+            collection_key=collection_key,
+            entry_id_field=entry_id_field,
+            meta_path=meta_path,
+        )
+    if err is None and payload is not None and sig:
+        _CATALOG_PAYLOAD_CACHE[key] = (sig, json.dumps(payload, separators=(",", ":")))
+    return payload, err

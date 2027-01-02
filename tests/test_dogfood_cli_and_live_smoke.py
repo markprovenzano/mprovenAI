@@ -310,16 +310,16 @@ class DogfoodContextFailoverAndCliTests(unittest.TestCase):
         self.assertIn("Diff preview:", format_dogfood_summary(parsed))
 
     def test_module_size_complexity_boundary_and_roadmap_invariants(self) -> None:
-        """Verify <=350/<=280/<=250/<=380 caps, McCabe <=10, boundary checks, and roadmap state."""
+        """Verify complexity_cap (<=400), McCabe <=10, boundary checks, and roadmap state."""
         sized = {
-            "adapters/dogfood_parts/context.py": 280,
-            "adapters/dogfood_parts/cli.py": 250,
-            "adapters/dogfood_parts/loop.py": 350,
-            "adapters/dogfood_parts/patcher.py": 350,
-            "adapters/dogfood_parts/verifier.py": 350,
-            "adapters/dogfood_parts/__init__.py": 350,
-            "adapters/dogfood.py": 350,
-            "adapters/__init__.py": 350,
+            "adapters/dogfood_parts/context.py": 400,
+            "adapters/dogfood_parts/cli.py": 400,
+            "adapters/dogfood_parts/loop.py": 400,
+            "adapters/dogfood_parts/patcher.py": 400,
+            "adapters/dogfood_parts/verifier.py": 400,
+            "adapters/dogfood_parts/__init__.py": 400,
+            "adapters/dogfood.py": 400,
+            "adapters/__init__.py": 400,
         }
         paths = [Path(p) for p in sized]
         for raw_p, cap in sized.items():

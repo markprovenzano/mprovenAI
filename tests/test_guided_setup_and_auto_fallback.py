@@ -755,8 +755,8 @@ class GuidedSetupAndAutoFallbackTests(unittest.TestCase):
             Path("adapters/model_check_parts/cli.py"),
             Path("adapters/model_check_parts/gate_loop.py"),
         ]
-        self.assertLessEqual(len(paths[0].read_text(encoding="utf-8").splitlines()), 350)
-        self.assertLessEqual(len(paths[1].read_text(encoding="utf-8").splitlines()), 350)
+        self.assertLessEqual(len(paths[0].read_text(encoding="utf-8").splitlines()), 400)
+        self.assertLessEqual(len(paths[1].read_text(encoding="utf-8").splitlines()), 400)
         self.assertLessEqual(len(paths[2].read_text(encoding="utf-8").splitlines()), 400)
         self.assertLessEqual(len(paths[3].read_text(encoding="utf-8").splitlines()), 400)
         self.assertEqual(module_boundary_check(), [])

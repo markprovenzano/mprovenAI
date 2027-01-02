@@ -14,7 +14,11 @@ from adapters.contracts import (
 )
 from adapters.model_check_parts.model_lineage import canonical_provider_key
 from adapters.quota_engine.classifier_rules import neurons_to_max_tokens
-from adapters.quota_engine.drain.outcomes import DrainOutcome, parse_drain_outcome
+from adapters.quota_engine.drain.outcomes import (
+    DrainOutcome,
+    did_run_invoke_provider,
+    parse_drain_outcome,
+)
 from mprovenAI.harness.catalog_hygiene import load_catalog_payload
 
 DEFAULT_SECRETS_CATALOG_PATH = Path("catalogs/secrets.json")
@@ -71,9 +75,11 @@ def _unauth_reason(
         if any(str(d.get("adapter_id") or "") == backend_id for d in backends):
             return f"vault unauthenticated / {backend_id} not ready"
         return f"vault unauthenticated ({backend_id})"
-    if ready_map and not any(ready_map.values()):
-        return "vault unauthenticated / no secret backend ready"
-    return "credentials unset"
+    return (
+        "vault unauthenticated / no secret backend ready"
+        if (ready_map and not any(ready_map.values()))
+        else "credentials unset"
+    )
 
 
 def _probe_single_cloud_slot(
@@ -234,31 +240,33 @@ def summarize_calibrate_runs(runs: Sequence[Mapping[str, Any]]) -> dict[str, Any
         "total_tokens": sum(_run_total_tokens(r) for r in runs),
         "cost_usd": sum(float(r.get("estimated_cost_usd") or 0.0) for r in runs),
         "task_kind": "calibrate",
-        "trials_recorded": len(runs),
+        "trials_recorded": sum(1 for r in runs if did_run_invoke_provider(r)),
         "already_recorded": True,
     }
     if checker_only:
-        payload["checker_only_fault"] = True
-        payload["fault_role"] = "checker"
-        payload["checker_failure_ids"] = _checker_failure_ids_from_runs(runs)
+        payload.update(
+            {
+                "checker_only_fault": True,
+                "fault_role": "checker",
+                "checker_failure_ids": _checker_failure_ids_from_runs(runs),
+            }
+        )
     return payload
 
 
 def append_plan_skipped_unauth_lines(lines: list[str], plan: Mapping[str, Any]) -> None:
     """Append pre-flight unauthenticated cloud slots to CLI drain plan output."""
     skipped = [
-        item
-        for item in (plan.get("skipped_unauthenticated_slots") or ())
-        if isinstance(item, Mapping)
+        i for i in (plan.get("skipped_unauthenticated_slots") or ()) if isinstance(i, Mapping)
     ]
     if not skipped:
         return
     lines.append("Skipped (Credentials Unset / Vault Unauthenticated):")
-    for item in skipped:
-        lines.append(
-            f"  - {item.get('slot_id')} ({item.get('provider')} | {item.get('upstream_model')}): "
-            f"{item.get('reason') or 'credentials unset'}"
-        )
+    lines.extend(
+        f"  - {i.get('slot_id')} ({i.get('provider')} | {i.get('upstream_model')}): "
+        f"{i.get('reason') or 'credentials unset'}"
+        for i in skipped
+    )
 
 
 def did_drain_result_consume_call(out: DrainOutcome | str, res: Mapping[str, Any]) -> bool:
@@ -312,7 +320,7 @@ def summarize_funnel_runs(runs: Sequence[Mapping[str, Any]], stage: str) -> dict
         "cost_usd": sum(float(r.get("estimated_cost_usd") or 0.0) for r in runs),
         "task_kind": "calibrate",
         "funnel_stage": stage,
-        "trials_recorded": len(runs),
+        "trials_recorded": sum(1 for r in runs if did_run_invoke_provider(r)),
         "already_recorded": True,
     }
     if checker_only:

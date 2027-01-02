@@ -77,20 +77,47 @@ def _is_type_checking_guard(node: ast.If) -> bool:
     return isinstance(test, ast.Attribute) and test.attr == "TYPE_CHECKING"
 
 
-def _extract_import_targets(
-    node: ast.Import | ast.ImportFrom,
+def _resolve_relative_target_pkgs(
+    node: ast.ImportFrom,
+    rel_parts: tuple[str, ...],
+    adapter_prefix: str,
+    src_pkg: str,
+) -> set[str]:
+    pkg_parts = rel_parts[:-1]
+    ascend = int(node.level) - 1
+    if ascend > len(pkg_parts):
+        return set()
+    base = pkg_parts[: len(pkg_parts) - ascend]
+    found: set[str] = set()
+    if node.module:
+        full_parts = (*base, *node.module.split("."))
+        if (
+            len(full_parts) >= _TOP_LEVEL_PARTS
+            and full_parts[0] == adapter_prefix
+            and (dst := full_parts[1])
+            and dst != src_pkg
+        ):
+            found.add(dst)
+        return found
+    for alias in node.names:
+        full_parts = (*base, *alias.name.split("."))
+        if (
+            len(full_parts) >= _TOP_LEVEL_PARTS
+            and full_parts[0] == adapter_prefix
+            and (dst := full_parts[1])
+            and dst != src_pkg
+        ):
+            found.add(dst)
+    return found
+
+
+def _extract_absolute_from_targets(
+    node: ast.ImportFrom,
     adapter_prefix: str,
     src_pkg: str,
     targets: set[str],
 ) -> None:
     prefix = f"{adapter_prefix}."
-    if isinstance(node, ast.Import):
-        for alias in node.names:
-            if alias.name.startswith(prefix) and (dst := alias.name.split(".", 2)[1]) != src_pkg:
-                targets.add(dst)
-        return
-    if node.level != 0:
-        return
     mod = node.module or ""
     if mod.startswith(prefix):
         if (dst := mod.split(".", 2)[1]) and dst != src_pkg:
@@ -99,21 +126,42 @@ def _extract_import_targets(
         targets.update(a.name for a in node.names if a.name and a.name != src_pkg)
 
 
+def _extract_import_targets(
+    node: ast.Import | ast.ImportFrom,
+    adapter_prefix: str,
+    src_pkg: str,
+    targets: set[str],
+    rel_parts: tuple[str, ...] = (),
+) -> None:
+    prefix = f"{adapter_prefix}."
+    if isinstance(node, ast.Import):
+        for alias in node.names:
+            if alias.name.startswith(prefix) and (dst := alias.name.split(".", 2)[1]) != src_pkg:
+                targets.add(dst)
+        return
+    if node.level != 0:
+        if rel_parts:
+            targets.update(_resolve_relative_target_pkgs(node, rel_parts, adapter_prefix, src_pkg))
+        return
+    _extract_absolute_from_targets(node, adapter_prefix, src_pkg, targets)
+
+
 def _collect_runtime_imports(
     node: ast.AST,
     adapter_prefix: str,
     src_pkg: str,
     targets: set[str],
+    rel_parts: tuple[str, ...] = (),
 ) -> None:
     if isinstance(node, ast.If) and _is_type_checking_guard(node):
         for stmt in node.orelse:
-            _collect_runtime_imports(stmt, adapter_prefix, src_pkg, targets)
+            _collect_runtime_imports(stmt, adapter_prefix, src_pkg, targets, rel_parts)
         return
     if isinstance(node, ast.Import | ast.ImportFrom):
-        _extract_import_targets(node, adapter_prefix, src_pkg, targets)
+        _extract_import_targets(node, adapter_prefix, src_pkg, targets, rel_parts)
         return
     for child in ast.iter_child_nodes(node):
-        _collect_runtime_imports(child, adapter_prefix, src_pkg, targets)
+        _collect_runtime_imports(child, adapter_prefix, src_pkg, targets, rel_parts)
 
 
 def _pop_scc_component(stack: list[str], on_stack: set[str], root: str) -> list[str]:
@@ -179,7 +227,8 @@ def analyze_adapter_import_graph(
         rel = py_file.relative_to(root).as_posix()
         if rel in skip_set:
             continue
-        src_pkg = _package_name(py_file.relative_to(root).parts)
+        rel_parts = py_file.relative_to(root).parts
+        src_pkg = _package_name(rel_parts)
         packages.add(src_pkg)
         try:
             tree = ast.parse(py_file.read_text(encoding="utf-8"), filename=rel)
@@ -187,7 +236,7 @@ def analyze_adapter_import_graph(
             parse_errors.append(f"{rel}: unable to parse ({exc})")
             continue
         targets: set[str] = set()
-        _collect_runtime_imports(tree, adapter_root, src_pkg, targets)
+        _collect_runtime_imports(tree, adapter_root, src_pkg, targets, rel_parts)
         for dst in targets:
             edges[(src_pkg, dst)].add(rel)
     sorted_edges = {pair: sorted(files) for pair, files in sorted(edges.items())}

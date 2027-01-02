@@ -337,6 +337,37 @@ def make_models_probe_response(model_ids: tuple[str, ...]) -> HttpTransportRespo
     return HttpTransportResponse(200, json.dumps(body), {"Content-Type": "application/json"}, 4)
 
 
+def synth_eval_runtime_catalogs() -> dict[str, Any]:
+    """Return bounded pre-loaded synthetic catalogs avoiding redundant disk reloads."""
+    return {
+        "benchmarks_catalog": MINI_BENCHMARKS,
+        "roles_catalog": {
+            "roles": [
+                {
+                    "role_id": "synth_worker",
+                    "status": "active",
+                    "description": "Synthetic worker role for offline runtime invariant checks.",
+                }
+            ]
+        },
+        "skills_catalog": {
+            "skills": [
+                {
+                    "skill_id": "synth-compact-check",
+                    "is_core": False,
+                    "status": "active",
+                    "applies_to_harnesses": ["dev"],
+                    "steps": ["eval"],
+                    "description": "Emit compact ready JSON output.",
+                }
+            ]
+        },
+        "routers_catalog": {"routers": []},
+        "model_capabilities": {"model_capabilities": []},
+        "onboarding_profiles": {"profiles": []},
+    }
+
+
 __all__ = [
     "APPROVED_VERDICT_JSON",
     "MINI_BENCHMARKS",
@@ -346,6 +377,7 @@ __all__ = [
     "make_models_probe_response",
     "make_ok_chat_response",
     "synth_cloud_slot",
+    "synth_eval_runtime_catalogs",
     "synth_local_slot",
     "synth_quota_catalog_payload",
     "synth_secrets_catalog",
