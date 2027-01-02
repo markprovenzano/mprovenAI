@@ -1,0 +1,410 @@
+"""Tests for function_length_ratchet_gate, adapter_layer_dag_gate, Issue #250, and subpackages."""
+
+from __future__ import annotations
+
+import tempfile
+import unittest
+from collections.abc import Mapping
+from datetime import UTC, datetime, timedelta
+from pathlib import Path
+from typing import Any
+
+from adapters.contracts import EnvSecretResolver, SecretResolverRegistry
+from adapters.eval_parts import (
+    digest as eval_digest,
+)
+from adapters.eval_parts import (
+    exploration_cooling,
+    infra_fault_constants,
+    infra_faults,
+    metrics,
+    pareto_bias,
+    quarantine,
+    trace_regression,
+    variants,
+)
+from adapters.eval_parts.faults import (
+    build_checker_unavailable_metric,
+    build_skipped_cooling_metric,
+    build_timeout_metric,
+    check_job_pool_cooldown,
+    checker_fault_from_trajectory,
+    checker_infra_active,
+    find_catalog_slot_entry,
+    gates_only_diversity_block,
+    report_has_failure,
+    verdict_is_valid,
+)
+from adapters.model_check_parts import prompt_assembly, summary_card
+from adapters.model_check_parts import runner as mc_runner
+from adapters.quota_engine import catalog as qe_catalog
+from adapters.quota_engine import compat_bridge, scarcity
+from adapters.quota_engine.classifier_rules import TOKENS_PER_NEURON, neurons_to_max_tokens
+from adapters.quota_engine.drain import brief, funnel, modes
+from adapters.quota_engine.drain.preflight import build_sweep_control_opts
+from adapters.quota_engine.drain.runner import execute_drain_waves
+from adapters.runtime_invariants.drain_and_discovery_checks import _chat_or_verdict_http
+from adapters.runtime_invariants.fixtures import (
+    MINI_BENCHMARKS,
+    make_memory_engine,
+    make_models_probe_response,
+    synth_cloud_slot,
+)
+from adapters.transport import HttpTransportResponse
+
+from mprovenAI.harness.architecture_checks import (
+    adapter_layer_dag_check,
+    function_length_ratchet_check,
+)
+from mprovenAI.harness.code_check_rules.sprawl_and_doc_budget import (
+    count_package_modules,
+    package_sprawl_and_doc_budget_check,
+)
+
+REPO_ROOT = Path(__file__).resolve().parents[1]
+
+
+def _synth_function_body(name: str, total_lines: int) -> str:
+    body_lines = max(1, total_lines - 2)
+    stmts = "\n".join(f"    x += {i}" for i in range(body_lines))
+    return f"def {name}(x: int) -> int:\n{stmts}\n    return x\n"
+
+
+class FunctionLengthRatchetGateTests(unittest.TestCase):
+    """Verify function_length_ratchet_gate live and on synthetic growth/overage cases."""
+
+    def test_live_repository_passes_function_length_ratchet(self) -> None:
+        self.assertEqual(function_length_ratchet_check(REPO_ROOT), [])
+
+    def test_fails_on_new_function_over_60_lines_and_baselined_growth(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            ws = Path(tmp)
+            mod = ws / "src" / "synth_pkg" / "sample.py"
+            mod.parent.mkdir(parents=True, exist_ok=True)
+            mod.write_text(
+                _synth_function_body("synth_long_new", 61),
+                encoding="utf-8",
+            )
+            policy: dict[str, Any] = {
+                "scan_roots": ["src", "adapters"],
+                "max_function_lines": 60,
+                "grandfathered_baseline_count": 0,
+                "grandfathered_function_ceilings": {},
+            }
+            hits = function_length_ratchet_check(ws, policy=policy)
+            self.assertTrue(any("synth_long_new" in h and "61 lines" in h for h in hits), hits)
+
+            key = "src/synth_pkg/sample.py::synth_long_new"
+            baselined_policy = {
+                "scan_roots": ["src", "adapters"],
+                "max_function_lines": 60,
+                "grandfathered_baseline_count": 1,
+                "grandfathered_function_ceilings": {key: 61},
+            }
+            self.assertEqual(function_length_ratchet_check(ws, policy=baselined_policy), [])
+
+            # Shrinking below ceiling stays green
+            mod.write_text(_synth_function_body("synth_long_new", 55), encoding="utf-8")
+            self.assertEqual(function_length_ratchet_check(ws, policy=baselined_policy), [])
+
+            # Growing by 1 line above baselined ceiling fails immediately
+            mod.write_text(_synth_function_body("synth_long_new", 62), encoding="utf-8")
+            grow_hits = function_length_ratchet_check(ws, policy=baselined_policy)
+            self.assertTrue(
+                any("synth_long_new" in h and "ratchet ceiling 61" in h for h in grow_hits),
+                grow_hits,
+            )
+
+
+class AdapterLayerDagGateTests(unittest.TestCase):
+    """Verify adapter_layer_dag_gate live and on synthetic layer, cycle, and PLC0415 violations."""
+
+    def test_live_repository_passes_adapter_layer_dag(self) -> None:
+        self.assertEqual(adapter_layer_dag_check(REPO_ROOT), [])
+
+    def _base_policy(self) -> dict[str, Any]:
+        return {
+            "adapter_root": "adapters",
+            "skip_files": ["adapters/__init__.py"],
+            "package_layers": {
+                "synth_low": 0,
+                "synth_mid_a": 2,
+                "synth_mid_b": 2,
+                "synth_high": 4,
+            },
+            "legacy_allowed_edges": {},
+            "max_cycle_components": 0,
+            "legacy_allowed_cycle_members": [],
+            "plc0415_scan_roots": ["src", "adapters"],
+            "max_plc0415_count": 0,
+        }
+
+    def test_fails_on_upward_layer_import(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            ws = Path(tmp)
+            (ws / "adapters" / "synth_low").mkdir(parents=True, exist_ok=True)
+            (ws / "adapters" / "synth_high").mkdir(parents=True, exist_ok=True)
+            (ws / "adapters" / "synth_high" / "mod.py").write_text("VALUE = 1\n", encoding="utf-8")
+            (ws / "adapters" / "synth_low" / "bad.py").write_text(
+                "from adapters.synth_high.mod import VALUE\n", encoding="utf-8"
+            )
+            hits = adapter_layer_dag_check(ws, policy=self._base_policy())
+            self.assertTrue(any("synth_low->synth_high" in h for h in hits), hits)
+
+    def test_fails_on_two_package_same_layer_cycle(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            ws = Path(tmp)
+            (ws / "adapters" / "synth_mid_a").mkdir(parents=True, exist_ok=True)
+            (ws / "adapters" / "synth_mid_b").mkdir(parents=True, exist_ok=True)
+            (ws / "adapters" / "synth_mid_a" / "a.py").write_text(
+                "from adapters.synth_mid_b import b\n", encoding="utf-8"
+            )
+            (ws / "adapters" / "synth_mid_b" / "b.py").write_text(
+                "from adapters.synth_mid_a import a\n", encoding="utf-8"
+            )
+            hits = adapter_layer_dag_check(ws, policy=self._base_policy())
+            self.assertTrue(
+                any("strongly connected component" in h or "import cycle" in h for h in hits),
+                hits,
+            )
+
+    def test_fails_on_plc0415_lazy_import_above_ratchet(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            ws = Path(tmp)
+            (ws / "adapters" / "synth_high").mkdir(parents=True, exist_ok=True)
+            (ws / "adapters" / "synth_low").mkdir(parents=True, exist_ok=True)
+            (ws / "adapters" / "synth_low" / "leaf.py").write_text("X = 1\n", encoding="utf-8")
+            (ws / "adapters" / "synth_high" / "lazy.py").write_text(
+                "def f() -> int:\n"
+                "    from adapters.synth_low.leaf import X  # noqa: PLC0415\n"
+                "    return X\n",
+                encoding="utf-8",
+            )
+            hits = adapter_layer_dag_check(ws, policy=self._base_policy())
+            self.assertTrue(any("PLC0415" in h for h in hits), hits)
+
+
+class Issue250IntraSweepBudgetUnitAlignmentTests(unittest.TestCase):
+    """Anti-mock verification of Issue #250 intra-sweep token, neuron, and request caps."""
+
+    def test_build_sweep_control_opts_maps_all_window_metrics(self) -> None:
+        self.assertIs(modes._sweep_control_opts, build_sweep_control_opts)
+        self.assertIs(funnel.build_sweep_control_opts, build_sweep_control_opts)
+        self.assertEqual(
+            build_sweep_control_opts({"remaining_session_budget": 4}),
+            {"budget_config": {"max_iterations": 4}},
+        )
+        self.assertEqual(
+            build_sweep_control_opts({"remaining_session_budget": 4, "window_metric": "requests"}),
+            {"budget_config": {"max_iterations": 4}},
+        )
+        self.assertEqual(
+            build_sweep_control_opts({"remaining_session_budget": 1500, "window_metric": "tokens"}),
+            {"budget_config": {"max_total_tokens": 1500}},
+        )
+        self.assertEqual(
+            build_sweep_control_opts({"remaining_session_budget": 200, "window_metric": "neurons"}),
+            {"budget_config": {"max_total_tokens": neurons_to_max_tokens(200)}},
+        )
+        self.assertEqual(neurons_to_max_tokens(200), 200 * TOKENS_PER_NEURON)
+
+    def _run_calibrate_drain(
+        self,
+        *,
+        window_metric: str,
+        session_cap: int,
+        prompt_tokens: int = 600,
+        comp_tokens: int = 400,
+    ) -> tuple[dict[str, Any], list[str]]:
+        now = datetime(2026, 6, 1, 0, 0, 0, tzinfo=UTC)
+        ends = now + timedelta(hours=2)
+        drafter = synth_cloud_slot(
+            "synth_cap_dr",
+            provider="synth_cap_prov",
+            endpoint_url="https://synth-cap.invalid/v1",
+            upstream_model="synth-cap-chat",
+        )
+        checker = synth_cloud_slot(
+            "synth_cap_chk",
+            provider="synth_router",
+            endpoint_url="https://synth-router.invalid/v1",
+            upstream_model="synth-omega-12b",
+        )
+        models = {"models": [drafter, checker]}
+        fast_secrets = {
+            "adapters": [
+                {
+                    "id": "local_env",
+                    "preference_rank": 1,
+                    "status": "active",
+                    "allowed_environments": ["local"],
+                }
+            ]
+        }
+        fast_reg = SecretResolverRegistry([EnvSecretResolver(env_getter=lambda _k: None)])
+        seen: list[str] = []
+
+        def probe_fn(_u: str, _h: Mapping[str, str], _t: int) -> HttpTransportResponse:
+            return make_models_probe_response(("synth-cap-chat", "synth-omega-12b"))
+
+        item = {
+            "slot_id": "synth_cap_dr",
+            "provider": "synth_cap_prov",
+            "upstream_model": "synth-cap-chat",
+            "checker_slot_id": "synth_cap_chk",
+            "limit_scope": "account_wide",
+            "lane_key": "synth_cap_prov",
+            "remaining_requests": 10000,
+            "limit_requests": 10000,
+            "pacing_layer": "reset_proportional",
+            "session_budget_cap": session_cap,
+            "budget_scope_key": f"account:synth_cap_prov:{window_metric}",
+            "window_metric": window_metric,
+            "window_name": f"daily_{window_metric}",
+            "window_scope": "account",
+        }
+        plan: dict[str, Any] = {
+            "mode": "calibrate",
+            "started_at_utc": now.isoformat().replace("+00:00", "Z"),
+            "ends_at_utc": ends.isoformat().replace("+00:00", "Z"),
+            "effective_stop_utc": ends.isoformat().replace("+00:00", "Z"),
+            "wake_buffer_minutes": 0,
+            "use_post_reset_budget": False,
+            "max_cost_usd": 0.0,
+            "max_consecutive_infra_errors_per_model": 2,
+            "expiring_first_wave": [],
+            "standard_cloud_wave": [item],
+            "local_lanes": [],
+        }
+        engine, store = make_memory_engine(now)
+        try:
+            with tempfile.TemporaryDirectory() as tmp:
+                runner = modes.build_default_drain_job_runner(
+                    mode="calibrate",
+                    models_catalog=models,
+                    trajectory_log_path=Path(tmp) / f"{window_metric}.jsonl",
+                    benchmarks_catalog=MINI_BENCHMARKS,
+                    http_transport=_chat_or_verdict_http(
+                        seen, prompt_tokens=prompt_tokens, comp_tokens=comp_tokens
+                    ),
+                    probe_transport=probe_fn,
+                    secrets_catalog=fast_secrets,
+                    secret_resolver=fast_reg,
+                    env_getter=lambda _k: None,
+                )
+                metrics_out = execute_drain_waves(
+                    engine,
+                    plan,
+                    {"session_id": f"drain_synth_{window_metric}", "status": "running"},
+                    job_runner=runner,
+                    clock=lambda: now,
+                    sleeper=lambda _s: None,
+                    max_iterations=5,
+                    max_parallel_lanes=1,
+                    warehouse_projector=lambda: {"rows_ingested": 1},
+                )
+        finally:
+            store.close()
+        return metrics_out, seen
+
+    def test_calibrate_drain_enforces_neuron_token_and_request_caps(self) -> None:
+        neuron_metrics, neuron_seen = self._run_calibrate_drain(
+            window_metric="neurons", session_cap=200
+        )
+        neuron_calls = neuron_seen.count("synth-cap-chat")
+        self.assertGreaterEqual(neuron_calls, 1)
+        self.assertLessEqual((neuron_calls * 1000) // TOKENS_PER_NEURON, 200)
+        self.assertLessEqual(int(neuron_metrics["jobs_completed"]), 2)
+
+        token_metrics, token_seen = self._run_calibrate_drain(
+            window_metric="tokens", session_cap=2000
+        )
+        token_calls = token_seen.count("synth-cap-chat")
+        self.assertGreaterEqual(token_calls, 1)
+        self.assertLessEqual(token_calls * 1000, 2000)
+        self.assertLessEqual(int(token_metrics["jobs_completed"]), 2)
+
+        req_metrics, req_seen = self._run_calibrate_drain(window_metric="requests", session_cap=2)
+        self.assertEqual(req_seen.count("synth-cap-chat"), 2)
+        self.assertEqual(int(req_metrics["jobs_completed"]), 1)
+
+
+class NestedBoundedSubpackageAndCohesionTests(unittest.TestCase):
+    """Verify nested subpackages pass sprawl gate and untangled helper exports stay intact."""
+
+    def test_nested_bounded_subpackages_do_not_penalize_parent_directory(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            ws = Path(tmp)
+            parent = ws / "adapters" / "synth_parent"
+            child_a = parent / "sub_a"
+            child_b = parent / "sub_b"
+            child_a.mkdir(parents=True, exist_ok=True)
+            child_b.mkdir(parents=True, exist_ok=True)
+            for idx in range(15):
+                (parent / f"m_{idx}.py").write_text("X = 1\n", encoding="utf-8")
+            for idx in range(10):
+                (child_a / f"a_{idx}.py").write_text("X = 1\n", encoding="utf-8")
+                (child_b / f"b_{idx}.py").write_text("X = 1\n", encoding="utf-8")
+            doc_p = ws / "docs" / "architecture.md"
+            doc_p.parent.mkdir(parents=True, exist_ok=True)
+            doc_p.write_text("# Synth\n\nShort paragraph.\n", encoding="utf-8")
+            counts = count_package_modules(ws, ("adapters",))
+            self.assertEqual(counts["adapters/synth_parent"], 15)
+            self.assertEqual(counts["adapters/synth_parent/sub_a"], 10)
+            self.assertEqual(counts["adapters/synth_parent/sub_b"], 10)
+            policy = {
+                "package_roots": ["adapters"],
+                "max_modules_per_package": 15,
+                "grandfathered_package_module_caps": {},
+                "doc_budget_targets": ["docs/architecture.md"],
+                "max_doc_paragraph_chars": 1800,
+            }
+            self.assertEqual(package_sprawl_and_doc_budget_check(ws, policy=policy), [])
+            # Adding a 16th flat module in the parent fails
+            (parent / "m_15.py").write_text("X = 1\n", encoding="utf-8")
+            hits = package_sprawl_and_doc_budget_check(ws, policy=policy)
+            self.assertTrue(any("adapters/synth_parent" in h and "16" in h for h in hits), hits)
+
+    def test_six_untangled_helper_groups_live_in_cohesive_owners(self) -> None:
+        # 1. Scarcity signal moved out of drain/brief.py -> quota_engine/scarcity.py
+        self.assertIs(compat_bridge.compute_scarcity_signal, scarcity.compute_scarcity_signal)
+        self.assertFalse(hasattr(brief, "compute_scarcity_signal"))
+        # 2. Quota cell parser moved back to quota_engine/catalog.py
+        self.assertIs(compat_bridge.parse_quota_cell, qe_catalog.parse_quota_cell)
+        self.assertEqual(qe_catalog.parse_quota_cell("7 / 14.4K"), (7, 14400))
+        # 3. Model-check dependencies & system text moved out of summary_card.py
+        self.assertTrue(callable(mc_runner.resolve_check_dependencies))
+        self.assertTrue(callable(prompt_assembly.resolve_role_system_text))
+        self.assertFalse(hasattr(summary_card, "resolve_check_dependencies"))
+        self.assertFalse(hasattr(summary_card, "resolve_role_system_text"))
+        # 4. Feedback/metric helpers moved out of pareto_bias.py
+        self.assertIsInstance(eval_digest.EMPTY_SUMMARY_BUCKET, dict)
+        self.assertTrue(callable(quarantine.build_slot_feedback_rows))
+        self.assertTrue(callable(metrics.passing_latency_ms))
+        self.assertTrue(callable(metrics.checker_fault_metric_fields))
+        self.assertFalse(hasattr(pareto_bias, "EMPTY_SUMMARY_BUCKET"))
+        self.assertFalse(hasattr(pareto_bias, "build_slot_feedback_rows"))
+        # 5. Infra metric builders moved out of exploration_cooling.py
+        self.assertIs(infra_faults.find_catalog_slot_entry, find_catalog_slot_entry)
+        self.assertIs(
+            infra_faults.build_checker_unavailable_metric, build_checker_unavailable_metric
+        )
+        self.assertIs(infra_faults.build_timeout_metric, build_timeout_metric)
+        self.assertIs(infra_faults.build_skipped_cooling_metric, build_skipped_cooling_metric)
+        self.assertIs(infra_faults.check_job_pool_cooldown, check_job_pool_cooldown)
+        self.assertFalse(hasattr(exploration_cooling, "check_job_pool_cooldown"))
+        # 6. Checker-fault & variant helpers moved out of trace_regression.py
+        self.assertIn("checker_unavailable", infra_fault_constants.CHECKER_INFRA_IDS)
+        self.assertIs(metrics.variant_step_name, variants.variant_step_name)
+        self.assertTrue(callable(variants.isolate_variant_slot))
+        self.assertTrue(callable(verdict_is_valid))
+        self.assertTrue(callable(checker_infra_active))
+        self.assertTrue(callable(report_has_failure))
+        self.assertTrue(callable(gates_only_diversity_block))
+        self.assertTrue(callable(checker_fault_from_trajectory))
+        self.assertFalse(hasattr(trace_regression, "CHECKER_INFRA_IDS"))
+        self.assertFalse(hasattr(trace_regression, "verdict_is_valid"))
+
+
+if __name__ == "__main__":
+    unittest.main()

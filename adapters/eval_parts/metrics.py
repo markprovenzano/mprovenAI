@@ -18,27 +18,75 @@ from .failure_reasons import (
     part_failure_id,
     trajectory_failure_reason,
 )
+from .faults.checker_faults import (
+    checker_fault_from_trajectory,
+    checker_infra_active,
+    report_has_failure,
+    verdict_is_valid,
+)
 from .infra_fault_constants import BILLING_FAILURE_REASONS, trajectory_fault_flags
+from .infra_fault_constants import CHECKER_INFRA_IDS as _CHECKER_INFRA_IDS
 from .infra_faults import (
     extract_rate_limit_metadata,
     is_infra_fault_metric,
     is_neutral_reward_metric,
 )
 from .job_guards import classify_fault_owner, clean_failure_ids, extract_case_dimension_fields
-from .pareto_bias import checker_fault_metric_fields, passing_latency_ms
 from .quarantine import is_dead_model_error, is_transient_error
 from .runtime_exclusions import estimated_run_cost, resolve_fault_class_and_reason
 from .runtime_policy import attach_cold_load_overhead, resolve_job_local_load_state
-from .trace_regression import CHECKER_INFRA_IDS as _CHECKER_INFRA_IDS
-from .trace_regression import (
-    VARIANT_STEP_PREFIX,
-    checker_fault_from_trajectory,
-    checker_infra_active,
-    isolate_variant_slot,
-    report_has_failure,
-    variant_step_name,
-    verdict_is_valid,
-)
+from .variants import VARIANT_STEP_PREFIX, isolate_variant_slot, variant_step_name
+
+
+def _response_passed_metric(run: Mapping[str, Any]) -> bool:
+    if run.get("benchmark_passed") is False or run.get("screen_passed") is False:
+        return False
+    if "benchmark_passed" in run:
+        return bool(run["benchmark_passed"])
+    if "screen_passed" in run:
+        return bool(run["screen_passed"]) and run.get("status") == "ok"
+    return run.get("status") == "ok" and run.get("agreement_status") == "agreed"
+
+
+def passing_latency_ms(run: Mapping[str, Any], *, include_cold_load: bool = False) -> int | None:
+    """Return steady-state latency for one passing response, omitting cold-load runs by default."""
+    if run.get("checker_infra") or not _response_passed_metric(run):
+        return None
+    if not include_cold_load and bool(run.get("local_cold_load")):
+        return None
+    val = run.get("latency_ms")
+    return (
+        int(val) if isinstance(val, int | float) and not isinstance(val, bool) and val > 0 else None
+    )
+
+
+def checker_fault_metric_fields(
+    *,
+    status: str,
+    agreement: str,
+    verdict_valid: bool,
+    checker_fids: list[str],
+    failure_reason: str,
+) -> dict[str, Any]:
+    """Return neutral checker-attributed metric fields for trajectory or live runs."""
+    return {
+        "status": status,
+        "agreement_status": agreement,
+        "verdict_valid": verdict_valid,
+        "fault_owner": "checker",
+        "fault_role": "checker",
+        "checker_infra": True,
+        "checker_failure_ids": checker_fids,
+        "rate_limited": False,
+        "billing_required": False,
+        "dead_model": False,
+        "transient_error": False,
+        "failure_reason": failure_reason,
+        "fault_class": None,
+        "last_http_status": None,
+        "last_error_reason": None,
+        "reward_signal": None,
+    }
 
 
 def _num_int(v: Any) -> int:

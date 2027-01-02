@@ -33,6 +33,7 @@ from adapters.quota_engine.probes import (
 from adapters.quota_engine.probes import (
     resolve_slot_provider_and_model as _slot_identity,
 )
+from adapters.quota_engine.scarcity import compute_scarcity_signal
 from adapters.quota_engine.sqlite_store import RuntimeStateStore, blank_window_row
 
 _LONG_POLICIES: frozenset[str] = frozenset({"calendar_midnight_tz", "calendar_month_utc"})
@@ -366,8 +367,6 @@ class UnifiedQuotaEngine:
         now: datetime | float | int | None = None,
     ) -> dict[str, Any]:
         """Compute scarcity protection and smooth late-window utilization ramp multiplier."""
-        from adapters.quota_engine.compat_bridge import compute_scarcity_signal  # noqa: PLC0415
-
         current = self.now(now)
         quota = self.catalog.resolve(*_slot_identity(slot, upstream_model))
         return compute_scarcity_signal(

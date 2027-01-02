@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 from collections.abc import Mapping
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -112,11 +113,28 @@ def normalize_upstream_model_key(raw: str | None) -> str:
     return cleaned.lower()
 
 
+_SI_MULT: dict[str, float] = {"k": 1_000.0, "m": 1_000_000.0, "b": 1_000_000_000.0}
+_NUM_RE = re.compile(r"^([0-9]+(?:\.[0-9]+)?)\s*([kmb])?$", re.IGNORECASE)
+
+
+def _parse_num(raw: str) -> int | None:
+    tok = raw.strip().replace(",", "")
+    if not tok or tok == "-" or tok.lower() in {"unlimited", "inf", "none", "n/a"}:
+        return None
+    if (m := _NUM_RE.fullmatch(tok)) is None:
+        return None
+    return int(round(float(m.group(1)) * _SI_MULT.get((m.group(2) or "").lower(), 1.0)))
+
+
 def parse_quota_cell(cell: str | None) -> tuple[int | None, int | None]:
     """Parse AI Studio copy-paste strings (``'7 / 14.4K'``, ``'0 / Unlimited'``, ``'-'``)."""
-    from adapters.quota_engine.compat_bridge import parse_quota_cell as _parse  # noqa: PLC0415
-
-    return _parse(cell)
+    cleaned = str(cell or "").strip()
+    if not cleaned or cleaned == "-":
+        return None, None
+    if "/" in cleaned:
+        left, right = cleaned.split("/", maxsplit=1)
+        return _parse_num(left), _parse_num(right)
+    return None, _parse_num(cleaned)
 
 
 def parse_quota_cell_limit(cell: str | None) -> int | None:

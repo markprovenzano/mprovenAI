@@ -9,9 +9,17 @@ from adapters.eval_parts.infra_fault_constants import (
     BILLING_FAILURE_REASONS,
     TIMEOUT_FAILURE_REASONS,
 )
-from adapters.eval_parts.infra_faults import build_skipped_cooling_metric, find_catalog_slot_entry
+from adapters.eval_parts.infra_faults import (
+    build_skipped_cooling_metric,
+    find_catalog_slot_entry,
+    is_infra_fault_metric,
+    is_neutral_reward_metric,
+)
 from adapters.eval_parts.runtime_exclusions import build_variant_skip_metric
-from adapters.eval_parts.runtime_policy import load_eval_runtime_policy
+from adapters.eval_parts.runtime_policy import (
+    load_eval_runtime_policy,
+    record_bucket_latency_sample,
+)
 from adapters.quota import shared_governor
 from adapters.quota_parts.admission import AdmissionDecision, TelemetryAdmissionController
 
@@ -233,12 +241,6 @@ def _safe_float(value: Any) -> float:
 
 def collect_bucket_series(bucket_runs: Any) -> dict[str, Any]:
     """Collect per-bucket counts, latencies, tokens, and rewards excluding admission skips."""
-    from adapters.eval_parts.infra_faults import (  # noqa: PLC0415
-        is_infra_fault_metric,
-        is_neutral_reward_metric,
-    )
-    from adapters.eval_parts.runtime_policy import record_bucket_latency_sample  # noqa: PLC0415
-
     passed = verdict_ok = rate_hits = billing_hits = dead_hits = transient_hits = 0
     checker_faults = infra_faults = cooling_skips = slot_timeout_skips = variant_skips = 0
     cap_runs = 0

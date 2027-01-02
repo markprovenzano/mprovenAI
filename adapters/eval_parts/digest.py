@@ -19,7 +19,7 @@ from .infra_fault_constants import BILLING_FAILURE_REASONS
 from .infra_faults import is_neutral_exclusion_metric
 from .metrics import attach_cold_load_overhead
 from .pareto import attach_finops_profile
-from .quarantine import EMPTY_SUMMARY_BUCKET, build_slot_feedback_rows, slot_quarantine_state
+from .quarantine import build_slot_feedback_rows, slot_quarantine_state
 from .runtime_policy import (
     cold_warm_latency_summary,
     write_routing_feedback_json,
@@ -37,6 +37,43 @@ from .taxonomy import (
     run_timestamp_pair,
 )
 from .verifier_bias import attach_verifier_bias_calibration
+
+EMPTY_SUMMARY_BUCKET: dict[str, Any] = {
+    "runs": 0,
+    "evaluable_runs": 0,
+    "capability_runs": 0,
+    "infra_fault_runs": 0,
+    "skipped_cooling_runs": 0,
+    "skipped_slot_timeout_runs": 0,
+    "checker_fault_runs": 0,
+    "passed_runs": 0,
+    "pass_rate": 0.0,
+    "capability_pass_rate": None,
+    "verdict_compliance_rate": 0.0,
+    "median_latency_ms": 0.0,
+    "warm_runs": 0,
+    "warm_p50_ms": None,
+    "cold_load_runs": 0,
+    "cold_load_latency_ms": None,
+    "cold_load_p50_ms": None,
+    "cold_load_overhead_ms": None,
+    "avg_input_tokens": 0.0,
+    "avg_output_tokens": 0.0,
+    "total_input_tokens": 0,
+    "total_output_tokens": 0,
+    "rate_limit_hits": 0,
+    "billing_required_hits": 0,
+    "dead_model_hits": 0,
+    "transient_error_hits": 0,
+    "avg_reward": 0.0,
+    "failure_reason": None,
+    "fault_class": None,
+    "last_http_status": None,
+    "last_error_reason": None,
+    "last_failure_at_utc": None,
+    "last_success_at_utc": None,
+    "upstream_model": None,
+}
 
 
 def _safe_float(value: Any) -> float:
@@ -334,6 +371,7 @@ def digest_trajectory_jsonl(  # noqa: PLR0913
 
 
 __all__ = [
+    "EMPTY_SUMMARY_BUCKET",
     "build_routing_feedback_snapshot",
     "derive_actionable_recommendations",
     "digest_trajectory_jsonl",

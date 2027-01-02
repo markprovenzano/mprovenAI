@@ -163,6 +163,22 @@ BUDGET_EXEMPT_FAILURE_REASONS = (
     NEUTRAL_REWARD_FAILURE_REASONS | NEUTRAL_INFRA_REWARD_REASONS | BILLING_FAILURE_REASONS
 )
 BUDGET_EXEMPT_FAULT_CLASSES = NEUTRAL_REWARD_FAULT_CLASSES | frozenset({"UPSTREAM_PROVIDER_FAULT"})
+CHECKER_INFRA_IDS = (
+    frozenset(
+        {
+            "model_unavailable",
+            "rate_limit_exceeded",
+            "secret_unavailable",
+            "checker_unavailable",
+            "distinct_model_family_violation",
+        }
+    )
+    | UNREACHABLE_FAILURE_REASONS
+    | TIMEOUT_FAILURE_REASONS
+    | TRANSIENT_UPSTREAM_5XX_REASONS
+    | AUTH_FAILURE_REASONS
+    | BILLING_FAILURE_REASONS
+)
 
 _EXPLICIT_PART_REASONS: frozenset[str] = frozenset(
     {
@@ -291,6 +307,7 @@ __all__ = [
     "BILLING_TIER_MARKERS",
     "BUDGET_EXEMPT_FAILURE_REASONS",
     "BUDGET_EXEMPT_FAULT_CLASSES",
+    "CHECKER_INFRA_IDS",
     "HTTP_STATUS_IN_TEXT_RE",
     "INFRA_BOOL_FLAGS",
     "INFRA_FAILURE_REASONS",

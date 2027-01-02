@@ -15,6 +15,7 @@ from adapters.quota_engine.clock_resets import (
 )
 
 HTTP_PAYMENT_REQUIRED = 402
+TOKENS_PER_NEURON = 10  # safety-invariant: shared neuron-to-token conversion factor
 SHORT_HEADER_CEILING_SECONDS = 3600  # safety-invariant: short vs daily reset boundary
 PAYLOAD_COOLDOWN_SECONDS = 60  # safety-invariant: bounded per-request token ceiling backoff
 PAYLOAD_RETRY_AFTER_MAX_SECONDS = 120  # safety-invariant: max Retry-After on payload ceiling
@@ -263,6 +264,11 @@ def clamp_request_max_tokens(
     )
 
 
+def neurons_to_max_tokens(neurons: int) -> int:
+    """Convert a positive neuron budget into its matching intra-sweep ``max_total_tokens`` cap."""
+    return max(1, int(neurons) * TOKENS_PER_NEURON)
+
+
 def window_usage_delta(
     spec: QuotaWindowSpec,
     *,
@@ -281,7 +287,7 @@ def window_usage_delta(
     if spec.metric == "neurons":
         if not count_req and tokens <= 0:
             return 0
-        return max(1, tokens // 10) if tokens > 0 else 1
+        return max(1, tokens // TOKENS_PER_NEURON) if tokens > 0 else 1
     return 0
 
 
@@ -300,6 +306,7 @@ __all__ = [
     "SHORT_HEADER_CEILING_SECONDS",
     "SHORT_WINDOW_RE",
     "TIER_UNAVAILABLE_RE",
+    "TOKENS_PER_NEURON",
     "URL_RE",
     "clamp_request_max_tokens",
     "compute_clamped_max_tokens",
@@ -309,6 +316,7 @@ __all__ = [
     "is_rpd_window",
     "is_token_window_name",
     "lower_headers",
+    "neurons_to_max_tokens",
     "payload_target_reset",
     "strip_urls",
     "update_row_from_header_fields",

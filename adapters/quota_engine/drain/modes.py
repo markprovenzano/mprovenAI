@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import threading
 from collections.abc import Callable, Mapping, Sequence
 from datetime import datetime, timedelta
 from pathlib import Path
@@ -21,7 +20,10 @@ from adapters.quota_engine.drain.brief import (
     write_morning_brief_file,
 )
 from adapters.quota_engine.drain.funnel import run_discovered_calibrate_funnel
-from adapters.quota_engine.drain.preflight import summarize_calibrate_runs
+from adapters.quota_engine.drain.preflight import (
+    build_sweep_control_opts,
+    summarize_calibrate_runs,
+)
 
 DrainJobRunner = Callable[[Mapping[str, Any]], Mapping[str, Any]]
 DEFAULT_DRAIN_TRACE_LOG = Path("ledger/eval_traces.jsonl")
@@ -104,19 +106,7 @@ def _pick_runtime_opts(opts: Mapping[str, Any] | None, keys: Sequence[str]) -> d
     return {k: opts[k] for k in keys if opts and opts.get(k) is not None}
 
 
-def _sweep_control_opts(item: Mapping[str, Any]) -> dict[str, Any]:
-    extra: dict[str, Any] = {}
-    rem = item.get("remaining_session_budget")
-    if isinstance(rem, int) and not isinstance(rem, bool) and rem > 0:
-        extra["budget_config"] = {"max_iterations": rem}
-    stop_ev = item.get("stop_event")
-    if isinstance(stop_ev, threading.Event):
-        extra["stop_event"] = stop_ev
-    if (deadline := item.get("deadline_utc")) is not None:
-        extra["deadline_utc"] = deadline
-        if callable(clk := item.get("deadline_clock")):
-            extra["deadline_clock"] = clk
-    return extra
+_sweep_control_opts = build_sweep_control_opts
 
 
 def _default_calibrate(  # noqa: PLR0913

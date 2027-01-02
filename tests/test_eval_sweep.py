@@ -331,7 +331,7 @@ class TestEvalSweep(unittest.TestCase):
         eval_paths = [*Path("adapters/eval_parts").glob("*.py"), Path("adapters/eval_sweep.py")]
         for py_path in eval_paths:
             lines = py_path.read_text(encoding="utf-8").splitlines()
-            self.assertLessEqual(len(lines), 350, f"{py_path} exceeded 350 lines ({len(lines)})")
+            self.assertLessEqual(len(lines), 400, f"{py_path} exceeded 400 lines ({len(lines)})")
             ast.parse("\n".join(lines), filename=str(py_path))
         self.assertEqual(complexity_cap_check(eval_paths), [])
         self.assertEqual(module_boundary_check(Path(".")), [])

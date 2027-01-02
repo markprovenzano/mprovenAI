@@ -13,6 +13,10 @@ from mprovenAI.harness.gate_runners import (
     ROUTERS_CATALOG_PATH,
     TOOLS_CATALOG_PATH,
 )
+from mprovenAI.harness.gate_runners.architecture import (
+    _run_adapter_layer_dag_gate,
+    _run_function_length_ratchet_gate,
+)
 from mprovenAI.harness.gate_runners.catalog_and_code import (
     _run_canonical_model_slot_naming_gate,
     _run_catalog_normalization_gate,
@@ -220,6 +224,8 @@ GATE_RUNNERS: dict[str, GateRunner] = {
     "canonical_model_slot_naming_gate": _run_canonical_model_slot_naming_gate,
     "live_wiring_contract_gate": _run_live_wiring_contract_gate,
     "adapter_runtime_invariants_gate": _run_adapter_runtime_invariants_gate,
+    "function_length_ratchet_gate": _run_function_length_ratchet_gate,
+    "adapter_layer_dag_gate": _run_adapter_layer_dag_gate,
 }
 
 PYTHON_GATE_RUNNERS = GATE_RUNNERS

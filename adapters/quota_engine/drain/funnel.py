@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import threading
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -11,6 +10,7 @@ from typing import Any, assert_never
 from adapters.quota_engine.drain.brief import append_brief_discovery_sections
 from adapters.quota_engine.drain.outcomes import DrainOutcome, parse_drain_outcome
 from adapters.quota_engine.drain.preflight import (
+    build_sweep_control_opts,
     did_drain_result_consume_call,
 )
 from adapters.quota_engine.drain.preflight import (
@@ -150,16 +150,7 @@ def run_discovered_calibrate_funnel(  # noqa: PLR0913
         if is_rw
         else load_screen_suite_id(workspace_root)
     )
-    extra: dict[str, Any] = {}
-    rem = item.get("remaining_session_budget")
-    if isinstance(rem, int) and not isinstance(rem, bool) and rem > 0:
-        extra["budget_config"] = {"max_iterations": rem}
-    if isinstance(stop_ev := item.get("stop_event"), threading.Event):
-        extra["stop_event"] = stop_ev
-    if (deadline := item.get("deadline_utc")) is not None:
-        extra["deadline_utc"] = deadline
-        if callable(clk := item.get("deadline_clock")):
-            extra["deadline_clock"] = clk
+    extra = build_sweep_control_opts(item)
     rep = run_eval_sweep(
         explicit_slots=[],
         variants=[f"{sid}={upstream}"] if upstream else [],

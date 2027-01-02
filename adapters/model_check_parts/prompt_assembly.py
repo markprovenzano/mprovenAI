@@ -9,6 +9,7 @@ from typing import Any
 from mprovenAI.harness.catalog_hygiene import load_catalog_payload
 from mprovenAI.harness.validate import load_schema
 
+from .namespace import live_model_check
 from .skill_injection import (
     format_skill_contract_block,
     load_skill_contracts,
@@ -229,6 +230,16 @@ def assemble_session_kickoff(values: Mapping[str, str]) -> str:
     return render_prompt_block("session_kickoff_brief_block", values)
 
 
+def resolve_role_system_text(role: str, system_instruction: str | None) -> str:
+    """Resolve explicit system instruction or affirmative default for ``role``."""
+    if isinstance(system_instruction, str) and system_instruction.strip():
+        return system_instruction.strip()
+    instructions = live_model_check("DEFAULT_ROLE_SYSTEM_INSTRUCTIONS")
+    base = instructions.get(role, instructions["drafter"])
+    preamble = assemble_workflow_preamble(role)
+    return f"{preamble}\n\n{base}" if preamble else base
+
+
 __all__ = [
     "align_audit_benchmark_prompt",
     "assemble_session_kickoff",
@@ -240,4 +251,5 @@ __all__ = [
     "render_audit_verdict_contract",
     "render_prompt_block",
     "render_skill_contracts_section",
+    "resolve_role_system_text",
 ]

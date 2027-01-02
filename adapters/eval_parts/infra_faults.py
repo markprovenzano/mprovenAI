@@ -9,7 +9,7 @@ from adapters.model_check_parts.fault_attribution import FAULT_UPSTREAM_ACCESS_G
 from adapters.model_check_parts.fault_classification import is_non_chat_endpoint_error
 from adapters.quota_engine.classifier_rules import HTTP_PAYMENT_REQUIRED, strip_urls
 
-from .exploration_cooling import (
+from .faults.metric_builders import (
     build_checker_unavailable_metric,
     build_skipped_cooling_metric,
     build_timeout_metric,
