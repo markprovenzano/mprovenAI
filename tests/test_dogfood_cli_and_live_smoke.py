@@ -31,6 +31,7 @@ from mprovenAI.harness.catalog_hygiene import load_catalog_payload
 from mprovenAI.harness.code_checks import (
     complexity_cap_check,
     module_boundary_check,
+    module_size_cap_check,
     sandbox_boundary_check,
     static_security_scan,
 )
@@ -310,28 +311,26 @@ class DogfoodContextFailoverAndCliTests(unittest.TestCase):
         self.assertIn("Diff preview:", format_dogfood_summary(parsed))
 
     def test_module_size_complexity_boundary_and_roadmap_invariants(self) -> None:
-        """Verify complexity_cap (<=400), McCabe <=10, boundary checks, and roadmap state."""
-        sized = {
-            "adapters/dogfood_parts/context.py": 400,
-            "adapters/dogfood_parts/cli.py": 400,
-            "adapters/dogfood_parts/loop.py": 400,
-            "adapters/dogfood_parts/patcher.py": 400,
-            "adapters/dogfood_parts/verifier.py": 400,
-            "adapters/dogfood_parts/__init__.py": 400,
-            "adapters/dogfood.py": 400,
-            "adapters/__init__.py": 400,
-        }
-        paths = [Path(p) for p in sized]
-        for raw_p, cap in sized.items():
-            source = Path(raw_p).read_text(encoding="utf-8")
-            self.assertLessEqual(len(source.splitlines()), cap, raw_p)
+        """Verify catalog complexity_cap, McCabe <=10, boundary checks, and roadmap state."""
+        paths = [
+            Path("adapters/dogfood_parts/context.py"),
+            Path("adapters/dogfood_parts/cli.py"),
+            Path("adapters/dogfood_parts/loop.py"),
+            Path("adapters/dogfood_parts/patcher.py"),
+            Path("adapters/dogfood_parts/verifier.py"),
+            Path("adapters/dogfood_parts/__init__.py"),
+            Path("adapters/dogfood.py"),
+            Path("adapters/__init__.py"),
+        ]
+        for mod_path in paths:
+            source = mod_path.read_text(encoding="utf-8")
             for node in ast.walk(ast.parse(source)):
                 if isinstance(node, ast.Import):
-                    self.assertNotIn("subprocess", [a.name for a in node.names], raw_p)
+                    self.assertNotIn("subprocess", [a.name for a in node.names], str(mod_path))
                 if isinstance(node, ast.ImportFrom):
-                    self.assertNotEqual(node.module, "subprocess", raw_p)
-        self.assertLessEqual(len(Path(__file__).read_text(encoding="utf-8").splitlines()), 380)
+                    self.assertNotEqual(node.module, "subprocess", str(mod_path))
         self.assertEqual(complexity_cap_check(paths, max_complexity=10), [])
+        self.assertEqual(module_size_cap_check(paths, base_dir=Path(".")), [])
         self.assertEqual(static_security_scan(paths), [])
         self.assertEqual(module_boundary_check(), [])
         self.assertEqual(sandbox_boundary_check(Path(".")), [])

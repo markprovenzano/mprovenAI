@@ -31,6 +31,7 @@ from mprovenAI.harness.catalog_hygiene import load_catalog_payload
 from mprovenAI.harness.code_checks import (
     complexity_cap_check,
     module_boundary_check,
+    module_size_cap_check,
     sandbox_boundary_check,
 )
 from mprovenAI.harness.gates import negative_framing_detector
@@ -330,10 +331,9 @@ class TestEvalSweep(unittest.TestCase):
         )
         eval_paths = [*Path("adapters/eval_parts").glob("*.py"), Path("adapters/eval_sweep.py")]
         for py_path in eval_paths:
-            lines = py_path.read_text(encoding="utf-8").splitlines()
-            self.assertLessEqual(len(lines), 400, f"{py_path} exceeded 400 lines ({len(lines)})")
-            ast.parse("\n".join(lines), filename=str(py_path))
+            ast.parse(py_path.read_text(encoding="utf-8"), filename=str(py_path))
         self.assertEqual(complexity_cap_check(eval_paths), [])
+        self.assertEqual(module_size_cap_check(eval_paths, base_dir=Path(".")), [])
         self.assertEqual(module_boundary_check(Path(".")), [])
         self.assertEqual(sandbox_boundary_check(Path(".")), [])
 

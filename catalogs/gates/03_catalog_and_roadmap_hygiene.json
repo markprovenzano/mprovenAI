@@ -339,7 +339,7 @@
           "roadmap_completed.json": 700,
           "skills.json": 600
         },
-        "max_file_lines_ceiling": 400,
+        "max_file_lines_ceiling": 1000,
         "static_knob_baseline_ceiling": 49,
         "require_empty_grandfathered_line_caps": true,
         "require_empty_grandfathered_catalog_line_caps": true

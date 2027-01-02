@@ -18,6 +18,7 @@ from mprovenAI.harness.catalog_hygiene import (
 )
 from mprovenAI.harness.catalog_hygiene_checks.curation import catalog_line_cap_check
 from mprovenAI.harness.code_check_rules.claim_wiring import claim_vs_execution_wiring_check
+from mprovenAI.harness.code_check_rules.complexity_and_security import DEFAULT_MAX_FILE_LINES
 from mprovenAI.harness.code_checks import (
     canonical_model_slot_naming_check,
     complexity_cap_check,
@@ -119,8 +120,8 @@ def _positive_line_count(value: Any) -> bool:
 
 def _max_file_lines(gate: Mapping[str, Any]) -> int:
     """Read the unconditional max_file_lines cap from a complexity_cap gate entry."""
-    raw_max = gate.get("max_file_lines", 400)
-    return raw_max if _positive_line_count(raw_max) else 400
+    raw_max = gate.get("max_file_lines", DEFAULT_MAX_FILE_LINES)
+    return raw_max if _positive_line_count(raw_max) else DEFAULT_MAX_FILE_LINES
 
 
 def _run_complexity_cap_gate(

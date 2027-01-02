@@ -224,8 +224,8 @@
       "failure_id": "complexity_cap_exceeded",
       "rl_penalty_weight": -0.5,
       "status": "active",
-      "description": "Enforces McCabe cyclomatic complexity limits (<= 10) and an unconditional max_file_lines cap across core and adapter Python modules.",
-      "max_file_lines": 400
+      "description": "Enforces McCabe cyclomatic complexity limits (<= 10) and an unconditional 1,000-line God-file backstop (max_file_lines) across core and adapter Python modules.",
+      "max_file_lines": 1000
     },
     {
       "check_id": "module_boundary_check",

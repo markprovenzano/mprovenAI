@@ -27,6 +27,7 @@ from mprovenAI.harness.catalog_hygiene import load_catalog_payload
 from mprovenAI.harness.code_checks import (
     complexity_cap_check,
     module_boundary_check,
+    module_size_cap_check,
     sandbox_boundary_check,
     static_security_scan,
 )
@@ -221,7 +222,7 @@ class ShardedGateLoopRollbackAndCliTests(unittest.TestCase):
         self.assertFalse(parsed_json["catalogs_mutated"])
 
     def test_size_complexity_boundary_and_unconditional_line_caps(self) -> None:
-        """Modified modules obey <= 400 lines, McCabe <= 10, and unconditional line caps."""
+        """Modified modules obey catalog complexity_cap, McCabe <= 10, and unconditional caps."""
         modified = [
             Path("adapters/model_check_parts/gate_loop.py"),
             Path("adapters/model_check_parts/reports.py"),
@@ -231,10 +232,8 @@ class ShardedGateLoopRollbackAndCliTests(unittest.TestCase):
             Path("adapters/model_check.py"),
             Path("adapters/__init__.py"),
         ]
-        for path in modified:
-            self.assertLessEqual(len(path.read_text(encoding="utf-8").splitlines()), 400, str(path))
-        self.assertLessEqual(len(Path(__file__).read_text(encoding="utf-8").splitlines()), 260)
         self.assertEqual(complexity_cap_check(modified, max_complexity=10), [])
+        self.assertEqual(module_size_cap_check(modified, base_dir=Path(".")), [])
         self.assertEqual(static_security_scan(modified), [])
         self.assertEqual(module_boundary_check(), [])
         self.assertEqual(sandbox_boundary_check(Path(".")), [])

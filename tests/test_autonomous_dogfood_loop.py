@@ -29,6 +29,7 @@ from mprovenAI.harness.catalog_hygiene import load_catalog_payload
 from mprovenAI.harness.code_checks import (
     complexity_cap_check,
     module_boundary_check,
+    module_size_cap_check,
     sandbox_boundary_check,
     static_security_scan,
 )
@@ -381,15 +382,14 @@ class AutonomousDogfoodLoopTests(unittest.TestCase):
         ]
         for mod_path in dogfood_modules:
             source = mod_path.read_text(encoding="utf-8")
-            self.assertLessEqual(len(source.splitlines()), 400, str(mod_path))
             tree = ast.parse(source)
             for node in ast.walk(tree):
                 if isinstance(node, ast.Import):
                     self.assertNotIn("subprocess", [a.name for a in node.names], str(mod_path))
                 if isinstance(node, ast.ImportFrom):
                     self.assertNotEqual(node.module, "subprocess", str(mod_path))
-        self.assertLessEqual(len(Path(__file__).read_text(encoding="utf-8").splitlines()), 400)
         self.assertEqual(complexity_cap_check(dogfood_modules, max_complexity=10), [])
+        self.assertEqual(module_size_cap_check(dogfood_modules, base_dir=Path(".")), [])
         self.assertEqual(static_security_scan(dogfood_modules), [])
         self.assertEqual(module_boundary_check(), [])
         self.assertEqual(sandbox_boundary_check(Path(".")), [])

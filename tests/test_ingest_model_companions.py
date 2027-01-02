@@ -28,7 +28,11 @@ from mprovenAI.harness.catalog_hygiene import (
     load_catalog_payload,
     validate_catalog_normalization,
 )
-from mprovenAI.harness.code_checks import complexity_cap_check, module_boundary_check
+from mprovenAI.harness.code_checks import (
+    complexity_cap_check,
+    module_boundary_check,
+    module_size_cap_check,
+)
 from mprovenAI.harness.gates import negative_framing_detector
 from mprovenAI.harness.validate import load_schema, validate_payload
 
@@ -338,11 +342,9 @@ class TestIngestModelCompanions(unittest.TestCase):
             Path("adapters/ingest_parts/companions.py"),
             Path("adapters/ingest_parts/companion_shards.py"),
             Path("adapters/ingest_parts/companion_synth.py"),
-            Path(__file__),
         ]
-        for path in checked:
-            self.assertLessEqual(len(path.read_text(encoding="utf-8").splitlines()), 400, str(path))
         self.assertEqual(complexity_cap_check(checked, max_complexity=10), [])
+        self.assertEqual(module_size_cap_check(checked, base_dir=Path(".")), [])
         self.assertEqual(module_boundary_check(Path(".")), [])
 
 

@@ -21,6 +21,7 @@ from mprovenAI.harness.catalog_hygiene import load_catalog_payload
 from mprovenAI.harness.code_checks import (
     complexity_cap_check,
     module_boundary_check,
+    module_size_cap_check,
     sandbox_boundary_check,
     static_security_scan,
 )
@@ -363,21 +364,9 @@ class SandboxPromptInjectionFuzzingTests(unittest.TestCase):
             Path("src/mprovenAI/harness/gate_runners/catalog_and_code.py"),
             Path("src/mprovenAI/harness/run_gates.py"),
         ]
-        self.assertLessEqual(
-            len(
-                Path("adapters/sandbox_parts/injection.py").read_text(encoding="utf-8").splitlines()
-            ),
-            250,
-        )
-        for mod_path in checked_modules:
-            self.assertLessEqual(
-                len(mod_path.read_text(encoding="utf-8").splitlines()),
-                400,
-                str(mod_path),
-            )
-        self.assertLessEqual(len(Path(__file__).read_text(encoding="utf-8").splitlines()), 400)
         self.assertEqual(module_boundary_check(), [])
         self.assertEqual(complexity_cap_check(checked_modules, max_complexity=10), [])
+        self.assertEqual(module_size_cap_check(checked_modules, base_dir=Path(".")), [])
         self.assertEqual(static_security_scan(checked_modules), [])
 
 

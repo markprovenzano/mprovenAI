@@ -204,8 +204,8 @@ class PreventiveGatesFailClosedTests(unittest.TestCase):
             sec = json.loads(sec_p.read_text(encoding="utf-8"))
             for gate in sec["gates"]:
                 if gate["check_id"] == "complexity_cap":
-                    gate["max_file_lines"] = 450
-                    gate["grandfathered_line_caps"] = {"adapters/foo.py": 450}
+                    gate["max_file_lines"] = 1050
+                    gate["grandfathered_line_caps"] = {"adapters/foo.py": 1050}
                 if gate["check_id"] == "uncataloged_policy_cap_gate":
                     gate["static_knob_ratchet_policy"]["grandfathered_baseline_count"] = 55
             sec_p.write_text(json.dumps(sec, indent=2), encoding="utf-8")

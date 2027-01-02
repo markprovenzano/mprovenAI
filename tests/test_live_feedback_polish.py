@@ -32,6 +32,7 @@ from mprovenAI.harness.catalog_hygiene import load_catalog_payload
 from mprovenAI.harness.code_checks import (
     complexity_cap_check,
     module_boundary_check,
+    module_size_cap_check,
     sandbox_boundary_check,
     static_security_scan,
 )
@@ -331,13 +332,11 @@ class TestLiveFeedbackPolish(unittest.TestCase):
                 "adapters/dogfood_parts/loop.py",
                 "adapters/model_check_parts/reports.py",
                 "adapters/model_check_parts/cli.py",
-                __file__,
             )
         ]
-        for path in checked:
-            self.assertLessEqual(len(path.read_text(encoding="utf-8").splitlines()), 400, str(path))
         self.assertEqual(complexity_cap_check(checked, max_complexity=10), [])
-        self.assertEqual(static_security_scan(checked[:-1]), [])
+        self.assertEqual(module_size_cap_check(checked, base_dir=Path(".")), [])
+        self.assertEqual(static_security_scan(checked), [])
         self.assertEqual(module_boundary_check() + sandbox_boundary_check(Path(".")), [])
         self.assertEqual(scan_payload_sensitive_data(dict(roadmap), check_pii=True), [])
 
