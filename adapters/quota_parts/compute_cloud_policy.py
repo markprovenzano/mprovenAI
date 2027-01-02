@@ -2,11 +2,17 @@
 
 from __future__ import annotations
 
+import re
 from collections.abc import Mapping
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
+from adapters.quota_engine.classifier_rules import (
+    HTTP_PAYMENT_REQUIRED,
+    TIER_UNAVAILABLE_RE,
+    strip_urls,
+)
 from adapters.quota_parts.policy import DEFAULT_RESILIENCE_CATALOG_PATH
 from mprovenAI.harness.catalog_hygiene import load_catalog_payload
 
@@ -110,9 +116,102 @@ def latency_fit(latency_ms: float | None, budget_ms: float | None) -> float:
     return clamp_ratio(float(budget_ms) / float(latency_ms))
 
 
+_SINGLE_MODEL_429_MARKERS: tuple[str, ...] = (
+    "per-model rate limit",
+    "per model rate limit",
+    "model rate limit",
+    "model is temporarily rate-limited",
+    "model is currently rate-limited",
+    "model is currently rate limited",
+    "model is temporarily rate limited",
+    "upstream model rate limit",
+    "model capacity exceeded",
+    "this model is overloaded",
+    "model is overloaded",
+    "try another model",
+    "rate limit for this model",
+    "rate-limited for this model",
+)
+_SINGLE_MODEL_400_MARKERS: tuple[str, ...] = (
+    "does not support tools",
+    "tool calling is not supported",
+    "tools are not supported",
+    "not supported by this model",
+    "not supported for this model",
+    "unsupported modality",
+    "does not support vision",
+    "does not support images",
+    "does not support audio",
+    "does not support json_schema",
+    "does not support structured output",
+    "incompatible with this model",
+    "modality not supported",
+)
+_HARD_BILLING_MARKERS: tuple[str, ...] = (
+    "insufficient balance",
+    "no resource package",
+    "please recharge",
+    "billing_not_active",
+)
+_SOFT_BILLING_BOILERPLATE_MARKERS: tuple[str, ...] = (
+    "insufficient_quota",
+    "check your plan and billing",
+    "billing details",
+)
+BILLING_EXHAUSTION_MARKERS: tuple[str, ...] = (
+    *_HARD_BILLING_MARKERS,
+    *_SOFT_BILLING_BOILERPLATE_MARKERS,
+)
+_RATE_LIMIT_OR_FREE_QUOTA_RE = re.compile(
+    r"rate[\s_-]*limit|free[\s_-]*tier|requests per|tokens per|per minute|per day|"
+    r"\b(?:rpm|tpm|otpm|rpd|tpd)\b|retry in|limit\s*[:=]\s*[1-9]",
+    re.IGNORECASE,
+)
+
+
+def is_rate_limit_or_free_quota_text(text: str) -> bool:
+    """Return True when non-URL prose contains explicit rate-limit or free-tier quota wording."""
+    return bool(text and _RATE_LIMIT_OR_FREE_QUOTA_RE.search(text))
+
+
+def is_billing_exhaustion_error(detail: str | None, *, status_code: int | None = None) -> bool:
+    """Return True when non-URL error prose signals billing or balance exhaustion."""
+    if not isinstance(detail, str) or not detail.strip():
+        return False
+    if status_code == HTTP_PAYMENT_REQUIRED:
+        return True
+    prose = strip_urls(detail).lower()
+    if TIER_UNAVAILABLE_RE.search(prose) or any(m in prose for m in _HARD_BILLING_MARKERS):
+        return True
+    if any(m in prose for m in _SOFT_BILLING_BOILERPLATE_MARKERS):
+        return not is_rate_limit_or_free_quota_text(prose)
+    return False
+
+
+def is_single_model_rate_limit(error_detail: str | None) -> bool:
+    """Return True when a 429 body explicitly indicates a single-model limit rather than a pool."""
+    if not isinstance(error_detail, str) or not error_detail.strip():
+        return False
+    lowered = error_detail.lower()
+    return any(marker in lowered for marker in _SINGLE_MODEL_429_MARKERS)
+
+
+def is_single_model_client_incompatibility(error_detail: str | None) -> bool:
+    """Return True when a 400/422 body signals single-model modality or tool incompatibility."""
+    if not isinstance(error_detail, str) or not error_detail.strip():
+        return False
+    lowered = error_detail.lower()
+    return any(marker in lowered for marker in _SINGLE_MODEL_400_MARKERS)
+
+
 __all__ = [
+    "BILLING_EXHAUSTION_MARKERS",
     "ComputeCloudRoutingPolicy",
     "clamp_ratio",
+    "is_billing_exhaustion_error",
+    "is_rate_limit_or_free_quota_text",
+    "is_single_model_client_incompatibility",
+    "is_single_model_rate_limit",
     "latency_fit",
     "load_compute_cloud_policy",
     "parse_compute_cloud_policy",

@@ -25,7 +25,6 @@ from .http_flow import (
     _run_optional_probe,
 )
 from .namespace import live_model_check
-from .prompt_assembly import assemble_workflow_preamble
 from .reports import (
     _base_report,
     _build_check_payload,
@@ -35,6 +34,7 @@ from .reports import (
     _load_json_catalog,
     _write_json_report,
 )
+from .summary_card import resolve_check_dependencies, resolve_role_system_text
 
 
 def _resolve_check_dependencies(
@@ -42,35 +42,13 @@ def _resolve_check_dependencies(
     secrets_catalog: Mapping[str, Any] | None,
     secret_resolver: SecretResolver | None,
 ) -> tuple[Mapping[str, Any] | Sequence[Mapping[str, Any]], Mapping[str, Any], SecretResolver]:
-    """Load default catalogs read-only and initialize the default secret resolver registry."""
-    loaded_models = (
-        models_catalog
-        if models_catalog is not None
-        else _load_json_catalog(live_model_check("DEFAULT_MODELS_CATALOG_PATH"))
+    return resolve_check_dependencies(
+        models_catalog, secrets_catalog, secret_resolver, load_json_catalog_fn=_load_json_catalog
     )
-    loaded_secrets = (
-        secrets_catalog
-        if secrets_catalog is not None
-        else _load_json_catalog(live_model_check("DEFAULT_SECRETS_CATALOG_PATH"))
-    )
-    active_resolver: SecretResolver = (
-        secret_resolver
-        if secret_resolver is not None
-        else live_model_check("build_default_secret_resolver_registry")(
-            secrets_catalog=loaded_secrets
-        )
-    )
-    return loaded_models, loaded_secrets, active_resolver
 
 
 def _resolve_system_text(role: str, system_instruction: str | None) -> str:
-    """Resolve explicit system instruction or affirmative default for ``role``."""
-    if isinstance(system_instruction, str) and system_instruction.strip():
-        return system_instruction.strip()
-    instructions = live_model_check("DEFAULT_ROLE_SYSTEM_INSTRUCTIONS")
-    base = instructions.get(role, instructions["drafter"])
-    preamble = assemble_workflow_preamble(role)
-    return f"{preamble}\n\n{base}" if preamble else base
+    return resolve_role_system_text(role, system_instruction)
 
 
 def _apply_local_discovery(
@@ -147,19 +125,23 @@ def _finalize_http_error(  # noqa: PLR0913
     )
 
 
+def _sync_local_discovered_tag(slot: dict[str, Any], probe_result: Any) -> None:
+    if (
+        isinstance(probe_result, Mapping)
+        and str(slot.get("privacy_tier") or "").strip() == "local_only"
+        and (
+            matched := match_local_model_tag(
+                slot.get("upstream_model"), probe_result.get("discovered_models")
+            )
+        )
+    ):
+        slot["upstream_model"] = matched
+
+
 def _slot_profile_kwargs(
     params: Mapping[str, Any], max_tok: int | None, timeout_s: int | None
 ) -> dict[str, Any]:
-    keys = (
-        "endpoint_url_override",
-        "upstream_model_override",
-        "secret_ref_override",
-        "extra_headers",
-        "user_agent",
-        "model_capabilities",
-        "onboarding_profiles",
-    )
-    kw: dict[str, Any] = {k: params[k] for k in keys}
+    kw: dict[str, Any] = dict(params)
     opts = (("max_output_tokens_override", max_tok), ("timeout_seconds_override", timeout_s))
     kw.update({k: v for k, v in opts if v is not None})
     return kw
@@ -203,7 +185,19 @@ def run_model_check(  # noqa: PLR0913
     loaded_models, _loaded_secrets, active_resolver = _resolve_check_dependencies(
         models_catalog, secrets_catalog, secret_resolver
     )
-    slot_kw = _slot_profile_kwargs(locals(), max_output_tokens_override, timeout_seconds_override)
+    slot_kw = _slot_profile_kwargs(
+        {
+            "endpoint_url_override": endpoint_url_override,
+            "upstream_model_override": upstream_model_override,
+            "secret_ref_override": secret_ref_override,
+            "extra_headers": extra_headers,
+            "user_agent": user_agent,
+            "model_capabilities": model_capabilities,
+            "onboarding_profiles": onboarding_profiles,
+        },
+        max_output_tokens_override,
+        timeout_seconds_override,
+    )
     slot = live_model_check("resolve_model_slot_profile")(loaded_models, slot_id, **slot_kw)
     adapter = live_model_check("GenericCatalogModelAdapter").for_catalog_models(
         loaded_models,
@@ -234,15 +228,7 @@ def run_model_check(  # noqa: PLR0913
         )
         if early_report is not None:
             return early_report
-        if (
-            isinstance(probe_result, Mapping)
-            and str(slot.get("privacy_tier") or "").strip() == "local_only"
-        ):
-            matched = match_local_model_tag(
-                slot.get("upstream_model"), probe_result.get("discovered_models")
-            )
-            if matched:
-                slot["upstream_model"] = matched
+        _sync_local_discovered_tag(slot, probe_result)
 
     user_message = _compose_user_message(prompt, input_text)
     if not user_message:
@@ -271,6 +257,9 @@ def run_model_check(  # noqa: PLR0913
             report,
             message=str(exc),
             guidance="Verify endpoint_url, secret_ref, and catalog slot configuration.",
+            failure_id="secret_unavailable"
+            if isinstance(exc, PermissionError)
+            else "model_unavailable",
             output_path=output_path,
         )
 

@@ -102,9 +102,11 @@ def _execute_http_check(
             exc.status_code,
             exc.failure_id,
         )
-    except (TimeoutError, ConnectionError, OSError, PermissionError, KeyError, ValueError) as exc:
+    except (TimeoutError, ConnectionError, PermissionError, KeyError, OSError, ValueError) as exc:
         if isinstance(exc, TimeoutError):
             fid = "provider_timeout"
+        elif isinstance(exc, PermissionError | KeyError):
+            fid = "secret_unavailable"
         elif isinstance(exc, ConnectionError | OSError):
             fid = "endpoint_unreachable"
         else:
@@ -192,7 +194,9 @@ def _run_optional_probe(  # noqa: PLR0913
     report = _base_report(slot, role=role, probe=probe_result, request_url=None)
     if not probe_result["reachable"]:
         probe_status = probe_result.get("status_code")
-        if probe_status == HTTP_TOO_MANY_REQUESTS:
+        if str(probe_result.get("failure_id") or "").strip() == "secret_unavailable":
+            probe_fid = "secret_unavailable"
+        elif probe_status == HTTP_TOO_MANY_REQUESTS:
             probe_fid = "rate_limit_exceeded"
         elif probe_status == HTTP_PAYMENT_REQUIRED:
             probe_fid = "billing_required"

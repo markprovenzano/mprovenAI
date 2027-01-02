@@ -5,10 +5,9 @@ from __future__ import annotations
 import threading
 from collections.abc import Mapping, Sequence
 from concurrent.futures import ThreadPoolExecutor
-from dataclasses import replace
 from typing import Any
 
-from adapters.budget import CycleBudgetConfig, CycleBudgetTracker, resolve_cycle_budget
+from adapters.budget import CycleBudgetTracker
 from adapters.quota_parts.admission import TelemetryAdmissionController
 
 from . import benchmarks as _benchmarks
@@ -20,15 +19,16 @@ from .admission_gate import (
     resolve_sweep_admission_controller,
 )
 from .canary_runner import (
-    PER_JOB_HALT_CONDITIONS,
     accepts_kwarg,
     build_job_budget_tracker,
     flush_canary_trajectories,
+    init_sweep_tracker,
     invoke_sweep_job_call,
     job_uses_local_slot,
     rollup_job_budget,
 )
-from .infra_faults import find_catalog_slot_entry
+from .dimension_ranking import prepare_sweep_job
+from .infra_faults import build_checker_unavailable_metric, find_catalog_slot_entry
 from .job_budget_health import collect_observed_slot_latencies
 from .job_guards import (
     SlotFaultShortCircuit,
@@ -49,16 +49,6 @@ from .slow_lane import (
 )
 from .timeout_backoff import effective_admitted_timeout
 from .version_provenance import attach_run_version_provenance
-
-
-def _prepared_job(job: Mapping[str, Any], health: CheckerHealth, ctx: Mapping[str, Any]) -> dict:
-    updated = dict(job)
-    if not ctx.get("rotate_checker"):
-        return updated
-    updated["checker_slot_id"] = replacement_checker(
-        updated, health.excluded(), ctx.get("discovery") or {}
-    )
-    return updated
 
 
 def _invoke_job_report(  # noqa: PLR0913
@@ -129,6 +119,20 @@ def _invoke_with_optional_lease(  # noqa: PLR0913
         return call()
 
 
+def _pre_dispatch_halt(
+    job: Mapping[str, Any],
+    tracker: CycleBudgetTracker | None,
+    short_circuit: SlotFaultShortCircuit,
+) -> bool:
+    if short_circuit.is_tripped(job):
+        short_circuit.note_skipped(job)
+        return True
+    if tracker is not None and not tracker.check_before_call().allowed:
+        tracker.note_skipped_item()
+        return True
+    return False
+
+
 def _execute_job_inner(  # noqa: PLR0913
     job: Mapping[str, Any],
     *,
@@ -141,14 +145,14 @@ def _execute_job_inner(  # noqa: PLR0913
     pending_canaries: list[tuple[Mapping[str, Any], Mapping[str, Any], Mapping[str, Any]]],
 ) -> dict[str, Any] | None:
     tracker: CycleBudgetTracker | None = ctx.get("budget_tracker")
-    if short_circuit.is_tripped(job):
-        short_circuit.note_skipped(job)
+    if _pre_dispatch_halt(job, tracker, short_circuit):
         return None
-    if tracker is not None and not tracker.check_before_call().allowed:
-        tracker.note_skipped_item()
-        return None
-    active = _prepared_job(job, health, ctx)
-    slot_id, checker_id = str(active["slot_id"]), str(active["checker_slot_id"])
+    active, slot_id, checker_id = prepare_sweep_job(job, health.excluded(), ctx)
+    is_direct_canary = active["case"].get("kind") == "reviewer_canary" and not ctx.get(
+        "custom_gate_loop_runner"
+    )
+    if not checker_id and not is_direct_canary:
+        return build_checker_unavailable_metric(active)
     raw_var = str(active.get("upstream_model_override") or "").strip()
     is_explore = bool(raw_var and (slot_id, raw_var) in (ctx.get("explore_variant_pairs") or set()))
     active["is_exploration_variant"] = is_explore
@@ -318,25 +322,6 @@ def run_scheduled_jobs(
     if tracker is not None and tracker.halted:
         append_sweep_halt_trace(tracker, ctx, log_lock)
     return results
-
-
-def init_sweep_tracker(
-    harness_id: str,
-    budget_tracker: CycleBudgetTracker | None,
-    budget_config: CycleBudgetConfig | Mapping[str, Any] | None,
-) -> CycleBudgetTracker:
-    """Return ``budget_tracker`` or initialize a sweep tracker with isolated per-job caps."""
-    if budget_tracker is not None:
-        return budget_tracker
-    resolved = resolve_cycle_budget(
-        harness_id=harness_id,
-        budget_config=budget_config,
-        apply_default_iteration_cap=False,
-    )
-    isolated_conditions = tuple(
-        cond for cond in resolved.halt_conditions if cond not in PER_JOB_HALT_CONDITIONS
-    )
-    return CycleBudgetTracker(replace(resolved, halt_conditions=isolated_conditions))
 
 
 __all__ = [

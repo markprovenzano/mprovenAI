@@ -26,6 +26,8 @@ INFRA_FAILURE_IDS: frozenset[str] = frozenset(
         "http_400_bad_request",
         "billing_tier_unavailable",
         "auth_error",
+        "secret_unavailable",
+        "checker_unavailable",
     }
 )
 INFRA_FAULT_CLASSES: frozenset[str] = frozenset(
@@ -77,10 +79,12 @@ def _token_set(record: Mapping[str, Any]) -> set[str]:
 
 def classify_infra_fault(record: Mapping[str, Any]) -> tuple[int, str]:
     """Return ``(is_infra_fault, infra_fault_class)`` for one trajectory mapping."""
-    owner = _text(record.get("fault_owner")).lower()
-    if owner == "harness":
-        return 1, "harness"
+    owner = _text(record.get("fault_owner") or record.get("fault_role")).lower()
+    if owner in {"harness", "checker"}:
+        return 1, "checker_unavailable" if owner == "checker" else "harness"
     tokens = _token_set(record)
+    if any(t.startswith("checker:") for t in tokens):
+        return 1, "checker_unavailable"
     for fault_id in sorted(INFRA_FAILURE_IDS):
         if fault_id in tokens:
             return 1, fault_id

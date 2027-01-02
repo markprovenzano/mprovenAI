@@ -206,6 +206,28 @@ class TestProofAOsKeyringOverrideWithLockedBitwarden(unittest.TestCase):
             {"account_id": "secret://os_keyring/workspace/synth_acct"},
         )
 
+    def test_unset_secret_ref_propagates_override_backend_to_all_endpoint_secret_vars(
+        self,
+    ) -> None:
+        unset = _synth_slot(
+            secret_ref=None,
+            endpoint_secret_vars={
+                "account_id": "secret://bitwarden/workspace/synth_acct",
+                "zone_id": "secret://local_env/workspace/synth_zone",
+            },
+        )
+        resolved = resolve_model_slot_profile(
+            {"models": [unset]}, _SYNTH_SLOT_ID, secret_ref_override=_SYNTH_OVERRIDE
+        )
+        self.assertEqual(resolved["secret_ref"], _SYNTH_OVERRIDE)
+        self.assertEqual(
+            resolved["endpoint_secret_vars"],
+            {
+                "account_id": "secret://os_keyring/workspace/synth_acct",
+                "zone_id": "secret://os_keyring/workspace/synth_zone",
+            },
+        )
+
 
 def _proc(stdout: str) -> Any:
     return type("SynthProc", (), {"returncode": 0, "stdout": stdout, "stderr": ""})()

@@ -67,6 +67,24 @@ def _unreachable_probe_result(
 ) -> dict[str, Any]:
     """Build a redacted reachability result when transport or credential lookup fails."""
     safe_err = _redact_raw_excerpt(str(exc))
+    if isinstance(exc, PermissionError | KeyError):
+        return {
+            "model_id": model_id,
+            "reachable": False,
+            "url": probe_url,
+            "status_code": None,
+            "latency_ms": 0,
+            "discovered_models": [],
+            "attempted_urls": list(attempted_urls),
+            "fallback_used": False,
+            "failure_id": "secret_unavailable",
+            "error": safe_err,
+            "guidance": (
+                f"Secret resolution unavailable for model slot {model_id!r}. "
+                "Unlock the configured secret backend or configure secret:// credentials "
+                "in catalogs/secrets.json."
+            ),
+        }
     return {
         "model_id": model_id,
         "reachable": False,

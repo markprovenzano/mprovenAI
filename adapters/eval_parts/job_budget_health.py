@@ -3,12 +3,13 @@
 from __future__ import annotations
 
 import threading
-from collections.abc import Mapping, Sequence
+from collections.abc import Mapping
 from typing import Any
 
 from adapters.budget import CycleBudgetConfig, CycleBudgetTracker
 
 from .canary_eval import is_completed_canary_run
+from .dimension_ranking import replacement_checker
 from .infra_faults import is_budget_exempt_infra_fault
 from .runtime_policy import load_eval_runtime_policy
 
@@ -124,25 +125,6 @@ class CheckerHealth:
             self._counts[clean] = count
             if count >= CHECKER_INFRA_REPEAT_LIMIT:
                 self._excluded.add(clean)
-
-
-def replacement_checker(
-    job: Mapping[str, Any], excluded: set[str], discovery: Mapping[str, Any]
-) -> str:
-    """Return the scheduled checker, or the next ready peer once it is excluded."""
-    current = str(job["checker_slot_id"])
-    if current not in excluded:
-        return current
-    ready = discovery.get("selected_slots") or discovery.get("all_ready_slots")
-    if not isinstance(ready, Sequence) or isinstance(ready, str | bytes):
-        return current
-    drafter = str(job["slot_id"])
-    blocked = {drafter, *excluded}
-    pool = [str(slot) for slot in ready if str(slot) not in blocked]
-    if not pool:
-        return current
-    offset = max(0, int(job.get("pass_index") or 1) - 1)
-    return pool[offset % len(pool)]
 
 
 _LATENCY_KEYS: tuple[str, ...] = (

@@ -148,6 +148,7 @@ def probe_endpoint_reachability(  # noqa: PLR0913
         default_health_paths=adapter._default_health_paths,
     )
     display_urls = _build_candidate_probe_urls(endpoint, candidate_paths)
+    resolved_url_secrets: tuple[Any, ...] = ()
     try:
         expanded_endpoint, resolved_url_secrets = resolve_endpoint_url_template(
             endpoint,
@@ -164,7 +165,8 @@ def probe_endpoint_reachability(  # noqa: PLR0913
             user_agent=user_agent,
         )
     except (AdapterTransportError, KeyError, PermissionError, ValueError, OSError) as exc:
-        return _unreachable_probe_result(model_id, display_urls[0], [], exc)
+        err_result = _unreachable_probe_result(model_id, display_urls[0], [], exc)
+        return dict(scrub_resolved_secrets_in_payload(err_result, resolved_url_secrets))
     probe_fn = adapter._http_probe if probe_transport is None else probe_transport
     result = _run_probe_candidates(
         model_id,

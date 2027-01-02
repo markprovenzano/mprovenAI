@@ -214,18 +214,29 @@ def resolve_endpoint_url_template(
         raw_ref = vars_map.get(var_name)
         if not raw_ref:
             raise PermissionError(
-                f"endpoint_url placeholder {{{var_name}}} missing from endpoint_secret_vars"
+                scrub_resolved_secrets(
+                    f"endpoint_url placeholder {{{var_name}}} missing from endpoint_secret_vars",
+                    resolved_secrets,
+                )
             )
-        secret_val = _resolve_one_endpoint_secret(
-            var_name,
-            raw_ref,
-            secret_resolver=secret_resolver,
-            environment=environment,
-            candidate_backends=candidate_backends,
-        )
+        try:
+            secret_val = _resolve_one_endpoint_secret(
+                var_name,
+                raw_ref,
+                secret_resolver=secret_resolver,
+                environment=environment,
+                candidate_backends=candidate_backends,
+            )
+        except (PermissionError, KeyError, ValueError, RuntimeError, OSError) as exc:
+            raise PermissionError(scrub_resolved_secrets(str(exc), resolved_secrets)) from exc
         encoded_val = urllib_parse.quote(secret_val.reveal().strip(), safe="-._~")
         if not encoded_val:
-            raise PermissionError(f"resolved endpoint_secret_vars[{var_name!r}] value is empty")
+            raise PermissionError(
+                scrub_resolved_secrets(
+                    f"resolved endpoint_secret_vars[{var_name!r}] value is empty",
+                    resolved_secrets,
+                )
+            )
         expanded = expanded.replace(f"{{{var_name}}}", encoded_val)
         resolved_secrets.append(secret_val)
     return expanded, tuple(resolved_secrets)

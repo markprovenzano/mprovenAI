@@ -7,6 +7,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
+from adapters.quota_engine.drain.brief import append_brief_discovery_sections
 from mprovenAI.harness.catalog_hygiene import load_catalog_payload
 
 _REAL_WORK_GRADERS: frozenset[str] = frozenset(
@@ -118,18 +119,37 @@ class DiscoveryFunnelState:
         }
 
 
+def _funnel_outcome_flags(
+    runs: list[Mapping[str, Any]], stage: str
+) -> tuple[bool, bool, bool, bool]:
+    from adapters.quota_engine.drain.preflight import is_checker_fault_run  # noqa: PLC0415
+
+    checker_only = bool(runs)
+    has_clean_ok = has_infra = has_qfail = has_out = False
+    for run in runs:
+        has_out = has_out or int(run.get("output_tokens") or 0) > 0
+        if is_checker_fault_run(run):
+            continue
+        checker_only = False
+        if run.get("status") == "ok" and not run.get("infra_fault"):
+            has_clean_ok = True
+            has_qfail = has_qfail or run.get("benchmark_passed") is False
+        else:
+            has_infra = True
+    ok = has_clean_ok and not (stage == "screen" and has_infra and not has_qfail)
+    bench_ok = bool(runs) and not has_infra and not has_qfail and not checker_only
+    return ok, bench_ok, checker_only, (ok or (checker_only and has_out))
+
+
 def _summarize_funnel_runs(runs: list[Mapping[str, Any]], stage: str) -> dict[str, Any]:
     """Summarize screening or real-work sweep runs into a drain job result."""
-    clean_ok = [r for r in runs if r.get("status") == "ok" and not r.get("infra_fault")]
-    has_infra = any(bool(r.get("infra_fault")) or r.get("status") != "ok" for r in runs)
-    has_qfail = any(r.get("benchmark_passed") is False for r in clean_ok)
-    ok = bool(clean_ok) and not (stage == "screen" and has_infra and not has_qfail)
-    bench_ok = bool(runs) and not has_infra and not has_qfail
-    return {
+    ok, bench_ok, checker_only, drafter_ok = _funnel_outcome_flags(runs, stage)
+    payload: dict[str, Any] = {
         "succeeded": ok,
+        "drafter_succeeded": drafter_ok,
         "screen_passed": bench_ok,
         "benchmark_passed": bench_ok,
-        "status_code": 200 if ok else 503,
+        "status_code": 200 if (ok or checker_only) else 503,
         "total_tokens": sum(int(r.get("total_tokens") or 0) for r in runs),
         "cost_usd": sum(float(r.get("estimated_cost_usd") or 0.0) for r in runs),
         "task_kind": "calibrate",
@@ -137,6 +157,9 @@ def _summarize_funnel_runs(runs: list[Mapping[str, Any]], stage: str) -> dict[st
         "trials_recorded": len(runs),
         "already_recorded": True,
     }
+    if checker_only:
+        payload.update({"checker_only_fault": True, "fault_role": "checker"})
+    return payload
 
 
 def run_discovered_calibrate_funnel(  # noqa: PLR0913
@@ -309,35 +332,6 @@ class DrainWaveState:
         if interrupted:
             payload["interrupted"] = True
         return payload
-
-
-def _str_list(raw: Any) -> list[str]:
-    return [str(c) for c in (raw or ()) if str(c).strip()]
-
-
-def append_brief_discovery_sections(lines: list[str], metrics: Mapping[str, Any]) -> None:
-    """Append Discovery Funnel and Newly Graduation-Eligible sections to Morning Brief."""
-    ev = _str_list(metrics.get("discovered_candidates_evaluated"))
-    ok = _str_list(metrics.get("discovered_candidates_screen_passed"))
-    bad = _str_list(metrics.get("discovered_candidates_fast_failed"))
-    if ev or ok or bad:
-        lines.extend(
-            [
-                "",
-                "## Discovery Funnel Candidates",
-                "",
-                f"- **Evaluated**: `{len(ev)}` ({', '.join(ev) or 'none'})",
-                f"- **Screen Passed**: `{len(ok)}` ({', '.join(ok) or 'none'})",
-                f"- **Fast-Failed**: `{len(bad)}` ({', '.join(bad) or 'none'})",
-            ]
-        )
-    grad = [g for g in (metrics.get("graduation_eligible_models") or ()) if isinstance(g, Mapping)]
-    if grad:
-        lines.extend(["", "## Newly Graduation-Eligible Models (Read-Only Advisory)", ""])
-        for g in grad:
-            pr, n = float(g.get("pass_rate") or 0.0), int(g.get("sample_count") or 0)
-            label = f"{g.get('provider')}:{g.get('upstream_model')}"
-            lines.append(f"- `{label}` (pass_rate={pr:.2f}, samples={n})")
 
 
 __all__ = [

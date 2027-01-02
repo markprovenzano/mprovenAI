@@ -247,7 +247,11 @@ def collect_bucket_series(bucket_runs: Any) -> dict[str, Any]:
     out_tok: list[int] = []
     rewards: list[float] = []
     for run in bucket_runs:
-        is_checker = run.get("fault_owner") == "checker" or bool(run.get("checker_infra"))
+        is_checker = (
+            run.get("fault_owner") == "checker"
+            or run.get("fault_role") == "checker"
+            or bool(run.get("checker_infra"))
+        )
         is_neutral = (not is_checker) and is_neutral_reward_metric(run)
         is_infra = (not is_checker) and is_infra_fault_metric(run)
         is_pool_skip = (not is_checker) and _is_flagged_reason(run, "skipped_pool_cooling")
@@ -276,7 +280,7 @@ def collect_bucket_series(bucket_runs: Any) -> dict[str, Any]:
         if not (is_pool_skip or is_to_skip or is_var_skip):
             in_tok.append(_safe_int(run.get("input_tokens")))
             out_tok.append(_safe_int(run.get("output_tokens")))
-        if not run.get("checker_infra") and not is_neutral and run.get("reward_signal") is not None:
+        if not is_checker and not is_neutral and run.get("reward_signal") is not None:
             rewards.append(_safe_float(run.get("reward_signal")))
     steady_passing, cold_passing, warm_lat, cold_lat = lat_buckets
     return {
