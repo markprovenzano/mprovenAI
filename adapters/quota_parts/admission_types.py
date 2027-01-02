@@ -5,7 +5,7 @@ from __future__ import annotations
 import json
 import sys
 import threading
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from typing import Any
 from urllib import parse as urllib_parse
@@ -174,7 +174,7 @@ class VariantQuarantineBook:
         ]
 
 
-_VRAM_PROBE_TIMEOUT_SECONDS = 2  # safety-invariant: bounded loopback /api/ps probe timeout
+DEFAULT_VRAM_PROBE_TIMEOUT_SECONDS = 2  # safety-invariant: bounded loopback /api/ps probe timeout
 _HTTP_OK_MIN, _HTTP_OK_MAX = 200, 299
 
 
@@ -185,50 +185,124 @@ def is_tag_loaded_in_vram(model_tag: str | None, loaded_models: set[str] | None)
     return is_model_loaded_in_vram(model_tag, loaded_models)
 
 
-def _build_loopback_ps_url(endpoint_url: str | None) -> str | None:
-    if not isinstance(endpoint_url, str) or not endpoint_url.strip() or "unittest" in sys.modules:
+def build_ollama_ps_url(endpoint_url: str | None) -> str | None:
+    """Derive ``<scheme>://<host>/api/ps`` for a loopback local inference endpoint."""
+    if not isinstance(endpoint_url, str) or not endpoint_url.strip():
         return None
     raw = endpoint_url.strip()
     parsed = urllib_parse.urlsplit(raw if "://" in raw else f"http://{raw}")
     scheme = parsed.scheme.lower()
-    if scheme not in {"http", "https"} or not parsed.netloc:
+    if scheme not in {"http", "https"} or not parsed.hostname:
         return None
-    if not is_loopback_endpoint(f"{scheme}://{parsed.netloc}"):
+    host = "127.0.0.1" if parsed.hostname in {"0.0.0.0", "::"} else parsed.hostname
+    host_fmt = f"[{host}]" if ":" in host else host
+    netloc = f"{host_fmt}:{parsed.port}" if parsed.port is not None else host_fmt
+    if not is_loopback_endpoint(f"{scheme}://{netloc}"):
         return None
-    return urllib_parse.urlunsplit((scheme, parsed.netloc, "/api/ps", "", ""))
+    return urllib_parse.urlunsplit((scheme, netloc, "/api/ps", "", ""))
 
 
-def _extract_vram_model_names(payload: Any) -> set[str] | None:
-    models = payload.get("models") if isinstance(payload, Mapping) else None
+def _opt_nonneg_int(value: Any) -> int | None:
+    if isinstance(value, int) and not isinstance(value, bool) and value >= 0:
+        return int(value)
+    return None
+
+
+def parse_ollama_ps_entries(raw_body: str) -> list[dict[str, Any]] | None:
+    """Parse Ollama ``/api/ps`` JSON into loaded model entries with optional VRAM sizes."""
+    if not isinstance(raw_body, str) or not raw_body.strip():
+        return None
+    try:
+        parsed = json.loads(raw_body)
+    except json.JSONDecodeError:
+        return None
+    models = parsed.get("models") if isinstance(parsed, Mapping) else None
     if not isinstance(models, list):
         return None
-    names: set[str] = set()
+    entries: list[dict[str, Any]] = []
+    seen: set[str] = set()
     for item in models:
-        if isinstance(item, Mapping):
-            name = str(item.get("name") or item.get("model") or "").strip()
-            if name:
-                names.add(name)
-    return names
+        if not isinstance(item, Mapping):
+            continue
+        name = str(item.get("name") or item.get("model") or "").strip()
+        if not name or name in seen:
+            continue
+        seen.add(name)
+        entries.append(
+            {
+                "name": name,
+                "size_vram": _opt_nonneg_int(item.get("size_vram")),
+                "size": _opt_nonneg_int(item.get("size")),
+            }
+        )
+    return entries
 
 
-def probe_vram_tags(endpoint_url: str | None) -> set[str] | None:
-    """Query local loopback Ollama ``/api/ps`` read-only without higher-layer imports."""
-    ps_url = _build_loopback_ps_url(endpoint_url)
-    if ps_url is None:
+def parse_ollama_ps_models(raw_body: str) -> list[str] | None:
+    """Parse Ollama ``/api/ps`` JSON into loaded model tags, or None when unparseable."""
+    entries = parse_ollama_ps_entries(raw_body)
+    return [str(entry["name"]) for entry in entries] if entries is not None else None
+
+
+def _urllib_ps_get(
+    ps_url: str, headers: Mapping[str, str], timeout_seconds: int
+) -> tuple[int, str]:
+    req = urllib_request.Request(ps_url, headers=dict(headers), method="GET")
+    with urllib_request.urlopen(req, timeout=timeout_seconds) as resp:
+        status = int(getattr(resp, "status", 0))
+        body = resp.read().decode("utf-8", errors="replace")
+    return status, body
+
+
+def probe_loaded_local_vram_info(
+    endpoint_url: str | None,
+    *,
+    probe_transport: Callable[[str, Mapping[str, str], int], Any] | None = None,
+    timeout_seconds: int = DEFAULT_VRAM_PROBE_TIMEOUT_SECONDS,
+) -> list[dict[str, Any]] | None:
+    """Query Ollama ``/api/ps`` read-only returning loaded model tags and VRAM sizes."""
+    ps_url = build_ollama_ps_url(endpoint_url)
+    if not ps_url or (probe_transport is None and "unittest" in sys.modules):
         return None
-    req = urllib_request.Request(
-        ps_url,
-        headers={"Accept": "application/json", "User-Agent": DEFAULT_USER_AGENT},
-        method="GET",
-    )
+    headers = {"Accept": "application/json", "User-Agent": DEFAULT_USER_AGENT}
+    timeout = max(1, int(timeout_seconds))
     try:
-        with urllib_request.urlopen(req, timeout=_VRAM_PROBE_TIMEOUT_SECONDS) as resp:
-            if not (_HTTP_OK_MIN <= int(getattr(resp, "status", 0)) <= _HTTP_OK_MAX):
-                return None
-            payload = json.loads(resp.read().decode("utf-8", errors="replace"))
+        if probe_transport is not None:
+            resp = probe_transport(ps_url, headers, timeout)
+            status = getattr(resp, "status_code", None)
+            body = getattr(resp, "body", None)
+        else:
+            status, body = _urllib_ps_get(ps_url, headers, timeout)
     except Exception:  # noqa: BLE001
         return None
-    return _extract_vram_model_names(payload)
+    if not isinstance(status, int) or not (_HTTP_OK_MIN <= status <= _HTTP_OK_MAX):
+        return None
+    return parse_ollama_ps_entries(str(body or ""))
+
+
+def probe_loaded_local_models(
+    endpoint_url: str | None,
+    *,
+    probe_transport: Callable[[str, Mapping[str, str], int], Any] | None = None,
+    timeout_seconds: int = DEFAULT_VRAM_PROBE_TIMEOUT_SECONDS,
+) -> set[str] | None:
+    """Query Ollama ``/api/ps`` read-only (zero tokens), returning None when unavailable."""
+    entries = probe_loaded_local_vram_info(
+        endpoint_url, probe_transport=probe_transport, timeout_seconds=timeout_seconds
+    )
+    return {str(entry["name"]) for entry in entries} if entries is not None else None
+
+
+def probe_vram_tags(
+    endpoint_url: str | None,
+    *,
+    probe_transport: Callable[[str, Mapping[str, str], int], Any] | None = None,
+    timeout_seconds: int = DEFAULT_VRAM_PROBE_TIMEOUT_SECONDS,
+) -> set[str] | None:
+    """Query local loopback Ollama ``/api/ps`` read-only via the shared probe helper."""
+    return probe_loaded_local_models(
+        endpoint_url, probe_transport=probe_transport, timeout_seconds=timeout_seconds
+    )
 
 
 class LeaseBook:
@@ -366,14 +440,20 @@ def check_reprobe_gate(  # noqa: PLR0913
 
 
 __all__ = [
+    "DEFAULT_VRAM_PROBE_TIMEOUT_SECONDS",
     "AdmissionDecision",
     "LeaseBook",
     "VariantQuarantine",
     "VariantQuarantineBook",
+    "build_ollama_ps_url",
     "check_reprobe_gate",
     "inspect_cloud_admission",
     "is_tag_loaded_in_vram",
     "opt_str",
+    "parse_ollama_ps_entries",
+    "parse_ollama_ps_models",
+    "probe_loaded_local_models",
+    "probe_loaded_local_vram_info",
     "probe_vram_tags",
     "slot_identity",
     "variant_key",

@@ -9,11 +9,14 @@ from collections.abc import Mapping, Sequence
 from pathlib import Path
 from typing import Any
 
+from adapters.quota_parts.compute_cloud_signals import (
+    DEFAULT_PROVIDER_CACHE_TTL_SECONDS,
+    DEFAULT_PROVIDER_MODELS_CACHE_PATH,
+    load_provider_models_cache,
+)
 from mprovenAI.harness.runtime_policy import redact_payload_values
 
-DEFAULT_PROVIDER_MODELS_CACHE_PATH = Path("ledger/provider_models_cache.json")
 PROVIDER_MODELS_CACHE_ENV = "MPROVEN_PROVIDER_MODELS_CACHE_PATH"
-DEFAULT_PROVIDER_CACHE_TTL_SECONDS = 86_400
 # safety-invariant: fail-closed partial provider listing cache retention guard
 DEFAULT_PARTIAL_LISTING_MAX_DROP_RATIO = 0.5
 _CLOCK_SKEW_TOLERANCE_SECONDS = 60
@@ -83,29 +86,6 @@ def resolve_provider_cache_path(
 def _guard_outside_catalogs(path: Path) -> None:
     if "catalogs" in [part.lower() for part in path.resolve().parts]:
         raise ValueError(f"provider discovery cache path must stay outside catalogs/: {path}")
-
-
-def load_provider_models_cache(path: Path | None) -> dict[str, Any]:
-    """Read an existing redacted provider discovery cache, returning a clean empty envelope."""
-    empty: dict[str, Any] = {
-        "version": 1,
-        "ttl_seconds": DEFAULT_PROVIDER_CACHE_TTL_SECONDS,
-        "providers": {},
-    }
-    if path is None or not path.is_file():
-        return empty
-    try:
-        parsed = json.loads(path.read_text(encoding="utf-8"))
-    except (OSError, json.JSONDecodeError):
-        return empty
-    if not isinstance(parsed, Mapping):
-        return empty
-    providers = parsed.get("providers")
-    return {
-        "version": 1,
-        "ttl_seconds": int(parsed.get("ttl_seconds") or DEFAULT_PROVIDER_CACHE_TTL_SECONDS),
-        "providers": dict(providers) if isinstance(providers, Mapping) else {},
-    }
 
 
 def save_provider_models_cache(path: Path | None, payload: Mapping[str, Any]) -> None:

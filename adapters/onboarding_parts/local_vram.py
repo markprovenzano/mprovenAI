@@ -2,120 +2,20 @@
 
 from __future__ import annotations
 
-import json
-import sys
 from collections.abc import Collection, Mapping
 from typing import Any
 from urllib import parse as urllib_parse
 
 from adapters.contract_parts.lineage import is_loopback_endpoint, is_model_loaded_in_vram
 from adapters.onboarding_parts.slots import normalize_host_endpoint
-from adapters.transport import DEFAULT_USER_AGENT, HttpProbeCallable, urllib_http_get_probe
-
-DEFAULT_VRAM_PROBE_TIMEOUT_SECONDS = 2  # safety-invariant: bounded loopback /api/ps probe timeout
-_HTTP_OK_MIN = 200
-_HTTP_OK_MAX = 299
-
-
-def build_ollama_ps_url(endpoint_url: str | None) -> str | None:
-    """Derive ``<scheme>://<host>/api/ps`` for a loopback local inference endpoint."""
-    norm = normalize_host_endpoint(endpoint_url) if isinstance(endpoint_url, str) else None
-    if not norm or not is_loopback_endpoint(norm):
-        return None
-    parsed = urllib_parse.urlsplit(norm)
-    if parsed.scheme.lower() not in {"http", "https"} or not parsed.netloc:
-        return None
-    return urllib_parse.urlunsplit((parsed.scheme.lower(), parsed.netloc, "/api/ps", "", ""))
-
-
-def parse_ollama_ps_entries(raw_body: str) -> list[dict[str, Any]] | None:
-    """Parse Ollama ``/api/ps`` JSON into loaded model entries with optional VRAM sizes."""
-    if not isinstance(raw_body, str) or not raw_body.strip():
-        return None
-    try:
-        parsed = json.loads(raw_body)
-    except json.JSONDecodeError:
-        return None
-    if not isinstance(parsed, Mapping):
-        return None
-    models = parsed.get("models")
-    if not isinstance(models, list):
-        return None
-    entries: list[dict[str, Any]] = []
-    seen: set[str] = set()
-    for item in models:
-        if not isinstance(item, Mapping):
-            continue
-        name = str(item.get("name") or item.get("model") or "").strip()
-        if not name or name in seen:
-            continue
-        seen.add(name)
-        size_vram = item.get("size_vram")
-        size_total = item.get("size")
-        entries.append(
-            {
-                "name": name,
-                "size_vram": (
-                    int(size_vram)
-                    if isinstance(size_vram, int)
-                    and not isinstance(size_vram, bool)
-                    and size_vram >= 0
-                    else None
-                ),
-                "size": (
-                    int(size_total)
-                    if isinstance(size_total, int)
-                    and not isinstance(size_total, bool)
-                    and size_total >= 0
-                    else None
-                ),
-            }
-        )
-    return entries
-
-
-def parse_ollama_ps_models(raw_body: str) -> list[str] | None:
-    """Parse Ollama ``/api/ps`` JSON into loaded model tags, or None when unparseable."""
-    entries = parse_ollama_ps_entries(raw_body)
-    return [str(entry["name"]) for entry in entries] if entries is not None else None
-
-
-def probe_loaded_local_vram_info(
-    endpoint_url: str | None,
-    *,
-    probe_transport: HttpProbeCallable | None = None,
-    timeout_seconds: int = DEFAULT_VRAM_PROBE_TIMEOUT_SECONDS,
-) -> list[dict[str, Any]] | None:
-    """Query Ollama ``/api/ps`` read-only returning loaded model tags and VRAM sizes."""
-    ps_url = build_ollama_ps_url(endpoint_url)
-    if not ps_url:
-        return None
-    if probe_transport is None and "unittest" in sys.modules:
-        return None
-    probe_fn = probe_transport or urllib_http_get_probe
-    headers = {"Accept": "application/json", "User-Agent": DEFAULT_USER_AGENT}
-    try:
-        resp = probe_fn(ps_url, headers, max(1, int(timeout_seconds)))
-    except Exception:  # noqa: BLE001
-        return None
-    status = getattr(resp, "status_code", None)
-    body = getattr(resp, "body", None)
-    if not isinstance(status, int) or not (_HTTP_OK_MIN <= status <= _HTTP_OK_MAX):
-        return None
-    return parse_ollama_ps_entries(str(body or ""))
-
-
-def probe_loaded_local_models(
-    endpoint_url: str | None,
-    *,
-    probe_transport: HttpProbeCallable | None = None,
-    timeout_seconds: int = DEFAULT_VRAM_PROBE_TIMEOUT_SECONDS,
-) -> set[str] | None:
-    """Query Ollama ``/api/ps`` read-only (zero tokens), returning None when unavailable."""
-    entries = probe_loaded_local_vram_info(
-        endpoint_url, probe_transport=probe_transport, timeout_seconds=timeout_seconds
-    )
-    return {str(entry["name"]) for entry in entries} if entries is not None else None
+from adapters.quota_parts.admission_types import (
+    DEFAULT_VRAM_PROBE_TIMEOUT_SECONDS,
+    build_ollama_ps_url,
+    parse_ollama_ps_entries,
+    parse_ollama_ps_models,
+    probe_loaded_local_models,
+    probe_loaded_local_vram_info,
+)
 
 
 def shares_local_loopback_host(endpoint_a: str | None, endpoint_b: str | None) -> bool:

@@ -15,6 +15,7 @@ from mprovenAI.harness.runtime_policy import redact_sensitive_text
 DEFAULT_USER_AGENT = "mprovenAI/0.1.0 (catalog-transport)"
 REDACTED_SECRET_PLACEHOLDER = "[REDACTED_SECRET]"
 DEFAULT_RESILIENCE_CATALOG_PATH = Path("catalogs/resilience.json")
+_REPO_ROOT = Path(__file__).resolve().parents[2]
 DEFAULT_RATE_LIMIT_HEADER_PATTERNS: tuple[str, ...] = ("retry-after", "x-ratelimit-*")
 HTTP_PAYMENT_REQUIRED = 402
 
@@ -165,20 +166,29 @@ def _patterns_from_resilience_doc(doc: Mapping[str, Any]) -> tuple[str, ...]:
     return ()
 
 
+def _resolve_resilience_catalog_path(path: Path) -> Path:
+    if path == DEFAULT_RESILIENCE_CATALOG_PATH and not path.is_file():
+        repo_path = _REPO_ROOT / DEFAULT_RESILIENCE_CATALOG_PATH
+        if repo_path.is_file():
+            return repo_path
+    return path
+
+
 def active_rate_limit_header_patterns(
     path: Path = DEFAULT_RESILIENCE_CATALOG_PATH,
 ) -> tuple[str, ...]:
     """Return active catalog rate-limit header patterns with minimal fail-safe fallback."""
     if path == DEFAULT_RESILIENCE_CATALOG_PATH and _HeaderPatternCache.ready:
         return _HeaderPatternCache.patterns or DEFAULT_RATE_LIMIT_HEADER_PATTERNS
+    resolved = _resolve_resilience_catalog_path(path)
     patterns: tuple[str, ...] = ()
     try:
-        parsed = json.loads(path.read_text(encoding="utf-8"))
+        parsed = json.loads(resolved.read_text(encoding="utf-8"))
         if isinstance(parsed, Mapping):
             patterns = _patterns_from_resilience_doc(parsed)
     except (OSError, json.JSONDecodeError):
         patterns = ()
-    if path == DEFAULT_RESILIENCE_CATALOG_PATH:
+    if path == DEFAULT_RESILIENCE_CATALOG_PATH and patterns:
         _HeaderPatternCache.patterns = patterns
         _HeaderPatternCache.ready = True
     return patterns or DEFAULT_RATE_LIMIT_HEADER_PATTERNS
