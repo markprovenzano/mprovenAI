@@ -5,10 +5,12 @@ from __future__ import annotations
 import contextlib
 import json
 import os
+import tempfile
 import threading
 import time
 from collections.abc import Iterator, Mapping
 from datetime import UTC, datetime
+from pathlib import Path
 from typing import Any
 
 from adapters.contracts import SecretResolver, SecretValue
@@ -24,6 +26,7 @@ _SCRUB_ENV_KEYS: tuple[str, ...] = (
     "BW_SESSION",
     "MPROVEN_RUNTIME_STATE_DB_PATH",
     "MPROVEN_QUOTA_STATE_PATH",
+    "MPROVEN_MODEL_WATCHLIST_PATH",
 )
 
 APPROVED_VERDICT_JSON = json.dumps(
@@ -78,30 +81,34 @@ class _VirtualClock:
 
 @contextlib.contextmanager
 def isolated_runtime_env() -> Iterator[None]:
-    """Scrub live override env vars, pin SQLite to ``:memory:``, and use virtual governor clock."""
+    """Scrub live env vars, pin SQLite to ``:memory:``, isolate watchlist, use virtual clock."""
     saved = {k: os.environ.get(k) for k in _SCRUB_ENV_KEYS}
     vclock = _VirtualClock()
-    try:
-        for k in _SCRUB_ENV_KEYS:
-            os.environ.pop(k, None)
-        os.environ["MPROVEN_RUNTIME_STATE_DB_PATH"] = ":memory:"
-        reset_shared_governor(
-            QuotaGovernor(
-                load_active_aimd_policy(),
-                state_path=None,
-                clock=vclock.now,
-                sleeper=vclock.sleep,
-                trickle_enabled=False,
-            )
-        )
-        yield
-    finally:
-        reset_shared_governor(None)
-        for k, prev in saved.items():
-            if prev is None:
+    with tempfile.TemporaryDirectory() as tmp_dir:
+        try:
+            for k in _SCRUB_ENV_KEYS:
                 os.environ.pop(k, None)
-            else:
-                os.environ[k] = prev
+            os.environ["MPROVEN_RUNTIME_STATE_DB_PATH"] = ":memory:"
+            os.environ["MPROVEN_MODEL_WATCHLIST_PATH"] = str(
+                Path(tmp_dir) / "absent_watchlist.json"
+            )
+            reset_shared_governor(
+                QuotaGovernor(
+                    load_active_aimd_policy(),
+                    state_path=None,
+                    clock=vclock.now,
+                    sleeper=vclock.sleep,
+                    trickle_enabled=False,
+                )
+            )
+            yield
+        finally:
+            reset_shared_governor(None)
+            for k, prev in saved.items():
+                if prev is None:
+                    os.environ.pop(k, None)
+                else:
+                    os.environ[k] = prev
 
 
 class MemorySecretResolver(SecretResolver):

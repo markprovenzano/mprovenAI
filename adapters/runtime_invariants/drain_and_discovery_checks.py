@@ -1,21 +1,17 @@
-"""Behavioral runtime invariants (3) diversity fallback and (4) budgets/cooperative cutoff."""
+"""Behavioral runtime invariant (3) distinct-family diversity and local fallback."""
 
 from __future__ import annotations
 
 import json
 import tempfile
-import threading
 from collections.abc import Mapping
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
 from adapters.contracts import EnvSecretResolver, SecretResolverRegistry
-from adapters.eval_parts.jobs import run_scheduled_jobs
 from adapters.model_check_parts.gate_loop import run_drafter_checker_gate_loop
-from adapters.quota_engine.drain.budget_ledger import SessionBudgetLedger
-from adapters.quota_engine.drain.modes import _default_calibrate, build_default_drain_job_runner
-from adapters.quota_engine.drain.outcomes import DrainOutcome
+from adapters.quota_engine.drain.modes import build_default_drain_job_runner
 from adapters.quota_engine.drain.planner import run_drain_session
 from adapters.runtime_invariants.fixtures import (
     APPROVED_VERDICT_JSON,
@@ -31,7 +27,9 @@ from adapters.secret_parts.bitwarden import BitwardenCommandResult, BitwardenSec
 from adapters.transport import HttpTransportResponse
 
 
-def _chat_or_verdict_http(seen_models: list[str]) -> Any:
+def _chat_or_verdict_http(
+    seen_models: list[str], *, prompt_tokens: int = 16, comp_tokens: int = 12
+) -> Any:
     def _http(_u: str, _h: Mapping[str, str], body: bytes, _t: int) -> HttpTransportResponse:
         req = json.loads(body.decode("utf-8"))
         seen_models.append(str(req.get("model") or ""))
@@ -41,9 +39,35 @@ def _chat_or_verdict_http(seen_models: list[str]) -> Any:
             if ("AuditVerdict" in msgs or "plain_english_summary" in msgs)
             else '{"status":"ready","summary":"ok","next_action":"proceed"}'
         )
-        return make_ok_chat_response(txt)
+        return make_ok_chat_response(txt, prompt_tokens=prompt_tokens, comp_tokens=comp_tokens)
 
     return _http
+
+
+def _validate_local_fallback_summary(
+    summary: Mapping[str, Any], seen_models: list[str], trace: Path
+) -> list[str]:
+    errors: list[str] = []
+    if summary.get("status") != "completed":
+        errors.append(
+            f"local fallback drain status expected completed, got {summary.get('status')!r}"
+        )
+    if int((summary.get("metrics") or {}).get("jobs_completed") or 0) < 1:
+        errors.append(f"local fallback drain completed 0 jobs: {summary.get('metrics')!r}")
+    if not {"synth-alpha:8b", "synth-gamma:14b"}.issubset(set(seen_models)):
+        errors.append(f"expected both distinct local models in seen_models, got {seen_models!r}")
+    if "synth-org/synth-beta-70b" in seen_models:
+        errors.append("locked cloud model was invoked despite pre-flight exclusion")
+    skipped = (summary.get("budget_plan") or {}).get("skipped_unauthenticated_slots") or ()
+    if not any(
+        isinstance(s, Mapping) and s.get("slot_id") == "synth_cloud_locked" for s in skipped
+    ):
+        errors.append(f"synth_cloud_locked absent from skipped_unauthenticated_slots: {skipped!r}")
+    if not trace.is_file():
+        errors.append(f"expected trace log file to be written at {trace}")
+    elif "distinct_model_family_violation" in trace.read_text("utf-8"):
+        errors.append("distinct_model_family_violation recorded for distinct local fallback")
+    return errors
 
 
 def check_distinct_family_diversity_and_local_fallback() -> list[str]:
@@ -108,16 +132,7 @@ def check_distinct_family_diversity_and_local_fallback() -> list[str]:
                 warm_local_models=(),
                 warehouse_projector=lambda: {"rows_ingested": 1},
             )
-            if summary.get("status") != "completed":
-                errors.append(
-                    f"local fallback drain status expected completed, got {summary.get('status')!r}"
-                )
-            if int((summary.get("metrics") or {}).get("jobs_completed") or 0) < 1:
-                errors.append(f"local fallback drain completed 0 jobs: {summary.get('metrics')!r}")
-            if trace.is_file() and "distinct_model_family_violation" in trace.read_text("utf-8"):
-                errors.append(
-                    "distinct_model_family_violation recorded for distinct local fallback"
-                )
+            errors.extend(_validate_local_fallback_summary(summary, seen_models, trace))
     finally:
         store.close()
 
@@ -148,167 +163,4 @@ def check_distinct_family_diversity_and_local_fallback() -> list[str]:
     return errors
 
 
-def _verify_cooperative_cutoffs(models: dict[str, Any]) -> list[str]:
-    errors: list[str] = []
-    jobs = [
-        {
-            "pass_index": 1,
-            "tested_role": "drafter",
-            "slot_id": "synth_drafter",
-            "display_slot_id": "synth_drafter",
-            "checker_slot_id": "synth_checker",
-            "case": {
-                "case_id": f"synth_j_{i}",
-                "step_name": f"eval_synth_j_{i}",
-                "prompt": "Return ready JSON.",
-                "input_text": f"payload {i}",
-                "checker_prompt": "Audit draft.",
-                "suite_id": "synth_inv_suite",
-                "domain": "synth",
-                "split": "dev",
-                "rubric": {"checks": []},
-            },
-        }
-        for i in range(4)
-    ]
-
-    def _run_cut(extra_ctx: dict[str, Any], on_call: Any) -> list[dict[str, Any]]:
-        def _http(_u: str, _h: Mapping[str, str], body: bytes, _t: int) -> HttpTransportResponse:
-            req = json.loads(body.decode("utf-8"))
-            msgs = json.dumps(req.get("messages") or [])
-            is_chk = "AuditVerdict" in msgs or "plain_english_summary" in msgs
-            if not is_chk:
-                on_call()
-            return make_ok_chat_response(APPROVED_VERDICT_JSON if is_chk else '{"status":"ready"}')
-
-        ctx: dict[str, Any] = {
-            "local_slot_set": set(),
-            "models_catalog": models,
-            "backends": {},
-            "preferred_secret_backend": None,
-            "trajectory_log_path": None,
-            "gate_loop_runner": run_drafter_checker_gate_loop,
-            "custom_gate_loop_runner": False,
-            "shared_loop_kwargs": {
-                "models_catalog": models,
-                "http_transport": _http,
-                "expect_audit_verdict": True,
-            },
-            **extra_ctx,
-        }
-        return run_scheduled_jobs(jobs, ctx=ctx, max_concurrency=1)
-
-    stop_ev = threading.Event()
-    runs_ev = _run_cut({"stop_event": stop_ev}, stop_ev.set)
-    if len(runs_ev) != 1:
-        errors.append(f"stop_event expected 1 trial before halt, ran {len(runs_ev)}")
-
-    t0 = datetime(2026, 12, 31, 12, 0, 0, tzinfo=UTC)
-    clock_box = [t0]
-
-    def advance_past() -> None:
-        clock_box[0] = t0 + timedelta(minutes=10)
-
-    runs_dl = _run_cut(
-        {"deadline_utc": t0 + timedelta(minutes=5), "clock": lambda: clock_box[0]}, advance_past
-    )
-    if len(runs_dl) != 1:
-        errors.append(f"deadline_utc expected 1 trial before halt, ran {len(runs_dl)}")
-    return errors
-
-
-def check_budget_caps_neuron_settling_and_cooperative_cutoff() -> list[str]:
-    """Verify Invariant 4: SessionBudgetLedger caps, _default_calibrate budget, and cutoffs."""
-    errors: list[str] = []
-    req_ledger = SessionBudgetLedger()
-    req_item = {
-        "provider": "synth_per_model",
-        "upstream_model": "synth_m1",
-        "session_budget_cap": 2,
-        "budget_scope_key": "model:synth_per_model:synth_m1",
-        "window_metric": "requests",
-    }
-    for _ in range(2):
-        req_ledger.reserve(req_item)
-        req_ledger.settle(req_item, DrainOutcome.DONE, {"trials_recorded": 1})
-    if req_ledger.remaining_budget(req_item) != 0 or req_ledger.is_open(req_item):
-        errors.append("SessionBudgetLedger request cap overshot or remained open")
-
-    neu_ledger = SessionBudgetLedger()
-    neu_item = {
-        "provider": "synth_neurons",
-        "upstream_model": "synth_n1",
-        "window_metric": "neurons",
-        "window_name": "daily_neurons",
-        "session_budget_cap": 200,
-        "budget_scope_key": "account:synth_neurons",
-    }
-    expected_neurons = 200
-    for _ in range(2):
-        neu_ledger.reserve(neu_item)
-        neu_ledger.settle(neu_item, DrainOutcome.DONE, {"trials_recorded": 1, "total_tokens": 1000})
-    if neu_ledger.used.get("account:synth_neurons") != expected_neurons or neu_ledger.is_open(
-        neu_item
-    ):
-        errors.append(f"SessionBudgetLedger neuron settling drifted: used={neu_ledger.used!r}")
-
-    drafter = synth_cloud_slot(
-        "synth_drafter", provider="synth_per_model", upstream_model="synth-delta-7b"
-    )
-    checker = synth_cloud_slot(
-        "synth_checker", provider="synth_router", upstream_model="synth-omega-12b"
-    )
-    models = {"models": [drafter, checker]}
-    seen: list[str] = []
-
-    def fake_probe(_u: str, _h: Mapping[str, str], _t: int) -> HttpTransportResponse:
-        return make_models_probe_response(("synth-delta-7b", "synth-omega-12b"))
-
-    fast_secrets = {
-        "adapters": [
-            {
-                "id": "local_env",
-                "preference_rank": 1,
-                "status": "active",
-                "allowed_environments": ["local"],
-            }
-        ]
-    }
-    fast_reg = SecretResolverRegistry([EnvSecretResolver(env_getter=lambda _k: None)])
-
-    with tempfile.TemporaryDirectory() as tmp:
-        cal_item = {
-            "slot_id": "synth_drafter",
-            "provider": "synth_per_model",
-            "upstream_model": "synth-delta-7b",
-            "checker_slot_id": "synth_checker",
-            "remaining_session_budget": 2,
-        }
-        cal_res = _default_calibrate(
-            cal_item,
-            "synth_checker",
-            models,
-            None,
-            Path(tmp) / "cal_traces.jsonl",
-            runtime_opts={
-                "benchmarks_catalog": MINI_BENCHMARKS,
-                "http_transport": _chat_or_verdict_http(seen),
-                "probe_transport": fake_probe,
-                "secrets_catalog": fast_secrets,
-                "secret_resolver": fast_reg,
-                "env_getter": lambda _k: None,
-            },
-        )
-    expected_trials = 2
-    if int(cal_res.get("trials_recorded") or 0) != expected_trials:
-        errors.append(
-            f"_default_calibrate expected remaining_session_budget cap of 2, got {cal_res!r}"
-        )
-    errors.extend(_verify_cooperative_cutoffs(models))
-    return errors
-
-
-__all__ = [
-    "check_budget_caps_neuron_settling_and_cooperative_cutoff",
-    "check_distinct_family_diversity_and_local_fallback",
-]
+__all__ = ["_chat_or_verdict_http", "check_distinct_family_diversity_and_local_fallback"]

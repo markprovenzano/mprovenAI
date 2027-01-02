@@ -138,6 +138,7 @@ def check_zero_cost_discovery_hygiene_and_catalog_immutability() -> list[str]:
             cache_path = root / "provider_models_cache.json"
             ret_path = root / "models_retired.json"
             _write_discovery_cache(cache_path, ret_path)
+            absent_wh = root / "absent_warehouse.sqlite"
             plan = build_drain_plan(
                 engine,
                 models,
@@ -147,6 +148,7 @@ def check_zero_cost_discovery_hygiene_and_catalog_immutability() -> list[str]:
                 max_cost_usd=0.0,
                 provider_cache_path=cache_path,
                 retired_models_path=ret_path,
+                analytics_db_path=absent_wh,
                 workspace_root=Path("."),
             )
             summary = run_drain_session(
@@ -160,6 +162,7 @@ def check_zero_cost_discovery_hygiene_and_catalog_immutability() -> list[str]:
                 max_cost_usd=0.0,
                 provider_cache_path=cache_path,
                 retired_models_path=ret_path,
+                analytics_db_path=absent_wh,
                 workspace_root=Path("."),
             )
     finally:

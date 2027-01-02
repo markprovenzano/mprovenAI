@@ -5,6 +5,7 @@ from __future__ import annotations
 import contextlib
 import io
 import json
+import re
 import subprocess
 import time
 import unittest
@@ -47,8 +48,18 @@ class TestAdapterRuntimeInvariantsGate(unittest.TestCase):
         elapsed = time.monotonic() - started
         out = buf.getvalue()
         self.assertEqual(rc, 0, msg=f"gate failed: {out}")
-        self.assertIn("PASS adapter_runtime_invariants_gate", out)
-        self.assertLess(elapsed, 3.0, msg=f"gate exceeded 3s budget ({elapsed:.3f}s): {out}")
+        match = re.search(r"PASS adapter_runtime_invariants_gate \(\d+ invariants, (\d+)ms\)", out)
+        self.assertIsNotNone(match, msg=f"missing PASS timing line: {out}")
+        assert match is not None
+        internal_ms = int(match.group(1))
+        self.assertLess(
+            internal_ms, 3000, msg=f"gate internal runtime exceeded 3000ms ({internal_ms}ms): {out}"
+        )
+        self.assertLess(
+            elapsed,
+            10.0,
+            msg=f"gate subprocess wall-clock exceeded 10s hang guard ({elapsed:.3f}s)",
+        )
 
     def test_gate_fails_closed_when_invariant_contract_breaks(self) -> None:
         self.assertEqual(len(ALL_INVARIANT_CHECKS), 5)

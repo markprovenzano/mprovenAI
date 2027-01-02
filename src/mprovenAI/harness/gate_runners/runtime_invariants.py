@@ -15,6 +15,7 @@ _SCRUB_ENV_KEYS: tuple[str, ...] = (
     "MPROVENAI_LOCAL_ENDPOINT",
     "BW_SESSION",
     "MPROVEN_QUOTA_STATE_PATH",
+    "MPROVEN_MODEL_WATCHLIST_PATH",
 )
 
 
@@ -60,6 +61,7 @@ def _run_adapter_runtime_invariants_gate(
             cmd,
             cwd=str(base_dir),
             env=_build_isolated_env(base_dir),
+            stdin=subprocess.DEVNULL,
             capture_output=True,
             text=True,
             check=False,

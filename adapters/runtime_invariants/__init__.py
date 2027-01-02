@@ -6,11 +6,13 @@ import time
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 
+from adapters.runtime_invariants.budget_and_cutoff_checks import (
+    check_budget_caps_neuron_settling_and_cooperative_cutoff,
+)
 from adapters.runtime_invariants.discovery_checks import (
     check_zero_cost_discovery_hygiene_and_catalog_immutability,
 )
 from adapters.runtime_invariants.drain_and_discovery_checks import (
-    check_budget_caps_neuron_settling_and_cooperative_cutoff,
     check_distinct_family_diversity_and_local_fallback,
 )
 from adapters.runtime_invariants.fixtures import isolated_runtime_env

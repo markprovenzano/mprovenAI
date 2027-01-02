@@ -8,6 +8,7 @@ from datetime import UTC, datetime, timedelta
 from typing import Any
 
 from adapters.contracts import SecretResolverRegistry, SecretValue
+from adapters.eval_parts.digest import summarize_sweep_results
 from adapters.eval_parts.metrics import extract_run_metric
 from adapters.eval_parts.quarantine import slot_quarantine_state
 from adapters.model_check_parts.gate_loop import run_drafter_checker_gate_loop
@@ -233,19 +234,17 @@ def check_checker_fault_isolation_and_anti_spin_loop() -> list[str]:
         },
         loop_rep,
     )
-    quarantined, _reason = slot_quarantine_state(
-        {
-            "runs": 1,
-            "ok": 0,
-            "unavailable_hits": 0 if metric.get("checker_infra") else 1,
-            "failure_reason": metric.get("failure_reason"),
-            "fault_owner": metric.get("fault_owner"),
-        },
-        slot_id="synth_local_drafter",
-    )
-    if not metric.get("checker_infra") or quarantined:
+    digest = summarize_sweep_results([metric])
+    slot_bucket = (digest.get("by_slot") or {}).get("synth_local_drafter") or {}
+    quarantined, _reason = slot_quarantine_state(slot_bucket, slot_id="synth_local_drafter")
+    if (
+        not metric.get("checker_infra")
+        or int(slot_bucket.get("checker_fault_runs") or 0) != 1
+        or quarantined
+    ):
         errors.append(
-            f"checker infra fault misattributed or quarantined drafter: metric={metric!r}"
+            f"checker infra fault misattributed or quarantined drafter: "
+            f"metric={metric!r} bucket={slot_bucket!r}"
         )
 
     t0 = datetime(2026, 12, 31, 22, 0, 0, tzinfo=UTC)
