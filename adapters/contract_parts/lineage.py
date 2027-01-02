@@ -30,6 +30,7 @@ from mprovenAI.harness.code_check_rules.distinct_model_family import (
 )
 
 DEFAULT_LINEAGE_POLICY_PATH = Path("catalogs/eval_benchmarks.json")
+_REPO_ROOT = Path(__file__).resolve().parents[2]
 
 _LOOPBACK_HOSTS: frozenset[str] = frozenset({"localhost", "127.0.0.1", "::1"})
 _LATEST_SUFFIX = ":latest"
@@ -39,6 +40,7 @@ _LOCAL_RUNTIME_PROVIDERS: frozenset[str] = frozenset(
 )
 _LETTER_DIGIT_RE = re.compile(r"([a-z])([0-9])")
 _LINEAGE_POLICY_CACHE: dict[str, tuple[tuple[tuple[str, int, int], ...], ModelLineagePolicy]] = {}
+_ROSTER_HYGIENE_CACHE: dict[str, tuple[tuple[tuple[str, int, int], ...], dict[str, Any]]] = {}
 
 
 def endpoint_host(endpoint_url: str | None) -> str:
@@ -103,8 +105,8 @@ def is_model_loaded_in_vram(
     return match_local_model_tag(clean_tag, candidates) is not None
 
 
-def _canonical_local_endpoint(raw: Any) -> str:
-    """Normalize local loopback endpoints so ``localhost`` and ``127.0.0.1`` match identically."""
+def canonical_local_endpoint(raw: Any) -> str:
+    """Normalize local loopback endpoints so ``localhost``, ``127.0.0.1``, and ``0.0.0.0`` match."""
     if not isinstance(raw, str) or not raw.strip():
         return ""
     text = raw.strip()
@@ -112,7 +114,7 @@ def _canonical_local_endpoint(raw: Any) -> str:
     if parsed.scheme.lower() not in {"http", "https"} or not parsed.hostname:
         return ""
     raw_host = parsed.hostname.lower()
-    host = "localhost" if raw_host in {"127.0.0.1", "0.0.0.0", "::"} else raw_host
+    host = "localhost" if raw_host in {"127.0.0.1", "0.0.0.0", "::", "::1"} else raw_host
     netloc = f"{host}:{parsed.port}" if parsed.port is not None else host
     return urllib_parse.urlunsplit((parsed.scheme.lower(), netloc, parsed.path.rstrip("/"), "", ""))
 
@@ -123,8 +125,8 @@ def shares_local_loopback_host(endpoint_a: str | None, endpoint_b: str | None) -
         return False
     if not (is_loopback_endpoint(endpoint_a) and is_loopback_endpoint(endpoint_b)):
         return False
-    pa = urllib_parse.urlsplit(_canonical_local_endpoint(endpoint_a))
-    pb = urllib_parse.urlsplit(_canonical_local_endpoint(endpoint_b))
+    pa = urllib_parse.urlsplit(canonical_local_endpoint(endpoint_a))
+    pb = urllib_parse.urlsplit(canonical_local_endpoint(endpoint_b))
     return bool(pa.netloc and pa.netloc == pb.netloc)
 
 
@@ -180,22 +182,20 @@ def loaded_models_from_runtimes(runtimes: Any) -> set[str] | None:
     return found if any_probed else None
 
 
-def load_roster_hygiene_floors(path: Path = DEFAULT_LINEAGE_POLICY_PATH) -> dict[str, Any]:
-    """Load declarative ``local_roster_hygiene_policy`` thresholds from ``eval_benchmarks.json``."""
-    repo_root = Path(__file__).resolve().parents[2]
-    target = path if path.exists() or path.is_absolute() else (repo_root / path)
-    loaded, err = load_catalog_payload(target)
-    raw = (
-        loaded.get("local_roster_hygiene_policy")
-        if err is None and isinstance(loaded, Mapping)
-        else None
-    )
-    if not isinstance(raw, Mapping):
-        raise ValueError("missing declarative local_roster_hygiene_policy in catalogs")
-    return dict(raw)
+def resolve_sharded_catalog_path(path: Path, *, repo_root: Path | None = None) -> Path:
+    """Resolve relative single-file or sharded catalog paths before falling back to repo root."""
+    if (
+        path.is_file()
+        or path.is_dir()
+        or (path.suffix == ".json" and path.with_suffix("").is_dir())
+        or path.is_absolute()
+    ):
+        return path
+    return (repo_root or _REPO_ROOT) / path
 
 
-def _catalog_mtime_signature(path: Path) -> tuple[tuple[str, int, int], ...]:
+def catalog_mtime_signature(path: Path) -> tuple[tuple[str, int, int], ...]:
+    """Compute an mtime/size signature for a single-file or sharded JSON catalog path."""
     if path.is_file():
         try:
             st = os.stat(path)
@@ -214,6 +214,30 @@ def _catalog_mtime_signature(path: Path) -> tuple[tuple[str, int, int], ...]:
             return tuple((e.name, (st := e.stat()).st_mtime_ns, st.st_size) for e in entries)
     except OSError:
         return ()
+
+
+_catalog_mtime_signature = catalog_mtime_signature
+
+
+def load_roster_hygiene_floors(path: Path = DEFAULT_LINEAGE_POLICY_PATH) -> dict[str, Any]:
+    """Load declarative ``local_roster_hygiene_policy`` thresholds from ``eval_benchmarks.json``."""
+    target = resolve_sharded_catalog_path(path)
+    cache_key = os.path.abspath(target)
+    sig = catalog_mtime_signature(target)
+    cached = _ROSTER_HYGIENE_CACHE.get(cache_key)
+    if cached is not None and cached[0] == sig:
+        return dict(cached[1])
+    loaded, err = load_catalog_payload(target)
+    raw = (
+        loaded.get("local_roster_hygiene_policy")
+        if err is None and isinstance(loaded, Mapping)
+        else None
+    )
+    if not isinstance(raw, Mapping):
+        raise ValueError("missing declarative local_roster_hygiene_policy in catalogs")
+    result = dict(raw)
+    _ROSTER_HYGIENE_CACHE[cache_key] = (sig, result)
+    return dict(result)
 
 
 @dataclass(frozen=True)
@@ -267,12 +291,13 @@ def load_model_lineage_policy(
     sig: tuple[tuple[str, int, int], ...] = ()
     doc = catalog
     if doc is None:
-        cache_key = os.path.abspath(path)
-        sig = _catalog_mtime_signature(path)
+        target = resolve_sharded_catalog_path(path)
+        cache_key = os.path.abspath(target)
+        sig = catalog_mtime_signature(target)
         cached = _LINEAGE_POLICY_CACHE.get(cache_key)
         if cached is not None and cached[0] == sig:
             return cached[1]
-        loaded, err = load_catalog_payload(path)
+        loaded, err = load_catalog_payload(target)
         doc = loaded if err is None and isinstance(loaded, Mapping) else {}
     raw = doc.get("model_lineage_policy") if isinstance(doc, Mapping) else None
     if not isinstance(raw, Mapping):
@@ -519,8 +544,10 @@ def derive_runtime_host(
 __all__ = [
     "DEFAULT_LINEAGE_POLICY_PATH",
     "ModelLineagePolicy",
+    "canonical_local_endpoint",
     "canonical_model_family",
     "canonical_provider_key",
+    "catalog_mtime_signature",
     "derive_runtime_host",
     "endpoint_host",
     "evaluate_slot_pair_diversity",
@@ -535,6 +562,7 @@ __all__ = [
     "loaded_models_from_runtimes",
     "match_local_model_tag",
     "normalize_model_lineage",
+    "resolve_sharded_catalog_path",
     "resolve_slot_family",
     "resolve_slot_lineage",
     "shares_local_loopback_host",

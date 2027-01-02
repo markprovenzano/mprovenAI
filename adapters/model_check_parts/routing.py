@@ -14,10 +14,12 @@ from typing import Any
 
 from adapters.contract_parts.lineage import (
     DEFAULT_LINEAGE_POLICY_PATH,
+    catalog_mtime_signature,
     is_co_resident_in_vram,
     is_loopback_endpoint,
     is_model_loaded_in_vram,
     load_roster_hygiene_floors,
+    resolve_sharded_catalog_path,
     shares_local_loopback_host,
 )
 from adapters.quota_parts.buckets import derive_bucket_key, resolve_governor_pool_key
@@ -37,6 +39,8 @@ from mprovenAI.harness.code_checks import build_legacy_slot_alias_map
 DEFAULT_ROUTING_FEEDBACK_PATH = Path("ledger/routing_feedback.json")
 ROUTING_FEEDBACK_ENV = "MPROVEN_ROUTING_FEEDBACK_PATH"
 RELIABLE_PASS_RATE_FLOOR = float(load_roster_hygiene_floors()["high_pass_keep_floor"])
+_REPO_ROOT = Path(__file__).resolve().parents[2]
+_COLD_LOAD_SWAP_CACHE: dict[str, tuple[tuple[tuple[str, int, int], ...], float]] = {}
 _DEFAULT_FEEDBACK_MAX_AGE_SECONDS = 259_200.0
 _QUARANTINED_HEALTH_TIER = 3
 _DOMAIN_FIELDS = ("task_domain", "domain", "suite_id")
@@ -55,17 +59,35 @@ def _num_float(val: Any, default: float) -> float:
     return float(val) if isinstance(val, int | float) and not isinstance(val, bool) else default
 
 
-def _local_cold_load_swap_fallback_ms(path: Path = DEFAULT_LINEAGE_POLICY_PATH) -> float:
-    """Read declarative ``local_cold_load_swap_fallback_ms`` from ``eval_benchmarks.json``."""
-    repo_root = Path(__file__).resolve().parents[2]
-    target = path if path.exists() or path.is_absolute() else (repo_root / path)
+def _read_cold_load_swap_ms(target: Path) -> float | None:
+    cache_key = os.path.abspath(target)
+    sig = catalog_mtime_signature(target)
+    cached = _COLD_LOAD_SWAP_CACHE.get(cache_key)
+    if cached is not None and cached[0] == sig:
+        return cached[1]
     loaded, err = load_catalog_payload(target)
     raw = loaded.get("eval_runtime_policy") if err is None and isinstance(loaded, Mapping) else None
     val = raw.get("local_cold_load_swap_fallback_ms") if isinstance(raw, Mapping) else None
-    return (
-        float(val)
-        if isinstance(val, int | float) and not isinstance(val, bool) and val >= 0
-        else 0.0
+    if isinstance(val, int | float) and not isinstance(val, bool) and val >= 0:
+        parsed = float(val)
+        _COLD_LOAD_SWAP_CACHE[cache_key] = (sig, parsed)
+        return parsed
+    return None
+
+
+def _local_cold_load_swap_fallback_ms(path: Path = DEFAULT_LINEAGE_POLICY_PATH) -> float:
+    """Read declarative ``local_cold_load_swap_fallback_ms`` from ``eval_benchmarks.json``."""
+    target = resolve_sharded_catalog_path(path)
+    if (found := _read_cold_load_swap_ms(target)) is not None:
+        return found
+    default_target = _REPO_ROOT / DEFAULT_LINEAGE_POLICY_PATH
+    if (
+        os.path.abspath(target) != os.path.abspath(default_target)
+        and (fallback := _read_cold_load_swap_ms(default_target)) is not None
+    ):
+        return fallback
+    raise ValueError(
+        "missing declarative eval_runtime_policy.local_cold_load_swap_fallback_ms in catalogs"
     )
 
 

@@ -36,6 +36,7 @@ from adapters.drain.reporting import brief
 from adapters.drain.reporting import cli as drain_cli
 from adapters.eval_parts.benchmarks import trace_regression
 from adapters.eval_parts.execution import modality
+from adapters.eval_parts.execution.runtime_policy import EvalRuntimePolicy
 from adapters.eval_parts.faults import (
     build_checker_unavailable_metric,
     build_skipped_cooling_metric,
@@ -57,7 +58,7 @@ from adapters.model_check_parts import prompt_assembly
 from adapters.model_check_parts import reports as mc_reports
 from adapters.model_check_parts import routing as mc_routing
 from adapters.model_check_parts import runner as mc_runner
-from adapters.onboarding_parts import local_vram, provider_cache
+from adapters.onboarding_parts import local_roster_hygiene, local_vram, provider_cache
 from adapters.quota_engine import catalog as qe_catalog
 from adapters.quota_engine import compat_bridge, scarcity
 from adapters.quota_engine import report as qe_report
@@ -594,6 +595,27 @@ class NestedBoundedSubpackageAndCohesionTests(unittest.TestCase):
         self.assertIs(
             local_vram.probe_loaded_local_models, admission_types.probe_loaded_local_models
         )
+        self.assertIs(local_vram.shares_local_loopback_host, lineage.shares_local_loopback_host)
+        self.assertIs(local_vram.is_co_resident_in_vram, lineage.is_co_resident_in_vram)
+        self.assertIs(local_vram.loaded_models_from_runtimes, lineage.loaded_models_from_runtimes)
+        self.assertTrue(
+            local_vram.shares_local_loopback_host(
+                "http://127.0.0.1:11434/v1", "http://localhost:11434/v1"
+            )
+        )
+        self.assertTrue(
+            local_vram.shares_local_loopback_host(
+                "http://[::1]:11434/v1", "http://localhost:11434/v1"
+            )
+        )
+        self.assertEqual(
+            lineage.canonical_local_endpoint("http://0.0.0.0:11434/v1/"),
+            "http://localhost:11434/v1",
+        )
+        self.assertEqual(
+            local_roster_hygiene.DEFAULT_HYGIENE_POLICY_PATH,
+            lineage.DEFAULT_LINEAGE_POLICY_PATH,
+        )
         # Unittest guard blocks live HTTP when probe_transport is None, while accepting fakes.
         self.assertIsNone(admission_types.probe_vram_tags("http://localhost:11434/v1"))
         seen_urls: list[str] = []
@@ -646,6 +668,106 @@ class NestedBoundedSubpackageAndCohesionTests(unittest.TestCase):
         finally:
             os.chdir(prev_cwd)
             http_headers.clear_rate_limit_header_pattern_cache()
+
+    def test_sharded_catalog_resolution_and_cold_load_fallback_never_returns_zero(self) -> None:
+        prev_cwd = Path.cwd()
+        expected_repo_swap = float(EvalRuntimePolicy().local_cold_load_swap_fallback_ms)
+        self.assertGreater(expected_repo_swap, 0.0)
+        try:
+            # 1. Temp CWD with relative sharded catalogs/eval_benchmarks/*.json resolves locally.
+            with tempfile.TemporaryDirectory() as tmp_sharded:
+                shard_dir = Path(tmp_sharded) / "catalogs" / "eval_benchmarks"
+                shard_dir.mkdir(parents=True, exist_ok=True)
+                shard_file = shard_dir / "01_core_benchmarks.json"
+                shard_file.write_text(
+                    json.dumps(
+                        {
+                            "local_roster_hygiene_policy": {
+                                "min_samples_for_advisory": 5,
+                                "weak_pass_rate_ceiling": 0.55,
+                                "high_pass_keep_floor": 0.91,
+                                "slow_warm_p50_ms_ceiling": 9500,
+                                "keep_top_n_fast_reliable": 3,
+                            },
+                            "eval_runtime_policy": {
+                                "local_cold_load_swap_fallback_ms": 12345,
+                            },
+                            "cases": [],
+                        }
+                    ),
+                    encoding="utf-8",
+                )
+                os.chdir(tmp_sharded)
+                try:
+                    floors = lineage.load_roster_hygiene_floors()
+                    self.assertEqual(floors["high_pass_keep_floor"], 0.91)
+                    self.assertEqual(mc_routing._local_cold_load_swap_fallback_ms(), 12345.0)
+                    policy = local_roster_hygiene.load_local_roster_hygiene_policy()
+                    self.assertEqual(policy.high_pass_keep_floor, 0.91)
+                    self.assertEqual(policy.min_samples_for_advisory, 5)
+                    # Updating the shard invalidates the mtime/size cache cleanly.
+                    shard_file.write_text(
+                        json.dumps(
+                            {
+                                "local_roster_hygiene_policy": {
+                                    "min_samples_for_advisory": 6,
+                                    "weak_pass_rate_ceiling": 0.6,
+                                    "high_pass_keep_floor": 0.925,
+                                    "slow_warm_p50_ms_ceiling": 10000,
+                                    "keep_top_n_fast_reliable": 2,
+                                },
+                                "eval_runtime_policy": {
+                                    "local_cold_load_swap_fallback_ms": 156789,
+                                },
+                                "cases": [],
+                            }
+                        ),
+                        encoding="utf-8",
+                    )
+                    self.assertEqual(
+                        lineage.load_roster_hygiene_floors()["high_pass_keep_floor"], 0.925
+                    )
+                    self.assertEqual(mc_routing._local_cold_load_swap_fallback_ms(), 156789.0)
+                finally:
+                    os.chdir(prev_cwd)
+
+            # 2. Out-of-repo CWD falls back to repo-root catalogs; missing path never returns 0.0.
+            with tempfile.TemporaryDirectory() as tmp_empty:
+                os.chdir(tmp_empty)
+                try:
+                    self.assertFalse(Path("catalogs/eval_benchmarks").exists())
+                    repo_floors = lineage.load_roster_hygiene_floors()
+                    self.assertGreater(float(repo_floors["high_pass_keep_floor"]), 0.0)
+                    self.assertEqual(
+                        mc_routing._local_cold_load_swap_fallback_ms(), expected_repo_swap
+                    )
+                    missing_path = Path(tmp_empty) / "missing_benchmarks.json"
+                    with self.assertRaises(ValueError):
+                        lineage.load_roster_hygiene_floors(missing_path)
+                    missing_swap = mc_routing._local_cold_load_swap_fallback_ms(missing_path)
+                    self.assertGreater(missing_swap, 0.0)
+                    self.assertEqual(missing_swap, expected_repo_swap)
+                finally:
+                    os.chdir(prev_cwd)
+        finally:
+            os.chdir(prev_cwd)
+
+    def test_gate_catalog_concrete_python_target_scopes_exist_on_disk(self) -> None:
+        gate_shards = sorted((REPO_ROOT / "catalogs" / "gates").glob("*.json"))
+        self.assertTrue(gate_shards)
+        missing: list[str] = []
+        for shard in gate_shards:
+            payload = json.loads(shard.read_text(encoding="utf-8"))
+            for gate in payload.get("gates", ()):
+                check_id = str(gate.get("check_id") or "")
+                for scope in gate.get("target_scope", ()):
+                    if not isinstance(scope, str) or not scope.endswith(".py"):
+                        continue
+                    if any(ch in scope for ch in "*?["):
+                        continue
+                    if not (REPO_ROOT / scope).is_file():
+                        missing.append(f"{shard.name}::{check_id} -> {scope}")
+        self.assertEqual(missing, [], f"Stale concrete .py target_scope entries: {missing}")
 
 
 if __name__ == "__main__":
