@@ -96,6 +96,28 @@ def parse_variant_specs(raw_variants: Sequence[str]) -> list[tuple[str, str]]:
     return specs
 
 
+VARIANT_STEP_PREFIX = "eval_variant_"
+
+
+def variant_step_name(step_name: str) -> str:
+    """Prefix a sweep step so variant trajectories stay distinct from the base slot."""
+    clean = step_name.strip() or "trajectory_step"
+    return clean if clean.startswith(VARIANT_STEP_PREFIX) else f"{VARIANT_STEP_PREFIX}{clean}"
+
+
+def isolate_variant_slot(
+    slot_id: str, step_name: str, upstream_model: str | None = None, *, is_variant: bool = False
+) -> str:
+    """Format variant-scoped slot label when ``step_name`` or ``is_variant`` marks a variant."""
+    clean_slot = slot_id.strip()
+    if not clean_slot or ("[" in clean_slot and clean_slot.endswith("]")):
+        return clean_slot
+    if not (is_variant or step_name.startswith(VARIANT_STEP_PREFIX)):
+        return clean_slot
+    clean_up = upstream_model.strip() if isinstance(upstream_model, str) else ""
+    return f"{clean_slot}[{clean_up}]" if clean_up else f"{clean_slot}[eval_variant]"
+
+
 def format_variant_label(slot_id: str, upstream_model: str | None) -> str:
     """Format scoreboard row label ``slot_id[upstream_model]`` when overridden."""
     clean_slot = slot_id.strip()
@@ -325,16 +347,19 @@ def build_discovery_result(  # noqa: PLR0913
 
 
 __all__ = [
+    "VARIANT_STEP_PREFIX",
     "attach_slot_upstream_models",
     "build_discovery_result",
     "build_sweep_execution_context",
     "deduplicate_local_slots",
     "exclude_paused_defaults",
     "format_variant_label",
+    "isolate_variant_slot",
     "parse_variant_specs",
     "paused_slot_ids",
     "resolve_selected_labels",
     "resolve_sweep_feedback",
     "slot_upstream_map",
     "unpause_explicit_for_probe",
+    "variant_step_name",
 ]

@@ -25,6 +25,7 @@ from .http_flow import (
     _run_optional_probe,
 )
 from .namespace import live_model_check
+from .prompt_assembly import resolve_role_system_text
 from .reports import (
     _base_report,
     _build_check_payload,
@@ -34,7 +35,34 @@ from .reports import (
     _load_json_catalog,
     _write_json_report,
 )
-from .summary_card import resolve_check_dependencies, resolve_role_system_text
+
+
+def resolve_check_dependencies(
+    models_catalog: Any,
+    secrets_catalog: Mapping[str, Any] | None,
+    secret_resolver: SecretResolver | None,
+    *,
+    load_json_catalog_fn: Any = _load_json_catalog,
+) -> tuple[Any, Mapping[str, Any], SecretResolver]:
+    """Load default catalogs read-only and initialize the default secret resolver registry."""
+    loaded_models = (
+        models_catalog
+        if models_catalog is not None
+        else load_json_catalog_fn(live_model_check("DEFAULT_MODELS_CATALOG_PATH"))
+    )
+    loaded_secrets = (
+        secrets_catalog
+        if secrets_catalog is not None
+        else load_json_catalog_fn(live_model_check("DEFAULT_SECRETS_CATALOG_PATH"))
+    )
+    active_resolver: SecretResolver = (
+        secret_resolver
+        if secret_resolver is not None
+        else live_model_check("build_default_secret_resolver_registry")(
+            secrets_catalog=loaded_secrets
+        )
+    )
+    return loaded_models, loaded_secrets, active_resolver
 
 
 def _resolve_check_dependencies(

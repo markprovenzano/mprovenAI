@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import threading
 from collections.abc import Callable, Mapping, Sequence
 from pathlib import Path
 from typing import Any, assert_never
@@ -12,6 +13,7 @@ from adapters.contracts import (
     SecretResolver,
 )
 from adapters.model_check_parts.model_lineage import canonical_provider_key
+from adapters.quota_engine.classifier_rules import neurons_to_max_tokens
 from adapters.quota_engine.drain.outcomes import DrainOutcome, parse_drain_outcome
 from mprovenAI.harness.catalog_hygiene import load_catalog_payload
 
@@ -342,11 +344,34 @@ def append_brief_skipped_unauth_section(lines: list[str], plan: Mapping[str, Any
     )
 
 
+def build_sweep_control_opts(item: Mapping[str, Any]) -> dict[str, Any]:
+    """Build intra-sweep ``budget_config`` and cutoff kwargs aligned to ``window_metric``."""
+    extra: dict[str, Any] = {}
+    rem = item.get("remaining_session_budget")
+    if isinstance(rem, int) and not isinstance(rem, bool) and rem > 0:
+        metric = str(item.get("window_metric") or "requests").strip().lower()
+        if metric == "tokens":
+            extra["budget_config"] = {"max_total_tokens": rem}
+        elif metric == "neurons":
+            extra["budget_config"] = {"max_total_tokens": neurons_to_max_tokens(rem)}
+        else:
+            extra["budget_config"] = {"max_iterations": rem}
+    stop_ev = item.get("stop_event")
+    if isinstance(stop_ev, threading.Event):
+        extra["stop_event"] = stop_ev
+    if (deadline := item.get("deadline_utc")) is not None:
+        extra["deadline_utc"] = deadline
+        if callable(clk := item.get("deadline_clock")):
+            extra["deadline_clock"] = clk
+    return extra
+
+
 __all__ = [
     "PREFLIGHT_OPT_KEYS",
     "append_brief_checker_skipped_line",
     "append_brief_skipped_unauth_section",
     "append_plan_skipped_unauth_lines",
+    "build_sweep_control_opts",
     "did_drain_result_consume_call",
     "is_checker_fault_run",
     "is_checker_only_drain_result",

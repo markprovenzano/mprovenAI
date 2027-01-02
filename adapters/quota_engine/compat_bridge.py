@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import argparse
 import json
-import re
 import threading
 from collections.abc import Mapping
 from datetime import datetime
@@ -12,16 +11,20 @@ from pathlib import Path
 from typing import Any
 
 from adapters.model_check_parts.model_lineage import canonical_provider_key
-from adapters.quota_engine.catalog import ProviderQuotasCatalog, load_provider_quotas_catalog
+from adapters.quota_engine.catalog import (
+    ProviderQuotasCatalog,
+    load_provider_quotas_catalog,
+    parse_quota_cell,
+)
 from adapters.quota_engine.classifier_rules import (
     clamp_request_max_tokens as clamp_outbound_max_tokens,
 )
 from adapters.quota_engine.drain.brief import (
     add_drain_parser,
-    compute_scarcity_signal,
     format_drain_plan,
 )
 from adapters.quota_engine.engine import UnifiedQuotaEngine
+from adapters.quota_engine.scarcity import compute_scarcity_signal
 from mprovenAI.harness.catalog_hygiene import load_catalog_payload
 
 DEFAULT_MODELS_CATALOG_PATH = Path("catalogs/models.json")
@@ -285,30 +288,6 @@ def handle_drain(args: argparse.Namespace, **overrides: Any) -> int:
         else format_drain_plan(result)
     )
     return 0
-
-
-_SI_MULT: dict[str, float] = {"k": 1_000.0, "m": 1_000_000.0, "b": 1_000_000_000.0}
-_NUM_RE = re.compile(r"^([0-9]+(?:\.[0-9]+)?)\s*([kmb])?$", re.IGNORECASE)
-
-
-def _parse_num(raw: str) -> int | None:
-    tok = raw.strip().replace(",", "")
-    if not tok or tok == "-" or tok.lower() in {"unlimited", "inf", "none", "n/a"}:
-        return None
-    if (m := _NUM_RE.fullmatch(tok)) is None:
-        return None
-    return int(round(float(m.group(1)) * _SI_MULT.get((m.group(2) or "").lower(), 1.0)))
-
-
-def parse_quota_cell(cell: str | None) -> tuple[int | None, int | None]:
-    """Parse AI Studio copy-paste strings (``'7 / 14.4K'``, ``'0 / Unlimited'``, ``'-'``)."""
-    cleaned = str(cell or "").strip()
-    if not cleaned or cleaned == "-":
-        return None, None
-    if "/" in cleaned:
-        left, right = cleaned.split("/", maxsplit=1)
-        return _parse_num(left), _parse_num(right)
-    return None, _parse_num(cleaned)
 
 
 __all__ = [

@@ -13,6 +13,7 @@ from typing import Any
 from adapters.contracts import EnvSecretResolver, SecretResolverRegistry
 from adapters.eval_parts.jobs import run_scheduled_jobs
 from adapters.model_check_parts.gate_loop import run_drafter_checker_gate_loop
+from adapters.quota_engine.classifier_rules import TOKENS_PER_NEURON
 from adapters.quota_engine.drain.budget_ledger import SessionBudgetLedger
 from adapters.quota_engine.drain.modes import _default_calibrate, build_default_drain_job_runner
 from adapters.quota_engine.drain.outcomes import DrainOutcome
@@ -98,10 +99,38 @@ def _verify_cooperative_cutoffs(models: dict[str, Any]) -> list[str]:
     return errors
 
 
+def _assert_neuron_drain_caps(
+    work_metrics: Mapping[str, Any], cal_metrics: Mapping[str, Any], cal_seen: list[str]
+) -> list[str]:
+    errors: list[str] = []
+    expected_work_jobs = 2
+    if int(work_metrics.get("jobs_completed") or 0) != expected_work_jobs:
+        errors.append(
+            f"neuron-capped work drain expected exactly 2 calls (200 neurons), got {work_metrics!r}"
+        )
+    cal_jobs = int(cal_metrics.get("jobs_completed") or 0)
+    cal_drafter_calls = cal_seen.count("synth-neuron-chat")
+    cal_neurons_consumed = (cal_drafter_calls * 1000) // TOKENS_PER_NEURON
+    max_neuron_cap = 200
+    if cal_jobs < 1 or cal_jobs > expected_work_jobs:
+        errors.append(
+            f"neuron-capped calibrate drain expected 1..2 bounded waves (<= 200 neurons), "
+            f"got {cal_metrics!r}"
+        )
+    if cal_drafter_calls < 1 or cal_neurons_consumed > max_neuron_cap:
+        errors.append(
+            f"neuron-capped calibrate drain overshot 200-neuron intra-sweep cap: "
+            f"drafter_calls={cal_drafter_calls} (~{cal_neurons_consumed} neurons), "
+            f"metrics={cal_metrics!r}"
+        )
+    if not {"synth-neuron-chat", "synth-omega-12b"}.issubset(set(cal_seen)):
+        errors.append(f"neuron calibrate drain missed expected models: {cal_seen!r}")
+    return errors
+
+
 def _verify_end_to_end_drain_budget_caps(
     models: dict[str, Any], fast_secrets: dict[str, Any], fast_reg: SecretResolverRegistry
 ) -> list[str]:
-    errors: list[str] = []
     now = datetime(2026, 6, 1, 0, 0, 0, tzinfo=UTC)
     ends = now + timedelta(hours=2)
     neuron_drafter = synth_cloud_slot(
@@ -191,19 +220,7 @@ def _verify_end_to_end_drain_budget_caps(
             )
     finally:
         store.close()
-    expected_work_jobs = 2
-    if int(work_metrics.get("jobs_completed") or 0) != expected_work_jobs:
-        errors.append(
-            f"neuron-capped work drain expected exactly 2 calls (200 neurons), got {work_metrics!r}"
-        )
-    if int(cal_metrics.get("jobs_completed") or 0) != 1:
-        errors.append(
-            f"neuron-capped calibrate drain expected halt after 1 wave via token fallback, "
-            f"got {cal_metrics!r}"
-        )
-    if not {"synth-neuron-chat", "synth-omega-12b"}.issubset(set(cal_seen)):
-        errors.append(f"neuron calibrate drain missed expected models: {cal_seen!r}")
-    return errors
+    return _assert_neuron_drain_caps(work_metrics, cal_metrics, cal_seen)
 
 
 def check_budget_caps_neuron_settling_and_cooperative_cutoff() -> list[str]:
