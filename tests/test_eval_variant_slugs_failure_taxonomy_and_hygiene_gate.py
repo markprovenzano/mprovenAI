@@ -15,18 +15,21 @@ from typing import Any
 
 from adapters.analytics_parts.project import project_eval_analytics
 from adapters.eval_parts.cli import main as eval_sweep_main
-from adapters.eval_parts.digest import digest_trajectory_jsonl, format_actionable_scoreboard
-from adapters.eval_parts.failure_reasons import (
+from adapters.eval_parts.execution.job_guards import enrich_trajectory_for_case
+from adapters.eval_parts.faults.failure_reasons import (
     classify_concrete_failure_reason,
     specific_part_reason,
 )
-from adapters.eval_parts.job_guards import enrich_trajectory_for_case
-from adapters.eval_parts.metrics import (
+from adapters.eval_parts.scoring.digest import (
+    digest_trajectory_jsonl,
+    format_actionable_scoreboard,
+)
+from adapters.eval_parts.scoring.metrics import (
     extract_run_metric,
     is_billing_required_report,
     trajectory_to_run_record,
 )
-from adapters.eval_parts.taxonomy import build_failure_taxonomy
+from adapters.eval_parts.scoring.taxonomy import build_failure_taxonomy
 from adapters.onboarding_parts.local_roster_hygiene import load_local_roster_hygiene_policy
 from adapters.onboarding_parts.model_onboard_warehouse import read_warehouse_dossier_rows
 

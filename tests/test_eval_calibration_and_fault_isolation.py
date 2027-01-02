@@ -10,9 +10,9 @@ from pathlib import Path
 from typing import Any
 
 from adapters.contracts import AdapterTransportError, ModelInvocationRequest
-from adapters.eval_parts.cases import schedule_sweep_jobs
-from adapters.eval_parts.pareto import calibrate_multi_judge_bias, pareto_frontier
-from adapters.eval_parts.scoreboard import format_actionable_scoreboard
+from adapters.eval_parts.scheduling.cases import schedule_sweep_jobs
+from adapters.eval_parts.scoring.pareto import calibrate_multi_judge_bias, pareto_frontier
+from adapters.eval_parts.scoring.scoreboard import format_actionable_scoreboard
 from adapters.eval_sweep import run_eval_sweep, summarize_sweep_results
 from adapters.quota_parts.buckets import derive_bucket_key
 from adapters.quota_parts.governor import QuotaGovernor

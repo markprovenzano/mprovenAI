@@ -12,8 +12,8 @@ from pathlib import Path
 from typing import Any
 from unittest.mock import patch
 
-from adapters.eval_parts.baseline import build_benchmark_summary
 from adapters.eval_parts.cli import main
+from adapters.eval_parts.scoring.baseline import build_benchmark_summary
 from adapters.eval_sweep import summarize_sweep_results
 from adapters.ingest_parts.sanitizer import sanitize_candidate_entry
 from adapters.model_check_parts.loop_fallback import is_recoverable_slot_failure
@@ -22,7 +22,7 @@ from adapters.model_check_parts.prompt_assembly import (
     assemble_workflow_preamble,
 )
 from adapters.model_check_parts.reports import format_model_check_summary
-from adapters.model_check_parts.verdict_repair import (
+from adapters.model_check_parts.verdict import (
     RoleAttemptHooks,
     run_role_with_bounded_verdict_repair,
 )

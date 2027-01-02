@@ -10,20 +10,23 @@ import unittest
 from pathlib import Path
 from typing import Any
 
-from adapters.eval_parts.digest import (
-    build_routing_feedback_snapshot,
-    format_actionable_scoreboard,
-    summarize_sweep_results,
-)
-from adapters.eval_parts.infra_faults import build_timeout_metric, check_job_pool_cooldown
-from adapters.eval_parts.metrics import extract_run_metric, trajectory_to_run_record
-from adapters.eval_parts.modality import (
+from adapters.eval_parts.execution.modality import (
     LIFECYCLE_DEFERRED_MODALITY,
     classify_model_lifecycle_state,
     classify_model_modality,
     collect_deferred_modality_models,
 )
-from adapters.eval_parts.slow_lane import record_slot_timeout_cooldown, timeout_cooldown_key
+from adapters.eval_parts.execution.slow_lane import (
+    record_slot_timeout_cooldown,
+    timeout_cooldown_key,
+)
+from adapters.eval_parts.faults.infra_faults import build_timeout_metric, check_job_pool_cooldown
+from adapters.eval_parts.scoring.digest import (
+    build_routing_feedback_snapshot,
+    format_actionable_scoreboard,
+    summarize_sweep_results,
+)
+from adapters.eval_parts.scoring.metrics import extract_run_metric, trajectory_to_run_record
 from adapters.quota_parts.admission import TelemetryAdmissionController
 from adapters.quota_parts.compute_cloud_bench import (
     build_provider_model_bench,

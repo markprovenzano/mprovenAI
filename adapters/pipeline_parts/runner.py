@@ -15,7 +15,7 @@ from adapters.dogfood_parts.loop import (
     VerificationRunner,
     run_dogfood_builder_loop,
 )
-from adapters.model_check_parts.feedback_routing import load_routing_feedback
+from adapters.model_check_parts.routing import load_routing_feedback
 from adapters.onboarding_parts.discovery import run_runtime_doctor
 from adapters.pipeline_parts.receipt import (
     assemble_pipeline_receipt,

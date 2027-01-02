@@ -11,11 +11,14 @@ from typing import Any
 
 from adapters.cli import build_unified_cli_parser, doctor_argv
 from adapters.eval_parts.cli import build_eval_sweep_arg_parser
-from adapters.eval_parts.digest import build_routing_feedback_snapshot, summarize_sweep_results
-from adapters.eval_parts.metrics import extract_run_metric
-from adapters.eval_parts.runner import discover_sweep_slots
-from adapters.model_check_parts.doctor_summary import format_doctor_summary
-from adapters.model_check_parts.feedback_routing import rank_candidates_with_feedback
+from adapters.eval_parts.execution.runner import discover_sweep_slots
+from adapters.eval_parts.scoring.digest import (
+    build_routing_feedback_snapshot,
+    summarize_sweep_results,
+)
+from adapters.eval_parts.scoring.metrics import extract_run_metric
+from adapters.model_check_parts.reports import format_doctor_summary
+from adapters.model_check_parts.routing import rank_candidates_with_feedback
 from adapters.onboarding_parts.model_health import _replacement_ids, _retired_upstreams_for_provider
 from adapters.quota_parts.slot_faults import pressure_scope
 from adapters.transport import classify_http_status_error

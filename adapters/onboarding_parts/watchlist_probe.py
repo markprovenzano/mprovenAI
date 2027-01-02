@@ -274,7 +274,7 @@ def collect_doctor_lifecycle_views(
     opts: Mapping[str, Any],
 ) -> tuple[dict[str, Any], dict[str, Any]]:
     """Build read-only watchlist and deferred-modality summaries for ``run_runtime_doctor``."""
-    from adapters.eval_parts.modality import collect_deferred_modality_models  # noqa: PLC0415
+    from adapters.eval_parts.execution import modality as _modality  # noqa: PLC0415
 
     root = Path(opts.get("workspace_root") or Path("."))
     now = float(opts["clock"]()) if callable(opts.get("clock")) else None
@@ -285,7 +285,7 @@ def collect_doctor_lifecycle_views(
     cache = load_provider_models_cache(
         resolve_provider_cache_path(opts.get("provider_cache_path"), workspace_root=root)
     )
-    deferred = collect_deferred_modality_models(
+    deferred = _modality.collect_deferred_modality_models(
         _provider_models_from_cache(cache),
         provider_model_metadata=provider_model_metadata_from_cache(cache),
         active_harnesses=opts.get("active_modality_harnesses"),

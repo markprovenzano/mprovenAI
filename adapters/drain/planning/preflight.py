@@ -7,6 +7,7 @@ from collections.abc import Callable, Mapping, Sequence
 from pathlib import Path
 from typing import Any, assert_never
 
+from adapters.contract_parts.lineage import canonical_provider_key
 from adapters.contracts import (
     DEFAULT_ONBOARDING_PROFILES_CATALOG_PATH,
     EnvSecretResolver,
@@ -17,7 +18,6 @@ from adapters.drain.execution.outcomes import (
     did_run_invoke_provider,
     parse_drain_outcome,
 )
-from adapters.model_check_parts.model_lineage import canonical_provider_key
 from adapters.onboarding_parts.discovery import _diagnose_secret_backends, _probe_cloud_secret
 from adapters.onboarding_parts.namespace import live_onboarding
 from adapters.quota_engine.classifier_rules import neurons_to_max_tokens

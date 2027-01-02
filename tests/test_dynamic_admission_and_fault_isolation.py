@@ -11,8 +11,8 @@ from pathlib import Path
 from typing import Any
 
 from adapters.budget import CycleBudgetConfig, CycleBudgetTracker
-from adapters.eval_parts.digest import summarize_sweep_results
-from adapters.eval_parts.jobs import run_scheduled_jobs
+from adapters.eval_parts.execution.jobs import run_scheduled_jobs
+from adapters.eval_parts.scoring.digest import summarize_sweep_results
 from adapters.onboarding_parts.model_health import ModelHealthRequest, maintain_model_slots
 from adapters.quota_parts.admission import TelemetryAdmissionController
 from adapters.quota_parts.admission_policy import AdmissionPolicy

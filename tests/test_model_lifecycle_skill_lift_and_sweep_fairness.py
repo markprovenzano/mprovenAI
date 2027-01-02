@@ -10,17 +10,11 @@ from typing import Any
 
 from adapters.cli import build_unified_cli_parser, doctor_argv
 from adapters.contracts import EnvSecretResolver
-from adapters.eval_parts.canary_eval import (
+from adapters.eval_parts.canaries.canary_eval import (
     classify_pair_flip,
     summarize_skill_lift_telemetry,
 )
-from adapters.eval_parts.cases import build_eval_cases, build_role_and_skill_cases
-from adapters.eval_parts.coverage import CellCoverage, CoverageSnapshot
-from adapters.eval_parts.digest import build_routing_feedback_snapshot, summarize_sweep_results
-from adapters.eval_parts.exploration import plan_exploration_rotation
-from adapters.eval_parts.exploration_pools import build_provider_pools
-from adapters.eval_parts.local_budget_slice import partition_local_wall_clock_budget
-from adapters.eval_parts.modality import (
+from adapters.eval_parts.execution.modality import (
     LIFECYCLE_ACTIVE,
     LIFECYCLE_CANDIDATE,
     LIFECYCLE_DEFERRED_MODALITY,
@@ -30,9 +24,18 @@ from adapters.eval_parts.modality import (
     collect_deferred_modality_models,
     load_modality_eval_harnesses,
 )
-from adapters.eval_parts.scoreboard import format_actionable_scoreboard
-from adapters.eval_parts.targeting import apply_coverage_targeting_to_jobs
-from adapters.model_check_parts.doctor_summary import format_doctor_summary
+from adapters.eval_parts.scheduling.cases import build_eval_cases, build_role_and_skill_cases
+from adapters.eval_parts.scheduling.coverage import CellCoverage, CoverageSnapshot
+from adapters.eval_parts.scheduling.exploration import plan_exploration_rotation
+from adapters.eval_parts.scheduling.exploration_pools import build_provider_pools
+from adapters.eval_parts.scheduling.local_schedule import partition_local_wall_clock_budget
+from adapters.eval_parts.scheduling.targeting import apply_coverage_targeting_to_jobs
+from adapters.eval_parts.scoring.digest import (
+    build_routing_feedback_snapshot,
+    summarize_sweep_results,
+)
+from adapters.eval_parts.scoring.scoreboard import format_actionable_scoreboard
+from adapters.model_check_parts.reports import format_doctor_summary
 from adapters.onboarding_parts.discovery import run_runtime_doctor
 from adapters.onboarding_parts.model_watchlist import (
     compute_watchlist_backoff_seconds,

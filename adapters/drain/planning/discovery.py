@@ -7,6 +7,7 @@ from datetime import datetime, tzinfo
 from pathlib import Path
 from typing import Any
 
+from adapters.contract_parts.lineage import canonical_provider_key
 from adapters.drain.helpers import (
     diverse_checker_for_slot,
     is_scarce_quota,
@@ -32,7 +33,6 @@ from adapters.drain.planning.pacing import (
     load_bootstrap_sample_floor,
     plan_cloud_lane_bucket,
 )
-from adapters.model_check_parts.model_lineage import canonical_provider_key
 from adapters.onboarding_parts.provider_cache import (
     load_provider_models_cache,
     resolve_provider_cache_path,

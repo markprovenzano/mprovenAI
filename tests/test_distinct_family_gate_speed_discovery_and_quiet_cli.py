@@ -16,20 +16,19 @@ from typing import Any
 from unittest.mock import patch
 
 from adapters.cli import build_unified_cli_parser, check_argv, doctor_argv
-from adapters.contracts import EnvSecretResolver
-from adapters.eval_parts.explore_state import load_explore_state, save_explore_state
-from adapters.eval_parts.runtime_exclusions import record_runtime_exclusion
-from adapters.model_check_parts.doctor_summary import format_doctor_summary
-from adapters.model_check_parts.feedback_routing import select_slots_with_feedback
-from adapters.model_check_parts.gate_loop import run_drafter_checker_gate_loop
-from adapters.model_check_parts.model_lineage import (
+from adapters.contract_parts.lineage import (
     canonical_model_family,
     is_same_model_family,
     is_same_model_lineage,
     normalize_model_lineage,
 )
-from adapters.model_check_parts.reports import format_model_check_summary
+from adapters.contracts import EnvSecretResolver
+from adapters.eval_parts.faults.runtime_exclusions import record_runtime_exclusion
+from adapters.eval_parts.scheduling.explore_state import load_explore_state, save_explore_state
+from adapters.model_check_parts.gate_loop import run_drafter_checker_gate_loop
+from adapters.model_check_parts.reports import format_doctor_summary, format_model_check_summary
 from adapters.model_check_parts.reviewer_routing import select_cross_provider_reviewers
+from adapters.model_check_parts.routing import select_slots_with_feedback
 from adapters.onboarding_parts.model_onboard_pr import _default_gates_runner
 from adapters.onboarding_parts.model_onboard_warehouse import onboard_models_from_warehouse
 from adapters.onboarding_parts.model_watchlist import (

@@ -11,13 +11,13 @@ from pathlib import Path
 from typing import Any
 from unittest.mock import patch
 
-from adapters.eval_parts.baseline import build_benchmark_summary, compare_eval_baseline
-from adapters.eval_parts.benchmarks import (
+from adapters.eval_parts.benchmarks.benchmarks import (
     benchmark_sweep_cases,
     grade_benchmark_response,
     load_eval_benchmarks,
 )
-from adapters.eval_parts.digest import summarize_sweep_results
+from adapters.eval_parts.scoring.baseline import build_benchmark_summary, compare_eval_baseline
+from adapters.eval_parts.scoring.digest import summarize_sweep_results
 from adapters.ingest_parts.contract_export import render_ingestion_contract
 from adapters.ingest_parts.pipeline import ingest_candidate_batch
 from adapters.ingest_parts.sanitizer import sanitize_candidate_entry

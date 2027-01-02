@@ -13,7 +13,7 @@ from typing import Any
 
 from adapters.cli import build_unified_cli_parser, doctor_argv
 from adapters.contracts import SecretValue
-from adapters.eval_parts.exploration_cooling import long_cooling_slot_ids
+from adapters.eval_parts.scheduling.explore_state import long_cooling_slot_ids
 from adapters.onboarding_parts.model_onboard_synth import (
     ModelOnboardRequest,
     synthesize_model_entry,

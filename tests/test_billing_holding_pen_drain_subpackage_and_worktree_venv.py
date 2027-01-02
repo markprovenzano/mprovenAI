@@ -24,9 +24,9 @@ from adapters.drain import (
     format_morning_brief_markdown,
     run_drain_session,
 )
-from adapters.eval_parts.modality import classify_model_modality, is_chat_capable_model
-from adapters.eval_parts.scoreboard import derive_actionable_recommendations
-from adapters.model_check_parts.doctor_summary import format_doctor_summary
+from adapters.eval_parts.execution.modality import classify_model_modality, is_chat_capable_model
+from adapters.eval_parts.scoring.scoreboard import derive_actionable_recommendations
+from adapters.model_check_parts.reports import format_doctor_summary
 from adapters.onboarding_parts.model_onboard_warehouse import read_warehouse_dossier_rows
 from adapters.onboarding_parts.provider_cache import save_provider_models_cache
 from adapters.quota_engine.catalog import load_provider_quotas_catalog

@@ -18,7 +18,7 @@ from adapters.drain.execution.modes import (
 )
 from adapters.drain.planning.planner import build_drain_plan, run_drain_session
 from adapters.drain.planning.preflight import _unauth_reason
-from adapters.eval_parts.metrics import extract_run_metric
+from adapters.eval_parts.scoring.metrics import extract_run_metric
 from adapters.eval_sweep import run_eval_sweep
 from adapters.model_check_parts.runner import run_model_check
 from adapters.quota_engine.catalog import load_provider_quotas_catalog

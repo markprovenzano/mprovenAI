@@ -15,7 +15,7 @@ from typing import Any
 from adapters.analytics_parts.project import project_eval_analytics
 from adapters.drain.execution.funnel import query_drain_graduation_eligible
 from adapters.drain.execution.runner import execute_drain_waves
-from adapters.eval_parts.job_guards import enrich_trajectory_for_case
+from adapters.eval_parts.execution.job_guards import enrich_trajectory_for_case
 from adapters.onboarding_parts.model_onboard_warehouse import (
     onboard_models_from_warehouse,
     read_warehouse_dossier_rows,

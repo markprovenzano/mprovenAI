@@ -11,12 +11,12 @@ from pathlib import Path
 from typing import Any
 from unittest.mock import patch
 
-from adapters.eval_parts.modality import (
+from adapters.eval_parts.execution.modality import (
     LIFECYCLE_DEFERRED_MODALITY,
     classify_model_lifecycle_state,
     classify_model_modality,
 )
-from adapters.model_check_parts.feedback_routing import select_slots_with_feedback
+from adapters.model_check_parts.routing import select_slots_with_feedback
 from adapters.pipeline_parts.routing import select_pipeline_route
 from adapters.quota_parts.admission import TelemetryAdmissionController
 from adapters.quota_parts.compute_cloud_scoring import (

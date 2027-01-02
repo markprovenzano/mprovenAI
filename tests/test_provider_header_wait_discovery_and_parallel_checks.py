@@ -10,8 +10,8 @@ from collections.abc import Mapping, Sequence
 from pathlib import Path
 from typing import Any
 
+from adapters.contract_parts.modality_metadata import classify_modality_from_metadata
 from adapters.contracts import EnvSecretResolver, SecretResolverRegistry
-from adapters.eval_parts.modality_metadata import classify_modality_from_metadata
 from adapters.onboarding_parts.discovery_url_probe import probe_models_discovery_url
 from adapters.onboarding_parts.local_roster_hygiene import (
     LocalRosterHygienePolicy,

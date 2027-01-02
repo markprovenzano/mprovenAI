@@ -16,7 +16,7 @@ from adapters.analytics_parts.normalize import load_model_slot_index, normalize_
 from adapters.cli import run_unified_cli
 from adapters.drain.execution.modes import select_eligible_drain_models
 from adapters.drain.planning.planner import build_drain_plan
-from adapters.model_check_parts.routing_signals import (
+from adapters.model_check_parts.routing import (
     cooled_slot_ids,
     index_feedback_slots,
     order_candidates,

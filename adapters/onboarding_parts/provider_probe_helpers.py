@@ -59,12 +59,10 @@ def load_watchlisted_and_excluded_keys(
     explore_state_path: Path | str | None = None,
 ) -> set[tuple[str, str]]:
     """Read outage watchlist and runtime exclusions read-only as ``(provider_lower, model_key)``."""
-    from adapters.eval_parts.explore_state import (  # noqa: PLC0415
+    from adapters.eval_parts.faults import runtime_exclusions as _rt_excl  # noqa: PLC0415
+    from adapters.eval_parts.scheduling.explore_state import (  # noqa: PLC0415
         load_explore_state,
         resolve_explore_state_path,
-    )
-    from adapters.eval_parts.runtime_exclusions import (  # noqa: PLC0415
-        active_runtime_exclusion_keys,
     )
 
     out: set[tuple[str, str]] = set()
@@ -72,7 +70,7 @@ def load_watchlisted_and_excluded_keys(
     for prov, up in active_watchlist_keys(load_model_watchlist(wl_path)):
         out.add((prov.strip().lower(), norm_model_key(up)))
     es_path = resolve_explore_state_path(explore_state_path, workspace_root=workspace_root)
-    for prov, up in active_runtime_exclusion_keys(load_explore_state(es_path)):
+    for prov, up in _rt_excl.active_runtime_exclusion_keys(load_explore_state(es_path)):
         out.add((prov.strip().lower(), norm_model_key(up)))
     return out
 
@@ -290,7 +288,7 @@ def partition_discovered_models(  # noqa: PLR0913
     catalogs_dir: Path | None,
 ) -> dict[str, list[str]]:
     """Partition discovered upstream IDs into mutually exclusive accounting buckets."""
-    from adapters.eval_parts.modality import classify_model_modality  # noqa: PLC0415
+    from adapters.eval_parts.execution.modality import classify_model_modality  # noqa: PLC0415
 
     prov_l = provider.strip().lower()
     buckets: dict[str, list[str]] = {

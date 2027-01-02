@@ -12,25 +12,35 @@ from typing import Any
 
 from adapters.analytics_parts.backend import connect_warehouse
 from adapters.analytics_parts.project import project_eval_analytics
-from adapters.eval_parts.coverage import CellCoverage, CoverageSnapshot, load_eval_coverage
-from adapters.eval_parts.digest import summarize_sweep_results
-from adapters.eval_parts.exploration import plan_exploration_rotation
-from adapters.eval_parts.infra_faults import check_job_pool_cooldown
-from adapters.eval_parts.job_guards import enrich_trajectory_for_case
-from adapters.eval_parts.local_schedule import (
+from adapters.eval_parts.execution.job_guards import enrich_trajectory_for_case
+from adapters.eval_parts.execution.runner import run_eval_sweep
+from adapters.eval_parts.execution.runtime_policy import (
+    load_coverage_targeting_policy,
+    load_eval_runtime_policy,
+)
+from adapters.eval_parts.execution.slow_lane import (
+    invoke_with_job_timeout,
+    record_slot_timeout_cooldown,
+)
+from adapters.eval_parts.faults.infra_faults import check_job_pool_cooldown
+from adapters.eval_parts.scheduling.coverage import (
+    CellCoverage,
+    CoverageSnapshot,
+    load_eval_coverage,
+)
+from adapters.eval_parts.scheduling.exploration import plan_exploration_rotation
+from adapters.eval_parts.scheduling.local_schedule import (
     group_local_jobs_by_model,
     mark_local_cold_load_jobs,
     probe_loaded_local_models,
 )
-from adapters.eval_parts.metrics import extract_run_metric
-from adapters.eval_parts.runner import run_eval_sweep
-from adapters.eval_parts.runtime_policy import (
-    load_coverage_targeting_policy,
-    load_eval_runtime_policy,
+from adapters.eval_parts.scheduling.targeting import (
+    apply_coverage_targeting_to_jobs,
+    resolve_targeting_mode,
 )
-from adapters.eval_parts.scoreboard import format_actionable_scoreboard
-from adapters.eval_parts.slow_lane import invoke_with_job_timeout, record_slot_timeout_cooldown
-from adapters.eval_parts.targeting import apply_coverage_targeting_to_jobs, resolve_targeting_mode
+from adapters.eval_parts.scoring.digest import summarize_sweep_results
+from adapters.eval_parts.scoring.metrics import extract_run_metric
+from adapters.eval_parts.scoring.scoreboard import format_actionable_scoreboard
 from adapters.quota_parts.buckets import derive_bucket_key, derive_pool_key
 from adapters.quota_parts.governor import QuotaGovernor
 from adapters.quota_parts.policy import AimdPolicy, load_active_aimd_policy

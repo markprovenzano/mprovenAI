@@ -7,7 +7,11 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
-from adapters.model_check_parts.model_lineage import normalize_model_lineage
+from adapters.contract_parts.lineage import (
+    DEFAULT_LINEAGE_POLICY_PATH,
+    load_roster_hygiene_floors,
+    normalize_model_lineage,
+)
 from adapters.onboarding_parts.local_roster_stats import (
     collect_referenced_local_slots,
     load_feedback_local_stats,
@@ -19,16 +23,15 @@ from adapters.onboarding_parts.local_roster_stats import (
 from adapters.transport import HttpProbeCallable
 from mprovenAI.harness.catalog_hygiene import load_catalog_payload
 
-DEFAULT_HYGIENE_POLICY_PATH = Path("catalogs/eval_benchmarks.json")
-_REPO_ROOT = Path(__file__).resolve().parents[2]
+DEFAULT_HYGIENE_POLICY_PATH = DEFAULT_LINEAGE_POLICY_PATH
 
 
 def _default_hygiene_unit(key: str) -> float:
-    return min(1.0, max(0.0, float(_load_default_hygiene_mapping()[key])))
+    return min(1.0, max(0.0, float(load_roster_hygiene_floors(DEFAULT_HYGIENE_POLICY_PATH)[key])))
 
 
 def _default_hygiene_int(key: str, *, lo: int) -> int:
-    return max(lo, int(_load_default_hygiene_mapping()[key]))
+    return max(lo, int(load_roster_hygiene_floors(DEFAULT_HYGIENE_POLICY_PATH)[key]))
 
 
 @dataclass(frozen=True)
@@ -60,30 +63,24 @@ def _cfg_unit(raw: Mapping[str, Any], key: str, default: float) -> float:
     return default
 
 
-def _load_default_hygiene_mapping() -> Mapping[str, Any]:
-    loaded, err = load_catalog_payload(_REPO_ROOT / DEFAULT_HYGIENE_POLICY_PATH)
-    raw = (
-        loaded.get("local_roster_hygiene_policy")
-        if err is None and isinstance(loaded, Mapping)
-        else None
-    )
-    if not isinstance(raw, Mapping):
-        raise ValueError("missing declarative local_roster_hygiene_policy in catalogs")
-    return raw
-
-
 def load_local_roster_hygiene_policy(
     path: Path = DEFAULT_HYGIENE_POLICY_PATH,
     *,
     catalog: Mapping[str, Any] | None = None,
 ) -> LocalRosterHygienePolicy:
     """Load declarative ``local_roster_hygiene_policy`` from catalogs."""
-    doc = catalog
-    if doc is None:
-        loaded, err = load_catalog_payload(path)
-        doc = loaded if err is None and isinstance(loaded, Mapping) else {}
-    raw = doc.get("local_roster_hygiene_policy") if isinstance(doc, Mapping) else None
-    fallback = _load_default_hygiene_mapping()
+    fallback = load_roster_hygiene_floors(DEFAULT_HYGIENE_POLICY_PATH)
+    raw: Mapping[str, Any] | None = None
+    if catalog is not None:
+        cand = catalog.get("local_roster_hygiene_policy") if isinstance(catalog, Mapping) else None
+        raw = cand if isinstance(cand, Mapping) else None
+    else:
+        try:
+            raw = load_roster_hygiene_floors(path)
+        except ValueError:
+            if path == DEFAULT_HYGIENE_POLICY_PATH:
+                raise
+            raw = None
     src = raw if isinstance(raw, Mapping) else fallback
     base_samples = max(1, int(fallback["min_samples_for_advisory"]))
     base_keep = min(1.0, max(0.0, float(fallback["high_pass_keep_floor"])))
@@ -162,7 +159,7 @@ def _evaluate_tag_row(
 ) -> dict[str, Any]:
     samples = int(stats.get("samples") or 0)
     pass_rate, warm_ms = stats.get("pass_rate"), stats.get("warm_p50_ms")
-    from adapters.eval_parts.modality import classify_model_modality  # noqa: PLC0415
+    from adapters.eval_parts.execution.modality import classify_model_modality  # noqa: PLC0415
 
     modality = classify_model_modality(tag, catalogs_dir=catalogs_dir)
     if modality not in {"chat", "invalid"}:

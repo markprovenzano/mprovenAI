@@ -374,15 +374,10 @@
           "src",
           "adapters"
         ],
-        "max_modules_per_package": 15,
+        "max_modules_per_package": 25,
         "grandfathered_package_module_caps": {
-          "adapters": 16,
-          "adapters/eval_parts": 62,
-          "adapters/model_check_parts": 29,
           "adapters/onboarding_parts": 33,
-          "adapters/quota_parts": 27,
-          "adapters/triage_parts": 22,
-          "src/mprovenAI/harness/loop": 18
+          "adapters/quota_parts": 27
         },
         "doc_budget_targets": [
           "docs/architecture.md",

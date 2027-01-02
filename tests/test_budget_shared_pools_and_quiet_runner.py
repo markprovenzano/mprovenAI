@@ -21,11 +21,11 @@ from adapters.budget import (
 )
 from adapters.dogfood_parts.cli import format_dogfood_summary
 from adapters.dogfood_parts.loop import run_dogfood_builder_loop
-from adapters.eval_parts.runner import run_eval_sweep
-from adapters.eval_parts.scoreboard import format_actionable_scoreboard
+from adapters.eval_parts.execution.runner import run_eval_sweep
+from adapters.eval_parts.scoring.scoreboard import format_actionable_scoreboard
 from adapters.model_check_parts.gate_loop import run_drafter_checker_gate_loop
 from adapters.model_check_parts.reports import format_model_check_summary
-from adapters.model_check_parts.routing_signals import cooled_slot_ids
+from adapters.model_check_parts.routing import cooled_slot_ids
 from adapters.quota import format_quota_governor_lines
 from adapters.quota_parts.buckets import derive_bucket_key, derive_pool_key
 from adapters.quota_parts.governor import QuotaGovernor

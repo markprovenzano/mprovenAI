@@ -8,7 +8,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
-from adapters.eval_parts.modality import classify_model_modality
+from adapters.eval_parts.execution.modality import classify_model_modality
 from adapters.onboarding_parts.discovery import discover_local_runtime_models
 from adapters.onboarding_parts.model_watchlist import (
     load_model_watchlist,

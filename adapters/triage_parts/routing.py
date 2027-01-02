@@ -6,14 +6,17 @@ from collections.abc import Collection, Mapping, Sequence
 from pathlib import Path
 from typing import Any
 
-from adapters.model_check_parts.feedback_routing import load_routing_feedback
 from adapters.model_check_parts.reviewer_routing import (
     filter_runnable_models_catalog,
     model_provider_identity,
     resolve_reviewer_policy,
     select_cross_provider_reviewers,
 )
-from adapters.model_check_parts.routing_signals import feedback_document, quota_document
+from adapters.model_check_parts.routing import (
+    feedback_document,
+    load_routing_feedback,
+    quota_document,
+)
 from adapters.model_check_parts.slot_resolution import resolve_slots_with_optional_feedback
 
 SELECTABLE_STATUSES = ("active", "planned")

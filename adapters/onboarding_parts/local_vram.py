@@ -2,12 +2,18 @@
 
 from __future__ import annotations
 
-from collections.abc import Collection, Mapping
+from collections.abc import Mapping
 from typing import Any
-from urllib import parse as urllib_parse
 
-from adapters.contract_parts.lineage import is_loopback_endpoint, is_model_loaded_in_vram
-from adapters.onboarding_parts.slots import normalize_host_endpoint
+from adapters.contract_parts.lineage import (
+    canonical_local_endpoint as _canonical_local_endpoint,
+)
+from adapters.contract_parts.lineage import (
+    is_co_resident_in_vram,
+    is_model_loaded_in_vram,
+    loaded_models_from_runtimes,
+    shares_local_loopback_host,
+)
 from adapters.quota_parts.admission_types import (
     DEFAULT_VRAM_PROBE_TIMEOUT_SECONDS,
     build_ollama_ps_url,
@@ -16,69 +22,6 @@ from adapters.quota_parts.admission_types import (
     probe_loaded_local_models,
     probe_loaded_local_vram_info,
 )
-
-
-def shares_local_loopback_host(endpoint_a: str | None, endpoint_b: str | None) -> bool:
-    """Return True when both endpoints target the same local loopback host and port."""
-    if not endpoint_a or not endpoint_b:
-        return False
-    if not (is_loopback_endpoint(endpoint_a) and is_loopback_endpoint(endpoint_b)):
-        return False
-    pa = urllib_parse.urlsplit(_canonical_local_endpoint(endpoint_a))
-    pb = urllib_parse.urlsplit(_canonical_local_endpoint(endpoint_b))
-    return bool(pa.netloc and pa.netloc == pb.netloc)
-
-
-def is_co_resident_in_vram(
-    drafter_tag: str | None,
-    checker_tag: str | None,
-    loaded_models: Collection[str] | None,
-    *,
-    vram_entries: Any = None,
-    vram_capacity_bytes: int | None = None,
-) -> bool:
-    """Return True when drafter and checker are both resident in VRAM without eviction."""
-    if not loaded_models or not drafter_tag or not checker_tag:
-        return False
-    if not (
-        is_model_loaded_in_vram(drafter_tag, loaded_models)
-        and is_model_loaded_in_vram(checker_tag, loaded_models)
-    ):
-        return False
-    if (
-        vram_capacity_bytes is not None
-        and vram_capacity_bytes > 0
-        and isinstance(vram_entries, list | tuple)
-    ):
-        total = sum(
-            int(e["size_vram"])
-            for e in vram_entries
-            if isinstance(e, Mapping)
-            and isinstance(e.get("size_vram"), int)
-            and (
-                is_model_loaded_in_vram(drafter_tag, [str(e.get("name") or "")])
-                or is_model_loaded_in_vram(checker_tag, [str(e.get("name") or "")])
-            )
-        )
-        if total > vram_capacity_bytes:
-            return False
-    return True
-
-
-def loaded_models_from_runtimes(runtimes: Any) -> set[str] | None:
-    """Extract resident VRAM model tags collected across reachable local runtimes."""
-    if not isinstance(runtimes, list | tuple):
-        return None
-    found: set[str] = set()
-    any_probed = False
-    for rt in runtimes:
-        if not isinstance(rt, Mapping) or not rt.get("reachable"):
-            continue
-        raw_loaded = rt.get("loaded_models")
-        if isinstance(raw_loaded, list | tuple | set | frozenset):
-            any_probed = True
-            found.update(str(m).strip() for m in raw_loaded if str(m).strip())
-    return found if any_probed else None
 
 
 def _resolve_local_endpoint(
@@ -142,17 +85,6 @@ def resolve_live_local_load_state(
     if resident is not None:
         active["local_cold_load"] = not resident
         active["local_load_state"] = "preloaded_warm" if resident else "cold_load"
-
-
-def _canonical_local_endpoint(raw: Any) -> str:
-    """Normalize local loopback endpoints so ``localhost`` and ``127.0.0.1`` match identically."""
-    norm = normalize_host_endpoint(str(raw)) if isinstance(raw, str) and raw.strip() else None
-    if not norm:
-        return ""
-    parsed = urllib_parse.urlsplit(norm)
-    host = "localhost" if (parsed.hostname or "").lower() == "127.0.0.1" else parsed.hostname or ""
-    netloc = f"{host}:{parsed.port}" if parsed.port is not None else host
-    return urllib_parse.urlunsplit((parsed.scheme.lower(), netloc, parsed.path.rstrip("/"), "", ""))
 
 
 def _pick_preferred_local_keeper(

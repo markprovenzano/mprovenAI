@@ -6,9 +6,9 @@ from collections.abc import Mapping, Sequence
 from pathlib import Path
 from typing import Any
 
+from adapters.contract_parts.lineage import match_local_model_tag
 from adapters.contracts import SecretResolver
 from adapters.onboarding_parts.discovery import discover_local_runtime_models
-from adapters.onboarding_parts.slots import match_local_model_tag
 from adapters.quota import attach_quota_status, record_exchange_tokens
 from adapters.transport import HttpProbeCallable, HttpTransportCallable
 
@@ -364,3 +364,6 @@ def run_model_check(  # noqa: PLR0913
     )
     report["saved_output_path"] = _write_json_report(report, output_path)
     return report
+
+
+__all__ = ["resolve_check_dependencies", "run_model_check"]

@@ -13,12 +13,12 @@ from adapters.model_check import (
     DEFAULT_ROUTERS_CATALOG_PATH,
     DEFAULT_SECRETS_CATALOG_PATH,
 )
-from adapters.model_check_parts.feedback_routing import resolve_feedback_for_run
 from adapters.model_check_parts.loop_fallback import (
     _RESOLVER_CTX_KEYS,
     _resolve_live_usage_snapshot,
     _run_role_with_failover,
 )
+from adapters.model_check_parts.routing import resolve_feedback_for_run
 from adapters.model_check_parts.skill_injection import resolve_dogfood_skill_block
 from adapters.model_check_parts.slot_resolution import resolve_slots_with_optional_feedback
 from adapters.sandbox import resolve_confined_path

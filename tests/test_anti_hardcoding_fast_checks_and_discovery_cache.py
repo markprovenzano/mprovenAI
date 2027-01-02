@@ -14,7 +14,7 @@ from typing import Any
 
 from adapters.cli import build_unified_cli_parser, doctor_argv
 from adapters.contracts import EnvSecretResolver
-from adapters.model_check_parts.doctor_summary import format_doctor_summary
+from adapters.model_check_parts.reports import format_doctor_summary
 from adapters.onboarding_parts.discovery import run_runtime_doctor
 from adapters.onboarding_parts.model_health import (
     ModelHealthRequest,

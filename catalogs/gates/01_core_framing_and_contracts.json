@@ -313,7 +313,7 @@
         "catalogs/eval_benchmarks.json",
         "adapters/model_check_parts/gate_loop.py",
         "adapters/model_check_parts/reviewer_diversity.py",
-        "adapters/model_check_parts/feedback_routing.py",
+        "adapters/model_check_parts/routing.py",
         "adapters/pipeline_parts/routing.py"
       ],
       "command_template": "python -m mprovenAI.harness.run_gates",

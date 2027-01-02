@@ -12,18 +12,21 @@ from pathlib import Path
 from typing import Any
 from unittest.mock import patch
 
-from adapters.eval_parts.baseline import (
+from adapters.eval_parts.canaries.silent_drift import (
+    evaluate_silent_drift,
+    sync_benchmark_baseline_and_silent_drift,
+)
+from adapters.eval_parts.canaries.verifier_bias import (
+    calibrate_verifier_bias,
+    load_verifier_bias_policy,
+)
+from adapters.eval_parts.scoring.baseline import (
     build_benchmark_summary,
     load_eval_baseline,
     save_eval_baseline,
 )
-from adapters.eval_parts.digest import summarize_sweep_results
-from adapters.eval_parts.scoreboard import format_actionable_scoreboard
-from adapters.eval_parts.silent_drift import (
-    evaluate_silent_drift,
-    sync_benchmark_baseline_and_silent_drift,
-)
-from adapters.eval_parts.verifier_bias import calibrate_verifier_bias, load_verifier_bias_policy
+from adapters.eval_parts.scoring.digest import summarize_sweep_results
+from adapters.eval_parts.scoring.scoreboard import format_actionable_scoreboard
 from adapters.eval_sweep import main as eval_sweep_main
 
 from mprovenAI.harness.catalog_hygiene import load_catalog_payload, load_roadmap_slices

@@ -9,9 +9,12 @@ from pathlib import Path
 from typing import Any
 
 from adapters.dogfood_parts.patcher import apply_patch_set, rollback_workspace_snapshot
-from adapters.eval_parts.cases import build_eval_cases
-from adapters.eval_parts.digest import digest_trajectory_jsonl, write_routing_feedback_json
-from adapters.eval_parts.runner import run_eval_sweep
+from adapters.eval_parts.execution.runner import run_eval_sweep
+from adapters.eval_parts.scheduling.cases import build_eval_cases
+from adapters.eval_parts.scoring.digest import (
+    digest_trajectory_jsonl,
+    write_routing_feedback_json,
+)
 from adapters.model_check_parts.evaluation import evaluate_drafter_checker_gates
 
 from mprovenAI.harness.catalog_hygiene import load_catalog_payload

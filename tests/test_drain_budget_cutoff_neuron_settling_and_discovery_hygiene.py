@@ -27,9 +27,9 @@ from adapters.drain.planning.discovery import collect_drain_discovery_candidates
 from adapters.drain.planning.planner import _resolve_lane_budget, build_drain_plan
 from adapters.drain.planning.preflight import did_drain_result_consume_call
 from adapters.drain.reporting.cli import handle_drain
-from adapters.eval_parts.jobs import run_scheduled_jobs
-from adapters.eval_parts.modality import classify_model_modality
-from adapters.eval_parts.runner import run_eval_sweep
+from adapters.eval_parts.execution.jobs import run_scheduled_jobs
+from adapters.eval_parts.execution.modality import classify_model_modality
+from adapters.eval_parts.execution.runner import run_eval_sweep
 from adapters.onboarding_parts.provider_cache import save_provider_models_cache
 from adapters.onboarding_parts.provider_probe_helpers import partition_discovered_models
 from adapters.quota_engine.catalog import load_provider_quotas_catalog

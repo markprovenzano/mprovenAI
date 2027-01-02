@@ -11,30 +11,30 @@ from pathlib import Path
 from typing import Any
 
 from adapters.budget import CycleBudgetConfig, CycleBudgetTracker
-from adapters.eval_parts.canary_cases import build_reviewer_canary_cases
-from adapters.eval_parts.canary_eval import attach_reviewer_canary_grade
-from adapters.eval_parts.canary_runner import run_reviewer_canary_job
-from adapters.eval_parts.cases import schedule_sweep_jobs
+from adapters.eval_parts.canaries.canary_cases import build_reviewer_canary_cases
+from adapters.eval_parts.canaries.canary_eval import attach_reviewer_canary_grade
+from adapters.eval_parts.canaries.canary_runner import run_reviewer_canary_job
 from adapters.eval_parts.cli import build_eval_sweep_arg_parser
-from adapters.eval_parts.exploration import plan_exploration_rotation
-from adapters.eval_parts.explore_state import (
-    clear_retired_model_for_recovery,
-    load_explore_state,
-    save_explore_state,
-)
-from adapters.eval_parts.job_guards import (
+from adapters.eval_parts.execution.job_guards import (
     TIMEOUT_SHORT_CIRCUIT_REASON,
     SlotFaultShortCircuit,
     sync_degraded_cooldowns_from_runs,
 )
-from adapters.eval_parts.jobs import run_scheduled_jobs
-from adapters.eval_parts.metrics import extract_run_metric
-from adapters.eval_parts.runner import discover_sweep_slots, run_eval_sweep
-from adapters.eval_parts.slow_lane import (
+from adapters.eval_parts.execution.jobs import run_scheduled_jobs
+from adapters.eval_parts.execution.runner import discover_sweep_slots, run_eval_sweep
+from adapters.eval_parts.execution.slow_lane import (
     clamp_role_timeout_override,
     effective_job_timeout_seconds,
     is_slow_lane_slot,
 )
+from adapters.eval_parts.scheduling.cases import schedule_sweep_jobs
+from adapters.eval_parts.scheduling.exploration import plan_exploration_rotation
+from adapters.eval_parts.scheduling.explore_state import (
+    clear_retired_model_for_recovery,
+    load_explore_state,
+    save_explore_state,
+)
+from adapters.eval_parts.scoring.metrics import extract_run_metric
 from adapters.model_check_parts.verdict import (
     extract_structured_verdict_json,
     normalize_canary_audit_verdict,

@@ -63,11 +63,9 @@ def is_outage_run(run: Mapping[str, Any], policy: OutageWatchlistPolicy | None =
     if up_model and is_non_chat_watchlist_model(up_model):
         return False
     if err_detail:
-        from adapters.model_check_parts.fault_classification import (  # noqa: PLC0415
-            is_non_chat_endpoint_error,
-        )
+        from adapters.model_check_parts import fault_attribution as _fa  # noqa: PLC0415
 
-        if is_non_chat_endpoint_error(err_detail):
+        if _fa.is_non_chat_endpoint_error(err_detail):
             return False
     code = run.get("last_http_status")
     has_code = (
@@ -207,8 +205,8 @@ def cooling_providers_from_quota(  # noqa: PLR0913
     now: float | None = None,
 ) -> set[str]:
     """Return lowercase provider names currently in active bucket/pool cooldown."""
-    from adapters.eval_parts.exploration_cooling import long_cooling_slot_ids  # noqa: PLC0415
-    from adapters.model_check_parts.routing_signals import load_live_quota_state  # noqa: PLC0415
+    from adapters.eval_parts.scheduling.explore_state import long_cooling_slot_ids  # noqa: PLC0415
+    from adapters.model_check_parts.routing import load_live_quota_state  # noqa: PLC0415
 
     raw = (
         models_catalog.get("models", [])

@@ -11,35 +11,45 @@ from typing import Any
 
 from adapters.analytics_parts.backend import apply_schema, connect_warehouse
 from adapters.analytics_parts.project import project_eval_analytics
-from adapters.eval_parts.cases import build_eval_cases
-from adapters.eval_parts.checker_scoring import (
-    estimate_vram_eviction_penalty_ms,
-    rank_checker_candidates,
-)
-from adapters.eval_parts.coverage import CellCoverage, CoverageSnapshot, load_eval_coverage
-from adapters.eval_parts.digest import build_routing_feedback_snapshot, summarize_sweep_results
-from adapters.eval_parts.discovery_allocation import (
-    AUTO_EXPLORE_SPLIT,
-    compute_dynamic_discovery_allocation,
-)
-from adapters.eval_parts.exploration import DEFAULT_EXPLORE_SPLIT, plan_exploration_rotation
-from adapters.eval_parts.exploration_cli import format_exploration_line
-from adapters.eval_parts.local_budget_slice import partition_local_wall_clock_budget
-from adapters.eval_parts.pool_constraints import (
+from adapters.eval_parts.execution.pool_constraints import (
     constrained_pool_keys_from_catalog,
     dynamic_slot_pool_concurrency,
 )
-from adapters.eval_parts.scoreboard import format_actionable_scoreboard
-from adapters.eval_parts.targeting import (
+from adapters.eval_parts.scheduling.cases import build_eval_cases
+from adapters.eval_parts.scheduling.coverage import (
+    CellCoverage,
+    CoverageSnapshot,
+    load_eval_coverage,
+)
+from adapters.eval_parts.scheduling.discovery_allocation import (
+    AUTO_EXPLORE_SPLIT,
+    compute_dynamic_discovery_allocation,
+)
+from adapters.eval_parts.scheduling.exploration import (
+    DEFAULT_EXPLORE_SPLIT,
+    plan_exploration_rotation,
+)
+from adapters.eval_parts.scheduling.exploration_pools import format_exploration_line
+from adapters.eval_parts.scheduling.local_schedule import partition_local_wall_clock_budget
+from adapters.eval_parts.scheduling.targeting import (
     apply_coverage_targeting_to_jobs,
     format_targeting_and_vram_lines,
 )
-from adapters.model_check_parts.feedback_routing import (
+from adapters.eval_parts.scoring.checker_scoring import (
+    estimate_vram_eviction_penalty_ms,
+    rank_checker_candidates,
+)
+from adapters.eval_parts.scoring.digest import (
+    build_routing_feedback_snapshot,
+    summarize_sweep_results,
+)
+from adapters.eval_parts.scoring.scoreboard import format_actionable_scoreboard
+from adapters.model_check_parts.reviewer_routing import select_cross_provider_reviewers
+from adapters.model_check_parts.routing import (
+    effective_expected_latency_ms,
     rank_candidates_with_feedback,
     recommended_skills_for_slot,
 )
-from adapters.model_check_parts.reviewer_routing import select_cross_provider_reviewers
-from adapters.model_check_parts.vram_routing import effective_expected_latency_ms
 from adapters.onboarding_parts.local_vram import parse_ollama_ps_entries
 from adapters.quota_parts.buckets import BucketState
 from adapters.quota_parts.governor import QuotaGovernor

@@ -14,13 +14,16 @@ from urllib import error as urllib_error
 
 from adapters.cli import build_unified_cli_parser
 from adapters.contracts import AdapterTransportError
-from adapters.eval_parts.benchmarks import attach_benchmark_grade
-from adapters.eval_parts.digest import build_routing_feedback_snapshot, summarize_sweep_results
-from adapters.eval_parts.metrics import extract_run_metric
-from adapters.eval_parts.quarantine import is_dead_model_error, is_transient_error
-from adapters.eval_parts.runner import discover_sweep_slots, run_eval_sweep
-from adapters.eval_parts.scoreboard import format_actionable_scoreboard
-from adapters.model_check_parts.doctor_summary import format_doctor_summary
+from adapters.eval_parts.benchmarks.benchmarks import attach_benchmark_grade
+from adapters.eval_parts.execution.runner import discover_sweep_slots, run_eval_sweep
+from adapters.eval_parts.faults.quarantine import is_dead_model_error, is_transient_error
+from adapters.eval_parts.scoring.digest import (
+    build_routing_feedback_snapshot,
+    summarize_sweep_results,
+)
+from adapters.eval_parts.scoring.metrics import extract_run_metric
+from adapters.eval_parts.scoring.scoreboard import format_actionable_scoreboard
+from adapters.model_check_parts.reports import format_doctor_summary
 from adapters.model_check_parts.runner import run_model_check
 from adapters.onboarding_parts.discovery import discover_local_runtime_models, run_runtime_doctor
 from adapters.transport import HttpTransportResponse, urllib_http_get_probe, urllib_http_transport

@@ -6,8 +6,8 @@ from collections.abc import Mapping, Sequence
 from pathlib import Path
 from typing import Any
 
+from adapters.contract_parts.lineage import canonical_provider_key
 from adapters.drain.helpers import slot_canonical_provider
-from adapters.model_check_parts.model_lineage import canonical_provider_key
 from adapters.onboarding_parts import model_onboard_warehouse as mow
 from adapters.onboarding_parts.model_onboard_exclusions import aggregate_dossier_rows
 from adapters.quota_engine.catalog import normalize_upstream_model_key

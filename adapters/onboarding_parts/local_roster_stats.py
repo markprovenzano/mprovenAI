@@ -9,10 +9,7 @@ from collections.abc import Mapping
 from pathlib import Path
 from typing import Any
 
-from adapters.model_check_parts.model_lineage import (
-    is_local_runtime_host,
-    normalize_model_lineage,
-)
+from adapters.contract_parts.lineage import is_local_runtime_host, normalize_model_lineage
 from adapters.onboarding_parts.slots import match_local_model_tag
 
 ANALYTICS_DB_PATH_ENV = "MPROVEN_ANALYTICS_DB_PATH"

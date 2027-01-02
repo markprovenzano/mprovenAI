@@ -14,6 +14,16 @@ from pathlib import Path
 from typing import Any
 
 import adapters.drain as drain_pkg
+import adapters.eval_parts as eval_parts_pkg
+import adapters.eval_parts.benchmarks as eval_benchmarks_pkg
+import adapters.eval_parts.canaries as eval_canaries_pkg
+import adapters.eval_parts.execution as eval_execution_pkg
+import adapters.eval_parts.faults as eval_faults_pkg
+import adapters.eval_parts.scheduling as eval_scheduling_pkg
+import adapters.eval_parts.scoring as eval_scoring_pkg
+import adapters.eval_sweep as eval_sweep_pkg
+import adapters.model_check as model_check_pkg
+import adapters.model_check_parts as model_check_parts_pkg
 from adapters import cli as unified_cli
 from adapters.cli import build_unified_cli_parser, run_unified_cli
 from adapters.contract_parts import http_headers, lineage, modality_metadata
@@ -24,20 +34,9 @@ from adapters.drain.execution.runner import execute_drain_waves
 from adapters.drain.planning.preflight import build_sweep_control_opts
 from adapters.drain.reporting import brief
 from adapters.drain.reporting import cli as drain_cli
-from adapters.eval_parts import (
-    digest as eval_digest,
-)
-from adapters.eval_parts import (
-    exploration_cooling,
-    infra_fault_constants,
-    infra_faults,
-    metrics,
-    modality_lifecycle,
-    pareto_bias,
-    quarantine,
-    trace_regression,
-    variants,
-)
+from adapters.eval_parts.benchmarks import trace_regression
+from adapters.eval_parts.execution import modality
+from adapters.eval_parts.execution.runtime_policy import EvalRuntimePolicy
 from adapters.eval_parts.faults import (
     build_checker_unavailable_metric,
     build_skipped_cooling_metric,
@@ -47,12 +46,19 @@ from adapters.eval_parts.faults import (
     checker_infra_active,
     find_catalog_slot_entry,
     gates_only_diversity_block,
+    infra_faults,
+    quarantine,
     report_has_failure,
     verdict_is_valid,
 )
-from adapters.model_check_parts import prompt_assembly, summary_card
+from adapters.eval_parts.scheduling import explore_state, variants
+from adapters.eval_parts.scoring import checker_scoring, metrics, pareto
+from adapters.eval_parts.scoring import digest as eval_digest
+from adapters.model_check_parts import prompt_assembly
+from adapters.model_check_parts import reports as mc_reports
+from adapters.model_check_parts import routing as mc_routing
 from adapters.model_check_parts import runner as mc_runner
-from adapters.onboarding_parts import local_vram, provider_cache
+from adapters.onboarding_parts import local_roster_hygiene, local_vram, provider_cache
 from adapters.quota_engine import catalog as qe_catalog
 from adapters.quota_engine import compat_bridge, scarcity
 from adapters.quota_engine import report as qe_report
@@ -441,19 +447,19 @@ class NestedBoundedSubpackageAndCohesionTests(unittest.TestCase):
         # 2. Quota cell parser moved back to quota_engine/catalog.py
         self.assertIs(compat_bridge.parse_quota_cell, qe_catalog.parse_quota_cell)
         self.assertEqual(qe_catalog.parse_quota_cell("7 / 14.4K"), (7, 14400))
-        # 3. Model-check dependencies & system text moved out of summary_card.py
+        # 3. Model-check dependencies & system text stay outside reports.py (merged summary_card)
         self.assertTrue(callable(mc_runner.resolve_check_dependencies))
         self.assertTrue(callable(prompt_assembly.resolve_role_system_text))
-        self.assertFalse(hasattr(summary_card, "resolve_check_dependencies"))
-        self.assertFalse(hasattr(summary_card, "resolve_role_system_text"))
-        # 4. Feedback/metric helpers moved out of pareto_bias.py
+        self.assertFalse(hasattr(mc_reports, "resolve_check_dependencies"))
+        self.assertFalse(hasattr(mc_reports, "resolve_role_system_text"))
+        # 4. Feedback/metric helpers stay outside scoring/pareto.py (merged pareto_bias)
         self.assertIsInstance(eval_digest.EMPTY_SUMMARY_BUCKET, dict)
         self.assertTrue(callable(quarantine.build_slot_feedback_rows))
         self.assertTrue(callable(metrics.passing_latency_ms))
         self.assertTrue(callable(metrics.checker_fault_metric_fields))
-        self.assertFalse(hasattr(pareto_bias, "EMPTY_SUMMARY_BUCKET"))
-        self.assertFalse(hasattr(pareto_bias, "build_slot_feedback_rows"))
-        # 5. Infra metric builders moved out of exploration_cooling.py
+        self.assertFalse(hasattr(pareto, "EMPTY_SUMMARY_BUCKET"))
+        self.assertFalse(hasattr(pareto, "build_slot_feedback_rows"))
+        # 5. Infra metric builders stay outside scheduling/explore_state.py (merged cooling)
         self.assertIs(infra_faults.find_catalog_slot_entry, find_catalog_slot_entry)
         self.assertIs(
             infra_faults.build_checker_unavailable_metric, build_checker_unavailable_metric
@@ -461,9 +467,9 @@ class NestedBoundedSubpackageAndCohesionTests(unittest.TestCase):
         self.assertIs(infra_faults.build_timeout_metric, build_timeout_metric)
         self.assertIs(infra_faults.build_skipped_cooling_metric, build_skipped_cooling_metric)
         self.assertIs(infra_faults.check_job_pool_cooldown, check_job_pool_cooldown)
-        self.assertFalse(hasattr(exploration_cooling, "check_job_pool_cooldown"))
-        # 6. Checker-fault & variant helpers moved out of trace_regression.py
-        self.assertIn("checker_unavailable", infra_fault_constants.CHECKER_INFRA_IDS)
+        self.assertFalse(hasattr(explore_state, "check_job_pool_cooldown"))
+        # 6. Checker-fault & variant helpers stay outside trace_regression.py
+        self.assertIn("checker_unavailable", infra_faults.CHECKER_INFRA_IDS)
         self.assertIs(metrics.variant_step_name, variants.variant_step_name)
         self.assertTrue(callable(variants.isolate_variant_slot))
         self.assertTrue(callable(verdict_is_valid))
@@ -482,6 +488,16 @@ class NestedBoundedSubpackageAndCohesionTests(unittest.TestCase):
             http_headers,
             lineage,
             modality_metadata,
+            eval_sweep_pkg,
+            eval_parts_pkg,
+            eval_benchmarks_pkg,
+            eval_canaries_pkg,
+            eval_scheduling_pkg,
+            eval_execution_pkg,
+            eval_faults_pkg,
+            eval_scoring_pkg,
+            model_check_pkg,
+            model_check_parts_pkg,
         )
         self.assertNotIn("write_morning_brief_file", qe_report.__all__)
         for mod in modules:
@@ -492,14 +508,75 @@ class NestedBoundedSubpackageAndCohesionTests(unittest.TestCase):
                     hasattr(mod, sym), f"{mod.__name__}.__all__ lists missing symbol {sym!r}"
                 )
 
+    def test_pr_c3_package_consolidation_sprawl_and_dag_ratchets(self) -> None:
+        counts = count_package_modules(REPO_ROOT, ("adapters",))
+        # 1. adapters/eval_parts/ top-level <= 3 and every nested subpackage <= 12 modules.
+        self.assertLessEqual(counts.get("adapters/eval_parts", 0), 3)
+        subpackages = {
+            key: count for key, count in counts.items() if key.startswith("adapters/eval_parts/")
+        }
+        self.assertEqual(
+            set(subpackages),
+            {
+                "adapters/eval_parts/benchmarks",
+                "adapters/eval_parts/canaries",
+                "adapters/eval_parts/execution",
+                "adapters/eval_parts/faults",
+                "adapters/eval_parts/scheduling",
+                "adapters/eval_parts/scoring",
+            },
+        )
+        for pkg_key, mod_count in subpackages.items():
+            self.assertLessEqual(mod_count, 12, f"{pkg_key} exceeded 12 modules: {mod_count}")
+
+        # 2. adapters/model_check_parts/ non-init module count <= 20.
+        self.assertLessEqual(counts.get("adapters/model_check_parts", 0), 20)
+
+        # 3. Zero ("model_check_parts", "eval_parts") upward edge in adapter import graph.
+        graph = analyze_adapter_import_graph(REPO_ROOT)
+        self.assertNotIn(("model_check_parts", "eval_parts"), graph["edges"])
+        dag_policy = _load_dag_policy(REPO_ROOT)
+        self.assertNotIn("model_check_parts->eval_parts", dag_policy["legacy_allowed_edges"])
+        self.assertLessEqual(len(dag_policy["legacy_allowed_edges"]), 6)
+        self.assertLess(dag_policy["max_plc0415_count"], 61)
+
+        # 4. Retired modality_metadata.py and model_lineage.py shims are absent from disk.
+        self.assertFalse((REPO_ROOT / "adapters" / "eval_parts" / "modality_metadata.py").exists())
+        self.assertFalse(
+            (REPO_ROOT / "adapters" / "model_check_parts" / "model_lineage.py").exists()
+        )
+
+        # 5. package_sprawl_and_doc_budget_check passes with cap=25 and only 2 grandfathered dirs.
+        self.assertEqual(package_sprawl_and_doc_budget_check(REPO_ROOT), [])
+        hygiene_shard = json.loads(
+            (REPO_ROOT / "catalogs" / "gates" / "03_catalog_and_roadmap_hygiene.json").read_text(
+                encoding="utf-8"
+            )
+        )
+        sprawl_gate = next(
+            g
+            for g in hygiene_shard["gates"]
+            if g.get("check_id") == "package_sprawl_and_doc_budget_gate"
+        )
+        sprawl_policy = sprawl_gate["sprawl_and_doc_budget_policy"]
+        self.assertEqual(sprawl_policy["max_modules_per_package"], 25)
+        self.assertEqual(
+            set(sprawl_policy["grandfathered_package_module_caps"]),
+            {"adapters/onboarding_parts", "adapters/quota_parts"},
+        )
+
     def test_downward_single_source_reexports_eliminate_cross_layer_duplicates(self) -> None:
         self.assertIs(
-            modality_lifecycle.FALLBACK_NON_CHAT_PATTERNS,
+            modality.FALLBACK_NON_CHAT_PATTERNS,
             modality_metadata.FALLBACK_NON_CHAT_PATTERNS,
         )
         self.assertIs(
-            modality_lifecycle.FALLBACK_NON_CHAT_MODALITY_PATTERNS,
+            modality.FALLBACK_NON_CHAT_MODALITY_PATTERNS,
             modality_metadata.FALLBACK_NON_CHAT_MODALITY_PATTERNS,
+        )
+        self.assertIs(
+            checker_scoring.estimate_vram_eviction_penalty_ms,
+            mc_routing.estimate_vram_eviction_penalty_ms,
         )
         self.assertIs(
             provider_cache.DEFAULT_PROVIDER_MODELS_CACHE_PATH,
@@ -517,6 +594,27 @@ class NestedBoundedSubpackageAndCohesionTests(unittest.TestCase):
         self.assertIs(local_vram.parse_ollama_ps_entries, admission_types.parse_ollama_ps_entries)
         self.assertIs(
             local_vram.probe_loaded_local_models, admission_types.probe_loaded_local_models
+        )
+        self.assertIs(local_vram.shares_local_loopback_host, lineage.shares_local_loopback_host)
+        self.assertIs(local_vram.is_co_resident_in_vram, lineage.is_co_resident_in_vram)
+        self.assertIs(local_vram.loaded_models_from_runtimes, lineage.loaded_models_from_runtimes)
+        self.assertTrue(
+            local_vram.shares_local_loopback_host(
+                "http://127.0.0.1:11434/v1", "http://localhost:11434/v1"
+            )
+        )
+        self.assertTrue(
+            local_vram.shares_local_loopback_host(
+                "http://[::1]:11434/v1", "http://localhost:11434/v1"
+            )
+        )
+        self.assertEqual(
+            lineage.canonical_local_endpoint("http://0.0.0.0:11434/v1/"),
+            "http://localhost:11434/v1",
+        )
+        self.assertEqual(
+            local_roster_hygiene.DEFAULT_HYGIENE_POLICY_PATH,
+            lineage.DEFAULT_LINEAGE_POLICY_PATH,
         )
         # Unittest guard blocks live HTTP when probe_transport is None, while accepting fakes.
         self.assertIsNone(admission_types.probe_vram_tags("http://localhost:11434/v1"))
@@ -570,6 +668,106 @@ class NestedBoundedSubpackageAndCohesionTests(unittest.TestCase):
         finally:
             os.chdir(prev_cwd)
             http_headers.clear_rate_limit_header_pattern_cache()
+
+    def test_sharded_catalog_resolution_and_cold_load_fallback_never_returns_zero(self) -> None:
+        prev_cwd = Path.cwd()
+        expected_repo_swap = float(EvalRuntimePolicy().local_cold_load_swap_fallback_ms)
+        self.assertGreater(expected_repo_swap, 0.0)
+        try:
+            # 1. Temp CWD with relative sharded catalogs/eval_benchmarks/*.json resolves locally.
+            with tempfile.TemporaryDirectory() as tmp_sharded:
+                shard_dir = Path(tmp_sharded) / "catalogs" / "eval_benchmarks"
+                shard_dir.mkdir(parents=True, exist_ok=True)
+                shard_file = shard_dir / "01_core_benchmarks.json"
+                shard_file.write_text(
+                    json.dumps(
+                        {
+                            "local_roster_hygiene_policy": {
+                                "min_samples_for_advisory": 5,
+                                "weak_pass_rate_ceiling": 0.55,
+                                "high_pass_keep_floor": 0.91,
+                                "slow_warm_p50_ms_ceiling": 9500,
+                                "keep_top_n_fast_reliable": 3,
+                            },
+                            "eval_runtime_policy": {
+                                "local_cold_load_swap_fallback_ms": 12345,
+                            },
+                            "cases": [],
+                        }
+                    ),
+                    encoding="utf-8",
+                )
+                os.chdir(tmp_sharded)
+                try:
+                    floors = lineage.load_roster_hygiene_floors()
+                    self.assertEqual(floors["high_pass_keep_floor"], 0.91)
+                    self.assertEqual(mc_routing._local_cold_load_swap_fallback_ms(), 12345.0)
+                    policy = local_roster_hygiene.load_local_roster_hygiene_policy()
+                    self.assertEqual(policy.high_pass_keep_floor, 0.91)
+                    self.assertEqual(policy.min_samples_for_advisory, 5)
+                    # Updating the shard invalidates the mtime/size cache cleanly.
+                    shard_file.write_text(
+                        json.dumps(
+                            {
+                                "local_roster_hygiene_policy": {
+                                    "min_samples_for_advisory": 6,
+                                    "weak_pass_rate_ceiling": 0.6,
+                                    "high_pass_keep_floor": 0.925,
+                                    "slow_warm_p50_ms_ceiling": 10000,
+                                    "keep_top_n_fast_reliable": 2,
+                                },
+                                "eval_runtime_policy": {
+                                    "local_cold_load_swap_fallback_ms": 156789,
+                                },
+                                "cases": [],
+                            }
+                        ),
+                        encoding="utf-8",
+                    )
+                    self.assertEqual(
+                        lineage.load_roster_hygiene_floors()["high_pass_keep_floor"], 0.925
+                    )
+                    self.assertEqual(mc_routing._local_cold_load_swap_fallback_ms(), 156789.0)
+                finally:
+                    os.chdir(prev_cwd)
+
+            # 2. Out-of-repo CWD falls back to repo-root catalogs; missing path never returns 0.0.
+            with tempfile.TemporaryDirectory() as tmp_empty:
+                os.chdir(tmp_empty)
+                try:
+                    self.assertFalse(Path("catalogs/eval_benchmarks").exists())
+                    repo_floors = lineage.load_roster_hygiene_floors()
+                    self.assertGreater(float(repo_floors["high_pass_keep_floor"]), 0.0)
+                    self.assertEqual(
+                        mc_routing._local_cold_load_swap_fallback_ms(), expected_repo_swap
+                    )
+                    missing_path = Path(tmp_empty) / "missing_benchmarks.json"
+                    with self.assertRaises(ValueError):
+                        lineage.load_roster_hygiene_floors(missing_path)
+                    missing_swap = mc_routing._local_cold_load_swap_fallback_ms(missing_path)
+                    self.assertGreater(missing_swap, 0.0)
+                    self.assertEqual(missing_swap, expected_repo_swap)
+                finally:
+                    os.chdir(prev_cwd)
+        finally:
+            os.chdir(prev_cwd)
+
+    def test_gate_catalog_concrete_python_target_scopes_exist_on_disk(self) -> None:
+        gate_shards = sorted((REPO_ROOT / "catalogs" / "gates").glob("*.json"))
+        self.assertTrue(gate_shards)
+        missing: list[str] = []
+        for shard in gate_shards:
+            payload = json.loads(shard.read_text(encoding="utf-8"))
+            for gate in payload.get("gates", ()):
+                check_id = str(gate.get("check_id") or "")
+                for scope in gate.get("target_scope", ()):
+                    if not isinstance(scope, str) or not scope.endswith(".py"):
+                        continue
+                    if any(ch in scope for ch in "*?["):
+                        continue
+                    if not (REPO_ROOT / scope).is_file():
+                        missing.append(f"{shard.name}::{check_id} -> {scope}")
+        self.assertEqual(missing, [], f"Stale concrete .py target_scope entries: {missing}")
 
 
 if __name__ == "__main__":

@@ -18,7 +18,7 @@ from adapters.dogfood_parts.budget_state import (
 )
 from adapters.dogfood_parts.budget_state import extract_trajectory_budget_fields
 from adapters.model_check_parts.gate_loop import _resolve_loop_harness_profile
-from adapters.model_check_parts.telemetry_log import append_trajectory_jsonl
+from adapters.model_check_parts.telemetry import append_trajectory_jsonl
 from adapters.sandbox import SandboxPolicy, resolve_confined_path, run_sandboxed_command
 from mprovenAI.harness.catalog_hygiene import load_catalog_payload
 from mprovenAI.harness.code_checks import scan_text_for_pii, scan_text_for_secrets

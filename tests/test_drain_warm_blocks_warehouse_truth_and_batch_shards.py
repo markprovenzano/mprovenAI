@@ -14,13 +14,13 @@ from typing import Any
 
 from adapters.analytics_parts.project import project_eval_analytics
 from adapters.drain.execution.runner import execute_drain_waves
-from adapters.eval_parts.digest import digest_trajectory_jsonl
-from adapters.eval_parts.failure_reasons import (
+from adapters.eval_parts.faults.failure_reasons import (
     classify_concrete_failure_reason,
     fault_and_quarantine_findings,
 )
-from adapters.eval_parts.metrics import extract_run_metric, trajectory_to_run_record
-from adapters.eval_parts.taxonomy import build_failure_taxonomy
+from adapters.eval_parts.scoring.digest import digest_trajectory_jsonl
+from adapters.eval_parts.scoring.metrics import extract_run_metric, trajectory_to_run_record
+from adapters.eval_parts.scoring.taxonomy import build_failure_taxonomy
 from adapters.onboarding_parts.model_onboard_warehouse import (
     onboard_models_from_warehouse,
     read_warehouse_dossier_rows,

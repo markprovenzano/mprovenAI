@@ -11,18 +11,17 @@ from typing import Any
 
 from adapters.contracts import EnvSecretResolver, build_model_request_from_catalog
 from adapters.eval_parts.cli import build_eval_sweep_arg_parser
-from adapters.eval_parts.digest import summarize_sweep_results
-from adapters.eval_parts.exploration import (
+from adapters.eval_parts.execution.runner import run_eval_sweep
+from adapters.eval_parts.faults.failure_reasons import extract_http_diagnostics
+from adapters.eval_parts.faults.quarantine import is_dead_model_error
+from adapters.eval_parts.scheduling.exploration import (
     is_chat_capable_model,
     parse_capacity_split,
     plan_exploration_rotation,
 )
-from adapters.eval_parts.failure_reasons import extract_http_diagnostics
-from adapters.eval_parts.metrics import extract_run_metric
-from adapters.eval_parts.quarantine import is_dead_model_error
-from adapters.eval_parts.runner import run_eval_sweep
-from adapters.eval_parts.scoreboard import format_actionable_scoreboard
-from adapters.model_check_parts.doctor_summary import format_doctor_summary
+from adapters.eval_parts.scoring.digest import summarize_sweep_results
+from adapters.eval_parts.scoring.metrics import extract_run_metric
+from adapters.eval_parts.scoring.scoreboard import format_actionable_scoreboard
 from adapters.model_check_parts.fault_attribution import (
     FAULT_INTERNAL_ADAPTER,
     FAULT_INTERNAL_PARAM,
@@ -31,7 +30,7 @@ from adapters.model_check_parts.fault_attribution import (
     FAULT_SKIPPED_COOLING,
     FAULT_UPSTREAM_DEPRECATED,
 )
-from adapters.model_check_parts.reports import format_model_check_summary
+from adapters.model_check_parts.reports import format_doctor_summary, format_model_check_summary
 from adapters.model_check_parts.reviewer_routing import select_cross_provider_reviewers
 from adapters.model_check_parts.runner import run_model_check
 from adapters.onboarding_parts.discovery import run_runtime_doctor

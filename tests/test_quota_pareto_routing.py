@@ -9,7 +9,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
-from adapters.eval_parts.pareto import finops_rows, pareto_frontier
+from adapters.eval_parts.scoring.pareto import finops_rows, pareto_frontier
 from adapters.eval_sweep import summarize_sweep_results
 from adapters.model_check_parts.slot_resolution import resolve_slots_with_optional_feedback
 from adapters.quota_parts.buckets import derive_bucket_key

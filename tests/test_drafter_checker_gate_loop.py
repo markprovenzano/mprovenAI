@@ -636,7 +636,7 @@ class TestDrafterCheckerGateLoop(unittest.TestCase):
             Path("adapters/model_check_parts/evaluation.py"),
             Path("adapters/model_check_parts/gate_loop.py"),
             Path("adapters/model_check_parts/cli.py"),
-            Path("adapters/model_check_parts/checker.py"),
+            Path("adapters/model_check_parts/prompt_assembly.py"),
         ]
         forbidden_tokens = (
             "local_ollama_qwen3_8_27b",

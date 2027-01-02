@@ -329,7 +329,7 @@ class TestEvalSweep(unittest.TestCase):
         self.assertEqual(
             (disc["selected_slots"], disc["skipped_slots"]), (["cloud_b"], ["missing_slot"])
         )
-        eval_paths = [*Path("adapters/eval_parts").glob("*.py"), Path("adapters/eval_sweep.py")]
+        eval_paths = [*Path("adapters/eval_parts").rglob("*.py"), Path("adapters/eval_sweep.py")]
         for py_path in eval_paths:
             ast.parse(py_path.read_text(encoding="utf-8"), filename=str(py_path))
         self.assertEqual(complexity_cap_check(eval_paths), [])

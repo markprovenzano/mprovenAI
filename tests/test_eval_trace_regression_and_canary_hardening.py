@@ -12,28 +12,28 @@ from pathlib import Path
 from typing import Any
 from unittest.mock import patch
 
-from adapters.eval_parts.baseline import (
+from adapters.eval_parts.benchmarks.benchmarks import benchmark_sweep_cases
+from adapters.eval_parts.benchmarks.trace_regression import (
+    convert_failing_trace_to_regression_case,
+    extract_regression_cases_from_jsonl,
+    is_failing_trajectory,
+)
+from adapters.eval_parts.canaries.canary_eval import (
+    build_reviewer_canary_cases,
+    grade_reviewer_canary_response,
+    summarize_skill_lift_telemetry,
+)
+from adapters.eval_parts.canaries.skill_lift import compute_panel_provider_diversity
+from adapters.eval_parts.cli import main as eval_sweep_main
+from adapters.eval_parts.execution.runner import run_eval_sweep
+from adapters.eval_parts.scoring.baseline import (
     baseline_file,
     compare_eval_baseline,
     load_eval_baseline,
     save_eval_baseline,
 )
-from adapters.eval_parts.benchmarks import benchmark_sweep_cases
-from adapters.eval_parts.canary_eval import (
-    build_reviewer_canary_cases,
-    grade_reviewer_canary_response,
-    summarize_skill_lift_telemetry,
-)
-from adapters.eval_parts.cli import main as eval_sweep_main
-from adapters.eval_parts.runner import run_eval_sweep
-from adapters.eval_parts.scoreboard import format_actionable_scoreboard
-from adapters.eval_parts.skill_lift_report import compute_panel_provider_diversity
-from adapters.eval_parts.trace_regression import (
-    convert_failing_trace_to_regression_case,
-    extract_regression_cases_from_jsonl,
-    is_failing_trajectory,
-)
-from adapters.eval_parts.version_provenance import (
+from adapters.eval_parts.scoring.scoreboard import format_actionable_scoreboard
+from adapters.eval_parts.scoring.version_provenance import (
     compute_dataset_revision,
     compute_prompt_template_hash,
 )

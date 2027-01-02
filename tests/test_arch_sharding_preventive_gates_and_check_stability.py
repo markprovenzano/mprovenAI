@@ -13,7 +13,7 @@ from collections.abc import Mapping, Sequence
 from pathlib import Path
 from typing import Any
 
-from adapters.eval_parts.modality import classify_model_modality
+from adapters.eval_parts.execution.modality import classify_model_modality
 from adapters.ingest_parts.companion_shards import (
     atomic_write_compact_json,
     dump_compact_json,
@@ -274,21 +274,32 @@ class PreventiveGatesFailClosedTests(unittest.TestCase):
             ws = Path(tmp)
             pkg = ws / "adapters/synth_new_pkg"
             pkg.mkdir(parents=True, exist_ok=True)
-            for idx in range(16):
+            for idx in range(25):
                 (pkg / f"mod_{idx:02d}.py").write_text("X = 1\n", encoding="utf-8")
             (ws / "docs").mkdir(parents=True, exist_ok=True)
-            (ws / "docs/architecture.md").write_text("A" * 1850 + "\n", encoding="utf-8")
+            (ws / "docs/architecture.md").write_text("Short ok paragraph.\n", encoding="utf-8")
             (ws / "HANDOFF.md").write_text("ok\n", encoding="utf-8")
             policy = {
                 "package_roots": ["src", "adapters"],
-                "max_modules_per_package": 15,
+                "max_modules_per_package": 25,
                 "grandfathered_package_module_caps": {},
                 "doc_budget_targets": ["docs/architecture.md", "HANDOFF.md"],
                 "max_doc_paragraph_chars": 1800,
             }
+            self.assertEqual(package_sprawl_and_doc_budget_check(ws, policy=policy), [])
+
+            # 26 modules in a synthetic package fails closed against 25, and doc budget fires
+            (pkg / "mod_25.py").write_text("X = 1\n", encoding="utf-8")
+            (ws / "docs/architecture.md").write_text("A" * 1850 + "\n", encoding="utf-8")
             hits = " | ".join(package_sprawl_and_doc_budget_check(ws, policy=policy))
             self.assertIn("adapters/synth_new_pkg", hits)
+            self.assertIn("26 modules exceeds cap 25", hits)
             self.assertIn("docs/architecture.md:1", hits)
+
+            # Raising max_modules_per_package to 26 fails closed against locked ceiling 25
+            inflated = {**policy, "max_modules_per_package": 26}
+            ceiling_hits = " | ".join(package_sprawl_and_doc_budget_check(ws, policy=inflated))
+            self.assertIn("max_modules_per_package (26) exceeds locked ceiling 25", ceiling_hits)
 
 
 class ParallelQuietChecksTimeoutAndProgressTests(unittest.TestCase):
