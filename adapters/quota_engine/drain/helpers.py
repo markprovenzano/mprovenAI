@@ -10,6 +10,8 @@ from typing import Any
 from adapters.model_check_parts.model_lineage import (
     canonical_provider_key,
     evaluate_slot_pair_diversity,
+    is_same_model_family,
+    is_same_model_lineage,
 )
 from adapters.onboarding_parts.local_vram import (
     is_model_loaded_in_vram,
@@ -36,12 +38,22 @@ def slot_canonical_provider(slot: Mapping[str, Any]) -> str:
 def diverse_checker_for_slot(
     drafter: Mapping[str, Any], pool: Sequence[Mapping[str, Any]]
 ) -> str | None:
-    """Select the first distinct-provider, distinct-family checker in ``pool``."""
-    mid = drafter.get("model_id")
+    """Select a ready distinct-provider, distinct-family checker, with local distinct fallback."""
+    mid = str(drafter.get("model_id") or "").strip()
+    d_up = str(drafter.get("upstream_model") or "").strip() or None
+    local_fallback: str | None = None
     for cand in pool:
-        if cand.get("model_id") != mid and not evaluate_slot_pair_diversity(drafter, cand):
-            return str(cand["model_id"])
-    return None
+        cid = str(cand.get("model_id") or "").strip()
+        if not cid or cid == mid or str(cand.get("status") or "").strip().lower() == "paused":
+            continue
+        c_up = str(cand.get("upstream_model") or "").strip() or None
+        if is_same_model_lineage(d_up, c_up) or is_same_model_family(d_up, c_up):
+            continue
+        if not evaluate_slot_pair_diversity(drafter, cand):
+            return cid
+        if local_fallback is None and slot_canonical_provider(cand) == "local_gpu":
+            local_fallback = cid
+    return local_fallback
 
 
 def pick_budget_window(quota: Any) -> tuple[str, Any, bool] | None:
@@ -194,13 +206,118 @@ def order_local_lanes_warm_first(
     return lanes
 
 
+def build_cloud_lane_item(
+    engine: UnifiedQuotaEngine,
+    slot: Mapping[str, Any],
+    *,
+    ctx: Mapping[str, Any],
+    resolve_budget_fn: Any,
+    format_countdown_fn: Any,
+) -> tuple[str, dict[str, Any]] | None:
+    """Build one Wave 1 or Wave 2 cloud drain item with pacing metadata."""
+    from adapters.quota_engine.clock_resets import to_iso_utc  # noqa: PLC0415
+    from adapters.quota_engine.drain.pacing import (  # noqa: PLC0415
+        lookup_model_sample_count,
+        plan_cloud_lane_bucket,
+    )
+
+    sid, up = str(slot.get("model_id") or ""), str(slot.get("upstream_model") or "").strip()
+    quota = engine.catalog.resolve(slot_canonical_provider(slot), up)
+    current = ctx["started"]
+    budget = resolve_budget_fn(engine, quota, current) if quota.free_tier_supported else None
+    if budget is None:
+        return None
+    reset_dt, rem, lim = budget
+    is_scarce = is_scarce_quota(
+        quota, engine.catalog.scarcity_policy.scarce_rpd_ceiling, current=current, engine=engine
+    )
+    sample_count = lookup_model_sample_count(
+        ctx["sample_counts"], quota.provider_id, quota.upstream_model, raw_upstream_model=up
+    )
+    planned = plan_cloud_lane_bucket(
+        quota,
+        reset_dt=reset_dt,
+        eff_stop=ctx["eff_stop"],
+        remaining=rem,
+        limit=lim,
+        is_scarce_rpd=is_scarce,
+        mode=str(ctx["mode"]),
+        sample_count=sample_count,
+        min_samples=int(ctx["min_samples"]),
+        ignore_proportional_pacing=bool(ctx["ignore_proportional_pacing"]),
+    )
+    if planned is None:
+        return None
+    bucket, pacing = planned
+    lane = (
+        f"{quota.provider_id}:{quota.upstream_model}"
+        if quota.limit_scope == "per_model"
+        else quota.provider_id
+    )
+    return bucket, {
+        "slot_id": sid,
+        "provider": quota.provider_id,
+        "upstream_model": quota.upstream_model,
+        "limit_scope": quota.limit_scope,
+        "lane_key": lane,
+        "remaining_requests": rem,
+        "limit_requests": lim,
+        "is_scarce_rpd": is_scarce,
+        "sample_count": sample_count,
+        "reset_at_utc": to_iso_utc(reset_dt),
+        "reset_countdown_local": format_countdown_fn(
+            reset_dt, now=current, local_tz=ctx["local_tz"]
+        ),
+        **pacing,
+    }
+
+
+def partition_drain_lanes(
+    engine: UnifiedQuotaEngine,
+    models: Sequence[Mapping[str, Any]],
+    *,
+    ctx: Mapping[str, Any],
+    cloud_item_fn: Any,
+    diverse_checker_fn: Any,
+) -> tuple[list[dict[str, Any]], list[dict[str, Any]], list[dict[str, Any]]]:
+    """Partition ready models into local, expiring Wave 1, and standard Wave 2 lanes."""
+    local_lanes: list[dict[str, Any]] = []
+    expiring: list[dict[str, Any]] = []
+    standard: list[dict[str, Any]] = []
+    for slot in models:
+        sid = str(slot["model_id"])
+        if slot_canonical_provider(slot) == "local_gpu":
+            local_lanes.append(
+                {
+                    "slot_id": sid,
+                    "provider": "local_gpu",
+                    "upstream_model": str(slot.get("upstream_model") or sid),
+                    "endpoint_url": str(slot.get("endpoint_url") or "").strip() or None,
+                    "lane_key": "local_gpu",
+                    "checker_slot_id": diverse_checker_fn(slot, models),
+                }
+            )
+            continue
+        built = cloud_item_fn(engine, slot, ctx=ctx)
+        if built is None:
+            continue
+        bucket, item = built
+        item["checker_slot_id"] = diverse_checker_fn(slot, models)
+        (expiring if bucket == "expiring" else standard).append(item)
+    expiring.sort(key=lambda r: (str(r.get("reset_at_utc") or ""), -int(r["remaining_requests"])))
+    standard.sort(key=lambda r: (-int(r["remaining_requests"]), str(r["slot_id"])))
+    return local_lanes, expiring, standard
+
+
 __all__ = [
+    "build_cloud_lane_item",
     "diverse_checker_for_slot",
     "group_items_by_lane",
     "is_drain_reset_blocked",
     "is_scarce_quota",
     "min_optional_float",
     "order_local_lanes_warm_first",
+    "partition_drain_lanes",
     "pick_budget_window",
     "resolve_drain_worker_count",
     "slot_canonical_provider",

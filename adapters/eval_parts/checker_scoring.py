@@ -2,12 +2,13 @@
 
 from __future__ import annotations
 
-import statistics
 import time
 from collections.abc import Collection, Mapping, Sequence
 from typing import Any
 
 from adapters.model_check_parts.model_lineage import (
+    canonical_provider_key,
+    is_same_model_family,
     is_same_model_lineage,
     normalize_model_lineage,
 )
@@ -23,6 +24,9 @@ from adapters.onboarding_parts.local_vram import (
 )
 from adapters.quota_parts.buckets import derive_bucket_key, derive_pool_key, is_loopback_endpoint
 
+from .dimension_ranking import feedback_cold_overhead_ms as _feedback_cold_overhead_ms
+from .dimension_ranking import opt_float as _opt_float
+from .dimension_ranking import select_ready_diverse_checker
 from .runtime_policy import load_eval_runtime_policy
 
 _NEUTRAL_QUALITY_PRIOR = 0.75
@@ -30,35 +34,54 @@ _LATENCY_SCALE_MS = 2000.0
 _COST_WEIGHT = 50.0
 
 
-def _opt_float(val: Any) -> float | None:
-    if isinstance(val, bool) or not isinstance(val, int | float):
-        return None
-    return float(val)
-
-
-def _feedback_cold_overhead_ms(
-    slot_id: str,
-    slot_map: Mapping[str, Mapping[str, Any]],
-    fallback_ms: float,
+def estimate_vram_eviction_penalty_ms(  # noqa: PLR0913
+    *,
+    drafter_slot_id: str,
+    candidate_slot_id: str,
+    drafter_endpoint: str | None,
+    candidate_endpoint: str | None,
+    drafter_upstream: str | None,
+    candidate_upstream: str | None,
+    loaded_local_models: Collection[str] | None = None,
+    vram_entries: Sequence[Mapping[str, Any]] | None = None,
+    vram_capacity_bytes: int | None = None,
+    local_slot_ids: Collection[str] | None = None,
+    slot_map: Mapping[str, Mapping[str, Any]] | None = None,
 ) -> float:
-    stats = slot_map.get(slot_id)
-    if isinstance(stats, Mapping):
-        if (oh := _opt_float(stats.get("cold_load_overhead_ms"))) is not None and oh >= 0.0:
-            return oh
-        warm = _opt_float(stats.get("warm_p50_ms"))
-        cold = _opt_float(stats.get("cold_load_p50_ms"))
-        if warm is not None and cold is not None and cold >= warm:
-            return cold - warm
-    observed = [
-        oh
-        for row in slot_map.values()
-        if isinstance(row, Mapping)
-        and (oh := _opt_float(row.get("cold_load_overhead_ms"))) is not None
-        and oh > 0.0
-    ]
-    if observed:
-        return float(statistics.median(observed))
-    return max(0.0, fallback_ms)
+    """Return empirical VRAM load/eviction penalty in ms; zero when resident or remote."""
+    locals_set = set(local_slot_ids or ())
+    if not (is_loopback_endpoint(candidate_endpoint) or candidate_slot_id in locals_set):
+        return 0.0
+    shared = shares_local_loopback_host(drafter_endpoint, candidate_endpoint) or (
+        candidate_slot_id in locals_set and drafter_slot_id in locals_set
+    )
+    if (
+        shared
+        and drafter_upstream
+        and candidate_upstream
+        and drafter_upstream.lower() == candidate_upstream.lower()
+    ):
+        return 0.0
+    if shared:
+        if is_co_resident_in_vram(
+            drafter_upstream,
+            candidate_upstream,
+            loaded_models=loaded_local_models,
+            vram_entries=vram_entries,
+            vram_capacity_bytes=vram_capacity_bytes,
+        ):
+            return 0.0
+        fb = float(load_eval_runtime_policy().local_cold_load_swap_fallback_ms)
+        s_map = slot_map or {}
+        return round(
+            _feedback_cold_overhead_ms(candidate_slot_id, s_map, fb)
+            + _feedback_cold_overhead_ms(drafter_slot_id, s_map, fb),
+            1,
+        )
+    if is_model_loaded_in_vram(candidate_upstream, loaded_local_models):
+        return 0.0
+    fb = float(load_eval_runtime_policy().local_cold_load_swap_fallback_ms)
+    return round(_feedback_cold_overhead_ms(candidate_slot_id, slot_map or {}, fb), 1)
 
 
 def _calibration_quality(
@@ -146,57 +169,6 @@ def _pool_pressure_count(entry: Mapping[str, Any], quota_state: Mapping[str, Any
     return pressure
 
 
-def estimate_vram_eviction_penalty_ms(  # noqa: PLR0913
-    *,
-    drafter_slot_id: str,
-    candidate_slot_id: str,
-    drafter_endpoint: str | None,
-    candidate_endpoint: str | None,
-    drafter_upstream: str | None,
-    candidate_upstream: str | None,
-    loaded_local_models: Collection[str] | None = None,
-    vram_entries: Sequence[Mapping[str, Any]] | None = None,
-    vram_capacity_bytes: int | None = None,
-    local_slot_ids: Collection[str] | None = None,
-    slot_map: Mapping[str, Mapping[str, Any]] | None = None,
-) -> float:
-    """Return empirical VRAM load/eviction penalty in ms; zero when resident or remote."""
-    locals_set = set(local_slot_ids or ())
-    cand_local = is_loopback_endpoint(candidate_endpoint) or candidate_slot_id in locals_set
-    if not cand_local:
-        return 0.0
-    shared_gpu = shares_local_loopback_host(drafter_endpoint, candidate_endpoint) or (
-        candidate_slot_id in locals_set and drafter_slot_id in locals_set
-    )
-    if (
-        shared_gpu
-        and drafter_upstream
-        and candidate_upstream
-        and (drafter_upstream.lower() == candidate_upstream.lower())
-    ):
-        return 0.0
-    if shared_gpu:
-        if is_co_resident_in_vram(
-            drafter_upstream,
-            candidate_upstream,
-            loaded_models=loaded_local_models,
-            vram_entries=vram_entries,
-            vram_capacity_bytes=vram_capacity_bytes,
-        ):
-            return 0.0
-        fb = float(load_eval_runtime_policy().local_cold_load_swap_fallback_ms)
-        s_map = slot_map or {}
-        return round(
-            _feedback_cold_overhead_ms(candidate_slot_id, s_map, fb)
-            + _feedback_cold_overhead_ms(drafter_slot_id, s_map, fb),
-            1,
-        )
-    if is_model_loaded_in_vram(candidate_upstream, loaded_local_models):
-        return 0.0
-    fb = float(load_eval_runtime_policy().local_cold_load_swap_fallback_ms)
-    return round(_feedback_cold_overhead_ms(candidate_slot_id, slot_map or {}, fb), 1)
-
-
 def score_checker_candidate(  # noqa: PLR0913
     candidate_slot_id: str,
     candidate_entry: Mapping[str, Any],
@@ -239,14 +211,29 @@ def score_checker_candidate(  # noqa: PLR0913
     )
     expected_ms = round(base_ms + evict_ms, 1)
     cost_usd = _cost_per_success_usd(candidate_slot_id, candidate_entry, slot_map)
-    d_prov = str(drafter_entry.get("provider") or "").strip().lower()
-    c_prov = str(candidate_entry.get("provider") or "").strip().lower()
-    same_lineage = is_same_model_lineage(d_up, c_up)
-    distinct_model = (not same_lineage) and (
+    d_prov = canonical_provider_key(
+        str(drafter_entry.get("provider") or ""),
+        slot_id=drafter_slot_id,
+        endpoint_url=d_ep,
+    )
+    c_prov = canonical_provider_key(
+        str(candidate_entry.get("provider") or ""),
+        slot_id=candidate_slot_id,
+        endpoint_url=c_ep,
+    )
+    same_family = is_same_model_lineage(d_up, c_up) or is_same_model_family(d_up, c_up)
+    distinct_model = (not same_family) and (
         bool(d_up and c_up and d_up.lower() != c_up.lower())
         or (candidate_slot_id != drafter_slot_id)
     )
-    distinct_prov = bool(d_prov and c_prov and d_prov != c_prov)
+    distinct_prov = (
+        d_prov != c_prov
+        if (d_prov and c_prov)
+        else (
+            candidate_slot_id != drafter_slot_id
+            and not (c_prov == "local_gpu" and d_prov == "local_gpu")
+        )
+    )
     diversity = (0.5 if distinct_model else 0.0) + (0.5 if distinct_prov else 0.0)
     latency_score = 1.0 / (1.0 + expected_ms / _LATENCY_SCALE_MS)
     cost_score = 1.0 / (1.0 + cost_usd * _COST_WEIGHT)
@@ -269,8 +256,10 @@ def score_checker_candidate(  # noqa: PLR0913
         "cost_per_verified_success_usd": round(cost_usd, 6),
         "diversity_bonus": diversity,
         "canonical_lineage": normalize_model_lineage(c_up),
-        "same_lineage": same_lineage,
+        "same_lineage": same_family,
+        "same_family": same_family,
         "distinct_provider": distinct_prov,
+        "is_local": c_prov == "local_gpu",
         "cooling": candidate_slot_id in cooled_slots,
         "blocked": candidate_slot_id in quarantined_slots,
     }
@@ -346,4 +335,5 @@ __all__ = [
     "estimate_vram_eviction_penalty_ms",
     "rank_checker_candidates",
     "score_checker_candidate",
+    "select_ready_diverse_checker",
 ]

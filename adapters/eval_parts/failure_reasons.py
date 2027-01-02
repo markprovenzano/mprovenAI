@@ -18,11 +18,12 @@ from adapters.transport_parts.status import (
 )
 
 from .exploration_cli import format_issue_detail, format_slot_with_model
-from .infra_fault_constants import (
-    BILLING_FAILURE_REASONS,
+from .infra_fault_constants import BILLING_FAILURE_REASONS
+from .infra_faults import (
     classify_concrete_failure_reason,
+    extract_rate_limit_metadata,
+    format_rate_limit_reason,
 )
-from .infra_faults import extract_rate_limit_metadata, format_rate_limit_reason
 from .quarantine import is_unreachable_error, slot_quarantine_state
 
 RATE_LIMIT_STATUS_CODE = 429

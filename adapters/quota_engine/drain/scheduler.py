@@ -9,7 +9,6 @@ from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 from typing import Any
 
-from adapters.quota_engine.clock_resets import parse_iso_utc
 from adapters.quota_engine.drain.budget_ledger import SessionBudgetLedger
 from adapters.quota_engine.drain.funnel import DrainWaveState
 from adapters.quota_engine.drain.helpers import is_drain_reset_blocked, min_optional_float
@@ -31,45 +30,23 @@ def run_drain_wave_item(  # noqa: PLR0913
     streaks: dict[str, int],
     max_err: int,
     lock: threading.Lock | None = None,
+    checker_streaks: dict[str, int] | None = None,
 ) -> tuple[str, float, Mapping[str, Any]]:
-    """Execute one planned drain wave item honoring reset guards, admission, and error caps."""
-    key, guard = f"{item['provider']}:{item['upstream_model']}", lock or threading.Lock()
-    with guard:
-        if streaks.get(key, 0) >= max_err:
-            return "skip", 0.0, {}
-    rdt = parse_iso_utc(item.get("reset_at_utc"))
-    if not post_reset and rdt is not None and current >= rdt:
-        return "post_reset_skip", 0.0, {}
-    dec = engine.check_admission(
-        item["provider"],
-        item["upstream_model"],
-        stakes="drain",
-        active_drain_session=session,
-        now=current,
+    """Delegate execution of one planned drain wave item to ``drain.runner``."""
+    from adapters.quota_engine.drain.runner import run_drain_wave_item as _exec  # noqa: PLC0415
+
+    return _exec(
+        engine,
+        item,
+        session,
+        current=current,
+        post_reset=post_reset,
+        job_runner=job_runner,
+        streaks=streaks,
+        max_err=max_err,
+        lock=lock,
+        checker_streaks=checker_streaks,
     )
-    if not dec.admitted or job_runner is None:
-        return "skip", 0.0, {}
-    res = job_runner(item)
-    ok = bool(res.get("succeeded", True))
-    if not bool(res.get("already_recorded")):
-        engine.record_call_result(
-            item["provider"],
-            item["upstream_model"],
-            status_code=int(res.get("status_code") or (200 if ok else 503)),
-            headers=res.get("headers"),
-            error_body=str(res.get("error_body") or "") if not ok else None,
-            total_tokens=int(res.get("total_tokens") or 0),
-            completion_tokens=int(res.get("completion_tokens") or 0),
-            succeeded=ok,
-            now=current,
-        )
-    cost = float(res.get("cost_usd") or 0.0)
-    with guard:
-        if ok:
-            streaks[key] = 0
-            return "done", cost, res
-        streaks[key] = streaks.get(key, 0) + 1
-        return ("halted" if streaks[key] >= max_err else "failed"), cost, res
 
 
 @dataclass(frozen=True)
@@ -110,15 +87,25 @@ class _Sched:
     loc_cycle_visited: set[int] = field(default_factory=set)
     budgets: SessionBudgetLedger = field(default_factory=SessionBudgetLedger)
 
-    def _streak(self, key: str) -> int:
+    def _lane_capped(self, key: str) -> bool:
         with self.lock:
-            return self.state.streaks.get(key, 0)
+            return (
+                self.state.streaks.get(key, 0) >= self.ctx.max_err
+                or self.state.checker_streaks.get(key, 0) >= self.ctx.max_err
+            )
 
     def _record(self, outcome: _FutureResult) -> None:
         item, out, cost, res = outcome
         self.budgets.settle(item, out, res)
         self.state.dispatched += 1
-        self.state.note(item, out, cost, res, rw_suite_count=len(self.ctx.real_work_suites))
+        self.state.note(
+            item,
+            out,
+            cost,
+            res,
+            rw_suite_count=len(self.ctx.real_work_suites),
+            max_err=self.ctx.max_err,
+        )
 
     def capacity(self) -> int:
         n = len(self.in_flight)
@@ -143,7 +130,7 @@ class _Sched:
             idx = (start + offset) % n
             item = group[idx]
             key = f"{item['provider']}:{item['upstream_model']}"
-            if self._streak(key) >= self.ctx.max_err:
+            if self._lane_capped(key):
                 continue
             prep = st.funnel.prepare_item(item, key, self.ctx.real_work_suites)
             if prep is None or is_drain_reset_blocked(
@@ -207,7 +194,7 @@ class _Sched:
         return [
             idx
             for idx, cand in enumerate(self.loc)
-            if self._streak(f"{cand['provider']}:{cand['upstream_model']}") < self.ctx.max_err
+            if not self._lane_capped(f"{cand['provider']}:{cand['upstream_model']}")
         ]
 
     def _next_healthy_local_idx(self, healthy: Sequence[int]) -> int:
@@ -318,6 +305,7 @@ class _Sched:
                 streaks=self.state.streaks,
                 max_err=self.ctx.max_err,
                 lock=self.lock,
+                checker_streaks=self.state.checker_streaks,
             )
             return it, out, cost, res
 

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import threading
 import time
 from collections.abc import Callable, Mapping
 from concurrent.futures import FIRST_COMPLETED, ThreadPoolExecutor, wait
@@ -27,8 +28,93 @@ from adapters.quota_engine.drain.modes import (
     select_eligible_drain_models,
 )
 from adapters.quota_engine.drain.pacing import load_bootstrap_sample_floor
-from adapters.quota_engine.drain.scheduler import _Sched, _WaveCtx, run_drain_wave_item
+from adapters.quota_engine.drain.preflight import is_checker_only_drain_result
+from adapters.quota_engine.drain.scheduler import _Sched, _WaveCtx
 from adapters.quota_engine.engine import UnifiedQuotaEngine
+
+
+def _update_wave_streak(  # noqa: PLR0913
+    streaks: dict[str, int],
+    key: str,
+    res: Mapping[str, Any],
+    *,
+    max_err: int,
+    checker_only: bool,
+    checker_streaks: dict[str, int] | None = None,
+) -> str:
+    if checker_only:
+        if bool(res.get("drafter_succeeded", True)):
+            streaks[key] = 0
+        if checker_streaks is not None:
+            checker_streaks[key] = checker_streaks.get(key, 0) + 1
+        return "checker_skipped"
+    if checker_streaks is not None:
+        checker_streaks[key] = 0
+    if bool(res.get("succeeded", True)):
+        streaks[key] = 0
+        return "done"
+    streaks[key] = streaks.get(key, 0) + 1
+    return "halted" if streaks[key] >= max_err else "failed"
+
+
+def run_drain_wave_item(  # noqa: PLR0913
+    engine: UnifiedQuotaEngine,
+    item: Mapping[str, Any],
+    session: Mapping[str, Any],
+    *,
+    current: datetime,
+    post_reset: bool,
+    job_runner: DrainJobRunner | None,
+    streaks: dict[str, int],
+    max_err: int,
+    lock: threading.Lock | None = None,
+    checker_streaks: dict[str, int] | None = None,
+) -> tuple[str, float, Mapping[str, Any]]:
+    """Execute one planned drain wave item honoring reset guards, admission, and error caps."""
+    key, guard = f"{item['provider']}:{item['upstream_model']}", lock or threading.Lock()
+    with guard:
+        if streaks.get(key, 0) >= max_err or (
+            checker_streaks is not None and checker_streaks.get(key, 0) >= max_err
+        ):
+            return "skip", 0.0, {}
+    rdt = parse_iso_utc(item.get("reset_at_utc"))
+    if not post_reset and rdt is not None and current >= rdt:
+        return "post_reset_skip", 0.0, {}
+    dec = engine.check_admission(
+        item["provider"],
+        item["upstream_model"],
+        stakes="drain",
+        active_drain_session=session,
+        now=current,
+    )
+    if not dec.admitted or job_runner is None:
+        return "skip", 0.0, {}
+    res = job_runner(item)
+    checker_only = is_checker_only_drain_result(res)
+    ok = bool(res.get("succeeded", True))
+    if not bool(res.get("already_recorded")) and not checker_only:
+        engine.record_call_result(
+            item["provider"],
+            item["upstream_model"],
+            status_code=int(res.get("status_code") or (200 if ok else 503)),
+            headers=res.get("headers"),
+            error_body=str(res.get("error_body") or "") if not ok else None,
+            total_tokens=int(res.get("total_tokens") or 0),
+            completion_tokens=int(res.get("completion_tokens") or 0),
+            succeeded=ok,
+            now=current,
+        )
+    cost = float(res.get("cost_usd") or 0.0)
+    with guard:
+        status = _update_wave_streak(
+            streaks,
+            key,
+            res,
+            max_err=max_err,
+            checker_only=checker_only,
+            checker_streaks=checker_streaks,
+        )
+    return status, cost, res
 
 
 def _at_stop(ctx: _WaveCtx, state: DrainWaveState, cur: datetime) -> bool:

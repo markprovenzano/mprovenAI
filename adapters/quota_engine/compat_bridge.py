@@ -15,7 +15,11 @@ from adapters.quota_engine.catalog import ProviderQuotasCatalog, load_provider_q
 from adapters.quota_engine.classifier_rules import (
     clamp_request_max_tokens as clamp_outbound_max_tokens,
 )
-from adapters.quota_engine.clock_resets import next_window_reset_utc, parse_iso_utc
+from adapters.quota_engine.drain.brief import (
+    add_drain_parser,
+    compute_scarcity_signal,
+    format_drain_plan,
+)
 from adapters.quota_engine.engine import UnifiedQuotaEngine
 from mprovenAI.harness.catalog_hygiene import load_catalog_payload
 
@@ -222,32 +226,9 @@ def sync_tokens_to_engine(
     )
 
 
-def add_drain_parser(verbs: Any) -> None:
-    """Register the ``drain`` verb on the unified CLI parser."""
-    p = verbs.add_parser("drain", help="Plan or execute an offline / sleep window quota drain.")
-    p.add_argument("--for", dest="for_duration", default=None, metavar="DURATION")
-    p.add_argument("--until", dest="until_clock", default=None, metavar="HH:MM")
-    p.add_argument("--mode", choices=["calibrate", "work", "mixed"], default="mixed")
-    p.add_argument("--wake-buffer-minutes", type=int, default=None, metavar="N")
-    p.add_argument("--max-cost-usd", type=float, default=None, metavar="USD")
-    p.add_argument("--secret-backend", default=None, metavar="ADAPTER_ID")
-    for flag in (
-        "--until-reset",
-        "--use-post-reset-budget",
-        "--ignore-proportional-pacing",
-        "--no-prompt",
-        "--dry-run",
-    ):
-        p.add_argument(flag, action="store_true")
-    p.add_argument("--json", action="store_true", dest="json_output")
-
-
 def handle_drain(args: argparse.Namespace, **overrides: Any) -> int:
     """Execute ``python -m adapters.cli drain`` with zero catalog mutation."""
-    from adapters.quota_engine.drain.modes import (  # noqa: PLC0415
-        build_default_drain_job_runner,
-        format_drain_plan,
-    )
+    from adapters.quota_engine.drain.modes import build_default_drain_job_runner  # noqa: PLC0415
     from adapters.quota_engine.drain.planner import run_drain_session  # noqa: PLC0415
 
     models = overrides.pop("models_catalog", None)
@@ -256,15 +237,15 @@ def handle_drain(args: argparse.Namespace, **overrides: Any) -> int:
         models = loaded if isinstance(loaded, Mapping) else {"models": []}
     mode = str(getattr(args, "mode", "mixed") or "mixed")
     dry_run = bool(getattr(args, "dry_run", False))
-    eval_hook = overrides.pop("eval_hook", None)
-    work_hook = overrides.pop("work_hook", None)
+    sec_backend = getattr(args, "secret_backend", None)
+    eval_hook, work_hook = overrides.pop("eval_hook", None), overrides.pop("work_hook", None)
     active_runner = overrides.pop("job_runner", None) or (
         None
         if dry_run
         else build_default_drain_job_runner(
             mode=mode,
             models_catalog=models,
-            preferred_secret_backend=getattr(args, "secret_backend", None),
+            preferred_secret_backend=sec_backend,
             no_prompt=bool(getattr(args, "no_prompt", False)),
             workspace_root=overrides.get("workspace_root"),
             eval_hook=eval_hook,
@@ -284,72 +265,15 @@ def handle_drain(args: argparse.Namespace, **overrides: Any) -> int:
         max_cost_usd=getattr(args, "max_cost_usd", None),
         dry_run=dry_run,
         job_runner=active_runner,
+        preferred_secret_backend=sec_backend,
         **overrides,
     )
-    out = (
+    print(
         json.dumps(result, indent=2, sort_keys=True)
         if getattr(args, "json_output", False)
         else format_drain_plan(result)
     )
-    print(out)
     return 0
-
-
-def _ramp_factor(hours: float | None, ramp_hours: float) -> float:
-    if ramp_hours <= 0.0 or hours is None or hours >= ramp_hours:
-        return 0.0
-    return max(0.0, min(1.0, (ramp_hours - hours) / ramp_hours))
-
-
-def compute_scarcity_signal(  # noqa: PLR0913
-    engine: UnifiedQuotaEngine,
-    quota: Any,
-    *,
-    stakes: str,
-    active_drain_session: Mapping[str, Any] | None,
-    current: datetime,
-) -> dict[str, Any]:
-    """Compute scarcity protection and smooth late-window utilization ramp multiplier."""
-    long_p = {"calendar_midnight_tz", "calendar_month_utc"}
-    high_s = {"high_stakes", "interactive"}
-    all_w = [("account", w) for w in quota.account_windows] + [
-        ("model", w) for w in quota.model_windows
-    ]
-    longs = [(sc, w) for sc, w in all_w if w.reset_policy in long_p and w.limit]
-    if not longs:
-        return {
-            "is_scarce": False,
-            "hours_until_reset": None,
-            "remaining_ratio": 1.0,
-            "scarcity_penalty": 0.0,
-            "late_window_boost": 0.0,
-            "effective_multiplier": 1.0,
-        }
-    st, spec = min(longs, key=lambda p: p[1].limit or 10**9)
-    row = engine.refresh_window(quota, st, spec, current)
-    pol = engine.catalog.scarcity_policy
-    limit = int(row.get("limit_value") or spec.limit or 1)
-    rem = max(0.0, min(1.0, (limit - int(row.get("used_value") or 0)) / float(max(1, limit))))
-    rst = parse_iso_utc(row.get("reset_at_utc")) or next_window_reset_utc(
-        spec.reset_policy, now=current, tz_name=spec.timezone or quota.reset_timezone
-    )
-    hrs = max(0.0, (rst - current).total_seconds() / 3600.0) if rst else None
-    is_scarce = limit <= pol.scarce_rpd_ceiling
-    sess = active_drain_session or engine.store.get_active_drain_session()
-    in_drain = isinstance(sess, Mapping) and str(sess.get("status") or "").lower() == "running"
-    ramp = _ramp_factor(hrs, float(pol.utilization_ramp_hours_before_reset))
-    boost = round(0.5 * ramp * rem, 4) if rem > 0 else 0.0
-    pen = 0.0
-    if is_scarce and not in_drain and stakes not in high_s:
-        pen = round(0.35 * (1.0 - ramp), 4)
-    return {
-        "is_scarce": is_scarce,
-        "hours_until_reset": round(hrs, 3) if hrs is not None else None,
-        "remaining_ratio": round(rem, 4),
-        "scarcity_penalty": pen,
-        "late_window_boost": boost,
-        "effective_multiplier": round(max(0.1, 1.0 - pen + boost), 4),
-    }
 
 
 __all__ = [

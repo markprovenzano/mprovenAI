@@ -7,9 +7,96 @@ from pathlib import Path
 from typing import Any
 
 from adapters.budget import CycleBudgetTracker
+from adapters.transport_parts.constants import HTTP_PAYMENT_REQUIRED, HTTP_TOO_MANY_REQUESTS
 from mprovenAI.harness.runtime_policy import build_trajectory_record
 
-from .telemetry_log import collect_loop_failure_ids, validate_and_redact_trajectory
+from .telemetry_log import validate_and_redact_trajectory
+
+
+def _transport_failure_id(report: Mapping[str, Any] | None) -> str | None:
+    """Normalize transport HTTP status or error metadata into a catalog failure_id."""
+    if not isinstance(report, Mapping):
+        return None
+    error = report.get("error")
+    if isinstance(error, Mapping):
+        code = error.get("status_code")
+        if code == HTTP_TOO_MANY_REQUESTS:
+            return "rate_limit_exceeded"
+        if code == HTTP_PAYMENT_REQUIRED:
+            return "billing_required"
+        raw_fid = error.get("failure_id")
+        if isinstance(raw_fid, str) and raw_fid.strip():
+            return raw_fid.strip()
+        if code is not None:
+            return "model_unavailable"
+    return "model_unavailable" if report.get("status") == "error" else None
+
+
+def _gates_only_diversity_violation(gate_summary: Mapping[str, Any]) -> bool:
+    """Return True when gate hits consist strictly of distinct-family pairing blocks."""
+    if bool(gate_summary.get("passed", True)):
+        return True
+    hits = gate_summary.get("hits")
+    if not isinstance(hits, list) or not hits:
+        fids = [str(f).strip() for f in (gate_summary.get("failure_ids") or ()) if str(f).strip()]
+        return bool(fids) and all(f == "distinct_model_family_violation" for f in fids)
+    return all(
+        isinstance(h, Mapping)
+        and str(h.get("gate_id") or "").strip() == "distinct_model_family_gate"
+        for h in hits
+    )
+
+
+def is_checker_only_fault(
+    drafter: Mapping[str, Any],
+    checker: Mapping[str, Any] | None,
+    gate_summary: Mapping[str, Any],
+) -> bool:
+    """Return True when drafter succeeded and only checker execution or pairing failed."""
+    if drafter.get("status") != "ok" or not _gates_only_diversity_violation(gate_summary):
+        return False
+    return not isinstance(checker, Mapping) or checker.get("status") != "ok"
+
+
+def collect_checker_failure_ids(
+    checker: Mapping[str, Any] | None, gate_summary: Mapping[str, Any]
+) -> list[str]:
+    """Collect deduplicated checker transport or pairing failure identifiers."""
+    fids: list[str] = []
+    if fid := _transport_failure_id(checker):
+        fids.append(fid)
+    for item in gate_summary.get("failure_ids", []):
+        if isinstance(item, str) and item.strip() == "distinct_model_family_violation":
+            fids.append("distinct_model_family_violation")
+    return list(dict.fromkeys(fids)) or ["checker_unavailable"]
+
+
+def collect_loop_failure_ids(
+    drafter: Mapping[str, Any],
+    checker: Mapping[str, Any] | None,
+    gate_summary: Mapping[str, Any],
+) -> list[str]:
+    """Collect deduplicated transport and gate failure identifiers for RL trajectories."""
+    if is_checker_only_fault(drafter, checker, gate_summary):
+        cfids = collect_checker_failure_ids(checker, gate_summary)
+        return list(
+            dict.fromkeys(
+                [
+                    "checker_unavailable",
+                    *(f"checker:{f}" for f in cfids if f != "checker_unavailable"),
+                ]
+            )
+        )
+    failure_ids: list[str] = []
+    for report in (drafter, checker):
+        if fid := _transport_failure_id(report):
+            failure_ids.append(fid)
+    failure_ids.extend(
+        item.strip()
+        for item in gate_summary.get("failure_ids", [])
+        if isinstance(item, str) and item.strip()
+    )
+    return list(dict.fromkeys(failure_ids))
 
 
 def compute_loop_reward(
@@ -49,8 +136,9 @@ def build_gate_loop_trajectory(  # noqa: PLR0913
 ) -> dict[str, Any]:
     """Build, redact, and schema-validate one ``rl_trajectory_record`` payload."""
     traj_status = "blocked" if agreement_status == "blocked" else "reviewed"
+    checker_only = is_checker_only_fault(drafter, checker, gate_summary)
     failure_ids = collect_loop_failure_ids(drafter, checker, gate_summary)
-    reward_signal = compute_loop_reward(profile, agreement_status, metrics)
+    reward_signal = 0.0 if checker_only else compute_loop_reward(profile, agreement_status, metrics)
     drafter_id = str(drafter.get("model_id", "")).strip() or None
     checker_id = (
         str(checker.get("model_id", "")).strip() or None if isinstance(checker, Mapping) else None
@@ -102,5 +190,8 @@ def build_gate_loop_trajectory(  # noqa: PLR0913
 
 __all__ = [
     "build_gate_loop_trajectory",
+    "collect_checker_failure_ids",
+    "collect_loop_failure_ids",
     "compute_loop_reward",
+    "is_checker_only_fault",
 ]

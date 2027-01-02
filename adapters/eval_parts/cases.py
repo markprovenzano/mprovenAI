@@ -8,7 +8,7 @@ from typing import Any
 
 from mprovenAI.harness.catalog_hygiene import load_catalog_payload
 
-from .checker_scoring import rank_checker_candidates
+from .dimension_ranking import pick_sweep_checker as _pick_checker
 from .format_cases import (
     collect_dimension_buckets,
     rank_catalog_cases_by_coverage,
@@ -178,51 +178,6 @@ def build_eval_cases(  # noqa: PLR0913
     return cases[:cap]
 
 
-def _checker_candidates(
-    drafter_id: str, discovery: Mapping[str, Any], *, rotate: bool
-) -> list[str]:
-    if rotate and (selected := [s for s in discovery.get("selected_slots", []) if s != drafter_id]):
-        return selected
-    return [s for s in discovery.get("all_ready_slots", []) if s != drafter_id]
-
-
-def _pick_checker(  # noqa: PLR0913
-    drafter_id: str,
-    *,
-    drafter_upstream: str | None = None,
-    explicit: str | None,
-    discovery: Mapping[str, Any],
-    offset: int,
-    rotate: bool,
-    models_by_id: Mapping[str, Mapping[str, Any]] | None = None,
-    feedback: Mapping[str, Any] | None = None,
-    quota_state: Mapping[str, Any] | None = None,
-) -> str:
-    if explicit and explicit.strip():
-        return explicit.strip()
-    candidates = _checker_candidates(drafter_id, discovery, rotate=rotate)
-    if not candidates:
-        return drafter_id
-    if not models_by_id:
-        return candidates[offset % len(candidates)]
-    ranked = rank_checker_candidates(
-        drafter_id,
-        candidates,
-        models_by_id,
-        drafter_upstream=drafter_upstream,
-        slot_upstreams=discovery.get("slot_upstream_models"),
-        slot_endpoints=discovery.get("resolved_local_endpoints"),
-        loaded_local_models=discovery.get("loaded_local_models"),
-        local_slot_ids=discovery.get("local_slots"),
-        feedback=feedback,
-        quota_state=quota_state,
-        require_distinct_provider=True,
-        require_distinct_lineage=True,
-    )
-    ordered = [str(r["slot_id"]) for r in ranked] or candidates
-    return ordered[offset % len(ordered)]
-
-
 def _intersect_ordered(items: Sequence[str], allowed: set[str]) -> list[str]:
     return [item for item in items if item in allowed]
 
@@ -298,31 +253,36 @@ def schedule_sweep_jobs(  # noqa: PLR0913
     )
     by_id = _catalog_index(models_catalog) if models_catalog is not None else {}
     exp_pairs = explore_variant_pairs or set()
-    jobs = [
-        {
-            "pass_index": pass_idx,
-            "case": case,
-            "slot_id": slot_id,
-            "upstream_model_override": upstream_ovr,
-            "display_slot_id": format_variant_label(slot_id, upstream_ovr),
-            "is_exploration_variant": bool(upstream_ovr and (slot_id, upstream_ovr) in exp_pairs),
-            "checker_slot_id": _pick_checker(
-                slot_id,
-                drafter_upstream=upstream_ovr,
-                explicit=checker_slot_id,
-                discovery=discovery,
-                offset=idx + pass_idx - 1 if rotate_checker else 0,
-                rotate=rotate_checker and not checker_slot_id,
-                models_by_id=by_id,
-                feedback=feedback,
-                quota_state=quota_state,
-            ),
-            "tested_role": "drafter",
-        }
-        for pass_idx in range(1, passes + 1)
-        for case in cases
-        for idx, (slot_id, upstream_ovr) in enumerate(targets)
-    ]
+    jobs: list[dict[str, Any]] = []
+    for pass_idx in range(1, passes + 1):
+        for case in cases:
+            for idx, (slot_id, upstream_ovr) in enumerate(targets):
+                checker_id, local_fb = _pick_checker(
+                    slot_id,
+                    drafter_upstream=upstream_ovr,
+                    explicit=checker_slot_id,
+                    discovery=discovery,
+                    offset=idx + pass_idx - 1 if rotate_checker else 0,
+                    rotate=rotate_checker and not checker_slot_id,
+                    models_by_id=by_id,
+                    feedback=feedback,
+                    quota_state=quota_state,
+                )
+                jobs.append(
+                    {
+                        "pass_index": pass_idx,
+                        "case": case,
+                        "slot_id": slot_id,
+                        "upstream_model_override": upstream_ovr,
+                        "display_slot_id": format_variant_label(slot_id, upstream_ovr),
+                        "is_exploration_variant": bool(
+                            upstream_ovr and (slot_id, upstream_ovr) in exp_pairs
+                        ),
+                        "checker_slot_id": checker_id,
+                        "local_checker_fallback": local_fb,
+                        "tested_role": "drafter",
+                    }
+                )
     if not (local_slots := {str(s) for s in (discovery.get("all_ready_local_slots") or ())}):
         return jobs
     cloud_jobs, local_jobs = group_local_jobs_by_model(

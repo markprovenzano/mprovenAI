@@ -5,6 +5,11 @@ from __future__ import annotations
 from collections.abc import Mapping
 from typing import Any
 
+from adapters.contracts import SecretResolver
+
+from .namespace import live_model_check
+from .prompt_assembly import assemble_workflow_preamble
+
 
 def _collapse(text: str, limit: int = 240) -> str:
     clean = " ".join(text.split())
@@ -64,6 +69,44 @@ def _error_line(label: str, slot: Any) -> str | None:
     tag = f"{failure_id} [{fault_class}]" if fault_class else failure_id
     detail = str(payload.get("detail") or slot.get("guidance") or "slot returned an error").strip()
     return f"{label} error: {tag} — {_collapse(detail)}"
+
+
+def resolve_check_dependencies(
+    models_catalog: Any,
+    secrets_catalog: Mapping[str, Any] | None,
+    secret_resolver: SecretResolver | None,
+    *,
+    load_json_catalog_fn: Any,
+) -> tuple[Any, Mapping[str, Any], SecretResolver]:
+    """Load default catalogs read-only and initialize the default secret resolver registry."""
+    loaded_models = (
+        models_catalog
+        if models_catalog is not None
+        else load_json_catalog_fn(live_model_check("DEFAULT_MODELS_CATALOG_PATH"))
+    )
+    loaded_secrets = (
+        secrets_catalog
+        if secrets_catalog is not None
+        else load_json_catalog_fn(live_model_check("DEFAULT_SECRETS_CATALOG_PATH"))
+    )
+    active_resolver: SecretResolver = (
+        secret_resolver
+        if secret_resolver is not None
+        else live_model_check("build_default_secret_resolver_registry")(
+            secrets_catalog=loaded_secrets
+        )
+    )
+    return loaded_models, loaded_secrets, active_resolver
+
+
+def resolve_role_system_text(role: str, system_instruction: str | None) -> str:
+    """Resolve explicit system instruction or affirmative default for ``role``."""
+    if isinstance(system_instruction, str) and system_instruction.strip():
+        return system_instruction.strip()
+    instructions = live_model_check("DEFAULT_ROLE_SYSTEM_INSTRUCTIONS")
+    base = instructions.get(role, instructions["drafter"])
+    preamble = assemble_workflow_preamble(role)
+    return f"{preamble}\n\n{base}" if preamble else base
 
 
 def card_routing_and_errors(redacted: Mapping[str, Any]) -> list[str]:

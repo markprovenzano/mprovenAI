@@ -7,6 +7,13 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
+from adapters.quota_engine.drain.brief import append_brief_discovery_sections
+from adapters.quota_engine.drain.preflight import (
+    did_drain_result_consume_call,
+)
+from adapters.quota_engine.drain.preflight import (
+    summarize_funnel_runs as _summarize_funnel_runs,
+)
 from mprovenAI.harness.catalog_hygiene import load_catalog_payload
 
 _REAL_WORK_GRADERS: frozenset[str] = frozenset(
@@ -116,27 +123,6 @@ class DiscoveryFunnelState:
             "discovered_candidates_screen_passed": sorted(self.screen_passed),
             "discovered_candidates_fast_failed": sorted(self.fast_failed),
         }
-
-
-def _summarize_funnel_runs(runs: list[Mapping[str, Any]], stage: str) -> dict[str, Any]:
-    """Summarize screening or real-work sweep runs into a drain job result."""
-    clean_ok = [r for r in runs if r.get("status") == "ok" and not r.get("infra_fault")]
-    has_infra = any(bool(r.get("infra_fault")) or r.get("status") != "ok" for r in runs)
-    has_qfail = any(r.get("benchmark_passed") is False for r in clean_ok)
-    ok = bool(clean_ok) and not (stage == "screen" and has_infra and not has_qfail)
-    bench_ok = bool(runs) and not has_infra and not has_qfail
-    return {
-        "succeeded": ok,
-        "screen_passed": bench_ok,
-        "benchmark_passed": bench_ok,
-        "status_code": 200 if ok else 503,
-        "total_tokens": sum(int(r.get("total_tokens") or 0) for r in runs),
-        "cost_usd": sum(float(r.get("estimated_cost_usd") or 0.0) for r in runs),
-        "task_kind": "calibrate",
-        "funnel_stage": stage,
-        "trials_recorded": len(runs),
-        "already_recorded": True,
-    }
 
 
 def run_discovered_calibrate_funnel(  # noqa: PLR0913
@@ -254,6 +240,8 @@ class DrainWaveState:
     prev_local_ts: Any = None
     halted: list[str] = field(default_factory=list)
     streaks: dict[str, int] = field(default_factory=dict)
+    checker_streaks: dict[str, int] = field(default_factory=dict)
+    checker_skipped_models: list[str] = field(default_factory=list)
     by_prov: dict[str, int] = field(default_factory=dict)
     by_model: dict[str, int] = field(default_factory=dict)
     resets: set[str] = field(default_factory=set)
@@ -261,7 +249,7 @@ class DrainWaveState:
     lane_cursors: dict[str, int] = field(default_factory=dict)
     funnel: DiscoveryFunnelState = field(default_factory=DiscoveryFunnelState)
 
-    def note(
+    def note(  # noqa: PLR0913
         self,
         item: Mapping[str, Any],
         out: str,
@@ -269,6 +257,7 @@ class DrainWaveState:
         res: Mapping[str, Any],
         *,
         rw_suite_count: int = 0,
+        max_err: int = 3,
     ) -> None:
         mkey, prov = f"{item['provider']}:{item['upstream_model']}", str(item["provider"])
         trials = max(0, int(res.get("trials_recorded") or 0))
@@ -276,7 +265,13 @@ class DrainWaveState:
             self.done += 1
         elif out == "halted":
             self.halted.append(mkey)
-        if out == "done" or (trials > 0 and out in {"failed", "halted"}):
+        elif (
+            out == "checker_skipped"
+            and self.checker_streaks.get(mkey, 0) >= max_err
+            and mkey not in self.checker_skipped_models
+        ):
+            self.checker_skipped_models.append(mkey)
+        if did_drain_result_consume_call(out, res):
             calls = max(1, trials)
             self.spent += max(cost, float(res.get("cost_usd") or 0.0))
             self.by_prov[prov] = self.by_prov.get(prov, 0) + calls
@@ -295,6 +290,7 @@ class DrainWaveState:
             "jobs_completed": self.done,
             "post_reset_skipped": self.skipped,
             "infra_halted_models": self.halted,
+            "checker_skipped_models": list(self.checker_skipped_models),
             "estimated_cost_usd": round(self.spent, 6),
             "calls_by_provider": self.by_prov,
             "calls_by_model": self.by_model,
@@ -309,35 +305,6 @@ class DrainWaveState:
         if interrupted:
             payload["interrupted"] = True
         return payload
-
-
-def _str_list(raw: Any) -> list[str]:
-    return [str(c) for c in (raw or ()) if str(c).strip()]
-
-
-def append_brief_discovery_sections(lines: list[str], metrics: Mapping[str, Any]) -> None:
-    """Append Discovery Funnel and Newly Graduation-Eligible sections to Morning Brief."""
-    ev = _str_list(metrics.get("discovered_candidates_evaluated"))
-    ok = _str_list(metrics.get("discovered_candidates_screen_passed"))
-    bad = _str_list(metrics.get("discovered_candidates_fast_failed"))
-    if ev or ok or bad:
-        lines.extend(
-            [
-                "",
-                "## Discovery Funnel Candidates",
-                "",
-                f"- **Evaluated**: `{len(ev)}` ({', '.join(ev) or 'none'})",
-                f"- **Screen Passed**: `{len(ok)}` ({', '.join(ok) or 'none'})",
-                f"- **Fast-Failed**: `{len(bad)}` ({', '.join(bad) or 'none'})",
-            ]
-        )
-    grad = [g for g in (metrics.get("graduation_eligible_models") or ()) if isinstance(g, Mapping)]
-    if grad:
-        lines.extend(["", "## Newly Graduation-Eligible Models (Read-Only Advisory)", ""])
-        for g in grad:
-            pr, n = float(g.get("pass_rate") or 0.0), int(g.get("sample_count") or 0)
-            label = f"{g.get('provider')}:{g.get('upstream_model')}"
-            lines.append(f"- `{label}` (pass_rate={pr:.2f}, samples={n})")
 
 
 __all__ = [

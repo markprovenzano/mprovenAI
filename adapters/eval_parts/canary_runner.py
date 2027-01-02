@@ -5,9 +5,10 @@ from __future__ import annotations
 import inspect
 import threading
 from collections.abc import Callable, Mapping, Sequence
+from dataclasses import replace
 from typing import Any
 
-from adapters.budget import CycleBudgetTracker
+from adapters.budget import CycleBudgetConfig, CycleBudgetTracker, resolve_cycle_budget
 from adapters.model_check_parts.evaluation import evaluate_drafter_checker_gates
 from adapters.model_check_parts.gate_loop import _resolve_loop_harness_profile
 from adapters.model_check_parts.runner import run_model_check
@@ -270,6 +271,7 @@ def invoke_sweep_job_call(  # noqa: PLR0913
             "checker_overrides": c_ovr,
             "expect_audit_verdict": True,
             "auto_probe": False,
+            **({"allow_same_family": True} if active.get("local_checker_fallback") else {}),
         }
         if job_tracker is not None and accepts_tracker:
             kw["budget_tracker"] = job_tracker
@@ -294,12 +296,32 @@ def accepts_kwarg(func: Callable[..., Any], name: str) -> bool:
     )
 
 
+def init_sweep_tracker(
+    harness_id: str,
+    budget_tracker: CycleBudgetTracker | None,
+    budget_config: CycleBudgetConfig | Mapping[str, Any] | None,
+) -> CycleBudgetTracker:
+    """Return ``budget_tracker`` or initialize a sweep tracker with isolated per-job caps."""
+    if budget_tracker is not None:
+        return budget_tracker
+    resolved = resolve_cycle_budget(
+        harness_id=harness_id,
+        budget_config=budget_config,
+        apply_default_iteration_cap=False,
+    )
+    isolated_conditions = tuple(
+        cond for cond in resolved.halt_conditions if cond not in PER_JOB_HALT_CONDITIONS
+    )
+    return CycleBudgetTracker(replace(resolved, halt_conditions=isolated_conditions))
+
+
 __all__ = [
     "PER_JOB_HALT_CONDITIONS",
     "accepts_kwarg",
     "build_job_budget_tracker",
     "flush_canary_trajectories",
     "group_local_jobs_by_model",
+    "init_sweep_tracker",
     "invoke_sweep_job_call",
     "job_uses_local_slot",
     "rollup_job_budget",

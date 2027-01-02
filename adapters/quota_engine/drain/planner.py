@@ -17,15 +17,20 @@ from adapters.quota_engine.clock_resets import (
 )
 from adapters.quota_engine.compat_bridge import add_drain_parser, handle_drain
 from adapters.quota_engine.drain.discovery import merge_discovered_lanes
+from adapters.quota_engine.drain.helpers import (
+    build_cloud_lane_item,
+    partition_drain_lanes,
+)
 from adapters.quota_engine.drain.helpers import diverse_checker_for_slot as _diverse_checker
 from adapters.quota_engine.drain.helpers import is_scarce_quota as _is_scarce_quota
 from adapters.quota_engine.drain.helpers import pick_budget_window as _pick_budget_window
-from adapters.quota_engine.drain.helpers import slot_canonical_provider as _slot_provider
 from adapters.quota_engine.drain.pacing import (
     load_bootstrap_sample_floor,
     load_warehouse_sample_counts,
-    lookup_model_sample_count,
-    plan_cloud_lane_bucket,
+)
+from adapters.quota_engine.drain.preflight import (
+    PREFLIGHT_OPT_KEYS,
+    preflight_drain_cloud_credentials,
 )
 from adapters.quota_engine.drain.runner import (
     DrainJobRunner,
@@ -78,94 +83,23 @@ def _resolve_lane_budget(
 
 
 def _cloud_lane_item(
-    engine: UnifiedQuotaEngine,
-    slot: Mapping[str, Any],
-    *,
-    ctx: Mapping[str, Any],
+    engine: UnifiedQuotaEngine, slot: Mapping[str, Any], *, ctx: Mapping[str, Any]
 ) -> tuple[str, dict[str, Any]] | None:
-    sid, up = str(slot.get("model_id") or ""), str(slot.get("upstream_model") or "").strip()
-    quota = engine.catalog.resolve(_slot_provider(slot), up)
-    current = ctx["started"]
-    budget = _resolve_lane_budget(engine, quota, current) if quota.free_tier_supported else None
-    if budget is None:
-        return None
-    reset_dt, rem, lim = budget
-    is_scarce = _is_scarce_quota(
-        quota, engine.catalog.scarcity_policy.scarce_rpd_ceiling, current=current, engine=engine
+    return build_cloud_lane_item(
+        engine,
+        slot,
+        ctx=ctx,
+        resolve_budget_fn=_resolve_lane_budget,
+        format_countdown_fn=format_reset_countdown_local,
     )
-    sample_count = lookup_model_sample_count(
-        ctx["sample_counts"], quota.provider_id, quota.upstream_model, raw_upstream_model=up
-    )
-    planned = plan_cloud_lane_bucket(
-        quota,
-        reset_dt=reset_dt,
-        eff_stop=ctx["eff_stop"],
-        remaining=rem,
-        limit=lim,
-        is_scarce_rpd=is_scarce,
-        mode=str(ctx["mode"]),
-        sample_count=sample_count,
-        min_samples=int(ctx["min_samples"]),
-        ignore_proportional_pacing=bool(ctx["ignore_proportional_pacing"]),
-    )
-    if planned is None:
-        return None
-    bucket, pacing = planned
-    lane = (
-        f"{quota.provider_id}:{quota.upstream_model}"
-        if quota.limit_scope == "per_model"
-        else quota.provider_id
-    )
-    return bucket, {
-        "slot_id": sid,
-        "provider": quota.provider_id,
-        "upstream_model": quota.upstream_model,
-        "limit_scope": quota.limit_scope,
-        "lane_key": lane,
-        "remaining_requests": rem,
-        "limit_requests": lim,
-        "is_scarce_rpd": is_scarce,
-        "sample_count": sample_count,
-        "reset_at_utc": to_iso_utc(reset_dt),
-        "reset_countdown_local": format_reset_countdown_local(
-            reset_dt, now=current, local_tz=ctx["local_tz"]
-        ),
-        **pacing,
-    }
 
 
 def _partition_lanes(
-    engine: UnifiedQuotaEngine,
-    models: Sequence[Mapping[str, Any]],
-    *,
-    ctx: Mapping[str, Any],
+    engine: UnifiedQuotaEngine, models: Sequence[Mapping[str, Any]], *, ctx: Mapping[str, Any]
 ) -> tuple[list[dict[str, Any]], list[dict[str, Any]], list[dict[str, Any]]]:
-    local_lanes: list[dict[str, Any]] = []
-    expiring: list[dict[str, Any]] = []
-    standard: list[dict[str, Any]] = []
-    for slot in models:
-        sid = str(slot["model_id"])
-        if _slot_provider(slot) == "local_gpu":
-            local_lanes.append(
-                {
-                    "slot_id": sid,
-                    "provider": "local_gpu",
-                    "upstream_model": str(slot.get("upstream_model") or sid),
-                    "endpoint_url": str(slot.get("endpoint_url") or "").strip() or None,
-                    "lane_key": "local_gpu",
-                    "checker_slot_id": _diverse_checker(slot, models),
-                }
-            )
-            continue
-        built = _cloud_lane_item(engine, slot, ctx=ctx)
-        if built is None:
-            continue
-        bucket, item = built
-        item["checker_slot_id"] = _diverse_checker(slot, models)
-        (expiring if bucket == "expiring" else standard).append(item)
-    expiring.sort(key=lambda r: (str(r.get("reset_at_utc") or ""), -int(r["remaining_requests"])))
-    standard.sort(key=lambda r: (-int(r["remaining_requests"]), str(r["slot_id"])))
-    return local_lanes, expiring, standard
+    return partition_drain_lanes(
+        engine, models, ctx=ctx, cloud_item_fn=_cloud_lane_item, diverse_checker_fn=_diverse_checker
+    )
 
 
 def build_drain_plan(  # noqa: PLR0913
@@ -208,7 +142,11 @@ def build_drain_plan(  # noqa: PLR0913
         if is_cal_mode
         else {}
     )
+    preflight_opts = {k: discovery_opts.pop(k) for k in PREFLIGHT_OPT_KEYS if k in discovery_opts}
     eligible = select_eligible_drain_models(models_catalog, cost_c)
+    ready_models, skipped_unauth, resolved_backends = preflight_drain_cloud_credentials(
+        eligible, **preflight_opts
+    )
     plan_ctx: dict[str, Any] = {
         "started": started_at_utc,
         "eff_stop": eff_stop,
@@ -218,11 +156,11 @@ def build_drain_plan(  # noqa: PLR0913
         "min_samples": min_samples,
         "ignore_proportional_pacing": ign_pace,
     }
-    local_l, exp, std = _partition_lanes(engine, eligible, ctx=plan_ctx)
+    local_l, exp, std = _partition_lanes(engine, ready_models, ctx=plan_ctx)
     disc_count = (
         merge_discovered_lanes(
             engine,
-            eligible,
+            ready_models,
             exp,
             std,
             started=started_at_utc,
@@ -255,6 +193,8 @@ def build_drain_plan(  # noqa: PLR0913
         "expiring_first_wave": exp,
         "standard_cloud_wave": std,
         "local_lanes": local_l,
+        "skipped_unauthenticated_slots": skipped_unauth,
+        "resolved_secret_backends": resolved_backends,
         "concurrent_lane_keys": sorted({str(r["lane_key"]) for r in (*exp, *std, *local_l)}),
     }
 
@@ -275,6 +215,7 @@ _DISCOVERY_PLAN_KEYS = (
     "analytics_db_path",
     "retired_models_path",
     "workspace_root",
+    *PREFLIGHT_OPT_KEYS,
 )
 
 
