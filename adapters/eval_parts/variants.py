@@ -324,23 +324,6 @@ def build_discovery_result(  # noqa: PLR0913
     }
 
 
-def invoke_sweep_doctor(
-    loaded_models: Any,
-    explicit_union: Sequence[str],
-    *,
-    doctor_runner: Any,
-    **doctor_kw: Any,
-) -> tuple[set[str], dict[str, Any]]:
-    """Run doctor discovery with explicit paused-slot unpausing."""
-    paused_ids = paused_slot_ids(loaded_models)
-    probe_models = (
-        unpause_explicit_for_probe(loaded_models, set(explicit_union))
-        if explicit_union
-        else loaded_models
-    )
-    return paused_ids, dict(doctor_runner(probe_models, **doctor_kw))
-
-
 __all__ = [
     "attach_slot_upstream_models",
     "build_discovery_result",
@@ -348,7 +331,6 @@ __all__ = [
     "deduplicate_local_slots",
     "exclude_paused_defaults",
     "format_variant_label",
-    "invoke_sweep_doctor",
     "parse_variant_specs",
     "paused_slot_ids",
     "resolve_selected_labels",

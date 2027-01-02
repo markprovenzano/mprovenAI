@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import threading
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from datetime import UTC, datetime
 from typing import Any
 
@@ -217,9 +217,29 @@ def cooperative_stop_reached(ctx: Mapping[str, Any]) -> bool:
     return rem is not None and rem <= 0.0
 
 
+def invoke_sweep_doctor(
+    loaded_models: Any,
+    explicit_union: Sequence[str],
+    *,
+    doctor_runner: Any,
+    **doctor_kw: Any,
+) -> tuple[set[str], dict[str, Any]]:
+    """Run doctor discovery with explicit paused-slot unpausing."""
+    from .variants import paused_slot_ids, unpause_explicit_for_probe  # noqa: PLC0415
+
+    paused_ids = paused_slot_ids(loaded_models)
+    probe_models = (
+        unpause_explicit_for_probe(loaded_models, set(explicit_union))
+        if explicit_union
+        else loaded_models
+    )
+    return paused_ids, dict(doctor_runner(probe_models, **doctor_kw))
+
+
 __all__ = [
     "cooperative_stop_reached",
     "effective_admitted_timeout",
+    "invoke_sweep_doctor",
     "record_slot_timeout_cooldown",
     "remaining_deadline_seconds",
 ]

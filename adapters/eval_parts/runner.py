@@ -40,6 +40,7 @@ from .local_schedule import append_discovered_local_variants
 from .metrics import RATE_LIMIT_STATUS_CODE
 from .skill_lift_report import compute_panel_provider_diversity
 from .targeting import prepare_targeted_sweep_plan
+from .timeout_backoff import invoke_sweep_doctor
 from .version_provenance import compute_dataset_revision
 
 VALID_SWEEP_SCOPES = frozenset({"all", "cloud", "local"})
@@ -81,7 +82,7 @@ def discover_sweep_slots(  # noqa: PLR0913
     loaded_models = load_required_catalog(models_catalog, models_catalog_path)
     explicit_clean = clean_slots(explicit_slots)
     explicit_union = clean_slots([*explicit_clean, *clean_slots(variant_slots)])
-    paused_ids, doctor = _variants.invoke_sweep_doctor(
+    paused_ids, doctor = invoke_sweep_doctor(
         loaded_models,
         explicit_union,
         doctor_runner=doctor_runner or run_runtime_doctor,
