@@ -7,6 +7,8 @@ from collections.abc import Callable, Mapping, Sequence
 from typing import Any
 from urllib import parse as urllib_parse
 
+from adapters.transport_parts.endpoint_vars import propagate_secret_ref_override_backend
+
 from .namespace import live_onboarding
 
 LOCAL_ENDPOINT_ENV = "MPROVENAI_LOCAL_ENDPOINT"
@@ -334,6 +336,7 @@ def resolve_model_slot_profile(  # noqa: PLR0913
             match_local_model_tag(requested_model, discovered_models) or requested_model
         )
     _apply_optional_slot_string(effective, "upstream_model", requested_model)
+    propagate_secret_ref_override_backend(effective, secret_ref_override)
     _apply_optional_slot_string(effective, "secret_ref", secret_ref_override)
     _apply_optional_slot_string(effective, "user_agent", user_agent)
     _apply_optional_slot_int(effective, "max_output_tokens", max_output_tokens_override)

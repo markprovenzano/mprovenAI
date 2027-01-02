@@ -59,6 +59,48 @@ def rewrite_endpoint_secret_vars_backend(
     return rewritten
 
 
+def _secret_ref_backend(raw_ref: Any) -> str | None:
+    """Return the adapter segment of a valid ``secret://`` string, else ``None``."""
+    if not isinstance(raw_ref, str) or not raw_ref.strip():
+        return None
+    try:
+        return parse_secret_ref(raw_ref.strip()).adapter_id
+    except ValueError:
+        return None
+
+
+def _retarget_var_ref(raw_ref: str, original_backend: str | None, override_backend: str) -> str:
+    """Point ``raw_ref`` at ``override_backend`` when it follows the slot's original backend."""
+    try:
+        parsed = parse_secret_ref(raw_ref)
+    except ValueError:
+        return raw_ref
+    if original_backend is not None and parsed.adapter_id != original_backend:
+        return raw_ref
+    return f"secret://{override_backend}/{parsed.scope}/{parsed.key_name}"
+
+
+def propagate_secret_ref_override_backend(
+    effective: dict[str, Any], secret_ref_override: str | None
+) -> None:
+    """Carry a ``secret_ref_override`` backend onto matching ``endpoint_secret_vars`` in place.
+
+    Call this before ``effective["secret_ref"]`` is overwritten so the slot's original
+    backend stays observable. Entries on the original backend (or every entry when the
+    slot declared no ``secret_ref``) move to the override backend; intentionally mixed
+    entries on other backends stay untouched.
+    """
+    override_backend = _secret_ref_backend(secret_ref_override)
+    vars_map = normalize_endpoint_secret_vars(effective.get("endpoint_secret_vars"))
+    if override_backend is None or not vars_map:
+        return
+    original_backend = _secret_ref_backend(effective.get("secret_ref"))
+    effective["endpoint_secret_vars"] = {
+        name: _retarget_var_ref(ref, original_backend, override_backend)
+        for name, ref in vars_map.items()
+    }
+
+
 def _check_one_endpoint_secret_var(
     var_name: str,
     secret_ref: str,
@@ -260,6 +302,7 @@ __all__ = [
     "extract_endpoint_var_names",
     "normalize_endpoint_secret_vars",
     "probe_endpoint_secret_vars",
+    "propagate_secret_ref_override_backend",
     "resolve_endpoint_url_template",
     "rewrite_endpoint_secret_vars_backend",
     "scrub_resolved_secrets",
