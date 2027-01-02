@@ -1,9 +1,4 @@
-"""Shared data-driven entry point for running deterministic gates.
-
-Loads gate definitions defensively from ``catalogs/gates.json`` and failure rules
-from ``catalogs/failures.json``, resolving output formats, skills, tools, and
-routers from their granular catalogs. Used by local runs and GitHub Actions.
-"""
+"""Shared data-driven entry point for running deterministic catalog gates."""
 
 import json
 import sys
@@ -106,6 +101,7 @@ from mprovenAI.harness.gate_runners.review_checks import (
     load_router_ids,
     multi_source_pipeline_check,
 )
+from mprovenAI.harness.gate_runners.runtime_invariants import _run_adapter_runtime_invariants_gate
 from mprovenAI.harness.gate_runners.scope_and_text import (
     HISTORY_PAYLOAD_KEYS,
     TEXT_DETECTORS,
@@ -223,6 +219,7 @@ GATE_RUNNERS: dict[str, GateRunner] = {
     "provider_quota_control_plane_gate": _run_provider_quota_control_plane_gate,
     "canonical_model_slot_naming_gate": _run_canonical_model_slot_naming_gate,
     "live_wiring_contract_gate": _run_live_wiring_contract_gate,
+    "adapter_runtime_invariants_gate": _run_adapter_runtime_invariants_gate,
 }
 
 PYTHON_GATE_RUNNERS = GATE_RUNNERS

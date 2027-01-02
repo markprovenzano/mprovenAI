@@ -25,6 +25,7 @@ _LAZY_EXPORTS: dict[str, str] = {
     "adapters.quota_engine.drain.budget_ledger": (
         "SessionBudgetLedger transition_item_after_reset"
     ),
+    "adapters.quota_engine.drain.outcomes": "DrainOutcome parse_drain_outcome",
     "adapters.quota_engine.drain.pacing": (
         "budget_scope_key_for_item classify_standard_wave_pacing "
         "compute_proportional_budget load_bootstrap_sample_floor "

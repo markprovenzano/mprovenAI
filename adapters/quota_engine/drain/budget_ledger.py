@@ -12,6 +12,7 @@ from adapters.quota_engine.catalog import EffectiveModelQuota, QuotaWindowSpec
 from adapters.quota_engine.classifier_rules import window_usage_delta
 from adapters.quota_engine.clock_resets import next_window_reset_utc, parse_iso_utc, to_iso_utc
 from adapters.quota_engine.drain.helpers import is_scarce_quota, pick_budget_window
+from adapters.quota_engine.drain.outcomes import DrainOutcome, parse_drain_outcome
 from adapters.quota_engine.drain.pacing import (
     budget_scope_key_for_item,
     classify_standard_wave_pacing,
@@ -196,13 +197,16 @@ class SessionBudgetLedger:
             with self.lock:
                 self.inflight[key] = self.inflight.get(key, 0) + 1
 
-    def settle(self, item: Mapping[str, Any], out: str, res: Mapping[str, Any]) -> None:
+    def settle(
+        self, item: Mapping[str, Any], out: DrainOutcome | str, res: Mapping[str, Any]
+    ) -> None:
         """Settle a completed in-flight call into consumed session budget in matching units."""
         if bkey := item.get("budget_scope_key"):
             key = str(bkey)
+            outcome = parse_drain_outcome(out)
             with self.lock:
                 self.inflight[key] = max(0, self.inflight.get(key, 0) - 1)
-                if did_drain_result_consume_call(out, res):
+                if did_drain_result_consume_call(outcome, res):
                     self.used[key] = self.used.get(key, 0) + _settled_usage_units(item, res)
 
     def transition_if_reset(
