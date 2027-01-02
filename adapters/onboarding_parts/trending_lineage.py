@@ -10,7 +10,7 @@ from collections.abc import Mapping
 from pathlib import Path
 from typing import Any
 
-from adapters.model_check_parts.model_lineage import normalize_model_lineage
+from adapters.contract_parts.lineage import normalize_model_lineage
 from adapters.onboarding_parts.provider_cache import norm_model_key
 from mprovenAI.harness.catalog_hygiene import load_catalog_payload
 

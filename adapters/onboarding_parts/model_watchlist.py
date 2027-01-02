@@ -65,7 +65,7 @@ def is_non_chat_watchlist_model(
     upstream_model: str, provider: str = "", *, catalogs_dir: Path | None = None
 ) -> bool:
     """Return True when ``upstream_model`` classifies outside the chat modality."""
-    from adapters.eval_parts.modality import classify_model_modality  # noqa: PLC0415
+    from adapters.eval_parts.execution.modality import classify_model_modality  # noqa: PLC0415
 
     clean = upstream_model.strip()
     if not clean:

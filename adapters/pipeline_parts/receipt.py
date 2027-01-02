@@ -101,7 +101,7 @@ def evaluate_pipeline_golden_contract(
     cat_root: Path, trace: Mapping[str, Any], explicit_id: str | None, final_state: str
 ) -> dict[str, Any] | None:
     """Evaluate a normalized SYS-001 trace against its matching golden trajectory contract."""
-    from adapters.eval_parts.golden_trajectories import (  # noqa: PLC0415
+    from adapters.eval_parts.benchmarks.golden_trajectories import (  # noqa: PLC0415
         evaluate_golden_trajectory,
         load_golden_trajectories,
     )

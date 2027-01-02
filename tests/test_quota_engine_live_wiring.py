@@ -17,9 +17,9 @@ from typing import Any
 from adapters.cli import build_unified_cli_parser
 from adapters.contracts import ModelInvocationRequest, SecretValue
 from adapters.drain import build_drain_plan, handle_drain
-from adapters.eval_parts.exploration_cooling import long_cooling_slot_ids
-from adapters.model_check_parts.doctor_summary import format_doctor_summary
+from adapters.eval_parts.scheduling.explore_state import long_cooling_slot_ids
 from adapters.model_check_parts.fault_attribution import attribute_http_fault
+from adapters.model_check_parts.reports import format_doctor_summary
 from adapters.model_check_parts.runner import run_model_check
 from adapters.onboarding_parts.watchlist_probe import probe_due_watchlist_models
 from adapters.quota import reset_shared_governor, resolve_quota_state_path, run_governed_http

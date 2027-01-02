@@ -15,7 +15,10 @@ from unittest.mock import patch
 
 from adapters.cli import run_unified_cli
 from adapters.contracts import AdapterTransportError, ModelInvocationRequest
-from adapters.eval_parts.digest import build_routing_feedback_snapshot, summarize_sweep_results
+from adapters.eval_parts.scoring.digest import (
+    build_routing_feedback_snapshot,
+    summarize_sweep_results,
+)
 from adapters.onboarding_parts.model_health import ModelHealthRequest, maintain_model_slots
 from adapters.quota_parts.admission import TelemetryAdmissionController
 from adapters.quota_parts.admission_policy import AdmissionPolicy

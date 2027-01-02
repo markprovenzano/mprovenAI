@@ -13,22 +13,25 @@ from pathlib import Path
 from typing import Any
 
 from adapters.dogfood_parts.loop import run_dogfood_builder_loop
-from adapters.eval_parts.baseline import build_benchmark_summary
-from adapters.eval_parts.benchmarks import select_cases
-from adapters.eval_parts.canary_eval import (
+from adapters.eval_parts.benchmarks.benchmarks import select_cases
+from adapters.eval_parts.canaries.canary_eval import (
     build_reviewer_canary_cases,
     grade_reviewer_canary_response,
     summarize_skill_lift_telemetry,
 )
-from adapters.eval_parts.digest import build_routing_feedback_snapshot, summarize_sweep_results
-from adapters.eval_parts.exploration import plan_exploration_rotation
-from adapters.eval_parts.explore_state import (
+from adapters.eval_parts.execution.runner import run_eval_sweep
+from adapters.eval_parts.scheduling.exploration import plan_exploration_rotation
+from adapters.eval_parts.scheduling.explore_state import (
     DEGRADED_COOLDOWN_SECONDS,
     load_explore_state,
     record_degraded_cooldown,
     save_explore_state,
 )
-from adapters.eval_parts.runner import run_eval_sweep
+from adapters.eval_parts.scoring.baseline import build_benchmark_summary
+from adapters.eval_parts.scoring.digest import (
+    build_routing_feedback_snapshot,
+    summarize_sweep_results,
+)
 from adapters.ingest_parts.hygiene_guards import evaluate_entry_hygiene_guards
 from adapters.ingest_parts.pipeline import ingest_candidate_batch
 from adapters.promote import OneChangeExperimentConfig, run_one_change_experiment

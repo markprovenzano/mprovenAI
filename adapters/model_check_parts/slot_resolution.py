@@ -7,15 +7,16 @@ from collections.abc import Collection, Mapping, Sequence
 from pathlib import Path
 from typing import Any
 
+from adapters.contract_parts.lineage import evaluate_slot_pair_diversity
 from mprovenAI.harness.routing import resolve_router_entry, select_route
 
-from .feedback_routing import load_routing_feedback, select_slots_with_feedback
-from .model_lineage import evaluate_slot_pair_diversity
 from .namespace import live_model_check
-from .routing_signals import (
+from .routing import (
     cooled_slot_ids,
     feedback_document,
+    load_routing_feedback,
     quota_document,
+    select_slots_with_feedback,
     task_domain_from_goal,
 )
 
@@ -348,3 +349,6 @@ def resolve_slots_with_optional_feedback(  # noqa: PLR0913
     summary["routing_feedback_applied"] = False
     summary["quota_cooldowns_applied"] = bool(cooled)
     return drafter, checker, summary
+
+
+__all__ = ["resolve_drafter_and_checker_slots", "resolve_slots_with_optional_feedback"]

@@ -105,7 +105,7 @@ _REQUIRED_WIRING_TARGETS: tuple[tuple[str, tuple[str, ...]], ...] = (
         "adapters/model_check_parts/reviewer_diversity.py",
         ("canonical_model_family", "allow_same_family"),
     ),
-    ("adapters/model_check_parts/feedback_routing.py", ("allow_same_family",)),
+    ("adapters/model_check_parts/routing.py", ("allow_same_family",)),
     (
         "adapters/pipeline_parts/routing.py",
         ("distinct_model_family_check", "canonical_model_family"),

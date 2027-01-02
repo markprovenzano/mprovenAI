@@ -8,6 +8,11 @@ from typing import Any
 
 from adapters import eval_sweep as _eval_sweep
 from adapters.analytics_parts.project import project_eval_analytics
+from adapters.contract_parts.lineage import (
+    evaluate_slot_pair_diversity,
+    is_same_model_family,
+    is_same_model_lineage,
+)
 from adapters.drain.execution.funnel import run_discovered_calibrate_funnel
 from adapters.drain.planning.preflight import (
     build_sweep_control_opts,
@@ -19,13 +24,8 @@ from adapters.drain.reporting.brief import (
     write_morning_brief_file,
 )
 from adapters.model_check_parts import gate_loop as _gate_loop
-from adapters.model_check_parts.model_lineage import (
-    evaluate_slot_pair_diversity,
-    is_same_model_family,
-    is_same_model_lineage,
-)
 from adapters.model_check_parts.reviewer_diversity import is_distinct_family_local_fallback
-from adapters.model_check_parts.trajectory_builder import (
+from adapters.model_check_parts.telemetry import (
     collect_checker_failure_ids,
     is_checker_only_fault,
 )

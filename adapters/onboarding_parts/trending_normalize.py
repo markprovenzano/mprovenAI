@@ -8,7 +8,7 @@ from collections.abc import Mapping, Sequence
 from pathlib import Path
 from typing import Any
 
-from adapters.eval_parts.modality import classify_model_modality
+from adapters.eval_parts.execution.modality import classify_model_modality
 from adapters.onboarding_parts.provider_cache import norm_model_key
 
 from .trending_lineage import (

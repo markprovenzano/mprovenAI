@@ -8,7 +8,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
-from adapters.model_check_parts.fault_classification import is_non_chat_endpoint_error
+from adapters.model_check_parts.fault_attribution import is_non_chat_endpoint_error
 from adapters.quota_parts.admission_policy import load_admission_policy
 
 _EXCLUDED_FAULT_CLASSES: frozenset[str] = frozenset(

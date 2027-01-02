@@ -7,7 +7,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
-from adapters.model_check_parts.model_lineage import normalize_model_lineage
+from adapters.contract_parts.lineage import normalize_model_lineage
 from adapters.onboarding_parts.local_roster_stats import (
     collect_referenced_local_slots,
     load_feedback_local_stats,
@@ -162,7 +162,7 @@ def _evaluate_tag_row(
 ) -> dict[str, Any]:
     samples = int(stats.get("samples") or 0)
     pass_rate, warm_ms = stats.get("pass_rate"), stats.get("warm_p50_ms")
-    from adapters.eval_parts.modality import classify_model_modality  # noqa: PLC0415
+    from adapters.eval_parts.execution.modality import classify_model_modality  # noqa: PLC0415
 
     modality = classify_model_modality(tag, catalogs_dir=catalogs_dir)
     if modality not in {"chat", "invalid"}:

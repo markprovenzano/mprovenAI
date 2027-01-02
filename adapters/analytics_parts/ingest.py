@@ -5,10 +5,7 @@ from __future__ import annotations
 from collections.abc import Mapping
 from typing import Any
 
-from adapters.model_check_parts.model_lineage import (
-    derive_runtime_host,
-    normalize_model_lineage,
-)
+from adapters.contract_parts.lineage import derive_runtime_host, normalize_model_lineage
 
 from .backend import WarehouseConnection
 from .normalize import UNSPECIFIED, sha256_text

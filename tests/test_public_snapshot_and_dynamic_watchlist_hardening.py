@@ -11,32 +11,38 @@ from typing import Any
 
 from adapters.cli import build_unified_cli_parser, doctor_argv
 from adapters.contracts import EnvSecretResolver, build_model_request_from_catalog
-from adapters.eval_parts.canary_cases import build_reviewer_canary_cases
-from adapters.eval_parts.canary_eval import (
+from adapters.eval_parts.canaries.canary_cases import build_reviewer_canary_cases
+from adapters.eval_parts.canaries.canary_eval import (
     grade_reviewer_canary_response,
     summarize_skill_lift_telemetry,
 )
-from adapters.eval_parts.cases import build_role_and_skill_cases, interleave_dimension_buckets
-from adapters.eval_parts.coverage import CellCoverage, CoverageSnapshot
-from adapters.eval_parts.digest import summarize_sweep_results
-from adapters.eval_parts.exploration import plan_exploration_rotation
-from adapters.eval_parts.exploration_pools import build_provider_pools
-from adapters.eval_parts.explore_state import load_explore_state
-from adapters.eval_parts.format_cases import collect_dimension_buckets
-from adapters.eval_parts.job_guards import sync_degraded_cooldowns_from_runs
-from adapters.eval_parts.metrics import extract_run_metric
-from adapters.eval_parts.modality import classify_model_modality, collect_deferred_modality_models
-from adapters.eval_parts.pareto import pareto_frontier
-from adapters.eval_parts.public_snapshot import (
+from adapters.eval_parts.canaries.skill_lift import classify_pair_flip
+from adapters.eval_parts.execution.job_guards import sync_degraded_cooldowns_from_runs
+from adapters.eval_parts.execution.modality import (
+    classify_model_modality,
+    collect_deferred_modality_models,
+)
+from adapters.eval_parts.execution.runner import run_eval_sweep
+from adapters.eval_parts.execution.runtime_policy import load_eval_runtime_policy
+from adapters.eval_parts.scheduling.cases import (
+    build_role_and_skill_cases,
+    collect_dimension_buckets,
+    interleave_dimension_buckets,
+)
+from adapters.eval_parts.scheduling.coverage import CellCoverage, CoverageSnapshot
+from adapters.eval_parts.scheduling.exploration import plan_exploration_rotation
+from adapters.eval_parts.scheduling.exploration_pools import build_provider_pools
+from adapters.eval_parts.scheduling.explore_state import load_explore_state
+from adapters.eval_parts.scoring.digest import summarize_sweep_results
+from adapters.eval_parts.scoring.metrics import extract_run_metric
+from adapters.eval_parts.scoring.pareto import pareto_frontier
+from adapters.eval_parts.scoring.public_snapshot import (
     PUBLIC_SNAPSHOT_SCHEMA_PATH,
     build_public_snapshot,
     export_public_snapshot,
     find_public_snapshot_sanitization_violations,
 )
-from adapters.eval_parts.runner import run_eval_sweep
-from adapters.eval_parts.runtime_policy import load_eval_runtime_policy
-from adapters.eval_parts.scoreboard import derive_actionable_recommendations
-from adapters.eval_parts.skill_lift_flips import classify_pair_flip
+from adapters.eval_parts.scoring.scoreboard import derive_actionable_recommendations
 from adapters.model_check_parts.fault_attribution import attribute_http_fault
 from adapters.onboarding_parts.discovery import run_runtime_doctor
 from adapters.onboarding_parts.model_watchlist import (

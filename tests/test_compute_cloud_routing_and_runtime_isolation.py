@@ -14,12 +14,12 @@ from pathlib import Path
 from typing import Any
 from unittest.mock import patch
 
+from adapters.contract_parts.lineage import normalize_model_lineage
 from adapters.eval_parts.cli import _benchmark_trace_target
 from adapters.eval_parts.cli import main as eval_sweep_main
 from adapters.model_check_parts.cli import main as model_check_cli_main
-from adapters.model_check_parts.doctor_summary import format_doctor_summary
-from adapters.model_check_parts.feedback_routing import rank_candidates_with_feedback
-from adapters.model_check_parts.model_lineage import normalize_model_lineage
+from adapters.model_check_parts.reports import format_doctor_summary
+from adapters.model_check_parts.routing import rank_candidates_with_feedback
 from adapters.pipeline_parts.routing import select_pipeline_route
 from adapters.quota_parts.admission import TelemetryAdmissionController
 from adapters.quota_parts.compute_cloud import (

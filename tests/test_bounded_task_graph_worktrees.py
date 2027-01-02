@@ -9,7 +9,7 @@ from collections.abc import Mapping, Sequence
 from pathlib import Path
 from typing import Any
 
-from adapters.eval_parts.golden_trajectories import evaluate_golden_trajectory_suite
+from adapters.eval_parts.benchmarks.golden_trajectories import evaluate_golden_trajectory_suite
 from adapters.pipeline_parts.task_graph_runner import (
     route_task_graph_wave,
     run_task_graph_in_worktrees,

@@ -6,10 +6,7 @@ from collections.abc import Collection, Mapping, Sequence
 from pathlib import Path
 from typing import Any
 
-from adapters.model_check_parts.model_lineage import (
-    canonical_provider_key,
-    normalize_model_lineage,
-)
+from adapters.contract_parts.lineage import canonical_provider_key, normalize_model_lineage
 from adapters.pipeline_parts.receipt import catalog_tree_fingerprint
 from adapters.pipeline_parts.routing import select_pipeline_route
 from adapters.pipeline_parts.worktree_bridge import apply_verified_deltas_atomic

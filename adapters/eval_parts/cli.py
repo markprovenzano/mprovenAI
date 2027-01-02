@@ -16,27 +16,54 @@ from adapters.analytics_parts.cli import (
     handle_analytics_projection_cli,
     handle_reward_calibration_cli,
 )
-from adapters.model_check_parts.feedback_routing import DEFAULT_ROUTING_FEEDBACK_PATH
-from adapters.model_check_parts.reports import _ensure_safe_output_path
-from adapters.model_check_parts.routing_signals import isolated_default_feedback_path
-
-from .cases import DEFAULT_MAX_CASES
-from .digest import (
+from adapters.eval_parts.benchmarks.gate_ratchet_rollout import (
+    add_gate_ratchet_args,
+    handle_gate_ratchet_cli,
+)
+from adapters.eval_parts.benchmarks.golden_trajectories import (
+    add_golden_trajectory_args,
+    handle_golden_trajectory_cli,
+)
+from adapters.eval_parts.benchmarks.trace_regression import (
+    add_trace_regression_args,
+    handle_trace_regression_cli,
+)
+from adapters.eval_parts.canaries.silent_drift import sync_benchmark_baseline_and_silent_drift
+from adapters.eval_parts.canaries.verifier_bias import (
+    add_verifier_bias_args,
+    handle_verifier_bias_cli,
+)
+from adapters.eval_parts.execution.runner import (
+    DEFAULT_MAX_CONCURRENCY,
+    VALID_SWEEP_SCOPES,
+    run_eval_sweep,
+)
+from adapters.eval_parts.scheduling.cases import DEFAULT_MAX_CASES
+from adapters.eval_parts.scheduling.exploration import (
+    DEFAULT_EXPLORE_MAX_CANDIDATES,
+    DEFAULT_EXPLORE_SPLIT,
+)
+from adapters.eval_parts.scheduling.exploration_pools import (
+    add_eval_exploration_args,
+    extract_eval_explore_kwargs,
+)
+from adapters.eval_parts.scoring.digest import (
     digest_trajectory_jsonl,
     format_actionable_scoreboard,
     write_routing_feedback_json,
 )
-from .exploration import DEFAULT_EXPLORE_MAX_CANDIDATES, DEFAULT_EXPLORE_SPLIT
-from .exploration_pools import add_eval_exploration_args, extract_eval_explore_kwargs
-from .gate_ratchet_rollout import add_gate_ratchet_args, handle_gate_ratchet_cli
-from .golden_trajectories import add_golden_trajectory_args, handle_golden_trajectory_cli
-from .public_snapshot import add_public_snapshot_args, handle_public_snapshot_cli
-from .runner import DEFAULT_MAX_CONCURRENCY, VALID_SWEEP_SCOPES, run_eval_sweep
-from .silent_drift import sync_benchmark_baseline_and_silent_drift
-from .trace_regression import add_trace_regression_args, handle_trace_regression_cli
-from .verifier_bias_cli import add_verifier_bias_args, handle_verifier_bias_cli
+from adapters.eval_parts.scoring.public_snapshot import (
+    add_public_snapshot_args,
+    handle_public_snapshot_cli,
+)
+from adapters.model_check_parts.reports import _ensure_safe_output_path
+from adapters.model_check_parts.routing import (
+    DEFAULT_ROUTING_FEEDBACK_PATH,
+    isolated_default_feedback_path,
+)
 
 DEFAULT_EVAL_TRACE_PATH = Path("ledger/eval_traces.jsonl")
+
 EVAL_TRACE_PATH_ENV = "MPROVEN_EVAL_TRACE_PATH"
 
 
@@ -345,4 +372,7 @@ def main(
     return 0 if report.get("status") == "ok" else 1
 
 
-__all__ = ["build_eval_sweep_arg_parser", "main"]
+__all__ = [
+    "build_eval_sweep_arg_parser",
+    "main",
+]

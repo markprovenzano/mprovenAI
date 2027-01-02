@@ -6,7 +6,7 @@ from collections.abc import Callable, Collection, Mapping, Sequence
 from pathlib import Path
 from typing import Any
 
-from adapters.model_check_parts.model_lineage import normalize_model_lineage
+from adapters.contract_parts.lineage import normalize_model_lineage
 from adapters.pipeline_parts.routing import select_pipeline_route
 from adapters.quota_parts.admission import TelemetryAdmissionController
 from mprovenAI.harness.loop.branch_merge import run_bounded_branching_subloops

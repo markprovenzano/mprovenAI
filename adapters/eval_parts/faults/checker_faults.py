@@ -5,7 +5,7 @@ from __future__ import annotations
 from collections.abc import Mapping
 from typing import Any
 
-from adapters.eval_parts.infra_fault_constants import CHECKER_INFRA_IDS
+from adapters.eval_parts.faults.infra_faults import CHECKER_INFRA_IDS
 from adapters.model_check_parts.verdict import validate_audit_verdict
 
 

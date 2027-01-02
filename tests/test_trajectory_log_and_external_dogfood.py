@@ -126,7 +126,7 @@ class TestTrajectoryLogAndExternalDogfood(unittest.TestCase):
             with self.assertRaises(ValueError):
                 append_fn(bad_log, bad)
         red_patch = patch(
-            "adapters.model_check_parts.telemetry_log.verify_telemetry_redaction",
+            "adapters.model_check_parts.telemetry.verify_telemetry_redaction",
             return_value=["secret:groq_api_key"],
         )
         with red_patch, self.assertRaises(ValueError):
@@ -275,7 +275,7 @@ class TestTrajectoryLogAndExternalDogfood(unittest.TestCase):
         self.assertTrue("external dry-run" in card and "Trajectory log:" in card)
         self.assertEqual(negative_framing_detector(card) + stateful_drift_detector(card), [])
 
-        mc = ("telemetry_log", "gate_loop", "cli", "reports", "verdict")
+        mc = ("telemetry", "gate_loop", "cli", "reports", "verdict")
         df = ("external_workspace", "verifier", "loop", "cli")
         ps = [
             *(Path(f"adapters/model_check_parts/{n}.py") for n in mc),

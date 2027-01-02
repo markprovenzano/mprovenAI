@@ -5,7 +5,7 @@ from __future__ import annotations
 from collections.abc import Mapping, Sequence
 from typing import Any
 
-from adapters.eval_parts.baseline import compare_eval_baseline
+from adapters.eval_parts.scoring.baseline import compare_eval_baseline
 from adapters.model_check_parts.reviewer_routing import format_participants_markdown
 from mprovenAI.harness.runtime_policy import redact_payload_values
 

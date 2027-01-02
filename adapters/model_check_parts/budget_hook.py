@@ -11,7 +11,7 @@ from adapters.quota import attach_quota_status
 from mprovenAI.harness.runtime_policy import build_trajectory_record, redact_payload_values
 
 from .reports import _write_json_report
-from .telemetry_log import append_trajectory_jsonl, validate_and_redact_trajectory
+from .telemetry import append_trajectory_jsonl, validate_and_redact_trajectory
 
 
 def ensure_budget_tracker(

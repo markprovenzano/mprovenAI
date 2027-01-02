@@ -7,17 +7,17 @@ from collections.abc import Collection, Mapping, Sequence
 from pathlib import Path
 from typing import Any
 
-from adapters.model_check_parts.constants import DEFAULT_HARNESSES_CATALOG_PATH
-from adapters.model_check_parts.model_lineage import (
+from adapters.contract_parts.lineage import (
     canonical_model_family,
     canonical_provider_key,
     normalize_model_lineage,
 )
+from adapters.model_check_parts.constants import DEFAULT_HARNESSES_CATALOG_PATH
 from adapters.model_check_parts.reviewer_routing import (
     resolve_reviewer_policy,
     select_cross_provider_reviewers,
 )
-from adapters.model_check_parts.vram_routing import recommended_skills_for_slot
+from adapters.model_check_parts.routing import recommended_skills_for_slot
 from adapters.quota_parts.admission import AdmissionDecision, TelemetryAdmissionController
 from adapters.quota_parts.compute_cloud import (
     failover_cooling_lineage_host,

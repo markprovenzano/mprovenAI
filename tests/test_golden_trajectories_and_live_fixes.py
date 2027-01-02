@@ -14,22 +14,22 @@ from typing import Any
 
 from adapters.contracts import SecretResolver, SecretValue, parse_secret_ref
 from adapters.dogfood_parts.context import _build_drafter_input
-from adapters.eval_parts.cases import build_eval_cases
-from adapters.eval_parts.cli import main as eval_sweep_main
-from adapters.eval_parts.digest import summarize_sweep_results
-from adapters.eval_parts.exploration import (
-    DEFAULT_EXPLORE_MAX_OUTPUT_TOKENS,
-    plan_exploration_rotation,
-)
-from adapters.eval_parts.golden_trajectories import (
+from adapters.eval_parts.benchmarks.golden_trajectories import (
     evaluate_golden_trajectory,
     evaluate_golden_trajectory_suite,
     format_golden_trajectory_report,
     load_golden_trajectories,
     normalize_run_trace,
 )
-from adapters.eval_parts.runner import run_eval_sweep
-from adapters.eval_parts.scoreboard import format_actionable_scoreboard
+from adapters.eval_parts.cli import main as eval_sweep_main
+from adapters.eval_parts.execution.runner import run_eval_sweep
+from adapters.eval_parts.scheduling.cases import build_eval_cases
+from adapters.eval_parts.scheduling.exploration import (
+    DEFAULT_EXPLORE_MAX_OUTPUT_TOKENS,
+    plan_exploration_rotation,
+)
+from adapters.eval_parts.scoring.digest import summarize_sweep_results
+from adapters.eval_parts.scoring.scoreboard import format_actionable_scoreboard
 from adapters.model_check_parts.fault_attribution import FAULT_UPSTREAM_PROVIDER
 from adapters.model_check_parts.runner import run_model_check
 from adapters.model_check_parts.skill_injection import (

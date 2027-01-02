@@ -9,7 +9,7 @@ from pathlib import Path
 
 from adapters.dogfood_parts.claim_verification import verify_execution_claims
 from adapters.dogfood_parts.loop import run_dogfood_builder_loop
-from adapters.eval_parts.benchmarks import (
+from adapters.eval_parts.benchmarks.benchmarks import (
     benchmark_sweep_cases,
     grade_benchmark_response,
     load_eval_benchmarks,

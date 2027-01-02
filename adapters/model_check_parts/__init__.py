@@ -6,7 +6,6 @@ from importlib import import_module
 from typing import TYPE_CHECKING, Any
 
 if TYPE_CHECKING:
-    from .checker import run_drafter_and_checker  # noqa: F401
     from .cli import main  # noqa: F401
     from .constants import (  # noqa: F401
         DEFAULT_HARNESSES_CATALOG_PATH,
@@ -21,16 +20,17 @@ if TYPE_CHECKING:
         classify_checker_agreement,
         evaluate_drafter_checker_gates,
     )
-    from .feedback_routing import (  # noqa: F401
+    from .gate_loop import run_drafter_checker_gate_loop  # noqa: F401
+    from .prompt_assembly import run_drafter_and_checker  # noqa: F401
+    from .reports import format_doctor_summary, format_model_check_summary  # noqa: F401
+    from .routing import (  # noqa: F401
         DEFAULT_ROUTING_FEEDBACK_PATH,
         load_routing_feedback,
         rank_candidates_with_feedback,
     )
-    from .gate_loop import run_drafter_checker_gate_loop  # noqa: F401
-    from .reports import format_doctor_summary, format_model_check_summary  # noqa: F401
     from .runner import run_model_check  # noqa: F401
     from .slot_resolution import resolve_drafter_and_checker_slots  # noqa: F401
-    from .telemetry_log import append_trajectory_jsonl  # noqa: F401
+    from .telemetry import append_trajectory_jsonl  # noqa: F401
     from .verdict import (  # noqa: F401
         AUDIT_VERDICT_CHECKER_PROMPT,
         AUDIT_VERDICT_SCHEMA_PATH,
@@ -42,7 +42,6 @@ if TYPE_CHECKING:
     )
 
 _LAZY_MODULE_EXPORTS: dict[str, str] = {
-    "adapters.model_check_parts.checker": "run_drafter_and_checker",
     "adapters.model_check_parts.cli": "main",
     "adapters.model_check_parts.constants": (
         "DEFAULT_HARNESSES_CATALOG_PATH DEFAULT_MODELS_CATALOG_PATH "
@@ -52,14 +51,15 @@ _LAZY_MODULE_EXPORTS: dict[str, str] = {
     "adapters.model_check_parts.evaluation": (
         "build_metrics_rollup classify_checker_agreement evaluate_drafter_checker_gates"
     ),
-    "adapters.model_check_parts.feedback_routing": (
+    "adapters.model_check_parts.gate_loop": "run_drafter_checker_gate_loop",
+    "adapters.model_check_parts.prompt_assembly": "run_drafter_and_checker",
+    "adapters.model_check_parts.reports": "format_doctor_summary format_model_check_summary",
+    "adapters.model_check_parts.routing": (
         "DEFAULT_ROUTING_FEEDBACK_PATH load_routing_feedback rank_candidates_with_feedback"
     ),
-    "adapters.model_check_parts.gate_loop": "run_drafter_checker_gate_loop",
-    "adapters.model_check_parts.reports": "format_doctor_summary format_model_check_summary",
     "adapters.model_check_parts.runner": "run_model_check",
     "adapters.model_check_parts.slot_resolution": "resolve_drafter_and_checker_slots",
-    "adapters.model_check_parts.telemetry_log": "append_trajectory_jsonl",
+    "adapters.model_check_parts.telemetry": "append_trajectory_jsonl",
     "adapters.model_check_parts.verdict": (
         "AUDIT_VERDICT_CHECKER_PROMPT AUDIT_VERDICT_SCHEMA_PATH "
         "AUDIT_VERDICT_SYSTEM_INSTRUCTION classify_audit_verdict "

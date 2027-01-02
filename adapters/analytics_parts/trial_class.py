@@ -6,7 +6,7 @@ from collections.abc import Mapping, Sequence
 from pathlib import Path
 from typing import Any
 
-from adapters.model_check_parts.fault_classification import is_non_chat_endpoint_error
+from adapters.model_check_parts.fault_attribution import is_non_chat_endpoint_error
 from mprovenAI.harness.catalog_hygiene import load_catalog_payload
 from mprovenAI.harness.code_checks import build_legacy_slot_alias_map
 

@@ -13,7 +13,7 @@ from pathlib import Path
 from typing import Any
 from unittest.mock import patch
 
-from adapters.eval_parts.gate_ratchet_rollout import (
+from adapters.eval_parts.benchmarks.gate_ratchet_rollout import (
     GATE_RATCHET_LOG_ENV,
     evaluate_shadow_gate_rollout,
     format_gate_ratchet_rollout_report,

@@ -7,10 +7,7 @@ import json
 from collections.abc import Mapping, Sequence
 from typing import Any
 
-from adapters.model_check_parts.model_lineage import (
-    derive_runtime_host,
-    normalize_model_lineage,
-)
+from adapters.contract_parts.lineage import derive_runtime_host, normalize_model_lineage
 from mprovenAI.harness.runtime_policy import redact_payload_values, verify_telemetry_redaction
 
 from .trial_class import (

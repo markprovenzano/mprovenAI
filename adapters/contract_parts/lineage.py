@@ -8,6 +8,7 @@ from collections.abc import Collection, Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
+from urllib import parse as urllib_parse
 from urllib.parse import urlparse
 
 from mprovenAI.harness.catalog_hygiene import load_catalog_payload
@@ -100,6 +101,98 @@ def is_model_loaded_in_vram(
         return None
     candidates = [str(m).strip() for m in loaded_models if str(m).strip()]
     return match_local_model_tag(clean_tag, candidates) is not None
+
+
+def _canonical_local_endpoint(raw: Any) -> str:
+    """Normalize local loopback endpoints so ``localhost`` and ``127.0.0.1`` match identically."""
+    if not isinstance(raw, str) or not raw.strip():
+        return ""
+    text = raw.strip()
+    parsed = urllib_parse.urlsplit(text if "://" in text else f"http://{text}")
+    if parsed.scheme.lower() not in {"http", "https"} or not parsed.hostname:
+        return ""
+    raw_host = parsed.hostname.lower()
+    host = "localhost" if raw_host in {"127.0.0.1", "0.0.0.0", "::"} else raw_host
+    netloc = f"{host}:{parsed.port}" if parsed.port is not None else host
+    return urllib_parse.urlunsplit((parsed.scheme.lower(), netloc, parsed.path.rstrip("/"), "", ""))
+
+
+def shares_local_loopback_host(endpoint_a: str | None, endpoint_b: str | None) -> bool:
+    """Return True when both endpoints target the same local loopback host and port."""
+    if not endpoint_a or not endpoint_b:
+        return False
+    if not (is_loopback_endpoint(endpoint_a) and is_loopback_endpoint(endpoint_b)):
+        return False
+    pa = urllib_parse.urlsplit(_canonical_local_endpoint(endpoint_a))
+    pb = urllib_parse.urlsplit(_canonical_local_endpoint(endpoint_b))
+    return bool(pa.netloc and pa.netloc == pb.netloc)
+
+
+def is_co_resident_in_vram(
+    drafter_tag: str | None,
+    checker_tag: str | None,
+    loaded_models: Collection[str] | None,
+    *,
+    vram_entries: Any = None,
+    vram_capacity_bytes: int | None = None,
+) -> bool:
+    """Return True when drafter and checker are both resident in VRAM without eviction."""
+    if not loaded_models or not drafter_tag or not checker_tag:
+        return False
+    if not (
+        is_model_loaded_in_vram(drafter_tag, loaded_models)
+        and is_model_loaded_in_vram(checker_tag, loaded_models)
+    ):
+        return False
+    if (
+        vram_capacity_bytes is not None
+        and vram_capacity_bytes > 0
+        and isinstance(vram_entries, list | tuple)
+    ):
+        total = sum(
+            int(e["size_vram"])
+            for e in vram_entries
+            if isinstance(e, Mapping)
+            and isinstance(e.get("size_vram"), int)
+            and (
+                is_model_loaded_in_vram(drafter_tag, [str(e.get("name") or "")])
+                or is_model_loaded_in_vram(checker_tag, [str(e.get("name") or "")])
+            )
+        )
+        if total > vram_capacity_bytes:
+            return False
+    return True
+
+
+def loaded_models_from_runtimes(runtimes: Any) -> set[str] | None:
+    """Extract resident VRAM model tags collected across reachable local runtimes."""
+    if not isinstance(runtimes, list | tuple):
+        return None
+    found: set[str] = set()
+    any_probed = False
+    for rt in runtimes:
+        if not isinstance(rt, Mapping) or not rt.get("reachable"):
+            continue
+        raw_loaded = rt.get("loaded_models")
+        if isinstance(raw_loaded, list | tuple | set | frozenset):
+            any_probed = True
+            found.update(str(m).strip() for m in raw_loaded if str(m).strip())
+    return found if any_probed else None
+
+
+def load_roster_hygiene_floors(path: Path = DEFAULT_LINEAGE_POLICY_PATH) -> dict[str, Any]:
+    """Load declarative ``local_roster_hygiene_policy`` thresholds from ``eval_benchmarks.json``."""
+    repo_root = Path(__file__).resolve().parents[2]
+    target = path if path.exists() or path.is_absolute() else (repo_root / path)
+    loaded, err = load_catalog_payload(target)
+    raw = (
+        loaded.get("local_roster_hygiene_policy")
+        if err is None and isinstance(loaded, Mapping)
+        else None
+    )
+    if not isinstance(raw, Mapping):
+        raise ValueError("missing declarative local_roster_hygiene_policy in catalogs")
+    return dict(raw)
 
 
 def _catalog_mtime_signature(path: Path) -> tuple[tuple[str, int, int], ...]:
@@ -431,14 +524,18 @@ __all__ = [
     "derive_runtime_host",
     "endpoint_host",
     "evaluate_slot_pair_diversity",
+    "is_co_resident_in_vram",
     "is_local_runtime_host",
     "is_loopback_endpoint",
     "is_model_loaded_in_vram",
     "is_same_model_family",
     "is_same_model_lineage",
     "load_model_lineage_policy",
+    "load_roster_hygiene_floors",
+    "loaded_models_from_runtimes",
     "match_local_model_tag",
     "normalize_model_lineage",
     "resolve_slot_family",
     "resolve_slot_lineage",
+    "shares_local_loopback_host",
 ]

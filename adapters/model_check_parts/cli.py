@@ -8,6 +8,9 @@ from collections.abc import Mapping, Sequence
 from typing import Any
 
 from adapters import onboarding as _onboarding_mod
+from adapters.quota_engine import compat_bridge as _qe_bridge
+from adapters.quota_engine import report as _qrep
+from adapters.quota_parts import compute_cloud_bench as _ccb
 
 from .constants import (
     CLI_BOOL_FLAGS,
@@ -240,14 +243,10 @@ def _run_doctor_cli(
     if args.output:
         report["saved_output_path"] = _write_json_report(report, args.output)
     if getattr(args, "compute_cloud", False):
-        import adapters.quota_parts.compute_cloud_bench as _ccb  # noqa: PLC0415
-
         _ccb.attach_compute_cloud_doctor_report(report, models_catalog)
     unlock_prov = str(getattr(args, "unlock_billing_provider", None) or "").strip()
     if unlock_prov:
-        from adapters.quota_engine.compat_bridge import shared_quota_engine  # noqa: PLC0415
-
-        report["billing_unlock"] = shared_quota_engine().clear_provider_tier_unavailable(
+        report["billing_unlock"] = _qe_bridge.shared_quota_engine().clear_provider_tier_unavailable(
             unlock_prov
         )
         report["catalogs_mutated"] = False
@@ -255,8 +254,6 @@ def _run_doctor_cli(
         getattr(args, "quota", False) or getattr(args, "show_billing_gated", False) or unlock_prov
     )
     if show_quota:
-        import adapters.quota_engine.report as _qrep  # noqa: PLC0415
-
         _qrep.attach_quota_doctor_report(
             report,
             models_catalog,
@@ -346,3 +343,6 @@ def main(argv: Sequence[str] | None = None) -> int:
     else:
         print(format_model_check_summary(report, verbose=bool(getattr(args, "verbose", False))))
     return 0 if report["status"] == "ok" else 1
+
+
+__all__ = ["main"]

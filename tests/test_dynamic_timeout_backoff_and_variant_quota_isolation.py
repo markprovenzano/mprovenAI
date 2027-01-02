@@ -9,22 +9,22 @@ from typing import Any
 
 from adapters.budget import CycleBudgetConfig, CycleBudgetTracker
 from adapters.contracts import ModelInvocationRequest
-from adapters.eval_parts.admission_gate import resolve_sweep_admission_controller
-from adapters.eval_parts.digest import summarize_sweep_results
-from adapters.eval_parts.infra_faults import is_neutral_reward_metric
-from adapters.eval_parts.metrics import extract_run_metric, trajectory_to_run_record
-from adapters.eval_parts.modality import (
+from adapters.eval_parts.execution.admission_gate import resolve_sweep_admission_controller
+from adapters.eval_parts.execution.modality import (
     LIFECYCLE_DEFERRED_MODALITY,
     classify_model_lifecycle_state,
     classify_model_modality,
     collect_deferred_modality_models,
 )
-from adapters.eval_parts.runtime_policy import EvalRuntimePolicy
-from adapters.eval_parts.slow_lane import (
+from adapters.eval_parts.execution.runtime_policy import EvalRuntimePolicy
+from adapters.eval_parts.execution.slow_lane import (
     SlowLaneGate,
     effective_job_timeout_seconds,
     record_slot_timeout_cooldown,
 )
+from adapters.eval_parts.faults.infra_faults import is_neutral_reward_metric
+from adapters.eval_parts.scoring.digest import summarize_sweep_results
+from adapters.eval_parts.scoring.metrics import extract_run_metric, trajectory_to_run_record
 from adapters.quota_parts.admission import TelemetryAdmissionController
 from adapters.quota_parts.admission_policy import AdmissionPolicy, is_billing_exhaustion_error
 from adapters.quota_parts.governor import QuotaGovernor

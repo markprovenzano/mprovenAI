@@ -5,12 +5,11 @@ from __future__ import annotations
 import unittest
 from typing import Any
 
-from adapters.eval_parts.cases import schedule_sweep_jobs
-from adapters.eval_parts.digest import summarize_sweep_results
-from adapters.eval_parts.dimension_ranking import prepare_sweep_job
-from adapters.eval_parts.job_budget_health import replacement_checker
-from adapters.eval_parts.jobs import run_scheduled_jobs
-from adapters.eval_parts.quarantine import slot_quarantine_state
+from adapters.eval_parts.execution.jobs import run_scheduled_jobs
+from adapters.eval_parts.faults.quarantine import slot_quarantine_state
+from adapters.eval_parts.scheduling.cases import schedule_sweep_jobs
+from adapters.eval_parts.scheduling.dimension_ranking import prepare_sweep_job, replacement_checker
+from adapters.eval_parts.scoring.digest import summarize_sweep_results
 
 
 def _slot(slot_id: str, **overrides: Any) -> dict[str, Any]:

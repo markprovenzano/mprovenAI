@@ -21,7 +21,6 @@ from .evaluation import (
     classify_checker_agreement,
     evaluate_drafter_checker_gates,
 )
-from .feedback_routing import resolve_feedback_for_run
 from .loop_fallback import (
     _RESOLVER_CTX_KEYS,
     _resolve_live_usage_snapshot,
@@ -29,10 +28,13 @@ from .loop_fallback import (
 )
 from .namespace import live_model_check
 from .reports import _load_optional_json_catalog
+from .routing import resolve_feedback_for_run
 from .slot_resolution import resolve_slots_with_optional_feedback
-from .trajectory_builder import build_gate_loop_trajectory
+from .telemetry import build_gate_loop_trajectory
+from .verdict import (
+    effective_distinct_checker as _effective_distinct_checker,
+)
 from .verdict import resolve_audit_verdict_checker_config
-from .verdict_repair import effective_distinct_checker as _effective_distinct_checker
 
 
 def _load_optional_catalog(
@@ -347,3 +349,6 @@ def run_drafter_checker_gate_loop(  # noqa: PLR0913
         working_usage=working_usage,
         output_path=output_path,
     )
+
+
+__all__ = ["run_drafter_checker_gate_loop"]

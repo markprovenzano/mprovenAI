@@ -6,19 +6,19 @@ from collections.abc import Mapping, Sequence
 from typing import Any
 
 from adapters import onboarding as _onboarding_mod
+from adapters.contract_parts.lineage import loaded_models_from_runtimes
 from adapters.contracts import parse_secret_ref
-from adapters.onboarding_parts.local_vram import loaded_models_from_runtimes
 
 from .namespace import live_model_check
 from .prompt_assembly import drafter_audit_system
 from .slot_resolution import resolve_slots_with_optional_feedback
-from .verdict_repair import (
+from .verdict import (
     RoleAttemptHooks,
     run_role_with_bounded_verdict_repair,
     select_initial_checker_with_diversity,
 )
-from .verdict_repair import clone_usage_snapshot as _clone_usage_snapshot
-from .verdict_repair import extract_models_list as _extract_models_list
+from .verdict import clone_usage_snapshot as _clone_usage_snapshot
+from .verdict import extract_models_list as _extract_models_list
 
 RECOVERABLE_HTTP_STATUS_CODES: frozenset[int] = frozenset({402, 404, 410, 429, 500, 502, 503, 504})
 _TRANSPORT_FAILURE_IDS: frozenset[str] = frozenset(
@@ -347,3 +347,11 @@ def execute_drafter_and_checker_with_failover(
         "attempted_models": state["attempted_models"],
         "failover_occurred": bool(state["failover_occurred"]),
     }
+
+
+__all__ = [
+    "RECOVERABLE_HTTP_STATUS_CODES",
+    "execute_drafter_and_checker_with_failover",
+    "is_recoverable_slot_failure",
+    "mark_slot_degraded",
+]

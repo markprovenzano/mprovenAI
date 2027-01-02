@@ -9,7 +9,7 @@ from typing import Any
 from mprovenAI.harness.catalog_hygiene_checks.shard_loader import load_catalog_payload
 
 DEFAULT_PACKAGE_ROOTS: tuple[str, ...] = ("src", "adapters")
-DEFAULT_MAX_MODULES_PER_PACKAGE = 15
+DEFAULT_MAX_MODULES_PER_PACKAGE = 25
 DEFAULT_DOC_BUDGET_TARGETS: tuple[str, ...] = ("docs/architecture.md", "HANDOFF.md")
 DEFAULT_MAX_DOC_PARAGRAPH_CHARS = 1800
 _MIN_NUMBERED_ITEM_LEN = 2

@@ -7,16 +7,16 @@ import unittest
 from typing import Any
 
 from adapters.budget import CycleBudgetConfig, CycleBudgetTracker
-from adapters.eval_parts.digest import summarize_sweep_results
-from adapters.eval_parts.jobs import run_scheduled_jobs
-from adapters.eval_parts.local_schedule import group_local_jobs_by_model
-from adapters.eval_parts.metrics import extract_run_metric, passing_latency_ms
-from adapters.eval_parts.runner import run_eval_sweep
-from adapters.eval_parts.slow_lane import (
+from adapters.eval_parts.execution.jobs import run_scheduled_jobs
+from adapters.eval_parts.execution.runner import run_eval_sweep
+from adapters.eval_parts.execution.slow_lane import (
     LOCAL_COLD_LOAD_TIMEOUT_SECONDS,
     clamp_role_timeout_override,
     effective_job_timeout_seconds,
 )
+from adapters.eval_parts.scheduling.local_schedule import group_local_jobs_by_model
+from adapters.eval_parts.scoring.digest import summarize_sweep_results
+from adapters.eval_parts.scoring.metrics import extract_run_metric, passing_latency_ms
 
 
 def _synth_slot(model_id: str, **overrides: Any) -> dict[str, Any]:

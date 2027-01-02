@@ -16,9 +16,12 @@ from unittest.mock import patch
 
 from adapters.contracts import ModelInvocationRequest
 from adapters.eval_parts.cli import main as eval_sweep_main
-from adapters.eval_parts.exploration import plan_exploration_rotation
-from adapters.eval_parts.jobs import run_scheduled_jobs
-from adapters.eval_parts.pool_constraints import is_quota_constrained_slot, slot_pool_key
+from adapters.eval_parts.execution.jobs import run_scheduled_jobs
+from adapters.eval_parts.execution.pool_constraints import (
+    is_quota_constrained_slot,
+    slot_pool_key,
+)
+from adapters.eval_parts.scheduling.exploration import plan_exploration_rotation
 from adapters.quota_parts.buckets import derive_bucket_key, derive_pool_key
 from adapters.quota_parts.governor import QuotaGovernor
 from adapters.quota_parts.headers import DAILY_QUOTA_CAP_SCOPE, DAILY_QUOTA_COOLDOWN_SECONDS

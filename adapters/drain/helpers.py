@@ -7,17 +7,17 @@ from collections.abc import Collection, Mapping, Sequence
 from datetime import datetime
 from typing import Any
 
+from adapters.contract_parts.lineage import (
+    canonical_provider_key,
+    evaluate_slot_pair_diversity,
+    is_same_model_family,
+    is_same_model_lineage,
+)
 from adapters.drain.planning.pacing import (
     _LONG_POLICIES,
     lookup_model_sample_count,
     pick_budget_window,
     plan_cloud_lane_bucket,
-)
-from adapters.model_check_parts.model_lineage import (
-    canonical_provider_key,
-    evaluate_slot_pair_diversity,
-    is_same_model_family,
-    is_same_model_lineage,
 )
 from adapters.onboarding_parts.local_vram import (
     is_model_loaded_in_vram,

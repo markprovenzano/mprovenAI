@@ -8,7 +8,7 @@ import unittest
 from collections.abc import Mapping
 from pathlib import Path
 
-from adapters.eval_parts.failure_reasons import classify_concrete_failure_reason
+from adapters.eval_parts.faults.failure_reasons import classify_concrete_failure_reason
 from adapters.quota_parts.admission_policy import (
     AdmissionPolicy,
     clear_admission_policy_cache,

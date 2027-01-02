@@ -8,6 +8,7 @@ from typing import Any
 
 from adapters.contracts import ModelInvocationRequest, SecretResolver
 from adapters.quota import run_governed_http
+from adapters.quota_engine import compat_bridge as _qe_bridge
 from adapters.transport import GenericCatalogModelAdapter, HttpProbeCallable, HttpTransportCallable
 from adapters.transport_parts.constants import HTTP_PAYMENT_REQUIRED, HTTP_TOO_MANY_REQUESTS
 from adapters.transport_parts.endpoint_vars import scrub_resolved_secrets
@@ -154,9 +155,7 @@ def _check_synthetic_probe_block(
     """Return ``(message, failure_id)`` when a synthetic chat probe targets a scarce-RPD slot."""
     if not (is_probe or role in {"probe", "health_probe", "watchlist_probe"}):
         return None
-    from adapters.quota_engine.compat_bridge import shared_quota_engine  # noqa: PLC0415
-
-    pdec = shared_quota_engine().check_admission(
+    pdec = _qe_bridge.shared_quota_engine().check_admission(
         slot, upstream_model=request.effective_model_name, is_probe=True
     )
     if pdec.admitted:

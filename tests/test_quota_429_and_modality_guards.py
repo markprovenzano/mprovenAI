@@ -10,27 +10,27 @@ from typing import Any
 
 from adapters.budget import CycleBudgetConfig, CycleBudgetTracker
 from adapters.contracts import AdapterTransportError, ModelInvocationRequest
-from adapters.eval_parts.benchmarks import attach_benchmark_grade
-from adapters.eval_parts.canary_runner import rollup_job_budget
-from adapters.eval_parts.digest import (
-    build_routing_feedback_snapshot,
-    summarize_sweep_results,
+from adapters.eval_parts.benchmarks.benchmarks import attach_benchmark_grade
+from adapters.eval_parts.canaries.canary_runner import rollup_job_budget
+from adapters.eval_parts.execution.job_guards import (
+    RATE_LIMIT_SHORT_CIRCUIT_REASON,
+    SlotFaultShortCircuit,
 )
-from adapters.eval_parts.exploration import (
+from adapters.eval_parts.execution.jobs import run_scheduled_jobs
+from adapters.eval_parts.faults.failure_reasons import extract_http_diagnostics
+from adapters.eval_parts.faults.infra_faults import is_infra_fault_metric
+from adapters.eval_parts.scheduling.exploration import (
     classify_model_modality,
     is_chat_capable_model,
     load_non_chat_modality_patterns,
     plan_exploration_rotation,
 )
-from adapters.eval_parts.failure_reasons import extract_http_diagnostics
-from adapters.eval_parts.infra_faults import is_infra_fault_metric
-from adapters.eval_parts.job_guards import (
-    RATE_LIMIT_SHORT_CIRCUIT_REASON,
-    SlotFaultShortCircuit,
+from adapters.eval_parts.scoring.digest import (
+    build_routing_feedback_snapshot,
+    summarize_sweep_results,
 )
-from adapters.eval_parts.jobs import run_scheduled_jobs
-from adapters.eval_parts.metrics import extract_run_metric
-from adapters.eval_parts.scoreboard import (
+from adapters.eval_parts.scoring.metrics import extract_run_metric
+from adapters.eval_parts.scoring.scoreboard import (
     derive_actionable_recommendations,
     format_actionable_scoreboard,
 )

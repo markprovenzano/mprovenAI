@@ -12,9 +12,9 @@ from pathlib import Path
 from typing import Any
 
 from adapters.analytics_parts.project import project_eval_analytics
-from adapters.eval_parts.digest import summarize_sweep_results
-from adapters.eval_parts.modality import classify_model_modality
-from adapters.eval_parts.public_snapshot import (
+from adapters.eval_parts.execution.modality import classify_model_modality
+from adapters.eval_parts.scoring.digest import summarize_sweep_results
+from adapters.eval_parts.scoring.public_snapshot import (
     _discover_unit_test_count,
     build_public_snapshot,
 )

@@ -18,7 +18,7 @@ from adapters.contracts import (
     SecretResolverRegistry,
     build_model_request_from_catalog,
 )
-from adapters.eval_parts.public_snapshot import export_public_snapshot
+from adapters.eval_parts.scoring.public_snapshot import export_public_snapshot
 from adapters.model_check_parts.runner import run_model_check
 from adapters.onboarding_parts.discovery import run_runtime_doctor
 from adapters.onboarding_parts.local_roster_hygiene import (

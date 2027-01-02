@@ -16,14 +16,13 @@ from adapters.dogfood_parts.external_workspace import (
 )
 from adapters.dogfood_parts.patcher import rollback_workspace_snapshot
 from adapters.model_check import run_drafter_checker_gate_loop
-from adapters.model_check_parts.feedback_routing import resolve_feedback_for_run
 from adapters.model_check_parts.reviewer_routing import (
     aggregate_reviewer_verdicts,
     model_provider_identity,
     resolve_reviewer_policy,
     select_cross_provider_reviewers,
 )
-from adapters.model_check_parts.routing_signals import load_live_quota_state
+from adapters.model_check_parts.routing import load_live_quota_state, resolve_feedback_for_run
 
 CheckerLoopRunner = Callable[..., Mapping[str, Any]]
 

@@ -13,15 +13,18 @@ from pathlib import Path
 from unittest.mock import patch
 
 import adapters
-from adapters.eval_parts.baseline import (
+from adapters.eval_parts.benchmarks.benchmarks import (
+    grade_benchmark_response,
+    load_eval_benchmarks,
+)
+from adapters.eval_parts.execution.runner import run_eval_sweep
+from adapters.eval_parts.scoring.baseline import (
     compare_eval_baseline,
     load_eval_baseline,
     resolve_baseline_dir,
     save_eval_baseline,
 )
-from adapters.eval_parts.benchmarks import grade_benchmark_response, load_eval_benchmarks
-from adapters.eval_parts.runner import run_eval_sweep
-from adapters.eval_parts.scoreboard import format_actionable_scoreboard
+from adapters.eval_parts.scoring.scoreboard import format_actionable_scoreboard
 from adapters.quota import reset_shared_governor, shared_governor
 from adapters.quota_parts.governor import cooldown_seconds
 from adapters.quota_parts.headers import parse_quota_headers

@@ -11,7 +11,7 @@ from typing import Any
 
 import adapters
 from adapters import dogfood, eval_sweep, model_check, onboarding, transport
-from adapters.eval_parts.metrics import extract_run_metric
+from adapters.eval_parts.scoring.metrics import extract_run_metric
 
 from mprovenAI.harness import catalog_hygiene, code_checks, gates, validate
 from mprovenAI.harness.catalog_hygiene_checks.curation import catalog_line_cap_check
@@ -282,7 +282,7 @@ class TestPausedVariantsAndDynamicRouting(unittest.TestCase):
             "onboarding_parts/discovery.py transport_parts/status.py "
             "dogfood_parts/context.py dogfood_parts/loop.py"
         )
-        all_p = [p for d in ("eval_parts", "model_check_parts") for p in (a / d).glob("*.py")]
+        all_p = [p for d in ("eval_parts", "model_check_parts") for p in (a / d).rglob("*.py")]
         touched = [
             p for p in (*all_p, *(a / e for e in extra_s.split())) if p.name != "evaluation.py"
         ]
