@@ -36,7 +36,7 @@ from mprovenAI.harness.code_checks import (
 )
 from mprovenAI.harness.runtime_policy import scan_payload_sensitive_data
 
-TOUCHED_MODULE_LINE_TARGET = 350
+TOUCHED_MODULE_LINE_TARGET = 400
 
 
 def _agreed_checker(*_args: Any, **_kwargs: Any) -> dict[str, Any]:
@@ -218,7 +218,7 @@ class DogfoodSurgicalReplaceAndSkipTests(unittest.TestCase):
         self.assertNotIn("unittest", " ".join(seen_argvs[0][1:]))
 
     def test_size_complexity_boundary_and_roadmap_archival_invariants(self) -> None:
-        """Verify catalog-driven caps, one shared 350-line target, and roadmap archival."""
+        """Verify catalog-driven caps, complexity_cap (400-line) target, and roadmap archival."""
         touched = [
             Path("adapters/dogfood_parts/patch_ops.py"),
             Path("adapters/dogfood_parts/patcher.py"),

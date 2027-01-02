@@ -15,11 +15,11 @@ from adapters.quota_engine.drain.modes import build_default_drain_job_runner
 from adapters.quota_engine.drain.planner import run_drain_session
 from adapters.runtime_invariants.fixtures import (
     APPROVED_VERDICT_JSON,
-    MINI_BENCHMARKS,
     make_memory_engine,
     make_models_probe_response,
     make_ok_chat_response,
     synth_cloud_slot,
+    synth_eval_runtime_catalogs,
     synth_local_slot,
     synth_secrets_catalog,
 )
@@ -109,12 +109,12 @@ def check_distinct_family_diversity_and_local_fallback() -> list[str]:
                 mode="calibrate",
                 models_catalog=models,
                 trajectory_log_path=trace,
-                benchmarks_catalog=MINI_BENCHMARKS,
                 http_transport=http_fn,
                 probe_transport=fake_probe,
                 secret_resolver=reg,
                 secrets_catalog=secrets_cat,
                 env_getter=dummy_env,
+                **synth_eval_runtime_catalogs(),
             )
             summary = run_drain_session(
                 engine,

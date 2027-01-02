@@ -317,6 +317,52 @@ def fault_and_quarantine_findings(  # noqa: PLR0913
     return findings, is_billing
 
 
+def _is_rate_limit_detail_text(text: str) -> bool:
+    low = text.lower()
+    return any(
+        tok in low
+        for tok in (
+            "429",
+            "rate_limit",
+            "rate limit",
+            "too many requests",
+            "quota_source=",
+            "retry_after=",
+        )
+    )
+
+
+def top_rate_limit_detail(bucket_runs: Sequence[Mapping[str, Any]]) -> str | None:
+    """Return rate-limit-specific metadata from rate-limited runs, excluding unrelated reasons."""
+    detail: str | None = None
+    for run in bucket_runs:
+        if run.get("fault_owner") == "checker":
+            continue
+        is_rl = (
+            bool(run.get("rate_limited"))
+            or run.get("last_http_status") == RATE_LIMIT_STATUS_CODE
+            or str(run.get("failure_reason") or "").strip() == "rate_limit_exceeded"
+        )
+        if not is_rl:
+            continue
+        raw_err = str(run.get("last_error_reason") or "").strip()
+        if raw_err and _is_rate_limit_detail_text(raw_err):
+            detail = raw_err
+            continue
+        retry_after, qsrc = extract_rate_limit_metadata(run)
+        if retry_after is None:
+            raw_ra = run.get("retry_after_seconds")
+            if isinstance(raw_ra, int) and not isinstance(raw_ra, bool) and raw_ra >= 0:
+                retry_after = raw_ra
+        qsrc = qsrc or (str(run.get("quota_source") or "").strip() or None)
+        parts = [
+            *([f"retry_after={retry_after}s"] if retry_after is not None else []),
+            *([f"quota_source={qsrc}"] if qsrc else []),
+        ]
+        detail = f"rate_limit_exceeded; {', '.join(parts)}" if parts else "rate_limit_exceeded"
+    return detail
+
+
 def top_observed_error(bucket_runs: Sequence[Mapping[str, Any]]) -> tuple[int | None, str | None]:
     """Return the latest non-checker-fault ``(http_status, error_reason)`` observed in runs."""
     last_code, last_reason = None, None
@@ -344,5 +390,6 @@ __all__ = [
     "part_failure_id",
     "specific_part_reason",
     "top_observed_error",
+    "top_rate_limit_detail",
     "trajectory_failure_reason",
 ]

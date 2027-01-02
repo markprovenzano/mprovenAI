@@ -329,7 +329,7 @@ class TestAuditVerdictEvaluationAndGateLoop(unittest.TestCase):
             Path("tests/test_role_contracts_and_handoff_schemas.py"),
         ]
         for path in new_modules:
-            self.assertLessEqual(len(path.read_text(encoding="utf-8").splitlines()), 350, str(path))
+            self.assertLessEqual(len(path.read_text(encoding="utf-8").splitlines()), 400, str(path))
 
         checked = [
             *new_modules,

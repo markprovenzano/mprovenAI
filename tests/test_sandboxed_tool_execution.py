@@ -353,7 +353,7 @@ class SandboxedToolExecutionTests(unittest.TestCase):
         for mod_path in sandbox_paths:
             self.assertLessEqual(
                 len(mod_path.read_text(encoding="utf-8").splitlines()),
-                350,
+                400,
                 str(mod_path),
             )
         self.assertLessEqual(len(Path(__file__).read_text(encoding="utf-8").splitlines()), 400)

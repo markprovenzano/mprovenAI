@@ -14,7 +14,7 @@ from mprovenAI.harness.runtime_policy import redact_payload_values
 
 from .admission_gate import collect_bucket_series
 from .canary_eval import summarize_skill_lift_telemetry
-from .failure_reasons import top_observed_error
+from .failure_reasons import top_observed_error, top_rate_limit_detail
 from .infra_fault_constants import BILLING_FAILURE_REASONS
 from .infra_faults import is_neutral_exclusion_metric
 from .metrics import attach_cold_load_overhead
@@ -70,6 +70,7 @@ EMPTY_SUMMARY_BUCKET: dict[str, Any] = {
     "fault_class": None,
     "last_http_status": None,
     "last_error_reason": None,
+    "rate_limit_detail": None,
     "last_failure_at_utc": None,
     "last_success_at_utc": None,
     "upstream_model": None,
@@ -196,6 +197,7 @@ def _aggregate_bucket(bucket_runs: Sequence[Mapping[str, Any]]) -> dict[str, Any
         "fault_class": _top_fault_class(bucket_runs),
         "last_http_status": last_code,
         "last_error_reason": last_err,
+        "rate_limit_detail": top_rate_limit_detail(bucket_runs),
         "last_failure_at_utc": last_fail_ts,
         "last_success_at_utc": last_ok_ts,
         "upstream_model": _bucket_upstream_model(bucket_runs),

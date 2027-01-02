@@ -10,6 +10,7 @@ Focused helpers live under ``adapters/sandbox_parts`` and stay re-exported here.
 """
 
 from adapters.sandbox_parts import (
+    AST_REPO_MAP_SOURCE,
     DEFAULT_ALLOWED_ENV_KEYS,
     DEFAULT_MAX_OUTPUT_BYTES,
     DEFAULT_MAX_TIMEOUT_SECONDS,
@@ -19,6 +20,7 @@ from adapters.sandbox_parts import (
     INVISIBLE_CONTROL_CHARS_RE,
     PROMPT_INJECTION_RULES,
     SHELL_METACHARACTERS,
+    SYMBOL_READER_SOURCE,
     UNTRUSTED_DATA_BEGIN_PREFIX,
     UNTRUSTED_DATA_END_PREFIX,
     PromptInjectionRule,
@@ -28,8 +30,11 @@ from adapters.sandbox_parts import (
     SandboxValidationResult,
     build_sandbox_policy_from_catalog,
     build_scrubbed_env,
+    build_workspace_ast_repo_map,
     dispatch_catalog_tool,
+    list_workspace_file_symbols,
     normalize_untrusted_text,
+    read_workspace_symbol,
     resolve_confined_path,
     run_sandboxed_command,
     scan_untrusted_output,
@@ -38,6 +43,7 @@ from adapters.sandbox_parts import (
 )
 
 __all__ = [
+    "AST_REPO_MAP_SOURCE",
     "DEFAULT_ALLOWED_ENV_KEYS",
     "DEFAULT_MAX_OUTPUT_BYTES",
     "DEFAULT_MAX_TIMEOUT_SECONDS",
@@ -47,6 +53,7 @@ __all__ = [
     "INVISIBLE_CONTROL_CHARS_RE",
     "PROMPT_INJECTION_RULES",
     "SHELL_METACHARACTERS",
+    "SYMBOL_READER_SOURCE",
     "UNTRUSTED_DATA_BEGIN_PREFIX",
     "UNTRUSTED_DATA_END_PREFIX",
     "PromptInjectionRule",
@@ -56,8 +63,11 @@ __all__ = [
     "SandboxValidationResult",
     "build_sandbox_policy_from_catalog",
     "build_scrubbed_env",
+    "build_workspace_ast_repo_map",
     "dispatch_catalog_tool",
+    "list_workspace_file_symbols",
     "normalize_untrusted_text",
+    "read_workspace_symbol",
     "resolve_confined_path",
     "run_sandboxed_command",
     "scan_untrusted_output",

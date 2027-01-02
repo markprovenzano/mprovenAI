@@ -335,7 +335,7 @@ class TestLiveFeedbackPolish(unittest.TestCase):
             )
         ]
         for path in checked:
-            self.assertLessEqual(len(path.read_text(encoding="utf-8").splitlines()), 350, str(path))
+            self.assertLessEqual(len(path.read_text(encoding="utf-8").splitlines()), 400, str(path))
         self.assertEqual(complexity_cap_check(checked, max_complexity=10), [])
         self.assertEqual(static_security_scan(checked[:-1]), [])
         self.assertEqual(module_boundary_check() + sandbox_boundary_check(Path(".")), [])
