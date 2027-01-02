@@ -38,6 +38,7 @@ _SPECIALIZED_NON_CHAT_MODALITIES: frozenset[str] = frozenset(
         "document_parsing",
         "translation",
         "classification",
+        "specialized_agent",
     }
 )
 

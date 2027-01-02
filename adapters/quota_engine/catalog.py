@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import re
 from collections.abc import Mapping
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -12,8 +11,6 @@ from mprovenAI.harness.catalog_hygiene import load_catalog_payload
 
 DEFAULT_PROVIDER_QUOTAS_CATALOG_PATH = Path("catalogs/provider_quotas.json")
 _REPO_ROOT = Path(__file__).resolve().parents[2]
-_SI_MULT: dict[str, float] = {"k": 1_000.0, "m": 1_000_000.0, "b": 1_000_000_000.0}
-_NUM_RE = re.compile(r"^([0-9]+(?:\.[0-9]+)?)\s*([kmb])?$", re.IGNORECASE)
 
 
 def _default_scarce_rpd_ceiling() -> int:
@@ -89,6 +86,7 @@ class ProviderQuotaSpec:
     live_status_probe: LiveStatusProbeSpec | None
     notes: str | None = None
     status: str = "active"
+    free_model_id_patterns: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -114,25 +112,11 @@ def normalize_upstream_model_key(raw: str | None) -> str:
     return cleaned.lower()
 
 
-def _parse_num(raw: str) -> int | None:
-    tok = raw.strip().replace(",", "")
-    if not tok or tok == "-" or tok.lower() in {"unlimited", "inf", "none", "n/a"}:
-        return None
-    m = _NUM_RE.fullmatch(tok)
-    if m is None:
-        return None
-    return int(round(float(m.group(1)) * _SI_MULT.get((m.group(2) or "").lower(), 1.0)))
-
-
 def parse_quota_cell(cell: str | None) -> tuple[int | None, int | None]:
     """Parse AI Studio copy-paste strings (``'7 / 14.4K'``, ``'0 / Unlimited'``, ``'-'``)."""
-    cleaned = str(cell or "").strip()
-    if not cleaned or cleaned == "-":
-        return None, None
-    if "/" in cleaned:
-        left, right = cleaned.split("/", maxsplit=1)
-        return _parse_num(left), _parse_num(right)
-    return None, _parse_num(cleaned)
+    from adapters.quota_engine.compat_bridge import parse_quota_cell as _parse  # noqa: PLC0415
+
+    return _parse(cell)
 
 
 def parse_quota_cell_limit(cell: str | None) -> int | None:
@@ -145,8 +129,7 @@ def _opt_int(raw: Any) -> int | None:
 
 
 def _parse_windows(raw: Any, default_tz: str) -> tuple[QuotaWindowSpec, ...]:
-    if not isinstance(raw, list):
-        return ()
+    items = raw if isinstance(raw, list) else ()
     return tuple(
         QuotaWindowSpec(
             str(it.get("window_name") or "").strip(),
@@ -156,59 +139,55 @@ def _parse_windows(raw: Any, default_tz: str) -> tuple[QuotaWindowSpec, ...]:
             _opt_int(it.get("window_seconds")),
             str(it.get("timezone") or "").strip() or default_tz,
         )
-        for it in raw
+        for it in items
         if isinstance(it, Mapping)
     )
 
 
 def _parse_headers(raw: Any) -> dict[str, HeaderMappingSpec]:
-    if not isinstance(raw, Mapping):
-        return {}
-    out: dict[str, HeaderMappingSpec] = {}
-    for hdr, cfg in raw.items():
-        if not isinstance(cfg, Mapping):
-            continue
-        k = str(hdr).strip().lower()
-        wn, fd = str(cfg.get("window_name") or "").strip(), str(cfg.get("field") or "").strip()
-        if k and wn and fd:
-            out[k] = HeaderMappingSpec(str(cfg.get("scope") or "model").strip(), wn, fd)
-    return out
+    items = raw.items() if isinstance(raw, Mapping) else ()
+    return {
+        k: HeaderMappingSpec(str(cfg.get("scope") or "model").strip(), wn, fd)
+        for hdr, cfg in items
+        if isinstance(cfg, Mapping)
+        and (k := str(hdr).strip().lower())
+        and (wn := str(cfg.get("window_name") or "").strip())
+        and (fd := str(cfg.get("field") or "").strip())
+    }
 
 
 def _parse_probe(raw: Any) -> LiveStatusProbeSpec | None:
-    if not isinstance(raw, Mapping) or not str(raw.get("url") or "").strip():
+    if not isinstance(raw, Mapping) or not (url := str(raw.get("url") or "").strip()):
         return None
     return LiveStatusProbeSpec(
-        str(raw["url"]).strip(),
+        url,
         str(raw.get("method") or "GET").strip().upper(),
         str(raw.get("auth_mode") or "bearer").strip().lower(),
         max(1, int(raw.get("min_refresh_interval_seconds") or 300)),
     )
 
 
+def _parse_str_tuple(raw: Any, *, lower: bool = False) -> tuple[str, ...]:
+    if not isinstance(raw, list):
+        return ()
+    out = [str(x).strip() for x in raw if str(x).strip()]
+    return tuple(s.lower() for s in out) if lower else tuple(out)
+
+
 def _parse_overrides(raw: Any, default_tz: str) -> tuple[ModelOverrideSpec, ...]:
     if not isinstance(raw, list):
         return ()
-    out: list[ModelOverrideSpec] = []
-    for it in raw:
-        if not isinstance(it, Mapping):
-            continue
-        al_raw = it.get("aliases")
-        al = (
-            tuple(str(a).strip() for a in al_raw if str(a).strip())
-            if isinstance(al_raw, list)
-            else ()
+    return tuple(
+        ModelOverrideSpec(
+            str(it.get("upstream_model") or "").strip(),
+            _parse_str_tuple(it.get("aliases")),
+            bool(it.get("free_tier_supported", True)),
+            _parse_windows(it.get("windows"), default_tz),
+            str(it["notes"]).strip() if it.get("notes") else None,
         )
-        out.append(
-            ModelOverrideSpec(
-                str(it.get("upstream_model") or "").strip(),
-                al,
-                bool(it.get("free_tier_supported", True)),
-                _parse_windows(it.get("windows"), default_tz),
-                str(it["notes"]).strip() if it.get("notes") else None,
-            )
-        )
-    return tuple(out)
+        for it in raw
+        if isinstance(it, Mapping)
+    )
 
 
 def _parse_provider(raw: Mapping[str, Any]) -> ProviderQuotaSpec:
@@ -226,6 +205,7 @@ def _parse_provider(raw: Mapping[str, Any]) -> ProviderQuotaSpec:
         _parse_probe(raw.get("live_status_probe")),
         str(raw["notes"]).strip() if raw.get("notes") else None,
         str(raw.get("status") or "active").strip(),
+        _parse_str_tuple(raw.get("free_model_id_patterns"), lower=True),
     )
 
 
@@ -264,12 +244,22 @@ class ProviderQuotasCatalog:
         spec = self.get_provider(provider)
         return spec is not None and spec.limit_scope == "per_model"
 
+    def is_free_discovery_model(self, provider: str | None, upstream_model: str | None) -> bool:
+        """Return True when ``upstream_model`` satisfies any declared free-model pattern."""
+        spec = self.get_provider(provider)
+        if spec is None or not spec.free_model_id_patterns:
+            return True
+        key = normalize_upstream_model_key(upstream_model)
+        return any(
+            key == pat or key.endswith(pat) or (pat.endswith("/") and key.startswith(pat))
+            for pat in spec.free_model_id_patterns
+        )
+
     def resolve(self, provider: str | None, upstream_model: str | None) -> EffectiveModelQuota:
         """Resolve effective account windows, model windows, and free-tier support."""
         pid = str(provider or "").strip().lower() or "unknown"
         mkey = normalize_upstream_model_key(upstream_model)
-        spec = self._providers.get(pid)
-        if spec is None:
+        if (spec := self._providers.get(pid)) is None:
             return EffectiveModelQuota(
                 pid, mkey or "default", "free", "per_model", False, "UTC", True, (), (), {}, None
             )
@@ -294,14 +284,9 @@ def _parse_scarcity(raw: Any) -> ScarcityPolicy:
     base = ScarcityPolicy()
     if not isinstance(raw, Mapping):
         return base
-    raw_ceil = raw.get("scarce_rpd_ceiling")
-    eff_ceil = (
-        max(1, int(raw_ceil))
-        if isinstance(raw_ceil, int) and not isinstance(raw_ceil, bool) and raw_ceil > 0
-        else base.scarce_rpd_ceiling
-    )
+    raw_ceil = _opt_int(raw.get("scarce_rpd_ceiling"))
     return ScarcityPolicy(
-        eff_ceil,
+        max(1, raw_ceil) if raw_ceil and raw_ceil > 0 else base.scarce_rpd_ceiling,
         max(0.0, float(raw.get("utilization_ramp_hours_before_reset", 4.0))),
         min(1.0, max(0.0, float(raw.get("interactive_reserve_ratio", 0.2)))),
         max(1, int(raw.get("default_upstream_burst_cooldown_seconds") or 120)),
@@ -311,17 +296,11 @@ def _parse_scarcity(raw: Any) -> ScarcityPolicy:
 def _parse_drain(raw: Any) -> OfflineDrainPolicy:
     if not isinstance(raw, Mapping):
         return OfflineDrainPolicy()
-    rm = raw.get("default_modes")
-    modes = (
-        tuple(str(m).strip() for m in rm if str(m).strip())
-        if isinstance(rm, list) and rm
-        else ("calibrate", "work", "mixed")
-    )
     return OfflineDrainPolicy(
         max(0, int(raw.get("default_wake_buffer_minutes", 15))),
         max(0.0, float(raw.get("default_max_cost_usd", 0.0))),
         bool(raw.get("allow_post_reset_budget_by_default", False)),
-        modes,
+        _parse_str_tuple(raw.get("default_modes")) or ("calibrate", "work", "mixed"),
         max(1, int(raw.get("max_consecutive_infra_errors_per_model") or 3)),
     )
 
@@ -330,16 +309,16 @@ def load_provider_quotas_catalog(
     path: Path | None = None, *, payload: Mapping[str, Any] | None = None
 ) -> ProviderQuotasCatalog:
     """Load ``catalogs/provider_quotas.json`` (or a supplied payload) into a typed catalog."""
-    if payload is not None:
-        doc: Mapping[str, Any] = payload
-    else:
+    doc: Mapping[str, Any] = payload if payload is not None else {}
+    if payload is None:
         loaded, err = load_catalog_payload(path or DEFAULT_PROVIDER_QUOTAS_CATALOG_PATH)
         doc = loaded if err is None and isinstance(loaded, Mapping) else {}
-    providers: dict[str, ProviderQuotaSpec] = {}
-    if isinstance(doc.get("providers"), list):
-        for item in doc["providers"]:
-            if isinstance(item, Mapping) and (spec := _parse_provider(item)).provider_id:
-                providers[spec.provider_id] = spec
+    raw_provs = doc.get("providers")
+    providers = {
+        spec.provider_id: spec
+        for item in (raw_provs if isinstance(raw_provs, list) else ())
+        if isinstance(item, Mapping) and (spec := _parse_provider(item)).provider_id
+    }
     return ProviderQuotasCatalog(
         scarcity_policy=_parse_scarcity(doc.get("scarcity_policy")),
         offline_drain_policy=_parse_drain(doc.get("offline_drain_policy")),

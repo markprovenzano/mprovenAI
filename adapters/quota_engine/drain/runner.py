@@ -155,8 +155,11 @@ def _run_multi_wave(
                 sleep_fn(wait_s)
                 continue
             break
+        if ctx.eff_stop is not None and cur >= ctx.eff_stop:
+            ctx.stop_event.set()
         sched.drain()
     except BaseException:
+        ctx.stop_event.set()
         sched.cancel_all()
         raise
     else:
@@ -198,6 +201,9 @@ def execute_drain_waves(  # noqa: PLR0913
         if isinstance(raw_boot, int) and not isinstance(raw_boot, bool) and raw_boot > 0
         else load_bootstrap_sample_floor(post_opts.get("workspace_root"))
     )
+    now_fn, sleep_fn, state = clock or engine.now, sleeper or time.sleep, DrainWaveState()
+    raw_stop = post_opts.get("stop_event")
+    stop_event = raw_stop if isinstance(raw_stop, threading.Event) else threading.Event()
     ctx = _WaveCtx(
         engine,
         session,
@@ -213,8 +219,9 @@ def execute_drain_waves(  # noqa: PLR0913
         bool(plan.get("ignore_proportional_pacing")),
         str(plan.get("mode") or "mixed"),
         advisory_target,
+        stop_event,
+        now_fn,
     )
-    now_fn, sleep_fn, state = clock or engine.now, sleeper or time.sleep, DrainWaveState()
     if job_runner is None:
         return state.metrics(0)
     interrupted = False

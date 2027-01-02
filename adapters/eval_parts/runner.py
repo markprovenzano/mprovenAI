@@ -2,8 +2,10 @@
 
 from __future__ import annotations
 
+import threading
 import time
 from collections.abc import Callable, Mapping, Sequence
+from datetime import datetime
 from pathlib import Path
 from typing import Any
 
@@ -38,6 +40,7 @@ from .local_schedule import append_discovered_local_variants
 from .metrics import RATE_LIMIT_STATUS_CODE
 from .skill_lift_report import compute_panel_provider_diversity
 from .targeting import prepare_targeted_sweep_plan
+from .timeout_backoff import invoke_sweep_doctor
 from .version_provenance import compute_dataset_revision
 
 VALID_SWEEP_SCOPES = frozenset({"all", "cloud", "local"})
@@ -46,6 +49,10 @@ DEFAULT_EVAL_HARNESS_ID = "dev"
 
 DoctorRunner = Callable[..., Mapping[str, Any]]
 GateLoopRunner = Callable[..., Mapping[str, Any]]
+
+
+def _opt_catalog(supplied: Any, path: Path) -> Any:
+    return supplied if supplied is not None else _load_optional_json_catalog(path)
 
 
 def discover_sweep_slots(  # noqa: PLR0913
@@ -75,32 +82,16 @@ def discover_sweep_slots(  # noqa: PLR0913
     loaded_models = load_required_catalog(models_catalog, models_catalog_path)
     explicit_clean = clean_slots(explicit_slots)
     explicit_union = clean_slots([*explicit_clean, *clean_slots(variant_slots)])
-    paused_ids = _variants.paused_slot_ids(loaded_models)
-    probe_models = (
-        _variants.unpause_explicit_for_probe(loaded_models, set(explicit_union))
-        if explicit_union
-        else loaded_models
-    )
-    sec = (
-        secrets_catalog
-        if secrets_catalog is not None
-        else _load_optional_json_catalog(secrets_catalog_path)
-    )
-    prof = (
-        onboarding_profiles
-        if onboarding_profiles is not None
-        else _load_optional_json_catalog(onboarding_profiles_path)
-    )
-    doctor = dict(
-        (doctor_runner or run_runtime_doctor)(
-            probe_models,
-            secrets_catalog=sec,
-            onboarding_profiles=prof,
-            preferred_secret_backend=preferred_secret_backend,
-            secret_resolver=secret_resolver,
-            env_getter=env_getter,
-            probe_transport=probe_transport,
-        )
+    paused_ids, doctor = invoke_sweep_doctor(
+        loaded_models,
+        explicit_union,
+        doctor_runner=doctor_runner or run_runtime_doctor,
+        secrets_catalog=_opt_catalog(secrets_catalog, secrets_catalog_path),
+        onboarding_profiles=_opt_catalog(onboarding_profiles, onboarding_profiles_path),
+        preferred_secret_backend=preferred_secret_backend,
+        secret_resolver=secret_resolver,
+        env_getter=env_getter,
+        probe_transport=probe_transport,
     )
     return _fin.assemble_discovery_from_doctor(
         clean_scope=clean_scope,
@@ -170,6 +161,9 @@ def run_eval_sweep(  # noqa: PLR0913
     targeting: str | None = None,
     analytics_db_path: Path | str | None = None,
     coverage_snapshot: CoverageSnapshot | None = None,
+    stop_event: threading.Event | None = None,
+    deadline_utc: datetime | str | None = None,
+    deadline_clock: Callable[[], datetime] | None = None,
 ) -> dict[str, Any]:
     """Run an async multi-slot eval sweep with VRAM-safe local serialization and digest."""
     if int(passes) < 1 or int(max_concurrency) < 1:
@@ -182,11 +176,7 @@ def run_eval_sweep(  # noqa: PLR0913
     )
     started = time.monotonic()
     loaded_models = load_required_catalog(models_catalog, DEFAULT_MODELS_CATALOG_PATH)
-    loaded_secrets = (
-        secrets_catalog
-        if secrets_catalog is not None
-        else _load_optional_json_catalog(DEFAULT_SECRETS_CATALOG_PATH)
-    )
+    loaded_secrets = _opt_catalog(secrets_catalog, DEFAULT_SECRETS_CATALOG_PATH)
     discovery = discover_sweep_slots(
         scope,
         explicit_slots,
@@ -300,6 +290,9 @@ def run_eval_sweep(  # noqa: PLR0913
         probe_transport=probe_transport,
         explore_variant_pairs=exp_pairs,
         job_timeout_seconds=job_timeout_seconds,
+        stop_event=stop_event,
+        deadline_utc=deadline_utc,
+        deadline_clock=deadline_clock,
     )
     _fin.attach_sweep_runtime_ctx(
         ctx,

@@ -174,6 +174,7 @@ def build_drain_plan(  # noqa: PLR0913
             mode=mode,
             min_samples=min_samples,
             ignore_proportional_pacing=ign_pace,
+            max_cost_usd=cost_c,
         )
         if include_discovered_candidates and is_cal_mode
         else 0

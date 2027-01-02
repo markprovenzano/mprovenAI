@@ -33,11 +33,10 @@ PREFLIGHT_OPT_KEYS: tuple[str, ...] = (
 
 
 def _slot_provider(slot: Mapping[str, Any]) -> str:
-    ep = str(slot.get("endpoint_url") or "").strip() or None
     return canonical_provider_key(
         str(slot.get("provider") or ""),
         slot_id=str(slot.get("model_id") or ""),
-        endpoint_url=ep,
+        endpoint_url=str(slot.get("endpoint_url") or "").strip() or None,
     )
 
 
@@ -150,8 +149,7 @@ def preflight_drain_cloud_credentials(  # noqa: PLR0913
         else _load_optional_catalog(onboarding_profiles_path)
     )
     resolver = secret_resolver or live_onboarding("build_default_secret_resolver_registry")(
-        secrets_catalog=sec_cat,
-        env_resolver=EnvSecretResolver(env_getter=env_getter),
+        secrets_catalog=sec_cat, env_resolver=EnvSecretResolver(env_getter=env_getter)
     )
     backends, ready_map, _default_b = _diagnose_secret_backends(
         sec_cat, resolver, profiles, (environment, preferred_secret_backend)

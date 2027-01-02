@@ -184,6 +184,7 @@
         {"window_name": "free_rpd", "metric": "requests", "limit": 50, "reset_policy": "calendar_midnight_tz", "timezone": "UTC"}
       ],
       "model_default_windows": [],
+      "free_model_id_patterns": [":free", "openrouter/free"],
       "live_status_probe": {
         "url": "https://openrouter.ai/api/v1/key",
         "method": "GET",

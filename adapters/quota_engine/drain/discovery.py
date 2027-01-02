@@ -8,8 +8,22 @@ from pathlib import Path
 from typing import Any
 
 from adapters.model_check_parts.model_lineage import canonical_provider_key
-from adapters.quota_engine.catalog import normalize_upstream_model_key
 from adapters.quota_engine.clock_resets import format_reset_countdown_local, to_iso_utc
+from adapters.quota_engine.drain.discovery_index import (
+    all_catalog_entries as _all_catalog_entries,
+)
+from adapters.quota_engine.drain.discovery_index import (
+    base_slot_by_canonical_provider as _base_slot_by_canonical_provider,
+)
+from adapters.quota_engine.drain.discovery_index import (
+    expand_cataloged_aliases as _expand_cataloged_aliases,
+)
+from adapters.quota_engine.drain.discovery_index import (
+    index_cataloged_by_canonical as _index_cataloged_by_canonical,
+)
+from adapters.quota_engine.drain.discovery_index import (
+    load_funnel_excluded_warehouse_keys as _load_funnel_excluded_warehouse_keys,
+)
 from adapters.quota_engine.drain.helpers import (
     diverse_checker_for_slot,
     is_scarce_quota,
@@ -25,35 +39,6 @@ from adapters.quota_engine.engine import UnifiedQuotaEngine
 BudgetResolver = Callable[
     [UnifiedQuotaEngine, Any, datetime], tuple[datetime | None, int, int] | None
 ]
-
-
-def _base_slot_by_canonical_provider(
-    eligible_models: Sequence[Mapping[str, Any]],
-) -> dict[str, Mapping[str, Any]]:
-    by_prov: dict[str, Mapping[str, Any]] = {}
-    for slot in eligible_models:
-        prov = slot_canonical_provider(slot)
-        if prov and prov != "local_gpu":
-            by_prov.setdefault(prov, slot)
-    return by_prov
-
-
-def _all_catalog_entries(
-    eligible_models: Sequence[Mapping[str, Any]],
-    all_catalog_models: Mapping[str, Any] | Sequence[Mapping[str, Any]] | None,
-) -> list[Mapping[str, Any]]:
-    """Combine full catalog entries (including paused slots) with eligible drain slots."""
-    raw = (
-        all_catalog_models.get("models", [])
-        if isinstance(all_catalog_models, Mapping)
-        else (all_catalog_models or ())
-    )
-    entries = (
-        [m for m in raw if isinstance(m, Mapping)]
-        if isinstance(raw, Sequence) and not isinstance(raw, str | bytes)
-        else []
-    )
-    return [*entries, *eligible_models] if entries else list(eligible_models)
 
 
 def _candidate_lane_item(
@@ -90,9 +75,7 @@ def _candidate_lane_item(
         return None
     bucket, pacing = planned
     lane = (
-        f"{quota.provider_id}:{quota.upstream_model}"
-        if quota.limit_scope == "per_model"
-        else quota.provider_id
+        f"{quota.provider_id}:discovery" if quota.limit_scope == "per_model" else quota.provider_id
     )
     pseudo_slot = {**base_slot, "upstream_model": candidate_upstream}
     return bucket, {
@@ -116,62 +99,6 @@ def _candidate_lane_item(
     }
 
 
-def _load_funnel_excluded_warehouse_keys(
-    root: Path, *, analytics_db_path: Path | str | None = None
-) -> set[tuple[str, str]]:
-    """Exclude fully sampled or zero-pass warehouse models while admitting partial passes."""
-    from adapters.onboarding_parts import model_onboard_warehouse as mow  # noqa: PLC0415
-    from adapters.onboarding_parts.model_onboard_exclusions import (  # noqa: PLC0415
-        aggregate_dossier_rows,
-    )
-
-    db_path = mow.resolve_onboard_warehouse_path(root, analytics_db_path)
-    if db_path is None:
-        return set()
-    min_samples, _ = mow.resolve_warehouse_graduation_floors(root)
-    rows = mow.read_warehouse_dossier_rows(db_path)
-    excluded: set[tuple[str, str]] = {
-        (str(it["provider"]).strip().lower(), normalize_upstream_model_key(it["upstream_model"]))
-        for it in aggregate_dossier_rows(rows)
-        if (cnt := int(it.get("sample_count") or 0)) > 0
-        and (cnt >= min_samples or float(it.get("weighted_pass") or 0.0) <= 0.0)
-    }
-    for row in rows:
-        pl = str(row.get("provider") or "").strip().lower()
-        uk = normalize_upstream_model_key(str(row.get("upstream_model") or ""))
-        canon = canonical_provider_key(pl, slot_id=str(row.get("slot_id") or "") or None) or pl
-        if pl and (canon, uk) in excluded:
-            excluded.add((pl, uk))
-    return excluded
-
-
-def _index_cataloged_by_canonical(
-    cataloged_map: dict[str, set[str]], catalog_entries: Sequence[Mapping[str, Any]]
-) -> None:
-    for slot in catalog_entries:
-        up = str(slot.get("upstream_model") or "").strip()
-        if up and (cp := slot_canonical_provider(slot)):
-            cataloged_map.setdefault(cp, set()).add(normalize_upstream_model_key(up))
-
-
-def _expand_cataloged_aliases(
-    engine: UnifiedQuotaEngine, canon_prov: str, cat_set: set[str]
-) -> set[str]:
-    """Expand cataloged upstream IDs with canonical IDs and aliases from provider_quotas.json."""
-    expanded = {normalize_upstream_model_key(m) for m in cat_set if str(m).strip()}
-    spec = engine.catalog.get_provider(canon_prov)
-    if spec is None or not expanded:
-        return expanded
-    for ovr in spec.model_overrides:
-        keys = {
-            normalize_upstream_model_key(ovr.upstream_model),
-            *(normalize_upstream_model_key(a) for a in ovr.aliases),
-        }
-        if keys & expanded:
-            expanded.update(keys)
-    return expanded
-
-
 def _collect_provider_candidates(  # noqa: PLR0913, PLR0917
     engine: UnifiedQuotaEngine,
     raw_prov: str,
@@ -183,36 +110,38 @@ def _collect_provider_candidates(  # noqa: PLR0913, PLR0917
     ctx: Mapping[str, Any],
     seen: set[tuple[str, str]],
 ) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
-    raw_disc = entry.get("discovered_models")
+    raw_disc, raw_meta = entry.get("discovered_models"), entry.get("discovered_model_metadata")
     discovered = (
         [str(m).strip() for m in raw_disc if str(m).strip()] if isinstance(raw_disc, list) else []
     )
-    raw_meta = entry.get("discovered_model_metadata")
-    meta_map = raw_meta if isinstance(raw_meta, Mapping) else {}
     raw_cat = ctx["cataloged_map"].get(raw_prov, set()) | ctx["cataloged_map"].get(
         canon_prov, set()
     )
-    cat_set = _expand_cataloged_aliases(engine, canon_prov, raw_cat)
-    ret_set = ctx["retired_map"].get(raw_prov, set()) | ctx["retired_map"].get(canon_prov, set())
     buckets = ctx["partition_fn"](
         raw_prov,
         discovered,
-        meta_map,
-        cataloged=cat_set,
-        retired=ret_set,
+        raw_meta if isinstance(raw_meta, Mapping) else {},
+        cataloged=_expand_cataloged_aliases(engine, canon_prov, raw_cat),
+        retired=(
+            ctx["retired_map"].get(raw_prov, set()) | ctx["retired_map"].get(canon_prov, set())
+        ),
         watchlisted_or_excluded=ctx["wl_excl"],
         evaluated=ctx["evaluated"],
         catalogs_dir=ctx["cat_dir"],
     )
     expiring: list[dict[str, Any]] = []
     standard: list[dict[str, Any]] = []
+    free_only = float(ctx.get("max_cost_usd") or 0.0) <= 0.0
     for cand in buckets["untested_chat_candidates"]:
+        if free_only and not engine.catalog.is_free_discovery_model(canon_prov, cand):
+            continue
         dedup_key = (canon_prov, engine.catalog.resolve(canon_prov, cand).upstream_model)
         if dedup_key in seen:
             continue
         seen.add(dedup_key)
-        built = _candidate_lane_item(engine, base_slot, cand, eligible_models, ctx)
-        if built is not None:
+        if (
+            built := _candidate_lane_item(engine, base_slot, cand, eligible_models, ctx)
+        ) is not None:
             (expiring if built[0] == "expiring" else standard).append(built[1])
     return expiring, standard
 
@@ -237,6 +166,7 @@ def collect_drain_discovery_candidates(  # noqa: PLR0913
     mode: str = "calibrate",
     min_samples: int | None = None,
     ignore_proportional_pacing: bool = False,
+    max_cost_usd: float = 0.0,
 ) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
     """Draw untested chat-capable candidates from the 24h discovery cache with quota guards."""
     from adapters.onboarding_parts.provider_cache import (  # noqa: PLC0415
@@ -282,10 +212,11 @@ def collect_drain_discovery_candidates(  # noqa: PLR0913
         "is_scarce_fn": is_scarce_fn,
         "diverse_checker_fn": diverse_checker_fn,
         "mode": mode,
-        "min_samples": (
-            int(min_samples) if min_samples is not None else load_bootstrap_sample_floor(root)
-        ),
+        "min_samples": int(min_samples)
+        if min_samples is not None
+        else load_bootstrap_sample_floor(root),
         "ignore_proportional_pacing": bool(ignore_proportional_pacing),
+        "max_cost_usd": max(0.0, float(max_cost_usd)),
     }
     expiring: list[dict[str, Any]] = []
     standard: list[dict[str, Any]] = []
@@ -294,8 +225,9 @@ def collect_drain_discovery_candidates(  # noqa: PLR0913
         if not isinstance(entry, Mapping) or not entry.get("reachable"):
             continue
         raw_prov = str(entry.get("provider") or "").strip() or str(raw_key).split("|", 1)[0].strip()
-        ep = str(entry.get("endpoint_url") or "").strip() or None
-        canon_prov = canonical_provider_key(raw_prov, endpoint_url=ep)
+        canon_prov = canonical_provider_key(
+            raw_prov, endpoint_url=str(entry.get("endpoint_url") or "").strip() or None
+        )
         if (base_slot := base_by_prov.get(canon_prov)) is None:
             continue
         exp_i, std_i = _collect_provider_candidates(
@@ -323,6 +255,7 @@ def merge_discovered_lanes(  # noqa: PLR0913
     mode: str = "calibrate",
     min_samples: int | None = None,
     ignore_proportional_pacing: bool = False,
+    max_cost_usd: float = 0.0,
 ) -> int:
     """Append qualifying discovered candidates into Wave 1/Wave 2 and re-sort deterministically."""
     d_exp, d_std = collect_drain_discovery_candidates(
@@ -338,6 +271,7 @@ def merge_discovered_lanes(  # noqa: PLR0913
         mode=mode,
         min_samples=min_samples,
         ignore_proportional_pacing=ignore_proportional_pacing,
+        max_cost_usd=max_cost_usd,
         **opts,
     )
     exp.extend(d_exp)

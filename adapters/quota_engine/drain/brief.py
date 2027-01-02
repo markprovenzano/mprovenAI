@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import argparse
 from collections.abc import Mapping
 from datetime import datetime
 from pathlib import Path
@@ -185,6 +186,13 @@ def write_morning_brief_file(
     return str(md_file)
 
 
+def _positive_int(raw: str) -> int:
+    val = int(raw)
+    if val < 1:
+        raise argparse.ArgumentTypeError("value must be a positive integer (>= 1)")
+    return val
+
+
 def add_drain_parser(verbs: Any) -> None:
     """Register the ``drain`` verb on the unified CLI parser."""
     p = verbs.add_parser("drain", help="Plan or execute an offline / sleep window quota drain.")
@@ -194,6 +202,18 @@ def add_drain_parser(verbs: Any) -> None:
     p.add_argument("--wake-buffer-minutes", type=int, default=None, metavar="N")
     p.add_argument("--max-cost-usd", type=float, default=None, metavar="USD")
     p.add_argument("--secret-backend", default=None, metavar="ADAPTER_ID")
+    p.add_argument(
+        "--max-parallel-lanes",
+        type=_positive_int,
+        default=None,
+        metavar="N",
+        help="Cap concurrent drain worker lanes to a positive integer N.",
+    )
+    p.add_argument(
+        "--no-discovery",
+        action="store_true",
+        help="Run cataloged slots only, omitting uncataloged discovered candidates.",
+    )
     for flag in (
         "--until-reset",
         "--use-post-reset-budget",

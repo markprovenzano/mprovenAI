@@ -3,13 +3,16 @@
 from __future__ import annotations
 
 import threading
-from collections.abc import Iterable, Mapping, Sequence
+from collections.abc import Callable, Iterable, Mapping, Sequence
 from concurrent.futures import FIRST_COMPLETED, Future, ThreadPoolExecutor, wait
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 from typing import Any
 
-from adapters.quota_engine.drain.budget_ledger import SessionBudgetLedger
+from adapters.quota_engine.drain.budget_ledger import (
+    SessionBudgetLedger,
+    read_item_window_used,
+)
 from adapters.quota_engine.drain.funnel import DrainWaveState
 from adapters.quota_engine.drain.helpers import is_drain_reset_blocked, min_optional_float
 from adapters.quota_engine.drain.modes import DrainJobRunner
@@ -19,34 +22,11 @@ _FutureResult = tuple[Mapping[str, Any], str, float, Mapping[str, Any]]
 _PickedItem = tuple[str, str, Mapping[str, Any]]
 
 
-def run_drain_wave_item(  # noqa: PLR0913
-    engine: UnifiedQuotaEngine,
-    item: Mapping[str, Any],
-    session: Mapping[str, Any],
-    *,
-    current: datetime,
-    post_reset: bool,
-    job_runner: DrainJobRunner | None,
-    streaks: dict[str, int],
-    max_err: int,
-    lock: threading.Lock | None = None,
-    checker_streaks: dict[str, int] | None = None,
-) -> tuple[str, float, Mapping[str, Any]]:
+def run_drain_wave_item(*args: Any, **kwargs: Any) -> tuple[str, float, Mapping[str, Any]]:
     """Delegate execution of one planned drain wave item to ``drain.runner``."""
     from adapters.quota_engine.drain.runner import run_drain_wave_item as _exec  # noqa: PLC0415
 
-    return _exec(
-        engine,
-        item,
-        session,
-        current=current,
-        post_reset=post_reset,
-        job_runner=job_runner,
-        streaks=streaks,
-        max_err=max_err,
-        lock=lock,
-        checker_streaks=checker_streaks,
-    )
+    return _exec(*args, **kwargs)
 
 
 @dataclass(frozen=True)
@@ -65,6 +45,8 @@ class _WaveCtx:
     ignore_proportional_pacing: bool = False
     mode: str = "mixed"
     advisory_sample_target: int | None = None
+    stop_event: threading.Event = field(default_factory=threading.Event)
+    clock: Callable[[], datetime] | None = None
 
 
 @dataclass
@@ -295,6 +277,7 @@ class _Sched:
 
     def submit(self, ready: Sequence[_PickedItem], cur: datetime) -> None:
         def _run_one(it: Mapping[str, Any]) -> _FutureResult:
+            before_used = read_item_window_used(self.ctx.engine, it)
             out, cost, res = run_drain_wave_item(
                 self.ctx.engine,
                 it,
@@ -307,12 +290,24 @@ class _Sched:
                 lock=self.lock,
                 checker_streaks=self.state.checker_streaks,
             )
+            if before_used is not None:
+                after_used = read_item_window_used(self.ctx.engine, it)
+                if after_used is not None and (delta := after_used - before_used) > 0:
+                    res = {**res, "window_usage_delta": delta}
             return it, out, cost, res
 
         self.state.waves += 1
         for lane, wave_tag, item in ready:
+            rem = self.budgets.remaining_budget(item)
             self.budgets.reserve(item)
-            self.in_flight[self.pool.submit(_run_one, item)] = (lane, wave_tag)
+            dispatched: dict[str, Any] = {**item, "stop_event": self.ctx.stop_event}
+            if rem is not None:
+                dispatched["remaining_session_budget"] = rem
+            if self.ctx.eff_stop is not None:
+                dispatched["deadline_utc"] = self.ctx.eff_stop
+                if self.ctx.clock is not None:
+                    dispatched["deadline_clock"] = self.ctx.clock
+            self.in_flight[self.pool.submit(_run_one, dispatched)] = (lane, wave_tag)
         if self.ctx.parallel > 1 and len(self.in_flight) > 1:
             self.state.conc_batches += 1
 
@@ -333,6 +328,7 @@ class _Sched:
             self.harvest(done)
 
     def cancel_all(self) -> None:
+        self.ctx.stop_event.set()
         for fut in [f for f in list(self.in_flight) if f.done() and not f.cancelled()]:
             self.in_flight.pop(fut, None)
             try:
