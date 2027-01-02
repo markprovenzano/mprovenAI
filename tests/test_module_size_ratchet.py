@@ -80,7 +80,9 @@ class TestModuleSizeRatchet(unittest.TestCase):
     def test_zero_duplicate_hardcoded_module_line_caps_in_tests(self) -> None:
         """Tests delegate production module line limits to complexity_cap without magic caps."""
         stale_re = re.compile(
-            r"assertLess(?:Equal)?\([^\n]*splitlines\(\)[^\n]*,\s*(?:400|380|350|340|300|260|250|200)\b"
+            r"assertLess(?:Equal)?\((?:(?!\bassert|\bdef\b).){0,240}?"
+            r"splitlines\(\)[\s)]*,\s*(?:400|380|350|340|300|260|250|200)\b",
+            re.DOTALL,
         )
         offenders: list[str] = []
         for test_file in sorted(Path("tests").glob("test_*.py")):
