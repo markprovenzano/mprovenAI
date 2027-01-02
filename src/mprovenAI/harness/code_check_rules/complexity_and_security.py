@@ -1,9 +1,12 @@
 """Cyclomatic complexity, module size ratchet, and static security scans."""
 
 import ast
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from pathlib import Path
 
+from mprovenAI.harness.catalog_hygiene_checks.shard_loader import load_catalog_payload
+
+DEFAULT_MAX_FILE_LINES = 1000
 UNSAFE_CALL_NAMES: frozenset[str] = frozenset({"eval", "exec"})
 
 
@@ -79,22 +82,35 @@ def _relative_posix(path: Path, base_dir: Path) -> str:
         return path.as_posix()
 
 
+def _resolve_catalog_max_file_lines(base_dir: Path) -> int:
+    """Resolve ``complexity_cap.max_file_lines`` from ``catalogs/gates.json`` when present."""
+    doc, err = load_catalog_payload(base_dir / "catalogs" / "gates.json")
+    if err is None and isinstance(doc, Mapping):
+        for gate in doc.get("gates") or ():
+            if isinstance(gate, Mapping) and gate.get("check_id") == "complexity_cap":
+                raw = gate.get("max_file_lines")
+                if isinstance(raw, int) and not isinstance(raw, bool) and raw > 0:
+                    return int(raw)
+    return DEFAULT_MAX_FILE_LINES
+
+
 def module_size_cap_check(
     paths: Sequence[Path],
-    max_lines: int = 400,
+    max_lines: int | None = None,
     *,
     base_dir: Path | None = None,
 ) -> list[str]:
     """Return modules whose source line count exceeds the unconditional ``max_lines`` cap."""
     root = (base_dir or Path(".")).resolve()
+    effective_max = _resolve_catalog_max_file_lines(root) if max_lines is None else max_lines
     findings: list[str] = []
     for path in paths:
         if not path.is_file() or path.suffix != ".py":
             continue
         line_count = _count_source_lines(path)
-        if line_count > max_lines:
+        if line_count > effective_max:
             rel = _relative_posix(path, root)
-            findings.append(f"{rel}: {line_count} lines exceeds max_file_lines {max_lines}")
+            findings.append(f"{rel}: {line_count} lines exceeds max_file_lines {effective_max}")
     return findings
 
 

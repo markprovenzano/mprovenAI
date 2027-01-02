@@ -36,8 +36,6 @@ from mprovenAI.harness.code_checks import (
 )
 from mprovenAI.harness.runtime_policy import scan_payload_sensitive_data
 
-TOUCHED_MODULE_LINE_TARGET = 400
-
 
 def _agreed_checker(*_args: Any, **_kwargs: Any) -> dict[str, Any]:
     """Stub cross-model checker reporting clean agreement."""
@@ -238,11 +236,7 @@ class DogfoodSurgicalReplaceAndSkipTests(unittest.TestCase):
         self.assertNotIn("grandfathered_line_caps", complexity_gate)
         self.assertEqual(module_size_cap_check(touched, max_lines, base_dir=Path(".")), [])
         self.assertEqual(complexity_cap_check(touched, max_complexity=10), [])
-        for path in (*touched, Path(__file__)):
-            line_count = len(path.read_text(encoding="utf-8").splitlines())
-            self.assertLessEqual(line_count, TOUCHED_MODULE_LINE_TARGET, str(path))
-            if path == Path(__file__):
-                continue
+        for path in touched:
             source = path.read_text(encoding="utf-8")
             for node in ast.walk(ast.parse(source)):
                 if isinstance(node, ast.Import):

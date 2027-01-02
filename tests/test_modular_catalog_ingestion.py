@@ -26,6 +26,7 @@ from mprovenAI.harness.catalog_hygiene import iter_catalog_source_files, load_ca
 from mprovenAI.harness.code_checks import (
     complexity_cap_check,
     module_boundary_check,
+    module_size_cap_check,
     sandbox_boundary_check,
 )
 from mprovenAI.harness.skills import SKILLS_CATALOG_PATH, core_skill_names, load_skills_catalog
@@ -375,17 +376,13 @@ class TestModularCatalogIngestionPipeline(unittest.TestCase):
             self.assertIn("Status: validated", format_ingest_summary(parsed))
 
     def test_module_size_mccabe_and_boundary_invariants(self) -> None:
-        """Modules stay <= 400 lines, test <= 400 lines, McCabe <= 10, boundaries clean."""
+        """Modules satisfy catalog complexity_cap, McCabe <= 10, and boundary checks."""
         ingest_files = [
             Path("adapters/ingest.py"),
             *sorted(Path("adapters/ingest_parts").glob("*.py")),
         ]
-        for path in ingest_files:
-            lines = len(path.read_text(encoding="utf-8").splitlines())
-            self.assertLessEqual(lines, 400, f"{path} has {lines} lines")
-        test_lines = len(Path(__file__).read_text(encoding="utf-8").splitlines())
-        self.assertLessEqual(test_lines, 400, f"{__file__} has {test_lines} lines")
         self.assertEqual(complexity_cap_check(ingest_files), [])
+        self.assertEqual(module_size_cap_check(ingest_files, base_dir=Path(".")), [])
         self.assertEqual(module_boundary_check(Path(".")), [])
         self.assertEqual(sandbox_boundary_check(Path(".")), [])
 

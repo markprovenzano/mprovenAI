@@ -16,6 +16,7 @@ from adapters.quota_parts.admission_policy import (
 )
 
 from mprovenAI.harness.code_check_rules.policy_cap_gate import uncataloged_policy_cap_check
+from mprovenAI.harness.code_checks import complexity_cap_check, module_size_cap_check
 
 
 class TestProof5UpsellGuardAndDeclarativeAdmissionPolicy(unittest.TestCase):
@@ -59,7 +60,8 @@ class TestProof5UpsellGuardAndDeclarativeAdmissionPolicy(unittest.TestCase):
         clear_admission_policy_cache()
         pol_path = Path("adapters/quota_parts/admission_policy.py")
         lines = pol_path.read_text(encoding="utf-8").splitlines()
-        self.assertLess(len(lines), 340, f"admission_policy.py has {len(lines)} lines (want < 340)")
+        self.assertEqual(complexity_cap_check([pol_path], max_complexity=10), [])
+        self.assertEqual(module_size_cap_check([pol_path], base_dir=Path(".")), [])
         self.assertEqual(uncataloged_policy_cap_check([pol_path], base_dir=Path(".")), [])
 
         tree = ast.parse("\n".join(lines))

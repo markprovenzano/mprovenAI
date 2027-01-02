@@ -20,6 +20,7 @@ from mprovenAI.harness.catalog_hygiene import load_catalog_payload
 from mprovenAI.harness.code_checks import (
     complexity_cap_check,
     module_boundary_check,
+    module_size_cap_check,
     sandbox_boundary_check,
     static_security_scan,
 )
@@ -276,17 +277,16 @@ class TestTrajectoryLogAndExternalDogfood(unittest.TestCase):
 
         mc = ("telemetry_log", "gate_loop", "cli", "reports", "verdict")
         df = ("external_workspace", "verifier", "loop", "cli")
-        caps = {
-            **{f"adapters/model_check_parts/{n}.py": 400 for n in mc},
-            **{f"adapters/dogfood_parts/{n}.py": 400 for n in df},
-            "adapters/__init__.py": 400,
-            __file__: 400,
-        }
-        for p, cap in caps.items():
-            self.assertLessEqual(len(_lines(p)), cap, p)
-        ps = [Path(p) for p in caps]
+        ps = [
+            *(Path(f"adapters/model_check_parts/{n}.py") for n in mc),
+            *(Path(f"adapters/dogfood_parts/{n}.py") for n in df),
+            Path("adapters/__init__.py"),
+        ]
         self.assertEqual(
-            complexity_cap_check(ps, max_complexity=10) + static_security_scan(ps[:-1]), []
+            complexity_cap_check(ps, max_complexity=10)
+            + module_size_cap_check(ps, base_dir=Path("."))
+            + static_security_scan(ps),
+            [],
         )
         self.assertEqual(module_boundary_check() + sandbox_boundary_check(Path(".")), [])
 

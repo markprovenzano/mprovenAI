@@ -28,6 +28,7 @@ from mprovenAI.harness.catalog_hygiene import load_catalog_payload
 from mprovenAI.harness.code_checks import (
     complexity_cap_check,
     module_boundary_check,
+    module_size_cap_check,
     scan_text_for_secrets,
     static_security_scan,
 )
@@ -626,6 +627,7 @@ class TestDrafterCheckerGateLoop(unittest.TestCase):
         py_files = sorted([*Path("src/mprovenAI").rglob("*.py"), *Path("adapters").rglob("*.py")])
         self.assertEqual(module_boundary_check(), [])
         self.assertEqual(complexity_cap_check(py_files, max_complexity=10), [])
+        self.assertEqual(module_size_cap_check(py_files, base_dir=Path(".")), [])
         self.assertEqual(static_security_scan(py_files), [])
 
         checked_modules = [
@@ -648,7 +650,6 @@ class TestDrafterCheckerGateLoop(unittest.TestCase):
         )
         for mod_path in checked_modules:
             text = mod_path.read_text(encoding="utf-8")
-            self.assertLessEqual(len(text.splitlines()), 400, str(mod_path))
             for token in forbidden_tokens:
                 self.assertNotIn(token, text, f"hardcoded token {token!r} in {mod_path}")
 

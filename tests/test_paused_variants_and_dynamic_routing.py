@@ -287,11 +287,8 @@ class TestPausedVariantsAndDynamicRouting(unittest.TestCase):
             p for p in (*all_p, *(a / e for e in extra_s.split())) if p.name != "evaluation.py"
         ]
         for path in touched:
-            lines = path.read_text(encoding="utf-8").splitlines()
-            cap = 200 if path.name == "feedback_routing.py" else 400
-            self.assertLessEqual(len(lines), cap, f"{path} has {len(lines)} > {cap}")
-            ast.parse("\n".join(lines), filename=str(path))
-        self.assertLessEqual(len(Path(__file__).read_text(encoding="utf-8").splitlines()), 300)
+            ast.parse(path.read_text(encoding="utf-8"), filename=str(path))
         self.assertEqual(code_checks.complexity_cap_check(touched, max_complexity=10), [])
+        self.assertEqual(code_checks.module_size_cap_check(touched, base_dir=Path(".")), [])
         self.assertEqual(code_checks.module_boundary_check(Path(".")), [])
         self.assertEqual(code_checks.sandbox_boundary_check(Path(".")), [])

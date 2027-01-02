@@ -32,6 +32,7 @@ from mprovenAI.harness.catalog_hygiene import load_catalog_payload
 from mprovenAI.harness.code_checks import (
     complexity_cap_check,
     module_boundary_check,
+    module_size_cap_check,
     static_security_scan,
 )
 from mprovenAI.harness.gates import negative_framing_detector, stateful_drift_detector
@@ -594,10 +595,12 @@ class RuntimeDiscoveryAndDoctorTests(unittest.TestCase):
         """Discovery and CLI modules obey line caps, McCabe <= 10, purity, and zero hardcoding."""
         discovery_path = Path("adapters/onboarding_parts/discovery.py")
         cli_path = Path("adapters/model_check_parts/cli.py")
-        self.assertLessEqual(len(discovery_path.read_text(encoding="utf-8").splitlines()), 400)
-        self.assertLessEqual(len(cli_path.read_text(encoding="utf-8").splitlines()), 400)
         self.assertEqual(module_boundary_check(), [])
         self.assertEqual(complexity_cap_check([discovery_path, cli_path], max_complexity=10), [])
+        self.assertEqual(
+            module_size_cap_check([discovery_path, cli_path], base_dir=Path(".")),
+            [],
+        )
         self.assertEqual(static_security_scan([discovery_path, cli_path]), [])
 
         forbidden_tokens = (

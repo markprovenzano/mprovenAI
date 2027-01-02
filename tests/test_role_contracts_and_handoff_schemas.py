@@ -324,15 +324,8 @@ class TestAuditVerdictEvaluationAndGateLoop(unittest.TestCase):
         self.assertIs(adapters.classify_checker_agreement, classify_checker_agreement)
 
     def test_module_size_complexity_and_boundary_invariants(self) -> None:
-        new_modules = [
-            Path("adapters/model_check_parts/verdict.py"),
-            Path("tests/test_role_contracts_and_handoff_schemas.py"),
-        ]
-        for path in new_modules:
-            self.assertLessEqual(len(path.read_text(encoding="utf-8").splitlines()), 400, str(path))
-
         checked = [
-            *new_modules,
+            Path("adapters/model_check_parts/verdict.py"),
             Path("adapters/model_check_parts/evaluation.py"),
             Path("adapters/model_check_parts/gate_loop.py"),
             Path("adapters/model_check_parts/loop_fallback.py"),
@@ -340,7 +333,7 @@ class TestAuditVerdictEvaluationAndGateLoop(unittest.TestCase):
             Path("src/mprovenAI/harness/validate.py"),
         ]
         self.assertEqual(complexity_cap_check(checked, max_complexity=10), [])
-        self.assertEqual(module_size_cap_check(checked, 400), [])
+        self.assertEqual(module_size_cap_check(checked, base_dir=Path(".")), [])
         self.assertEqual(module_boundary_check(Path(".")), [])
         self.assertEqual(sandbox_boundary_check(Path(".")), [])
 

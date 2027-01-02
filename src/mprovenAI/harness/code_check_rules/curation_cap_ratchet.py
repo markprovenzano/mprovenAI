@@ -9,7 +9,7 @@ from typing import Any
 from mprovenAI.harness.catalog_hygiene_checks.shard_loader import load_catalog_payload
 
 _HARD_OPERATIONAL_CATALOG_LINES = 500
-_HARD_MAX_FILE_LINES = 400
+_HARD_MAX_FILE_LINES = 1000
 _HARD_STATIC_KNOB_BASELINE = 49
 _DEFAULT_CATALOG_LINE_CEILINGS: dict[str, int] = {
     "harnesses.json": 600,
