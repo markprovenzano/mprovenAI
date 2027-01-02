@@ -54,22 +54,27 @@ def slot_upstream_map(
     models_catalog: Mapping[str, Any] | Sequence[Mapping[str, Any]],
 ) -> dict[str, str]:
     """Build ``{slot_id: upstream_model}`` from doctor diagnostics and catalog defaults."""
-    resolved: dict[str, str] = {}
-    for sid, entry in _catalog_index(models_catalog).items():
-        raw_up = entry.get("upstream_model")
-        if isinstance(raw_up, str) and raw_up.strip():
-            resolved[sid] = raw_up.strip()
+    resolved = {
+        sid: raw_up.strip()
+        for sid, entry in _catalog_index(models_catalog).items()
+        if isinstance(raw_up := entry.get("upstream_model"), str) and raw_up.strip()
+    }
     diags = doctor.get("slot_diagnostics")
     if isinstance(diags, Sequence) and not isinstance(diags, str | bytes):
         for item in diags:
-            if isinstance(item, Mapping):
-                mid = str(item.get("model_id") or "").strip()
-                up = str(item.get("upstream_model") or "").strip()
-                if mid and up:
-                    resolved[mid] = up
-    for sid, up in (doctor.get("resolved_local_models") or {}).items():
-        if str(sid).strip() and str(up).strip():
-            resolved[str(sid).strip()] = str(up).strip()
+            if (
+                isinstance(item, Mapping)
+                and (mid := str(item.get("model_id") or "").strip())
+                and (up := str(item.get("upstream_model") or "").strip())
+            ):
+                resolved[mid] = up
+    resolved.update(
+        {
+            str(sid).strip(): str(up).strip()
+            for sid, up in (doctor.get("resolved_local_models") or {}).items()
+            if str(sid).strip() and str(up).strip()
+        }
+    )
     return resolved
 
 
@@ -98,18 +103,22 @@ def format_variant_label(slot_id: str, upstream_model: str | None) -> str:
     return f"{clean_slot}[{clean_up}]" if clean_up else clean_slot
 
 
+def _raw_models(
+    models_catalog: Mapping[str, Any] | Sequence[Mapping[str, Any]],
+) -> Sequence[Any]:
+    raw = (
+        models_catalog.get("models", []) if isinstance(models_catalog, Mapping) else models_catalog
+    )
+    return raw if isinstance(raw, Sequence) and not isinstance(raw, str | bytes) else ()
+
+
 def paused_slot_ids(
     models_catalog: Mapping[str, Any] | Sequence[Mapping[str, Any]],
 ) -> set[str]:
     """Return all cataloged ``model_id`` entries marked ``status='paused'``."""
-    raw = (
-        models_catalog.get("models", []) if isinstance(models_catalog, Mapping) else models_catalog
-    )
-    if not isinstance(raw, Sequence) or isinstance(raw, str | bytes):
-        return set()
     return {
         str(entry["model_id"]).strip()
-        for entry in raw
+        for entry in _raw_models(models_catalog)
         if isinstance(entry, Mapping)
         and str(entry.get("model_id") or "").strip()
         and str(entry.get("status", "")).strip() == "paused"
@@ -121,10 +130,7 @@ def unpause_explicit_for_probe(
     allowed_ids: set[str],
 ) -> Mapping[str, Any] | Sequence[Mapping[str, Any]]:
     """Return an in-memory copy with explicitly requested paused slots probeable."""
-    raw = (
-        models_catalog.get("models", []) if isinstance(models_catalog, Mapping) else models_catalog
-    )
-    if not isinstance(raw, Sequence) or isinstance(raw, str | bytes):
+    if not (raw := _raw_models(models_catalog)):
         return models_catalog
     copied = [
         {**entry, "status": "planned"}
@@ -196,9 +202,12 @@ def build_sweep_execution_context(  # noqa: PLR0913
     custom_gate_loop_runner: bool = False,
     dataset_revision: str = "",
     panel_provider_diversity: Mapping[str, Any] | None = None,
+    stop_event: Any = None,
+    deadline_utc: Any = None,
+    deadline_clock: Any = None,
 ) -> dict[str, Any]:
     """Build the shared execution context dictionary consumed by scheduled eval sweep jobs."""
-    return {
+    ctx: dict[str, Any] = {
         "local_slot_set": set(discovery["all_ready_local_slots"]),
         "models_catalog": loaded_models,
         "backends": discovery["resolved_secret_backends"],
@@ -241,6 +250,13 @@ def build_sweep_execution_context(  # noqa: PLR0913
             "probe_transport": probe_transport,
         },
     }
+    if stop_event is not None:
+        ctx["stop_event"] = stop_event
+    if deadline_utc is not None:
+        ctx["deadline_utc"] = deadline_utc
+    if callable(deadline_clock):
+        ctx["clock"] = deadline_clock
+    return ctx
 
 
 def build_discovery_result(  # noqa: PLR0913
@@ -306,3 +322,37 @@ def build_discovery_result(  # noqa: PLR0913
         "doctor_status": str(doctor.get("status") or "unknown"),
         "catalogs_mutated": False,
     }
+
+
+def invoke_sweep_doctor(
+    loaded_models: Any,
+    explicit_union: Sequence[str],
+    *,
+    doctor_runner: Any,
+    **doctor_kw: Any,
+) -> tuple[set[str], dict[str, Any]]:
+    """Run doctor discovery with explicit paused-slot unpausing."""
+    paused_ids = paused_slot_ids(loaded_models)
+    probe_models = (
+        unpause_explicit_for_probe(loaded_models, set(explicit_union))
+        if explicit_union
+        else loaded_models
+    )
+    return paused_ids, dict(doctor_runner(probe_models, **doctor_kw))
+
+
+__all__ = [
+    "attach_slot_upstream_models",
+    "build_discovery_result",
+    "build_sweep_execution_context",
+    "deduplicate_local_slots",
+    "exclude_paused_defaults",
+    "format_variant_label",
+    "invoke_sweep_doctor",
+    "parse_variant_specs",
+    "paused_slot_ids",
+    "resolve_selected_labels",
+    "resolve_sweep_feedback",
+    "slot_upstream_map",
+    "unpause_explicit_for_probe",
+]

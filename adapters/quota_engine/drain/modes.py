@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import threading
 from collections.abc import Callable, Mapping, Sequence
 from datetime import datetime, timedelta
 from pathlib import Path
@@ -103,6 +104,21 @@ def _pick_runtime_opts(opts: Mapping[str, Any] | None, keys: Sequence[str]) -> d
     return {k: opts[k] for k in keys if opts and opts.get(k) is not None}
 
 
+def _sweep_control_opts(item: Mapping[str, Any]) -> dict[str, Any]:
+    extra: dict[str, Any] = {}
+    rem = item.get("remaining_session_budget")
+    if isinstance(rem, int) and not isinstance(rem, bool) and rem > 0:
+        extra["budget_config"] = {"max_iterations": rem}
+    stop_ev = item.get("stop_event")
+    if isinstance(stop_ev, threading.Event):
+        extra["stop_event"] = stop_ev
+    if (deadline := item.get("deadline_utc")) is not None:
+        extra["deadline_utc"] = deadline
+        if callable(clk := item.get("deadline_clock")):
+            extra["deadline_clock"] = clk
+    return extra
+
+
 def _default_calibrate(  # noqa: PLR0913
     item: Mapping[str, Any],
     cid: str | None,
@@ -142,6 +158,7 @@ def _default_calibrate(  # noqa: PLR0913
         trajectory_log_path=trace_log or DEFAULT_DRAIN_TRACE_LOG,
         models_catalog=models,
         **_pick_runtime_opts(runtime_opts, _CAL_RUNTIME_KEYS),
+        **_sweep_control_opts(item),
     )
     raw_runs = rep.get("runs") if isinstance(rep, Mapping) else None
     runs = [r for r in (raw_runs or ()) if isinstance(r, Mapping)]
@@ -192,6 +209,7 @@ def _default_work(
     ch = rep.get("mismatch_checker") if isinstance(rep.get("mismatch_checker"), Mapping) else None
     checker_only = not ok and is_checker_only_fault(dr, ch, _as_map(rep.get("gates")))
     toks = int(dr.get("input_tokens") or 0) + int(dr.get("output_tokens") or 0)
+    drafter_ran = ok or int(dr.get("output_tokens") or 0) > 0
     out: dict[str, Any] = {
         "succeeded": ok,
         "drafter_succeeded": ok or (checker_only and int(dr.get("output_tokens") or 0) > 0),
@@ -199,6 +217,7 @@ def _default_work(
         "total_tokens": toks,
         "cost_usd": float(dr.get("estimated_cost_usd") or 0.0),
         "task_kind": "work",
+        "trials_recorded": 1 if drafter_ran else 0,
         "already_recorded": True,
     }
     if checker_only:

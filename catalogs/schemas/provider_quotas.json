@@ -224,6 +224,11 @@
             "type": "array",
             "items": { "$ref": "#/$defs/model_override" }
           },
+          "free_model_id_patterns": {
+            "type": "array",
+            "items": { "type": "string", "minLength": 1 },
+            "description": "Optional lowercase exact or suffix patterns identifying free-tier upstream model IDs for zero-cost discovery filtering."
+          },
           "header_mapping": {
             "type": "object",
             "additionalProperties": { "$ref": "#/$defs/header_mapping_target" }

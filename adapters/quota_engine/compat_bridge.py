@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import re
 import threading
 from collections.abc import Mapping
 from datetime import datetime
@@ -252,6 +253,14 @@ def handle_drain(args: argparse.Namespace, **overrides: Any) -> int:
             work_hook=work_hook,
         )
     )
+    inc_disc = overrides.pop(
+        "include_discovered_candidates",
+        not bool(getattr(args, "no_discovery", False)),
+    )
+    max_lanes = overrides.pop(
+        "max_parallel_lanes",
+        getattr(args, "max_parallel_lanes", None),
+    )
     result = run_drain_session(
         overrides.pop("engine", None) or shared_quota_engine(),
         models,
@@ -265,6 +274,8 @@ def handle_drain(args: argparse.Namespace, **overrides: Any) -> int:
         max_cost_usd=getattr(args, "max_cost_usd", None),
         dry_run=dry_run,
         job_runner=active_runner,
+        max_parallel_lanes=max_lanes,
+        include_discovered_candidates=inc_disc,
         preferred_secret_backend=sec_backend,
         **overrides,
     )
@@ -274,6 +285,30 @@ def handle_drain(args: argparse.Namespace, **overrides: Any) -> int:
         else format_drain_plan(result)
     )
     return 0
+
+
+_SI_MULT: dict[str, float] = {"k": 1_000.0, "m": 1_000_000.0, "b": 1_000_000_000.0}
+_NUM_RE = re.compile(r"^([0-9]+(?:\.[0-9]+)?)\s*([kmb])?$", re.IGNORECASE)
+
+
+def _parse_num(raw: str) -> int | None:
+    tok = raw.strip().replace(",", "")
+    if not tok or tok == "-" or tok.lower() in {"unlimited", "inf", "none", "n/a"}:
+        return None
+    if (m := _NUM_RE.fullmatch(tok)) is None:
+        return None
+    return int(round(float(m.group(1)) * _SI_MULT.get((m.group(2) or "").lower(), 1.0)))
+
+
+def parse_quota_cell(cell: str | None) -> tuple[int | None, int | None]:
+    """Parse AI Studio copy-paste strings (``'7 / 14.4K'``, ``'0 / Unlimited'``, ``'-'``)."""
+    cleaned = str(cell or "").strip()
+    if not cleaned or cleaned == "-":
+        return None, None
+    if "/" in cleaned:
+        left, right = cleaned.split("/", maxsplit=1)
+        return _parse_num(left), _parse_num(right)
+    return None, _parse_num(cleaned)
 
 
 __all__ = [
@@ -287,6 +322,7 @@ __all__ = [
     "extract_response_total_tokens",
     "handle_drain",
     "is_provider_per_model",
+    "parse_quota_cell",
     "provider_has_account_wide_windows",
     "request_slot_payload",
     "reset_shared_quota_engine",

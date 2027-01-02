@@ -41,17 +41,19 @@ def load_warehouse_sample_counts(
         aggregate_dossier_rows,
     )
 
-    root = Path(workspace_root) if workspace_root is not None else Path(".")
-    db_path = mow.resolve_onboard_warehouse_path(root, analytics_db_path)
+    db_path = mow.resolve_onboard_warehouse_path(
+        Path(workspace_root) if workspace_root is not None else Path("."), analytics_db_path
+    )
     if db_path is None:
         return {}
     counts: dict[tuple[str, str], int] = {}
     for item in aggregate_dossier_rows(mow.read_warehouse_dossier_rows(db_path)):
         prov = str(item.get("provider") or "").strip().lower()
         ukey = normalize_upstream_model_key(str(item.get("upstream_model") or ""))
-        cnt = max(0, int(item.get("sample_count") or 0))
         if prov and ukey:
-            counts[(prov, ukey)] = counts.get((prov, ukey), 0) + cnt
+            counts[(prov, ukey)] = counts.get((prov, ukey), 0) + max(
+                0, int(item.get("sample_count") or 0)
+            )
     return counts
 
 
@@ -64,11 +66,9 @@ def lookup_model_sample_count(
 ) -> int:
     """Return verified warehouse capability sample count for a model (defaulting to 0)."""
     prov = str(provider or "").strip().lower()
-    keys = [normalize_upstream_model_key(upstream_model)]
+    keys = {normalize_upstream_model_key(upstream_model)}
     if raw_upstream_model:
-        raw_k = normalize_upstream_model_key(raw_upstream_model)
-        if raw_k and raw_k not in keys:
-            keys.append(raw_k)
+        keys.add(normalize_upstream_model_key(raw_upstream_model))
     return max((int(sample_counts.get((prov, k), 0)) for k in keys if k), default=0)
 
 
@@ -82,27 +82,25 @@ def window_duration_seconds_for_reset(
     """Compute exact window duration in seconds dynamically from calendar or rolling policy."""
     if reset_at_utc is None:
         return None
-    policy = str(reset_policy or "").strip().lower()
-    day_seconds = timedelta(hours=24).total_seconds()
+    policy, day_s = str(reset_policy or "").strip().lower(), 86400.0
     if policy == "calendar_month_utc":
         end_utc = utc_now(reset_at_utc)
-        prev_year = end_utc.year - 1 if end_utc.month == 1 else end_utc.year
-        prev_month = 12 if end_utc.month == 1 else end_utc.month - 1
-        start_utc = datetime(prev_year, prev_month, 1, 0, 0, 0, tzinfo=UTC)
-        return max(day_seconds, (end_utc - start_utc).total_seconds())
+        py, pm = (end_utc.year - 1, 12) if end_utc.month == 1 else (end_utc.year, end_utc.month - 1)
+        return max(day_s, (end_utc - datetime(py, pm, 1, tzinfo=UTC)).total_seconds())
     if policy == "calendar_midnight_tz":
         tz = resolve_timezone(tz_name)
-        end_local = utc_now(reset_at_utc).astimezone(tz)
-        prev_day = end_local.date() - timedelta(days=1)
-        start_local = datetime(prev_day.year, prev_day.month, prev_day.day, 0, 0, 0, tzinfo=tz)
-        dur = (end_local.astimezone(UTC) - start_local.astimezone(UTC)).total_seconds()
-        return dur if dur > 0.0 else day_seconds
+        end_l = utc_now(reset_at_utc).astimezone(tz)
+        pd = end_l.date() - timedelta(days=1)
+        dur = (
+            end_l.astimezone(UTC) - datetime(pd.year, pd.month, pd.day, tzinfo=tz).astimezone(UTC)
+        ).total_seconds()
+        return dur if dur > 0.0 else day_s
     if policy == "rolling_24h":
-        return day_seconds
+        return day_s
     if (
         policy == "rolling_seconds"
         and window_seconds is not None
-        and float(window_seconds) >= day_seconds
+        and float(window_seconds) >= day_s
     ):
         return float(window_seconds)
     return None
@@ -139,36 +137,52 @@ def budget_scope_key_for_item(
     return f"model:{provider}:{upstream_model}"
 
 
-def rpm_only_pacing() -> dict[str, Any]:
-    """Return pacing metadata for pure-RPM or unlimited lanes."""
+def _pacing_meta(  # noqa: PLR0913
+    layer: str,
+    *,
+    cap: int | None = None,
+    bkey: str | None = None,
+    frac: float | None = None,
+    spec: QuotaWindowSpec | None = None,
+    scope: str | None = None,
+) -> dict[str, Any]:
     return {
-        "pacing_layer": "rpm_only",
-        "session_budget_cap": None,
-        "budget_scope_key": None,
-        "target_end_fraction": None,
+        "pacing_layer": layer,
+        "session_budget_cap": cap,
+        "budget_scope_key": bkey,
+        "target_end_fraction": round(frac, 6) if frac is not None else None,
+        "window_metric": spec.metric if spec is not None else "requests",
+        "window_name": spec.window_name if spec is not None else None,
+        "window_scope": scope,
     }
+
+
+def rpm_only_pacing(
+    spec: QuotaWindowSpec | None = None, scope_type: str | None = None
+) -> dict[str, Any]:
+    """Return pacing metadata for pure-RPM or unlimited lanes."""
+    return _pacing_meta("rpm_only", spec=spec, scope=scope_type)
 
 
 def _bootstrap_pacing(
-    quota: EffectiveModelQuota, cap: int, frac: float | None = None
+    q: EffectiveModelQuota,
+    cap: int,
+    frac: float | None = None,
+    *,
+    spec: QuotaWindowSpec | None = None,
+    sc: str | None = None,
 ) -> dict[str, Any]:
-    return {
-        "pacing_layer": "activation_bootstrap",
-        "session_budget_cap": cap,
-        "budget_scope_key": budget_scope_key_for_item(
-            quota.provider_id,
-            quota.upstream_model,
-            scope_type="model",
-            pacing_layer="activation_bootstrap",
-        ),
-        "target_end_fraction": round(frac, 6) if frac is not None else None,
-    }
+    bkey = budget_scope_key_for_item(
+        q.provider_id, q.upstream_model, scope_type="model", pacing_layer="activation_bootstrap"
+    )
+    return _pacing_meta("activation_bootstrap", cap=cap, bkey=bkey, frac=frac, spec=spec, scope=sc)
 
 
 def _classify_proportional_or_monthly(  # noqa: PLR0913
     *,
     quota: EffectiveModelQuota,
     scope_type: str | None,
+    spec: QuotaWindowSpec | None = None,
     reset_dt: datetime,
     eff_stop: datetime,
     dur: float,
@@ -183,12 +197,7 @@ def _classify_proportional_or_monthly(  # noqa: PLR0913
     if limit <= 0 or (remaining <= 0 and not waking_post_reset):
         return None
     if ignore_proportional_pacing:
-        return {
-            "pacing_layer": "uncapped_override",
-            "session_budget_cap": None,
-            "budget_scope_key": None,
-            "target_end_fraction": None,
-        }
+        return _pacing_meta("uncapped_override", spec=spec, scope=scope_type)
     used = max(0, limit - max(0, remaining))
     frac, prop_budget = compute_proportional_budget(
         limit_value=limit,
@@ -200,19 +209,21 @@ def _classify_proportional_or_monthly(  # noqa: PLR0913
     monthly_boot = is_monthly and allow_boot and used == 0 and boot_cap > 0
     if prop_budget > 0:
         if monthly_boot and prop_budget < boot_cap:
-            return _bootstrap_pacing(quota, boot_cap, frac=frac)
-        return {
-            "pacing_layer": "reset_proportional",
-            "session_budget_cap": prop_budget,
-            "budget_scope_key": budget_scope_key_for_item(
-                quota.provider_id,
-                quota.upstream_model,
-                scope_type=scope_type,
-                pacing_layer="reset_proportional",
-            ),
-            "target_end_fraction": round(frac, 6),
-        }
-    return _bootstrap_pacing(quota, boot_cap, frac=frac) if monthly_boot else None
+            return _bootstrap_pacing(quota, boot_cap, frac=frac, spec=spec, sc=scope_type)
+        bkey = budget_scope_key_for_item(
+            quota.provider_id,
+            quota.upstream_model,
+            scope_type=scope_type,
+            pacing_layer="reset_proportional",
+        )
+        return _pacing_meta(
+            "reset_proportional", cap=prop_budget, bkey=bkey, frac=frac, spec=spec, scope=scope_type
+        )
+    return (
+        _bootstrap_pacing(quota, boot_cap, frac=frac, spec=spec, sc=scope_type)
+        if monthly_boot
+        else None
+    )
 
 
 def classify_standard_wave_pacing(  # noqa: PLR0913
@@ -235,7 +246,7 @@ def classify_standard_wave_pacing(  # noqa: PLR0913
 ) -> dict[str, Any] | None:
     """Classify Layer 1 activation bootstrap or Layer 2 reset-proportional pacing for Wave 2."""
     if not is_long or spec is None or reset_dt is None:
-        return rpm_only_pacing()
+        return rpm_only_pacing(spec, scope_type)
     dur = window_duration_seconds_for_reset(
         spec.reset_policy,
         reset_at_utc=reset_dt,
@@ -243,7 +254,7 @@ def classify_standard_wave_pacing(  # noqa: PLR0913
         tz_name=spec.timezone or quota.reset_timezone,
     )
     if dur is None:
-        return rpm_only_pacing()
+        return rpm_only_pacing(spec, scope_type)
     is_monthly = spec.reset_policy == "calendar_month_utc"
     allow_boot = (
         not is_discovered_candidate
@@ -253,10 +264,15 @@ def classify_standard_wave_pacing(  # noqa: PLR0913
     boot_need = max(0, min_samples - sample_count)
     boot_cap = boot_need if waking_post_reset else min(max(0, remaining), boot_need)
     if is_scarce_rpd and not is_monthly:
-        return _bootstrap_pacing(quota, boot_cap) if allow_boot and boot_cap > 0 else None
+        return (
+            _bootstrap_pacing(quota, boot_cap, spec=spec, sc=scope_type)
+            if allow_boot and boot_cap > 0
+            else None
+        )
     return _classify_proportional_or_monthly(
         quota=quota,
         scope_type=scope_type,
+        spec=spec,
         reset_dt=reset_dt,
         eff_stop=eff_stop,
         dur=dur,
@@ -285,15 +301,10 @@ def plan_cloud_lane_bucket(  # noqa: PLR0913
     is_discovered_candidate: bool = False,
 ) -> tuple[str, dict[str, Any]] | None:
     """Assign a cloud lane to Wave 1 (expiring) or Wave 2 with its pacing metadata."""
-    if reset_dt is not None and reset_dt < eff_stop:
-        return "expiring", {
-            "pacing_layer": "expiring_first",
-            "session_budget_cap": None,
-            "budget_scope_key": None,
-            "target_end_fraction": None,
-        }
     picked = pick_budget_window(quota)
     sc, spec, is_long = picked if picked is not None else (None, None, False)
+    if reset_dt is not None and reset_dt < eff_stop:
+        return "expiring", _pacing_meta("expiring_first", spec=spec, scope=sc)
     pacing = classify_standard_wave_pacing(
         quota=quota,
         scope_type=sc,

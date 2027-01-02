@@ -307,8 +307,8 @@ class TestMultiHostWarehouseExclusionAndAvailability(unittest.TestCase):
                     (
                         "cloud_groq_openai_gpt_oss_120b",
                         "groq",
-                        "synth-cloud-live-70b",
-                        "synth-cloud-live-70b",
+                        "synth-cloud-active-70b",
+                        "synth-cloud-active-70b",
                         6,
                         0.94,
                         "2026-12-21T03:00:00Z",
@@ -325,8 +325,8 @@ class TestMultiHostWarehouseExclusionAndAvailability(unittest.TestCase):
                     (
                         "cloud_google_gemini_3_5_flash_lite",
                         "google_gemini",
-                        "models/synth-alpha-live-3",
-                        "synth-alpha-live-3",
+                        "models/synth-alpha-active-3",
+                        "synth-alpha-active-3",
                         5,
                         0.92,
                         "2026-12-21T05:00:00Z",
@@ -357,12 +357,12 @@ class TestMultiHostWarehouseExclusionAndAvailability(unittest.TestCase):
                     "groq|https://api.groq.com/openai/v1": {
                         "provider": "groq",
                         "reachable": True,
-                        "discovered_models": ["synth-cloud-live-70b", "synth-outage-cooling-20b"],
+                        "discovered_models": ["synth-cloud-active-70b", "synth-outage-cooling-20b"],
                     },
                     "google_gemini|https://generativelanguage.googleapis.com/v1beta/openai": {
                         "provider": "google_gemini",
                         "reachable": True,
-                        "discovered_models": ["models/synth-alpha-live-3"],
+                        "discovered_models": ["models/synth-alpha-active-3"],
                     },
                 },
             }
@@ -396,8 +396,8 @@ class TestMultiHostWarehouseExclusionAndAvailability(unittest.TestCase):
                 graduated_upstreams,
                 {
                     "synth-installed:14b",
-                    "synth-cloud-live-70b",
-                    "models/synth-alpha-live-3",
+                    "synth-cloud-active-70b",
+                    "models/synth-alpha-active-3",
                     "synth-uncached-provider-12b",
                 },
             )

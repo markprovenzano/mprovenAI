@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+import threading
 from collections.abc import Mapping
+from datetime import UTC, datetime
 from typing import Any
 
 from adapters.quota import shared_governor
@@ -183,4 +185,41 @@ def effective_admitted_timeout(
     return min(rec_t, rem_s) if rem_s is not None else rec_t
 
 
-__all__ = ["effective_admitted_timeout", "record_slot_timeout_cooldown"]
+def _parse_deadline_utc(raw: Any) -> datetime | None:
+    if isinstance(raw, datetime):
+        return raw if raw.tzinfo is not None else raw.replace(tzinfo=UTC)
+    if isinstance(raw, str) and (txt := raw.strip()):
+        try:
+            dt = datetime.fromisoformat(txt.replace("Z", "+00:00"))
+        except ValueError:
+            return None
+        return dt if dt.tzinfo is not None else dt.replace(tzinfo=UTC)
+    return None
+
+
+def remaining_deadline_seconds(ctx: Mapping[str, Any]) -> float | None:
+    """Return seconds remaining until cooperative ``deadline_utc`` in ``ctx``, or None."""
+    if (deadline := _parse_deadline_utc(ctx.get("deadline_utc"))) is None:
+        return None
+    now_fn = ctx.get("clock")
+    now_dt = now_fn() if callable(now_fn) else datetime.now(UTC)
+    if now_dt.tzinfo is None:
+        now_dt = now_dt.replace(tzinfo=UTC)
+    return (deadline - now_dt).total_seconds()
+
+
+def cooperative_stop_reached(ctx: Mapping[str, Any]) -> bool:
+    """Return True when cooperative ``stop_event`` is set or ``deadline_utc`` has elapsed."""
+    ev = ctx.get("stop_event")
+    if isinstance(ev, threading.Event) and ev.is_set():
+        return True
+    rem = remaining_deadline_seconds(ctx)
+    return rem is not None and rem <= 0.0
+
+
+__all__ = [
+    "cooperative_stop_reached",
+    "effective_admitted_timeout",
+    "record_slot_timeout_cooldown",
+    "remaining_deadline_seconds",
+]

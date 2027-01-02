@@ -5,6 +5,7 @@ from __future__ import annotations
 import threading
 from collections.abc import Mapping, Sequence
 from concurrent.futures import ThreadPoolExecutor
+from contextlib import ExitStack
 from typing import Any
 
 from adapters.budget import CycleBudgetTracker
@@ -47,11 +48,15 @@ from .slow_lane import (
     clamp_role_timeout_override,
     replacement_checker,
 )
-from .timeout_backoff import effective_admitted_timeout
+from .timeout_backoff import (
+    cooperative_stop_reached,
+    effective_admitted_timeout,
+    remaining_deadline_seconds,
+)
 from .version_provenance import attach_run_version_provenance
 
 
-def _invoke_job_report(  # noqa: PLR0913
+def _invoke_with_optional_lease(  # noqa: PLR0913
     active: Mapping[str, Any],
     slot_id: str,
     checker_id: str,
@@ -62,6 +67,8 @@ def _invoke_job_report(  # noqa: PLR0913
     job_tracker: CycleBudgetTracker | None,
     local_lock: threading.Lock,
     timeout_seconds: float | None,
+    admission: TelemetryAdmissionController,
+    decision: Any,
 ) -> tuple[dict[str, Any] | None, bool, int]:
     step_name = str(active["case"]["step_name"])
     eff_step = variant_step_name(step_name) if active.get("upstream_model_override") else step_name
@@ -81,49 +88,23 @@ def _invoke_job_report(  # noqa: PLR0913
         local_lock=None,
         accepts_tracker=accepts,
     )
-    if uses_local:
-        with local_lock:
-            return invoke_with_job_timeout(call, timeout_seconds=timeout_seconds)
-    return invoke_with_job_timeout(call, timeout_seconds=timeout_seconds)
-
-
-def _invoke_with_optional_lease(  # noqa: PLR0913
-    active: Mapping[str, Any],
-    slot_id: str,
-    checker_id: str,
-    ctx: Mapping[str, Any],
-    *,
-    d_ovr: Mapping[str, Any] | None,
-    c_ovr: Mapping[str, Any] | None,
-    job_tracker: CycleBudgetTracker | None,
-    local_lock: threading.Lock,
-    timeout_seconds: float | None,
-    admission: TelemetryAdmissionController,
-    decision: Any,
-) -> tuple[dict[str, Any] | None, bool, int]:
     slot_entry = find_catalog_slot_entry(ctx.get("models_catalog"), slot_id)
-    call = lambda: _invoke_job_report(  # noqa: E731
-        active,
-        slot_id,
-        checker_id,
-        ctx,
-        d_ovr=d_ovr,
-        c_ovr=c_ovr,
-        job_tracker=job_tracker,
-        local_lock=local_lock,
-        timeout_seconds=timeout_seconds,
-    )
-    if slot_entry is None:
-        return call()
-    with admission.lease(slot_entry, decision=decision):
-        return call()
+    with ExitStack() as stack:
+        if slot_entry is not None:
+            stack.enter_context(admission.lease(slot_entry, decision=decision))
+        if uses_local:
+            stack.enter_context(local_lock)
+        return invoke_with_job_timeout(call, timeout_seconds=timeout_seconds)
 
 
 def _pre_dispatch_halt(
     job: Mapping[str, Any],
     tracker: CycleBudgetTracker | None,
     short_circuit: SlotFaultShortCircuit,
+    ctx: Mapping[str, Any],
 ) -> bool:
+    if cooperative_stop_reached(ctx):
+        return True
     if short_circuit.is_tripped(job):
         short_circuit.note_skipped(job)
         return True
@@ -145,7 +126,7 @@ def _execute_job_inner(  # noqa: PLR0913
     pending_canaries: list[tuple[Mapping[str, Any], Mapping[str, Any], Mapping[str, Any]]],
 ) -> dict[str, Any] | None:
     tracker: CycleBudgetTracker | None = ctx.get("budget_tracker")
-    if _pre_dispatch_halt(job, tracker, short_circuit):
+    if _pre_dispatch_halt(job, tracker, short_circuit, ctx):
         return None
     active, slot_id, checker_id = prepare_sweep_job(job, health.excluded(), ctx)
     is_direct_canary = active["case"].get("kind") == "reviewer_canary" and not ctx.get(
@@ -173,6 +154,8 @@ def _execute_job_inner(  # noqa: PLR0913
         rollup_job_budget(tracker, None, skip_metric)
         return skip_metric
     timeout_s = effective_admitted_timeout(timeout_s, decision, tracker, ctx)
+    if (rem_dl := remaining_deadline_seconds(ctx)) is not None:
+        timeout_s = min(timeout_s, rem_dl) if timeout_s is not None else rem_dl
     if timeout_s is not None and timeout_s <= 0.0:
         if tracker is not None:
             tracker.check_before_call()
@@ -254,6 +237,19 @@ def _execute_job(  # noqa: PLR0913
     return _execute_job_inner(job, **inner_kw)
 
 
+def _run_sequential_batch(
+    batch: Sequence[Mapping[str, Any]], exec_kw: Mapping[str, Any]
+) -> list[dict[str, Any]]:
+    ctx = exec_kw["ctx"]
+    out: list[dict[str, Any]] = []
+    for job in batch:
+        if cooperative_stop_reached(ctx):
+            break
+        if (res := _execute_job(job, **exec_kw)) is not None:
+            out.append(res)
+    return out
+
+
 def _dispatch_partitioned_jobs(
     cloud_jobs: Sequence[Mapping[str, Any]],
     local_jobs: Sequence[Mapping[str, Any]],
@@ -261,14 +257,13 @@ def _dispatch_partitioned_jobs(
     exec_kw: Mapping[str, Any],
     max_concurrency: int,
 ) -> list[dict[str, Any]]:
-    def _run_local_batch() -> list[dict[str, Any]]:
-        return [res for j in local_jobs if (res := _execute_job(j, **exec_kw)) is not None]
-
+    if max_concurrency <= 1 and not local_jobs:
+        return _run_sequential_batch(cloud_jobs, exec_kw)
     workers = max(1, min(max_concurrency, len(cloud_jobs) + (1 if local_jobs else 0)))
     results: list[dict[str, Any]] = []
     with ThreadPoolExecutor(max_workers=workers) as pool:
         cloud_futs = [pool.submit(_execute_job, j, **exec_kw) for j in cloud_jobs]
-        local_fut = pool.submit(_run_local_batch) if local_jobs else None
+        local_fut = pool.submit(_run_sequential_batch, local_jobs, exec_kw) if local_jobs else None
         results.extend(item for f in cloud_futs if (item := f.result()) is not None)
         if local_fut is not None:
             results.extend(local_fut.result())

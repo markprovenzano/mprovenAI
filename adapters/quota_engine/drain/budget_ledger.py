@@ -8,7 +8,8 @@ from dataclasses import dataclass, field
 from datetime import datetime
 from typing import Any
 
-from adapters.quota_engine.catalog import EffectiveModelQuota
+from adapters.quota_engine.catalog import EffectiveModelQuota, QuotaWindowSpec
+from adapters.quota_engine.classifier_rules import window_usage_delta
 from adapters.quota_engine.clock_resets import next_window_reset_utc, parse_iso_utc, to_iso_utc
 from adapters.quota_engine.drain.helpers import is_scarce_quota, pick_budget_window
 from adapters.quota_engine.drain.pacing import (
@@ -76,6 +77,9 @@ def transition_item_after_reset(  # noqa: PLR0913
             "pacing_layer": "expiring_first",
             "session_budget_cap": None,
             "budget_scope_key": None,
+            "window_metric": spec.metric,
+            "window_name": spec.window_name,
+            "window_scope": sc,
         }
     is_scarce = is_scarce_quota(
         quota, engine.catalog.scarcity_policy.scarce_rpd_ceiling, current=current, engine=engine
@@ -110,6 +114,9 @@ def transition_item_after_reset(  # noqa: PLR0913
             "session_budget_cap": 0,
             "budget_scope_key": bkey,
             "target_end_fraction": None,
+            "window_metric": spec.metric,
+            "window_name": spec.window_name,
+            "window_scope": sc,
         }
     return {
         **item,
@@ -118,6 +125,41 @@ def transition_item_after_reset(  # noqa: PLR0913
         "reset_at_utc": new_reset_iso,
         **pacing,
     }
+
+
+def read_item_window_used(engine: UnifiedQuotaEngine, item: Mapping[str, Any]) -> int | None:
+    """Read live SQLite ``used_value`` for a neuron/token metered drain item when tracked."""
+    metric = str(item.get("window_metric") or "requests").strip().lower()
+    wname = str(item.get("window_name") or "").strip()
+    if metric not in {"neurons", "tokens"} or not wname:
+        return None
+    prov = str(item.get("provider") or "").strip()
+    scope_type = str(item.get("window_scope") or "").strip() or (
+        "account" if str(item.get("limit_scope") or "") == "account_wide" else "model"
+    )
+    skey = prov if scope_type == "account" else str(item.get("upstream_model") or "").strip()
+    row = engine.store.get_window(prov, scope_type, skey, wname)
+    return int(row.get("used_value") or 0) if isinstance(row, Mapping) else 0
+
+
+def _settled_usage_units(item: Mapping[str, Any], res: Mapping[str, Any]) -> int:
+    metric = str(item.get("window_metric") or "requests").strip().lower()
+    trials = max(0, int(res.get("trials_recorded") or 0))
+    if metric == "requests":
+        return max(1, trials)
+    raw_delta = res.get("window_usage_delta")
+    if isinstance(raw_delta, int) and not isinstance(raw_delta, bool) and raw_delta > 0:
+        return raw_delta
+    tokens = max(0, int(res.get("total_tokens") or 0))
+    comp = max(0, int(res.get("completion_tokens") or 0))
+    spec = QuotaWindowSpec(
+        window_name=str(item.get("window_name") or metric),
+        metric=metric,
+        limit=None,
+        reset_policy="calendar_midnight_tz",
+    )
+    delta = window_usage_delta(spec, count_req=True, tokens=tokens, completion_tokens=comp)
+    return max(delta, 1, trials) if tokens <= 0 else max(1, delta)
 
 
 @dataclass
@@ -130,17 +172,22 @@ class SessionBudgetLedger:
     gen: dict[str, str] = field(default_factory=dict)
     caps: dict[str, int | None] = field(default_factory=dict)
 
-    def is_open(self, item: Mapping[str, Any]) -> bool:
-        """Return True while ``item`` stays within its active session budget cap."""
+    def remaining_budget(self, item: Mapping[str, Any]) -> int | None:
+        """Return remaining session budget units for ``item``, or None when uncapped."""
         cap, bkey = item.get("session_budget_cap"), item.get("budget_scope_key")
         if not bkey:
-            return cap is None or int(cap) > 0
+            return None if cap is None else max(0, int(cap))
         key = str(bkey)
         with self.lock:
             eff_cap = self.caps.get(key, cap)
             if eff_cap is None:
-                return True
-            return (self.used.get(key, 0) + self.inflight.get(key, 0)) < int(eff_cap)
+                return None
+            return max(0, int(eff_cap) - (self.used.get(key, 0) + self.inflight.get(key, 0)))
+
+    def is_open(self, item: Mapping[str, Any]) -> bool:
+        """Return True while ``item`` stays within its active session budget cap."""
+        rem = self.remaining_budget(item)
+        return rem is None or rem > 0
 
     def reserve(self, item: Mapping[str, Any]) -> None:
         """Reserve one in-flight call against ``item``'s budget key on dispatch."""
@@ -150,13 +197,13 @@ class SessionBudgetLedger:
                 self.inflight[key] = self.inflight.get(key, 0) + 1
 
     def settle(self, item: Mapping[str, Any], out: str, res: Mapping[str, Any]) -> None:
-        """Settle a completed in-flight call into consumed session budget."""
+        """Settle a completed in-flight call into consumed session budget in matching units."""
         if bkey := item.get("budget_scope_key"):
-            key, trials = str(bkey), max(0, int(res.get("trials_recorded") or 0))
+            key = str(bkey)
             with self.lock:
                 self.inflight[key] = max(0, self.inflight.get(key, 0) - 1)
                 if did_drain_result_consume_call(out, res):
-                    self.used[key] = self.used.get(key, 0) + max(1, trials)
+                    self.used[key] = self.used.get(key, 0) + _settled_usage_units(item, res)
 
     def transition_if_reset(
         self,
@@ -191,4 +238,4 @@ class SessionBudgetLedger:
         return updated
 
 
-__all__ = ["SessionBudgetLedger", "transition_item_after_reset"]
+__all__ = ["SessionBudgetLedger", "read_item_window_used", "transition_item_after_reset"]
