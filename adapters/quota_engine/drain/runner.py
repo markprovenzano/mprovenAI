@@ -27,6 +27,7 @@ from adapters.quota_engine.drain.modes import (
     project_drain_warehouse,
     select_eligible_drain_models,
 )
+from adapters.quota_engine.drain.outcomes import DrainOutcome
 from adapters.quota_engine.drain.pacing import load_bootstrap_sample_floor
 from adapters.quota_engine.drain.preflight import is_checker_only_drain_result
 from adapters.quota_engine.drain.scheduler import _Sched, _WaveCtx
@@ -41,20 +42,20 @@ def _update_wave_streak(  # noqa: PLR0913
     max_err: int,
     checker_only: bool,
     checker_streaks: dict[str, int] | None = None,
-) -> str:
+) -> DrainOutcome:
     if checker_only:
         if bool(res.get("drafter_succeeded", True)):
             streaks[key] = 0
         if checker_streaks is not None:
             checker_streaks[key] = checker_streaks.get(key, 0) + 1
-        return "checker_skipped"
+        return DrainOutcome.CHECKER_SKIPPED
     if checker_streaks is not None:
         checker_streaks[key] = 0
     if bool(res.get("succeeded", True)):
         streaks[key] = 0
-        return "done"
+        return DrainOutcome.DONE
     streaks[key] = streaks.get(key, 0) + 1
-    return "halted" if streaks[key] >= max_err else "failed"
+    return DrainOutcome.HALTED if streaks[key] >= max_err else DrainOutcome.FAILED
 
 
 def run_drain_wave_item(  # noqa: PLR0913
@@ -69,17 +70,17 @@ def run_drain_wave_item(  # noqa: PLR0913
     max_err: int,
     lock: threading.Lock | None = None,
     checker_streaks: dict[str, int] | None = None,
-) -> tuple[str, float, Mapping[str, Any]]:
+) -> tuple[DrainOutcome, float, Mapping[str, Any]]:
     """Execute one planned drain wave item honoring reset guards, admission, and error caps."""
     key, guard = f"{item['provider']}:{item['upstream_model']}", lock or threading.Lock()
     with guard:
         if streaks.get(key, 0) >= max_err or (
             checker_streaks is not None and checker_streaks.get(key, 0) >= max_err
         ):
-            return "skip", 0.0, {}
+            return DrainOutcome.SKIP, 0.0, {}
     rdt = parse_iso_utc(item.get("reset_at_utc"))
     if not post_reset and rdt is not None and current >= rdt:
-        return "post_reset_skip", 0.0, {}
+        return DrainOutcome.POST_RESET_SKIP, 0.0, {}
     dec = engine.check_admission(
         item["provider"],
         item["upstream_model"],
@@ -88,7 +89,7 @@ def run_drain_wave_item(  # noqa: PLR0913
         now=current,
     )
     if not dec.admitted or job_runner is None:
-        return "skip", 0.0, {}
+        return DrainOutcome.SKIP, 0.0, {}
     res = job_runner(item)
     checker_only = is_checker_only_drain_result(res)
     ok = bool(res.get("succeeded", True))

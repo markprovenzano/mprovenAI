@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from collections.abc import Callable, Mapping, Sequence
 from pathlib import Path
-from typing import Any
+from typing import Any, assert_never
 
 from adapters.contracts import (
     DEFAULT_ONBOARDING_PROFILES_CATALOG_PATH,
@@ -12,6 +12,7 @@ from adapters.contracts import (
     SecretResolver,
 )
 from adapters.model_check_parts.model_lineage import canonical_provider_key
+from adapters.quota_engine.drain.outcomes import DrainOutcome, parse_drain_outcome
 from mprovenAI.harness.catalog_hygiene import load_catalog_payload
 
 DEFAULT_SECRETS_CATALOG_PATH = Path("catalogs/secrets.json")
@@ -213,6 +214,12 @@ def _checker_failure_ids_from_runs(runs: Sequence[Mapping[str, Any]]) -> list[st
     return out or ["checker_unavailable"]
 
 
+def _run_total_tokens(run: Mapping[str, Any]) -> int:
+    return int(run.get("total_tokens") or 0) or (
+        int(run.get("input_tokens") or 0) + int(run.get("output_tokens") or 0)
+    )
+
+
 def summarize_calibrate_runs(runs: Sequence[Mapping[str, Any]]) -> dict[str, Any]:
     """Summarize eval_sweep runs for a drain calibration item with checker-fault isolation."""
     ok = any(r.get("status") == "ok" for r in runs)
@@ -222,7 +229,7 @@ def summarize_calibrate_runs(runs: Sequence[Mapping[str, Any]]) -> dict[str, Any
         "succeeded": ok,
         "drafter_succeeded": drafter_ok,
         "status_code": 200 if (ok or checker_only) else 503,
-        "total_tokens": sum(int(r.get("total_tokens") or 0) for r in runs),
+        "total_tokens": sum(_run_total_tokens(r) for r in runs),
         "cost_usd": sum(float(r.get("estimated_cost_usd") or 0.0) for r in runs),
         "task_kind": "calibrate",
         "trials_recorded": len(runs),
@@ -252,20 +259,26 @@ def append_plan_skipped_unauth_lines(lines: list[str], plan: Mapping[str, Any]) 
         )
 
 
-def did_drain_result_consume_call(out: str, res: Mapping[str, Any]) -> bool:
+def did_drain_result_consume_call(out: DrainOutcome | str, res: Mapping[str, Any]) -> bool:
     """Return True when a drain job outcome executed a real provider call."""
-    if out == "done":
-        return True
-    trials = max(0, int(res.get("trials_recorded") or 0))
-    if trials <= 0:
-        return False
-    if out in {"failed", "halted"}:
-        return True
-    return out == "checker_skipped" and bool(res.get("drafter_succeeded"))
+    outcome = parse_drain_outcome(out)
+    match outcome:
+        case DrainOutcome.DONE:
+            return True
+        case DrainOutcome.FAILED | DrainOutcome.HALTED:
+            return max(0, int(res.get("trials_recorded") or 0)) > 0
+        case DrainOutcome.CHECKER_SKIPPED:
+            return max(0, int(res.get("trials_recorded") or 0)) > 0 and bool(
+                res.get("drafter_succeeded")
+            )
+        case DrainOutcome.SKIP | DrainOutcome.POST_RESET_SKIP:
+            return False
+        case _ as unreachable:
+            assert_never(unreachable)
 
 
 def _funnel_outcome_flags(
-    runs: list[Mapping[str, Any]], stage: str
+    runs: Sequence[Mapping[str, Any]], stage: str
 ) -> tuple[bool, bool, bool, bool]:
     checker_only = bool(runs)
     has_clean_ok = has_infra = has_qfail = has_out = False
@@ -284,7 +297,7 @@ def _funnel_outcome_flags(
     return ok, bench_ok, checker_only, (ok or (checker_only and has_out))
 
 
-def summarize_funnel_runs(runs: list[Mapping[str, Any]], stage: str) -> dict[str, Any]:
+def summarize_funnel_runs(runs: Sequence[Mapping[str, Any]], stage: str) -> dict[str, Any]:
     """Summarize screening or real-work sweep runs into a drain job result."""
     ok, bench_ok, checker_only, drafter_ok = _funnel_outcome_flags(runs, stage)
     payload: dict[str, Any] = {
@@ -293,7 +306,7 @@ def summarize_funnel_runs(runs: list[Mapping[str, Any]], stage: str) -> dict[str
         "screen_passed": bench_ok,
         "benchmark_passed": bench_ok,
         "status_code": 200 if (ok or checker_only) else 503,
-        "total_tokens": sum(int(r.get("total_tokens") or 0) for r in runs),
+        "total_tokens": sum(_run_total_tokens(r) for r in runs),
         "cost_usd": sum(float(r.get("estimated_cost_usd") or 0.0) for r in runs),
         "task_kind": "calibrate",
         "funnel_stage": stage,

@@ -96,6 +96,32 @@
       "description": "Confirms CI wires Gitleaks secret scanning and Codecov XML coverage report publishing."
     },
     {
+      "check_id": "adapter_runtime_invariants_gate",
+      "gate_type": "python_check",
+      "execution_phase": "pre_commit",
+      "blocking": true,
+      "target_scope": [
+        "adapters/runtime_invariants/**/*.py",
+        "adapters/quota_engine/**/*.py",
+        "adapters/transport_parts/**/*.py",
+        "adapters/model_check_parts/**/*.py",
+        "adapters/eval_parts/**/*.py"
+      ],
+      "command_template": "python -m mprovenAI.harness.run_gates",
+      "on_fail_action": "block_commit",
+      "max_gate_retries": 0,
+      "rl_penalty_weight": -1.5,
+      "applies_to_harnesses": [
+        "all"
+      ],
+      "provenance": {
+        "origin": "core"
+      },
+      "schema_maturity": "stable",
+      "status": "active",
+      "description": "Executes offline behavioral checks verifying secret-override propagation, checker-fault isolation, distinct-family local fallback, session budget and cooperative cutoff enforcement, and zero-cost discovery hygiene across adapter entrypoints."
+    },
+    {
       "check_id": "vulnerability_and_license_check",
       "gate_type": "cli_tool",
       "execution_phase": "ci_merge",

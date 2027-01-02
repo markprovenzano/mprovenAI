@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import functools
 import uuid
 from collections.abc import Callable, Mapping, Sequence
 from datetime import datetime, timedelta, tzinfo
@@ -18,6 +19,7 @@ from adapters.quota_engine.clock_resets import (
 from adapters.quota_engine.compat_bridge import add_drain_parser, handle_drain
 from adapters.quota_engine.drain.discovery import merge_discovered_lanes
 from adapters.quota_engine.drain.helpers import (
+    _LONG_POLICIES,
     build_cloud_lane_item,
     partition_drain_lanes,
 )
@@ -58,16 +60,63 @@ def _compute_long_reset_dt(
     )
 
 
+def _iter_quota_windows(quota: Any) -> list[tuple[str, Any]]:
+    return [
+        *[("account", w) for w in quota.account_windows],
+        *[("model", w) for w in quota.model_windows],
+    ]
+
+
+def _window_limit(row: Mapping[str, Any], spec: Any) -> int:
+    raw_lim = row.get("limit_value")
+    if raw_lim is not None:
+        return int(raw_lim)
+    return int(spec.limit) if spec.limit is not None else 0
+
+
+def _window_blocked_for_plan(  # noqa: PLR0913
+    row: Mapping[str, Any],
+    *,
+    spec: Any,
+    quota: Any,
+    current: datetime,
+    eff_stop: datetime | None,
+    use_post_reset_budget: bool,
+) -> bool:
+    if row.get("tier_unavailable"):
+        return True
+    blk = parse_iso_utc(row.get("blocked_until_utc"))
+    if blk is None or blk <= current:
+        return False
+    if eff_stop is not None and blk >= eff_stop:
+        return True
+    if use_post_reset_budget or spec.reset_policy not in _LONG_POLICIES:
+        return False
+    eff_reset = _compute_long_reset_dt(spec, quota, row, current)
+    return eff_reset is not None and blk >= eff_reset
+
+
 def _resolve_lane_budget(
-    engine: UnifiedQuotaEngine, quota: Any, current: datetime
+    engine: UnifiedQuotaEngine,
+    quota: Any,
+    current: datetime,
+    *,
+    eff_stop: datetime | None = None,
+    use_post_reset_budget: bool = False,
 ) -> tuple[datetime | None, int, int] | None:
     if engine.is_tier_unavailable(quota):
         return None
-    for w_sc, w_spec in (
-        *[("account", w) for w in quota.account_windows],
-        *[("model", w) for w in quota.model_windows],
-    ):
-        engine.refresh_window(quota, w_sc, w_spec, current)
+    for w_sc, w_spec in _iter_quota_windows(quota):
+        w_row = engine.refresh_window(quota, w_sc, w_spec, current)
+        if _window_blocked_for_plan(
+            w_row,
+            spec=w_spec,
+            quota=quota,
+            current=current,
+            eff_stop=eff_stop,
+            use_post_reset_budget=use_post_reset_budget,
+        ):
+            return None
     picked = _pick_budget_window(quota)
     if picked is None:
         return None, 0, 0
@@ -75,8 +124,7 @@ def _resolve_lane_budget(
     row = engine.refresh_window(quota, sc, spec, current)
     if row.get("tier_unavailable"):
         return None
-    raw_lim = row.get("limit_value")
-    lim = int(raw_lim if raw_lim is not None else (spec.limit if spec.limit is not None else 0))
+    lim = _window_limit(row, spec)
     rem = max(0, lim - int(row.get("used_value") or 0))
     reset_dt = _compute_long_reset_dt(spec, quota, row, current) if is_long else None
     return reset_dt, rem, lim
@@ -85,11 +133,16 @@ def _resolve_lane_budget(
 def _cloud_lane_item(
     engine: UnifiedQuotaEngine, slot: Mapping[str, Any], *, ctx: Mapping[str, Any]
 ) -> tuple[str, dict[str, Any]] | None:
+    resolve_fn = functools.partial(
+        _resolve_lane_budget,
+        eff_stop=ctx.get("eff_stop"),
+        use_post_reset_budget=bool(ctx.get("use_post_reset_budget")),
+    )
     return build_cloud_lane_item(
         engine,
         slot,
         ctx=ctx,
-        resolve_budget_fn=_resolve_lane_budget,
+        resolve_budget_fn=resolve_fn,
         format_countdown_fn=format_reset_countdown_local,
     )
 
@@ -150,6 +203,7 @@ def build_drain_plan(  # noqa: PLR0913
     plan_ctx: dict[str, Any] = {
         "started": started_at_utc,
         "eff_stop": eff_stop,
+        "use_post_reset_budget": post_r,
         "local_tz": local_tz,
         "mode": mode,
         "sample_counts": sample_counts,
@@ -157,6 +211,9 @@ def build_drain_plan(  # noqa: PLR0913
         "ignore_proportional_pacing": ign_pace,
     }
     local_l, exp, std = _partition_lanes(engine, ready_models, ctx=plan_ctx)
+    disc_budget_fn = functools.partial(
+        _resolve_lane_budget, eff_stop=eff_stop, use_post_reset_budget=post_r
+    )
     disc_count = (
         merge_discovered_lanes(
             engine,
@@ -166,7 +223,7 @@ def build_drain_plan(  # noqa: PLR0913
             started=started_at_utc,
             eff_stop=eff_stop,
             local_tz=local_tz,
-            resolve_budget_fn=_resolve_lane_budget,
+            resolve_budget_fn=disc_budget_fn,
             is_scarce_fn=_is_scarce_quota,
             diverse_checker_fn=_diverse_checker,
             opts=discovery_opts,

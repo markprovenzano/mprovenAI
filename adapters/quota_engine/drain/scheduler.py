@@ -16,13 +16,14 @@ from adapters.quota_engine.drain.budget_ledger import (
 from adapters.quota_engine.drain.funnel import DrainWaveState
 from adapters.quota_engine.drain.helpers import is_drain_reset_blocked, min_optional_float
 from adapters.quota_engine.drain.modes import DrainJobRunner
+from adapters.quota_engine.drain.outcomes import DrainOutcome
 from adapters.quota_engine.engine import UnifiedQuotaEngine
 
-_FutureResult = tuple[Mapping[str, Any], str, float, Mapping[str, Any]]
+_FutureResult = tuple[Mapping[str, Any], DrainOutcome, float, Mapping[str, Any]]
 _PickedItem = tuple[str, str, Mapping[str, Any]]
 
 
-def run_drain_wave_item(*args: Any, **kwargs: Any) -> tuple[str, float, Mapping[str, Any]]:
+def run_drain_wave_item(*args: Any, **kwargs: Any) -> tuple[DrainOutcome, float, Mapping[str, Any]]:
     """Delegate execution of one planned drain wave item to ``drain.runner``."""
     from adapters.quota_engine.drain.runner import run_drain_wave_item as _exec  # noqa: PLC0415
 

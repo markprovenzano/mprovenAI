@@ -6,9 +6,10 @@ import threading
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any
+from typing import Any, assert_never
 
 from adapters.quota_engine.drain.brief import append_brief_discovery_sections
+from adapters.quota_engine.drain.outcomes import DrainOutcome, parse_drain_outcome
 from adapters.quota_engine.drain.preflight import (
     did_drain_result_consume_call,
 )
@@ -95,17 +96,18 @@ class DiscoveryFunnelState:
         self,
         mkey: str,
         item: Mapping[str, Any],
-        out: str,
+        out: DrainOutcome | str,
         res: Mapping[str, Any],
         rw_suite_count: int,
     ) -> None:
         """Advance or fast-fail a discovered candidate without conflating infra faults."""
         if not item.get("is_discovered_candidate"):
             return
-        if out == "halted":
+        outcome = parse_drain_outcome(out)
+        if outcome is DrainOutcome.HALTED:
             self.infra_halted.add(mkey)
             return
-        if out != "done":
+        if outcome is not DrainOutcome.DONE:
             return
         self.evaluated.add(mkey)
         if str(item.get("funnel_stage") or "screen") == "screen":
@@ -261,10 +263,27 @@ class DrainWaveState:
     lane_cursors: dict[str, int] = field(default_factory=dict)
     funnel: DiscoveryFunnelState = field(default_factory=DiscoveryFunnelState)
 
+    def _apply_outcome(self, outcome: DrainOutcome, mkey: str, *, max_err: int) -> None:
+        match outcome:
+            case DrainOutcome.DONE:
+                self.done += 1
+            case DrainOutcome.HALTED:
+                self.halted.append(mkey)
+            case DrainOutcome.CHECKER_SKIPPED:
+                if (
+                    self.checker_streaks.get(mkey, 0) >= max_err
+                    and mkey not in self.checker_skipped_models
+                ):
+                    self.checker_skipped_models.append(mkey)
+            case DrainOutcome.FAILED | DrainOutcome.SKIP | DrainOutcome.POST_RESET_SKIP:
+                pass
+            case _ as unreachable:
+                assert_never(unreachable)
+
     def note(  # noqa: PLR0913
         self,
         item: Mapping[str, Any],
-        out: str,
+        out: DrainOutcome | str,
         cost: float,
         res: Mapping[str, Any],
         *,
@@ -272,24 +291,16 @@ class DrainWaveState:
         max_err: int = 3,
     ) -> None:
         mkey, prov = f"{item['provider']}:{item['upstream_model']}", str(item["provider"])
+        outcome = parse_drain_outcome(out)
         trials = max(0, int(res.get("trials_recorded") or 0))
-        if out == "done":
-            self.done += 1
-        elif out == "halted":
-            self.halted.append(mkey)
-        elif (
-            out == "checker_skipped"
-            and self.checker_streaks.get(mkey, 0) >= max_err
-            and mkey not in self.checker_skipped_models
-        ):
-            self.checker_skipped_models.append(mkey)
-        if did_drain_result_consume_call(out, res):
+        self._apply_outcome(outcome, mkey, max_err=max_err)
+        if did_drain_result_consume_call(outcome, res):
             calls = max(1, trials)
             self.spent += max(cost, float(res.get("cost_usd") or 0.0))
             self.by_prov[prov] = self.by_prov.get(prov, 0) + calls
             self.by_model[mkey] = self.by_model.get(mkey, 0) + calls
             self.cal_trials += trials
-        self.funnel.note_outcome(mkey, item, out, res, rw_suite_count)
+        self.funnel.note_outcome(mkey, item, outcome, res, rw_suite_count)
 
     def metrics(
         self,
