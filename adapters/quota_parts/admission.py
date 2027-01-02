@@ -8,6 +8,7 @@ from collections.abc import Callable, Collection, Iterator, Mapping
 from contextlib import contextmanager
 from typing import Any
 
+from adapters.quota_engine.compat_bridge import shared_quota_engine
 from adapters.quota_parts.admission_policy import (
     AdmissionPolicy,
     classify_fault_scope,
@@ -53,8 +54,6 @@ class TelemetryAdmissionController:
         observed_latencies: Mapping[Any, float] | None = None,
         quota_engine: Any = None,
     ) -> None:
-        from adapters.quota_engine.compat_bridge import shared_quota_engine  # noqa: PLC0415
-
         self._governor = governor
         use_eng = governor is None or governor.state_path is None
         default_eng = shared_quota_engine() if use_eng else None

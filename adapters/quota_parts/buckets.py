@@ -7,8 +7,9 @@ import math
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
 from typing import Any
-from urllib.parse import urlparse
 
+from adapters.contract_parts.lineage import endpoint_host, is_loopback_endpoint
+from adapters.quota_engine.compat_bridge import provider_has_account_wide_windows
 from adapters.quota_parts.headers import (
     escalated_pressure_cooldown_seconds,
     resolve_effective_quota_cap_scope,
@@ -29,7 +30,6 @@ from adapters.quota_parts.windows import (
 )
 from mprovenAI.harness.runtime_policy import redact_sensitive_text
 
-_LOOPBACK_HOSTS = frozenset({"localhost", "127.0.0.1", "::1"})
 _SECONDS_PER_MINUTE = 60.0
 
 
@@ -61,17 +61,6 @@ class BucketState:
     pressure_count: int = 0
     consecutive_pressure: int = 0
     quota_cap_scope: str | None = None
-
-
-def endpoint_host(endpoint_url: str | None) -> str:
-    """Return the lowercase hostname of ``endpoint_url`` or a neutral placeholder."""
-    host = (urlparse(endpoint_url or "").hostname or "").strip().lower()
-    return host or "unspecified-host"
-
-
-def is_loopback_endpoint(endpoint_url: str | None) -> bool:
-    """Return True when ``endpoint_url`` targets a loopback inference runtime."""
-    return endpoint_host(endpoint_url) in _LOOPBACK_HOSTS
 
 
 def _fingerprint(value: str) -> str:
@@ -136,10 +125,6 @@ def resolve_governor_pool_key(
     explicit = (quota_pool_key or "").strip()
     if explicit:
         return safe_bucket_token(explicit)
-    from adapters.quota_engine.compat_bridge import (  # noqa: PLC0415
-        provider_has_account_wide_windows,
-    )
-
     if not provider_has_account_wide_windows(provider):
         return None
     return derive_pool_key(
@@ -319,3 +304,19 @@ def apply_bucket_observation(  # noqa: PLR0913
         bucket.concurrency = success_concurrency_fn(
             bucket.concurrency, policy, bucket.remaining_requests, bucket.remaining_tokens
         )
+
+
+__all__ = [
+    "BucketState",
+    "apply_bucket_observation",
+    "bucket_budget_delay",
+    "derive_bucket_key",
+    "derive_pool_key",
+    "endpoint_host",
+    "ensure_bucket_state",
+    "is_loopback_endpoint",
+    "resolve_governor_pool_key",
+    "roll_bucket_window",
+    "safe_bucket_token",
+    "sync_bucket_windows",
+]

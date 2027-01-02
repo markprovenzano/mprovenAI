@@ -7,20 +7,23 @@ from collections.abc import Mapping
 from datetime import datetime
 from typing import Any
 
+from adapters.contract_parts.http_headers import (
+    _BLOCKED_HEADER_NAMES,
+    capture_live_rate_limit_headers,
+    capture_rate_limit_headers,
+    header_pattern_matches,
+    sanitize_quota_response_headers,
+)
 from adapters.quota_parts.admission_policy import load_admission_policy
-from adapters.quota_parts.policy import AimdPolicy, active_header_patterns
+from adapters.quota_parts.policy import AimdPolicy
 from adapters.quota_parts.trickle import (
     active_aimd_policy_or_default,
     seconds_from_header_value,
 )
-from mprovenAI.harness.runtime_policy import redact_sensitive_text
 
 # safety-invariant: Unix epoch vs relative duration boundary (1e9 s)
 _UNIX_TIMESTAMP_FLOOR = 1_000_000_000
 
-_BLOCKED_HEADER_NAMES = frozenset(
-    {"authorization", "proxy-authorization", "cookie", "set-cookie", "x-api-key"}
-)
 DAILY_QUOTA_CAP_SCOPE = "daily_quota_cap"
 DAILY_QUOTA_COOLDOWN_SECONDS = float(active_aimd_policy_or_default().daily_quota_cooldown_seconds)
 _DAILY_QUOTA_MARKERS: tuple[str, ...] = (
@@ -220,49 +223,6 @@ def escalated_pressure_cooldown_seconds(
     return clean_base
 
 
-def header_pattern_matches(name: str, pattern: str) -> bool:
-    """Return True when ``name`` matches a case-insensitive catalog header pattern."""
-    candidate = name.strip().lower()
-    rule = pattern.strip().lower()
-    if not candidate or not rule or candidate in _BLOCKED_HEADER_NAMES:
-        return False
-    if rule.endswith("*"):
-        prefix = rule[:-1]
-        return bool(prefix) and candidate.startswith(prefix)
-    return candidate == rule
-
-
-def capture_rate_limit_headers(
-    headers: Mapping[str, str] | None,
-    patterns: tuple[str, ...] | list[str],
-) -> dict[str, str]:
-    """Return response headers that match ``patterns``, omitting auth and cookie names."""
-    if not isinstance(headers, Mapping) or not patterns:
-        return {}
-    captured: dict[str, str] = {}
-    for raw_name, raw_value in headers.items():
-        name = str(raw_name).strip()
-        if any(header_pattern_matches(name, pattern) for pattern in patterns):
-            captured[name] = str(raw_value).strip()
-    return captured
-
-
-def capture_live_rate_limit_headers(headers: Mapping[str, str] | None) -> dict[str, str]:
-    """Capture rate-limit headers using the active catalog header-name patterns."""
-    patterns = active_header_patterns() or active_aimd_policy_or_default().header_name_patterns
-    return capture_rate_limit_headers(headers, patterns)
-
-
-def sanitize_quota_response_headers(headers: Mapping[str, str] | None) -> dict[str, str]:
-    """Return redacted allowlisted quota headers, stripping blocked auth/cookie headers."""
-    captured = capture_live_rate_limit_headers(headers)
-    return {
-        name: redact_sensitive_text(value, redact_pii=True)
-        for name, value in captured.items()
-        if name.strip().lower() not in _BLOCKED_HEADER_NAMES
-    }
-
-
 def _metric_suffix(lowered: str, prefix: str, default: str = "other") -> str:
     if "token" in lowered:
         return f"{prefix}_tokens"
@@ -347,3 +307,24 @@ def parse_quota_headers(
         "reset_tokens_seconds": rst_tok,
         "pressure": False,
     }
+
+
+__all__ = [
+    "DAILY_QUOTA_CAP_SCOPE",
+    "DAILY_QUOTA_COOLDOWN_SECONDS",
+    "_BLOCKED_HEADER_NAMES",
+    "adapted_success_concurrency",
+    "capture_live_rate_limit_headers",
+    "capture_rate_limit_headers",
+    "detect_quota_exhaustion_scope",
+    "escalated_pressure_cooldown_seconds",
+    "explicit_header_reset_seconds",
+    "header_pattern_matches",
+    "header_reset_delay",
+    "is_short_token_rate_limit",
+    "is_short_window_provider_header",
+    "parse_quota_headers",
+    "resolve_effective_quota_cap_scope",
+    "sanitize_quota_response_headers",
+    "updated_quota_cap_scope",
+]

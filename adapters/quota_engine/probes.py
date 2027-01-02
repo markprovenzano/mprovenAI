@@ -4,9 +4,19 @@ from __future__ import annotations
 
 import json
 from collections.abc import Mapping
-from datetime import datetime
+from datetime import datetime, timedelta
 from typing import TYPE_CHECKING, Any
+from urllib import error as urllib_error
+from urllib import parse as urllib_parse
+from urllib import request as urllib_request
 
+from adapters.contract_parts.http_headers import (
+    DEFAULT_USER_AGENT,
+    merge_http_headers,
+    scrub_resolved_secrets,
+    scrub_resolved_secrets_in_payload,
+)
+from adapters.contract_parts.lineage import canonical_provider_key
 from adapters.contracts import AdapterTransportError, SecretResolver, SecretValue, parse_secret_ref
 from adapters.quota_engine.catalog import ProviderQuotaSpec
 from adapters.quota_engine.clock_resets import (
@@ -16,8 +26,8 @@ from adapters.quota_engine.clock_resets import (
     to_iso_utc,
     utc_now,
 )
-from adapters.quota_engine.drain.modes import is_drain_session_active
 from adapters.quota_engine.sqlite_store import RuntimeStateStore, blank_window_row
+from adapters.secrets import build_default_secret_resolver_registry
 from mprovenAI.harness.runtime_policy import redact_payload_values
 
 if TYPE_CHECKING:
@@ -26,6 +36,15 @@ if TYPE_CHECKING:
 # safety-invariant: bounded HTTP GET timeout for zero-token live quota status probes
 DEFAULT_LIVE_PROBE_TIMEOUT_SECONDS = 10
 _HTTP_OK_MIN, _HTTP_OK_MAX = 200, 299
+
+
+def is_drain_session_active(session: Mapping[str, Any] | None, current: datetime) -> bool:
+    """Return True while ``session`` is running ahead of its wake-buffer cutoff."""
+    if not isinstance(session, Mapping) or str(session.get("status") or "").lower() != "running":
+        return False
+    ends = parse_iso_utc(str(session.get("ends_at_utc") or ""))
+    buf = max(0, int(session.get("wake_buffer_seconds") or 0))
+    return ends is None or current < (ends - timedelta(seconds=buf))
 
 
 def _rewrite_secret_backend(secret_ref: str, preferred_backend: str | None) -> str:
@@ -49,8 +68,6 @@ def _resolve_bearer_secret(
         return None
     target_ref = _rewrite_secret_backend(secret_ref.strip(), preferred_secret_backend)
     if secret_resolver is None:
-        from adapters.secrets import build_default_secret_resolver_registry  # noqa: PLC0415
-
         resolver: SecretResolver = build_default_secret_resolver_registry(
             secrets_catalog=secrets_catalog
         )
@@ -209,6 +226,29 @@ def _persist_openrouter_key_state(
     ]
 
 
+def _urllib_get_probe(
+    url: str, headers: Mapping[str, str], timeout_seconds: int
+) -> tuple[int, str]:
+    parsed = urllib_parse.urlsplit(url.strip())
+    if parsed.scheme.lower() not in {"http", "https"} or not parsed.netloc:
+        raise ValueError(f"unsupported or invalid HTTP probe URL: {url!r}")
+    req = urllib_request.Request(url, headers=dict(headers), method="GET")
+    try:
+        with urllib_request.urlopen(req, timeout=timeout_seconds) as resp:
+            return int(getattr(resp, "status", _HTTP_OK_MIN)), resp.read().decode(
+                "utf-8", errors="replace"
+            )
+    except urllib_error.HTTPError as exc:
+        body = exc.read().decode("utf-8", errors="replace") if exc.fp is not None else ""
+        return int(exc.code), body
+    except (TimeoutError, urllib_error.URLError) as exc:
+        raise AdapterTransportError(
+            f"live quota probe unreachable: {url}",
+            failure_id="endpoint_unreachable",
+            retryable=True,
+        ) from exc
+
+
 def _execute_probe_http(
     probe_url: str,
     *,
@@ -216,24 +256,17 @@ def _execute_probe_http(
     http_transport: HttpProbeCallable | None,
     timeout_seconds: int,
 ) -> tuple[Mapping[str, Any] | None, int | None, str | None]:
-    from adapters.transport import (  # noqa: PLC0415
-        DEFAULT_USER_AGENT,
-        merge_http_headers,
-        urllib_http_get_probe,
-    )
-    from adapters.transport_parts.endpoint_vars import (  # noqa: PLC0415
-        scrub_resolved_secrets,
-        scrub_resolved_secrets_in_payload,
-    )
-
-    transport = http_transport or urllib_http_get_probe
     extra = {"Authorization": f"Bearer {secret.reveal()}"} if secret is not None else None
     headers = merge_http_headers(
         {"Accept": "application/json"}, extra, user_agent=DEFAULT_USER_AGENT
     )
     secs = (secret,) if secret is not None else ()
     try:
-        resp = transport(probe_url, headers, max(1, int(timeout_seconds)))
+        if http_transport is not None:
+            resp = http_transport(probe_url, headers, max(1, int(timeout_seconds)))
+            code, body = int(resp.status_code), str(resp.body)
+        else:
+            code, body = _urllib_get_probe(probe_url, headers, max(1, int(timeout_seconds)))
     except (AdapterTransportError, OSError, ValueError) as exc:
         return (
             None,
@@ -242,12 +275,11 @@ def _execute_probe_http(
                 :200
             ],
         )
-    code = int(resp.status_code)
     if not (_HTTP_OK_MIN <= code <= _HTTP_OK_MAX):
-        det = f"HTTP {code}: {scrub_resolved_secrets(resp.body[:160], secs)}".strip(": ")
+        det = f"HTTP {code}: {scrub_resolved_secrets(body[:160], secs)}".strip(": ")
         return None, code, str(redact_payload_values(det, redact_pii=True))
     try:
-        parsed = json.loads(resp.body)
+        parsed = json.loads(body)
     except (TypeError, json.JSONDecodeError):
         return None, code, "live probe response body is non-JSON"
     if not isinstance(parsed, Mapping):
@@ -320,8 +352,6 @@ def resolve_slot_provider_and_model(
     """Extract canonical ``(provider, upstream_model)`` from a catalog mapping or string."""
     if not isinstance(slot, Mapping):
         return str(slot or "").strip().lower(), str(upstream_model or "").strip()
-    from adapters.model_check_parts.model_lineage import canonical_provider_key  # noqa: PLC0415
-
     raw_p = str(slot.get("provider") or "").strip()
     sid = str(slot.get("model_id") or slot.get("slot_id") or "").strip() or None
     ep = str(slot.get("endpoint_url") or "").strip() or None

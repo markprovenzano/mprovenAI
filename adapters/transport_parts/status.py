@@ -7,9 +7,11 @@ import re
 from collections.abc import Mapping
 from typing import Any
 
+from adapters.contract_parts.http_headers import (
+    is_billing_exhaustion_error,
+    latest_quota_observation,
+)
 from adapters.contracts import REDACTED_SECRET_PLACEHOLDER, AdapterTransportError
-from adapters.quota_parts.admission_policy import is_billing_exhaustion_error
-from adapters.quota_parts.integration import latest_quota_observation
 from mprovenAI.harness.runtime_policy import redact_sensitive_text
 
 from .constants import (

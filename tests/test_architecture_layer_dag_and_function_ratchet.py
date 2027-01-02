@@ -2,6 +2,9 @@
 
 from __future__ import annotations
 
+import contextlib
+import io
+import json
 import tempfile
 import unittest
 from collections.abc import Mapping
@@ -9,7 +12,14 @@ from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
 
+from adapters.cli import build_unified_cli_parser, run_unified_cli
 from adapters.contracts import EnvSecretResolver, SecretResolverRegistry
+from adapters.drain import add_drain_parser, handle_drain
+from adapters.drain.execution import funnel, modes
+from adapters.drain.execution.runner import execute_drain_waves
+from adapters.drain.planning.preflight import build_sweep_control_opts
+from adapters.drain.reporting import brief
+from adapters.drain.reporting import cli as drain_cli
 from adapters.eval_parts import (
     digest as eval_digest,
 )
@@ -40,9 +50,6 @@ from adapters.model_check_parts import runner as mc_runner
 from adapters.quota_engine import catalog as qe_catalog
 from adapters.quota_engine import compat_bridge, scarcity
 from adapters.quota_engine.classifier_rules import TOKENS_PER_NEURON, neurons_to_max_tokens
-from adapters.quota_engine.drain import brief, funnel, modes
-from adapters.quota_engine.drain.preflight import build_sweep_control_opts
-from adapters.quota_engine.drain.runner import execute_drain_waves
 from adapters.runtime_invariants.drain_and_discovery_checks import _chat_or_verdict_http
 from adapters.runtime_invariants.fixtures import (
     MINI_BENCHMARKS,
@@ -55,6 +62,13 @@ from adapters.transport import HttpTransportResponse
 from mprovenAI.harness.architecture_checks import (
     adapter_layer_dag_check,
     function_length_ratchet_check,
+)
+from mprovenAI.harness.architecture_checks.adapter_layer_dag import (
+    _load_gate_policy as _load_dag_policy,
+)
+from mprovenAI.harness.architecture_checks.adapter_layer_dag import (
+    analyze_adapter_import_graph,
+    count_plc0415_lazy_imports,
 )
 from mprovenAI.harness.code_check_rules.sprawl_and_doc_budget import (
     count_package_modules,
@@ -121,6 +135,52 @@ class AdapterLayerDagGateTests(unittest.TestCase):
 
     def test_live_repository_passes_adapter_layer_dag(self) -> None:
         self.assertEqual(adapter_layer_dag_check(REPO_ROOT), [])
+
+    def test_drain_promoted_to_layer6_legacy_dir_retired_and_cli_dry_run_routes_cleanly(
+        self,
+    ) -> None:
+        # 1. Legacy Layer 2 drain directory is retired with zero L2 -> L6 shim back-edges.
+        self.assertFalse((REPO_ROOT / "adapters" / "quota_engine" / "drain").exists())
+        self.assertFalse(hasattr(compat_bridge, "handle_drain"))
+        self.assertFalse(hasattr(compat_bridge, "add_drain_parser"))
+        graph = analyze_adapter_import_graph(REPO_ROOT)
+        self.assertNotIn(("quota_engine", "drain"), graph["edges"])
+
+        # 2. "drain" sits at Layer 6 with tightened DAG, SCC, and PLC0415 ceilings.
+        policy = _load_dag_policy(REPO_ROOT)
+        self.assertEqual(policy["package_layers"].get("drain"), 6)
+        self.assertLessEqual(len(policy["legacy_allowed_edges"]), 7)
+        self.assertLessEqual(len(policy["legacy_allowed_cycle_members"]), 8)
+        self.assertLessEqual(policy["max_cycle_components"], 1)
+        plc_count, _ = count_plc0415_lazy_imports(REPO_ROOT)
+        self.assertLessEqual(plc_count, policy["max_plc0415_count"])
+        self.assertEqual(adapter_layer_dag_check(REPO_ROOT), [])
+
+        # 3. Unified CLI drain --dry-run routes cleanly through Layer 6 adapters.drain.
+        self.assertIs(add_drain_parser, drain_cli.add_drain_parser)
+        self.assertIs(handle_drain, drain_cli.handle_drain)
+        parser = build_unified_cli_parser()
+        args = parser.parse_args(["drain", "--for", "1h", "--dry-run", "--no-prompt", "--json"])
+        self.assertEqual(args.verb, "drain")
+        self.assertTrue(args.dry_run)
+        engine, store = make_memory_engine(datetime(2026, 6, 1, 0, 0, 0, tzinfo=UTC))
+        try:
+            buf = io.StringIO()
+            with contextlib.redirect_stdout(buf):
+                rc = run_unified_cli(
+                    ["drain", "--for", "1h", "--dry-run", "--no-prompt", "--json"],
+                    handlers={
+                        "drain": lambda ns: handle_drain(
+                            ns, engine=engine, models_catalog={"models": []}
+                        )
+                    },
+                )
+            self.assertEqual(rc, 0)
+            payload = json.loads(buf.getvalue())
+            self.assertEqual(payload["status"], "dry_run")
+            self.assertFalse(payload["catalogs_mutated"])
+        finally:
+            store.close()
 
     def _base_policy(self) -> dict[str, Any]:
         return {

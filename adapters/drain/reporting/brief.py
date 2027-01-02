@@ -2,19 +2,16 @@
 
 from __future__ import annotations
 
-import argparse
 from collections.abc import Mapping
 from pathlib import Path
 from typing import Any
 
-from adapters.quota_engine.drain.preflight import (
+from adapters.drain.planning.preflight import (
     append_brief_checker_skipped_line,
     append_brief_skipped_unauth_section,
     append_plan_skipped_unauth_lines,
 )
 from mprovenAI.harness.runtime_policy import redact_payload_values
-
-DEFAULT_MODELS_CATALOG_PATH = Path("catalogs/models.json")
 
 
 def _str_list(raw: Any) -> list[str]:
@@ -184,47 +181,7 @@ def write_morning_brief_file(
     return str(md_file)
 
 
-def _positive_int(raw: str) -> int:
-    val = int(raw)
-    if val < 1:
-        raise argparse.ArgumentTypeError("value must be a positive integer (>= 1)")
-    return val
-
-
-def add_drain_parser(verbs: Any) -> None:
-    """Register the ``drain`` verb on the unified CLI parser."""
-    p = verbs.add_parser("drain", help="Plan or execute an offline / sleep window quota drain.")
-    p.add_argument("--for", dest="for_duration", default=None, metavar="DURATION")
-    p.add_argument("--until", dest="until_clock", default=None, metavar="HH:MM")
-    p.add_argument("--mode", choices=["calibrate", "work", "mixed"], default="mixed")
-    p.add_argument("--wake-buffer-minutes", type=int, default=None, metavar="N")
-    p.add_argument("--max-cost-usd", type=float, default=None, metavar="USD")
-    p.add_argument("--secret-backend", default=None, metavar="ADAPTER_ID")
-    p.add_argument(
-        "--max-parallel-lanes",
-        type=_positive_int,
-        default=None,
-        metavar="N",
-        help="Cap concurrent drain worker lanes to a positive integer N.",
-    )
-    p.add_argument(
-        "--no-discovery",
-        action="store_true",
-        help="Run cataloged slots only, omitting uncataloged discovered candidates.",
-    )
-    for flag in (
-        "--until-reset",
-        "--use-post-reset-budget",
-        "--ignore-proportional-pacing",
-        "--no-prompt",
-        "--dry-run",
-    ):
-        p.add_argument(flag, action="store_true")
-    p.add_argument("--json", action="store_true", dest="json_output")
-
-
 __all__ = [
-    "add_drain_parser",
     "append_brief_discovery_sections",
     "format_drain_plan",
     "format_morning_brief_markdown",

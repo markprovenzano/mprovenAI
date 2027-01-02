@@ -28,11 +28,11 @@ from adapters.eval_parts.skill_lift_report import (
     canary_taxonomy,
     compute_matched_pair_deltas,
 )
-from adapters.model_check_parts.verdict import extract_structured_verdict_json
-from adapters.triage_parts.micro_reviewers import (
+from adapters.model_check_parts.skill_injection import (
     ADVERSARIAL_DEFECT_SPECIALIST,
     parse_specialist_verdict,
 )
+from adapters.model_check_parts.verdict import extract_structured_verdict_json
 
 _INCOMPLETE_REASONS: frozenset[str] = frozenset(
     {

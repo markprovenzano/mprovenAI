@@ -13,6 +13,7 @@ from pathlib import Path
 from typing import Any
 
 from adapters.analytics_parts.project import project_eval_analytics
+from adapters.drain.execution.runner import execute_drain_waves
 from adapters.eval_parts.digest import digest_trajectory_jsonl
 from adapters.eval_parts.failure_reasons import (
     classify_concrete_failure_reason,
@@ -25,7 +26,6 @@ from adapters.onboarding_parts.model_onboard_warehouse import (
     read_warehouse_dossier_rows,
 )
 from adapters.quota_engine.catalog import load_provider_quotas_catalog
-from adapters.quota_engine.drain.runner import execute_drain_waves
 from adapters.quota_engine.engine import UnifiedQuotaEngine
 from adapters.quota_engine.sqlite_store import RuntimeStateStore
 from adapters.quota_parts.admission_policy import is_billing_exhaustion_error

@@ -13,6 +13,7 @@ from pathlib import Path
 from typing import Any
 
 from adapters.contracts import EnvSecretResolver, SecretResolverRegistry
+from adapters.drain.planning.planner import _is_scarce_quota, build_drain_plan
 from adapters.onboarding_parts.discovery import run_runtime_doctor
 from adapters.onboarding_parts.model_watchlist import (
     LIFECYCLE_CANDIDATE,
@@ -23,7 +24,6 @@ from adapters.onboarding_parts.model_watchlist import (
 from adapters.onboarding_parts.watchlist_probe import probe_due_watchlist_models
 from adapters.onboarding_parts.watchlist_sync import is_outage_run, run_due_watchlist_probes
 from adapters.quota_engine.catalog import load_provider_quotas_catalog
-from adapters.quota_engine.drain.planner import _is_scarce_quota, build_drain_plan
 from adapters.quota_engine.engine import UnifiedQuotaEngine
 from adapters.quota_engine.sqlite_store import RuntimeStateStore
 from adapters.secret_parts.bitwarden import (
@@ -48,10 +48,10 @@ _WIRING_FILES = (
     "adapters/quota_parts/integration.py",
     "adapters/quota_parts/slot_faults.py",
     "adapters/quota_parts/state.py",
-    "adapters/quota_engine/compat_bridge.py",
-    "adapters/quota_engine/drain/modes.py",
-    "adapters/quota_engine/drain/planner.py",
-    "adapters/quota_engine/drain/runner.py",
+    "adapters/drain/reporting/cli.py",
+    "adapters/drain/execution/modes.py",
+    "adapters/drain/planning/planner.py",
+    "adapters/drain/execution/runner.py",
     "adapters/transport_parts/invoke_flow.py",
     "adapters/onboarding_parts/watchlist_probe.py",
 )
@@ -127,7 +127,7 @@ class LiveWiringGateAndDrainPaceTests(unittest.TestCase):
             muts = (
                 ("adapters/quota.py", ", quota_engine=shared_quota_engine()", "run_governed_http"),
                 (
-                    "adapters/quota_engine/compat_bridge.py",
+                    "adapters/drain/reporting/cli.py",
                     "build_default_drain_job_runner",
                     "handle_drain",
                 ),
@@ -145,7 +145,7 @@ class LiveWiringGateAndDrainPaceTests(unittest.TestCase):
                 )
                 self.assertIn(needle, "\n".join(validate_live_wiring_contracts(root)))
                 p.write_text(orig, encoding="utf-8")
-            dp = root / "adapters/quota_engine/drain/planner.py"
+            dp = root / "adapters/drain/planning/planner.py"
             dp.write_text(
                 dp.read_text(encoding="utf-8") + "\ndef _run_single_pass(): pass\n",
                 encoding="utf-8",

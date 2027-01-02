@@ -8,6 +8,8 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
+from adapters.contract_parts.http_headers import clear_rate_limit_header_pattern_cache
+
 DEFAULT_RESILIENCE_CATALOG_PATH = Path("catalogs/resilience.json")
 _REPO_ROOT = Path(__file__).resolve().parents[2]
 
@@ -214,3 +216,4 @@ def clear_policy_cache() -> None:
     """Drop the in-process resilience policy cache."""
     _PolicyCache.policy = None
     _PolicyCache.ready = False
+    clear_rate_limit_header_pattern_cache()

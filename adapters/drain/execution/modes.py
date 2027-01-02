@@ -3,27 +3,33 @@
 from __future__ import annotations
 
 from collections.abc import Callable, Mapping, Sequence
-from datetime import datetime, timedelta
 from pathlib import Path
 from typing import Any
 
+from adapters import eval_sweep as _eval_sweep
+from adapters.analytics_parts.project import project_eval_analytics
+from adapters.drain.execution.funnel import run_discovered_calibrate_funnel
+from adapters.drain.planning.preflight import (
+    build_sweep_control_opts,
+    summarize_calibrate_runs,
+)
+from adapters.drain.reporting.brief import (
+    format_drain_plan,
+    format_morning_brief_markdown,
+    write_morning_brief_file,
+)
+from adapters.model_check_parts import gate_loop as _gate_loop
 from adapters.model_check_parts.model_lineage import (
     evaluate_slot_pair_diversity,
     is_same_model_family,
     is_same_model_lineage,
 )
 from adapters.model_check_parts.reviewer_diversity import is_distinct_family_local_fallback
-from adapters.quota_engine.clock_resets import parse_iso_utc
-from adapters.quota_engine.drain.brief import (
-    format_drain_plan,
-    format_morning_brief_markdown,
-    write_morning_brief_file,
+from adapters.model_check_parts.trajectory_builder import (
+    collect_checker_failure_ids,
+    is_checker_only_fault,
 )
-from adapters.quota_engine.drain.funnel import run_discovered_calibrate_funnel
-from adapters.quota_engine.drain.preflight import (
-    build_sweep_control_opts,
-    summarize_calibrate_runs,
-)
+from adapters.quota_engine.probes import is_drain_session_active
 
 DrainJobRunner = Callable[[Mapping[str, Any]], Mapping[str, Any]]
 DEFAULT_DRAIN_TRACE_LOG = Path("ledger/eval_traces.jsonl")
@@ -43,15 +49,6 @@ _CAL_RUNTIME_KEYS: tuple[str, ...] = (
     "model_capabilities",
     "onboarding_profiles",
 )
-
-
-def is_drain_session_active(session: Mapping[str, Any] | None, current: datetime) -> bool:
-    """Return True while ``session`` is running ahead of its wake-buffer cutoff."""
-    if not isinstance(session, Mapping) or str(session.get("status") or "").lower() != "running":
-        return False
-    ends = parse_iso_utc(str(session.get("ends_at_utc") or ""))
-    buf = max(0, int(session.get("wake_buffer_seconds") or 0))
-    return ends is None or current < (ends - timedelta(seconds=buf))
 
 
 def _as_map(raw: Any) -> Mapping[str, Any]:
@@ -137,9 +134,7 @@ def _default_calibrate(  # noqa: PLR0913
             default_trace_log=DEFAULT_DRAIN_TRACE_LOG,
             workspace_root=workspace_root,
         )
-    from adapters.eval_sweep import run_eval_sweep  # noqa: PLC0415
-
-    rep = run_eval_sweep(
+    rep = _eval_sweep.run_eval_sweep(
         explicit_slots=[str(item["slot_id"])],
         checker_slot_id=cid,
         passes=1,
@@ -171,12 +166,6 @@ def _default_work(
     *,
     runtime_opts: Mapping[str, Any] | None = None,
 ) -> dict[str, Any]:
-    from adapters.model_check_parts.gate_loop import run_drafter_checker_gate_loop  # noqa: PLC0415
-    from adapters.model_check_parts.trajectory_builder import (  # noqa: PLC0415
-        collect_checker_failure_ids,
-        is_checker_only_fault,
-    )
-
     by_id = {str(m["model_id"]).strip(): m for m in _models_seq(models)}
     sid = str(item.get("slot_id") or "").strip()
     local_fb = bool(
@@ -191,7 +180,7 @@ def _default_work(
             drafter_upstream=str(item.get("upstream_model_override") or "").strip() or None,
         )
     )
-    rep = run_drafter_checker_gate_loop(
+    rep = _gate_loop.run_drafter_checker_gate_loop(
         "Audit workspace alignment and identify one concise read-only verification insight.",
         f"Offline drain work slot={item['slot_id']} mode=work read_only=true",
         drafter_slot_id=sid,
@@ -289,8 +278,6 @@ def project_drain_warehouse(
     source = Path(trajectory_log_path or DEFAULT_DRAIN_TRACE_LOG)
     if not source.is_file():
         return 0
-    from adapters.analytics_parts.project import project_eval_analytics  # noqa: PLC0415
-
     res = project_eval_analytics(trajectory_input=source)
     return int(res.get("rows_ingested") or res.get("rows_read") or 0)
 

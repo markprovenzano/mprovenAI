@@ -10,9 +10,9 @@ from pathlib import Path
 from typing import Any
 
 from adapters.contracts import EnvSecretResolver, SecretResolverRegistry
+from adapters.drain.execution.modes import build_default_drain_job_runner
+from adapters.drain.planning.planner import run_drain_session
 from adapters.model_check_parts.gate_loop import run_drafter_checker_gate_loop
-from adapters.quota_engine.drain.modes import build_default_drain_job_runner
-from adapters.quota_engine.drain.planner import run_drain_session
 from adapters.runtime_invariants.fixtures import (
     APPROVED_VERDICT_JSON,
     make_memory_engine,

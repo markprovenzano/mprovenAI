@@ -6,9 +6,11 @@ from collections.abc import Mapping, Sequence
 from pathlib import Path
 from typing import Any
 
+from adapters.drain.helpers import slot_canonical_provider
 from adapters.model_check_parts.model_lineage import canonical_provider_key
+from adapters.onboarding_parts import model_onboard_warehouse as mow
+from adapters.onboarding_parts.model_onboard_exclusions import aggregate_dossier_rows
 from adapters.quota_engine.catalog import normalize_upstream_model_key
-from adapters.quota_engine.drain.helpers import slot_canonical_provider
 from adapters.quota_engine.engine import UnifiedQuotaEngine
 
 
@@ -46,11 +48,6 @@ def load_funnel_excluded_warehouse_keys(
     root: Path, *, analytics_db_path: Path | str | None = None
 ) -> set[tuple[str, str]]:
     """Exclude fully sampled or zero-pass warehouse models while admitting partial passes."""
-    from adapters.onboarding_parts import model_onboard_warehouse as mow  # noqa: PLC0415
-    from adapters.onboarding_parts.model_onboard_exclusions import (  # noqa: PLC0415
-        aggregate_dossier_rows,
-    )
-
     db_path = mow.resolve_onboard_warehouse_path(root, analytics_db_path)
     if db_path is None:
         return set()

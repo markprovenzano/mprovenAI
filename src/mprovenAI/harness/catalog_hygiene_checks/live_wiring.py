@@ -42,7 +42,7 @@ _LIVE_WIRING_SPECS: tuple[_Spec, ...] = (
         "default to shared_quota_engine()",
     ),
     (
-        "adapters/quota_engine/compat_bridge.py",
+        "adapters/drain/reporting/cli.py",
         "handle_drain",
         None,
         ("build_default_drain_job_runner",),
@@ -295,7 +295,7 @@ def _check_spec(base_dir: Path, spec: _Spec) -> list[str]:
 
 
 def _check_drain_planner_wiring(base_dir: Path) -> list[str]:
-    rel = "adapters/quota_engine/drain/planner.py"
+    rel = "adapters/drain/planning/planner.py"
     tree, err = _parse_module(base_dir, rel)
     if err or tree is None:
         return [err or f"{rel}: parse failure"]
@@ -318,7 +318,7 @@ def _check_drain_planner_wiring(base_dir: Path) -> list[str]:
 
 
 def _check_drain_runner_wiring(base_dir: Path) -> list[str]:
-    rel = "adapters/quota_engine/drain/runner.py"
+    rel = "adapters/drain/execution/runner.py"
     tree, err = _parse_module(base_dir, rel)
     if err or tree is None:
         return [err or f"{rel}: parse failure"]

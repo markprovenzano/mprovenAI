@@ -2,11 +2,17 @@
 
 from __future__ import annotations
 
+import json
+import sys
 import threading
 from collections.abc import Mapping
 from dataclasses import dataclass
 from typing import Any
+from urllib import parse as urllib_parse
+from urllib import request as urllib_request
 
+from adapters.contract_parts.http_headers import DEFAULT_USER_AGENT
+from adapters.contract_parts.lineage import is_model_loaded_in_vram
 from adapters.quota_parts.buckets import (
     derive_bucket_key,
     derive_pool_key,
@@ -168,20 +174,61 @@ class VariantQuarantineBook:
         ]
 
 
+_VRAM_PROBE_TIMEOUT_SECONDS = 2  # safety-invariant: bounded loopback /api/ps probe timeout
+_HTTP_OK_MIN, _HTTP_OK_MAX = 200, 299
+
+
 def is_tag_loaded_in_vram(model_tag: str | None, loaded_models: set[str] | None) -> bool | None:
-    """Lazy wrapper checking local VRAM residency without circular transport imports."""
+    """Check local VRAM residency via Layer 0 tag matcher."""
     if loaded_models is None or not str(model_tag or "").strip():
         return None
-    from adapters.onboarding_parts.local_vram import is_model_loaded_in_vram  # noqa: PLC0415
-
     return is_model_loaded_in_vram(model_tag, loaded_models)
 
 
-def probe_vram_tags(endpoint_url: str | None) -> set[str] | None:
-    """Lazy wrapper querying Ollama ``/api/ps`` without circular transport imports."""
-    from adapters.onboarding_parts.local_vram import probe_loaded_local_models  # noqa: PLC0415
+def _build_loopback_ps_url(endpoint_url: str | None) -> str | None:
+    if not isinstance(endpoint_url, str) or not endpoint_url.strip() or "unittest" in sys.modules:
+        return None
+    raw = endpoint_url.strip()
+    parsed = urllib_parse.urlsplit(raw if "://" in raw else f"http://{raw}")
+    scheme = parsed.scheme.lower()
+    if scheme not in {"http", "https"} or not parsed.netloc:
+        return None
+    if not is_loopback_endpoint(f"{scheme}://{parsed.netloc}"):
+        return None
+    return urllib_parse.urlunsplit((scheme, parsed.netloc, "/api/ps", "", ""))
 
-    return probe_loaded_local_models(endpoint_url)
+
+def _extract_vram_model_names(payload: Any) -> set[str] | None:
+    models = payload.get("models") if isinstance(payload, Mapping) else None
+    if not isinstance(models, list):
+        return None
+    names: set[str] = set()
+    for item in models:
+        if isinstance(item, Mapping):
+            name = str(item.get("name") or item.get("model") or "").strip()
+            if name:
+                names.add(name)
+    return names
+
+
+def probe_vram_tags(endpoint_url: str | None) -> set[str] | None:
+    """Query local loopback Ollama ``/api/ps`` read-only without higher-layer imports."""
+    ps_url = _build_loopback_ps_url(endpoint_url)
+    if ps_url is None:
+        return None
+    req = urllib_request.Request(
+        ps_url,
+        headers={"Accept": "application/json", "User-Agent": DEFAULT_USER_AGENT},
+        method="GET",
+    )
+    try:
+        with urllib_request.urlopen(req, timeout=_VRAM_PROBE_TIMEOUT_SECONDS) as resp:
+            if not (_HTTP_OK_MIN <= int(getattr(resp, "status", 0)) <= _HTTP_OK_MAX):
+                return None
+            payload = json.loads(resp.read().decode("utf-8", errors="replace"))
+    except Exception:  # noqa: BLE001
+        return None
+    return _extract_vram_model_names(payload)
 
 
 class LeaseBook:

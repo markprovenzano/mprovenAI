@@ -7,8 +7,11 @@ from collections.abc import Callable, Mapping, Sequence
 from typing import Any
 from urllib import parse as urllib_parse
 
+from adapters.contract_parts.http_headers import (
+    scrub_resolved_secrets,
+    scrub_resolved_secrets_in_payload,
+)
 from adapters.contracts import (
-    REDACTED_SECRET_PLACEHOLDER,
     SecretResolver,
     SecretValue,
     parse_secret_ref,
@@ -240,51 +243,6 @@ def resolve_endpoint_url_template(
         expanded = expanded.replace(f"{{{var_name}}}", encoded_val)
         resolved_secrets.append(secret_val)
     return expanded, tuple(resolved_secrets)
-
-
-def _extract_secret_tokens(secrets: Sequence[SecretValue | str]) -> list[str]:
-    tokens: list[str] = []
-    for item in secrets:
-        raw = item.reveal() if isinstance(item, SecretValue) else str(item)
-        cleaned = raw.strip()
-        if not cleaned:
-            continue
-        tokens.append(cleaned)
-        quoted = urllib_parse.quote(cleaned, safe="-._~")
-        if quoted and quoted != cleaned:
-            tokens.append(quoted)
-    return sorted(dict.fromkeys(tokens), key=len, reverse=True)
-
-
-def scrub_resolved_secrets(text: str, secrets: Sequence[SecretValue | str]) -> str:
-    """Replace any resolved secret values in ``text`` with ``[REDACTED_SECRET]``."""
-    if not text or not secrets:
-        return text
-    scrubbed = text
-    for token in _extract_secret_tokens(secrets):
-        scrubbed = scrubbed.replace(token, REDACTED_SECRET_PLACEHOLDER)
-    return scrubbed
-
-
-def _scrub_node(node: Any, tokens: Sequence[str]) -> Any:
-    if isinstance(node, str):
-        out = node
-        for token in tokens:
-            out = out.replace(token, REDACTED_SECRET_PLACEHOLDER)
-        return out
-    if isinstance(node, Mapping):
-        return {k: _scrub_node(v, tokens) for k, v in node.items()}
-    if isinstance(node, list):
-        return [_scrub_node(v, tokens) for v in node]
-    if isinstance(node, tuple):
-        return tuple(_scrub_node(v, tokens) for v in node)
-    return node
-
-
-def scrub_resolved_secrets_in_payload(payload: Any, secrets: Sequence[SecretValue | str]) -> Any:
-    """Recursively scrub resolved secret values across nested dicts, lists, and strings."""
-    tokens = _extract_secret_tokens(secrets) if secrets else []
-    return _scrub_node(payload, tokens) if tokens else payload
 
 
 def probe_endpoint_secret_vars(

@@ -10,15 +10,15 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
+from adapters.drain.execution.budget_ledger import SessionBudgetLedger
+from adapters.drain.execution.funnel import DrainWaveState
+from adapters.drain.execution.outcomes import DrainOutcome
+from adapters.drain.planning.preflight import summarize_calibrate_runs, summarize_funnel_runs
 from adapters.eval_parts.digest import derive_actionable_recommendations, summarize_sweep_results
 from adapters.eval_parts.faults.metric_builders import (
     build_checker_unavailable_metric,
     build_skipped_cooling_metric,
 )
-from adapters.quota_engine.drain.budget_ledger import SessionBudgetLedger
-from adapters.quota_engine.drain.funnel import DrainWaveState
-from adapters.quota_engine.drain.outcomes import DrainOutcome
-from adapters.quota_engine.drain.preflight import summarize_calibrate_runs, summarize_funnel_runs
 from adapters.sandbox import (
     UNTRUSTED_DATA_BEGIN_PREFIX,
     UNTRUSTED_DATA_END_PREFIX,

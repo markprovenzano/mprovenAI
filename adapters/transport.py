@@ -10,6 +10,7 @@ Focused helpers live under ``adapters/transport_parts`` and stay re-exported her
 
 from __future__ import annotations
 
+import sys as _sys
 from urllib import error as urllib_error
 from urllib import parse as urllib_parse
 from urllib import request as urllib_request
@@ -70,6 +71,9 @@ from adapters.transport_parts import (
     urllib_http_get_probe,
     urllib_http_transport,
 )
+from adapters.transport_parts.namespace import (
+    bind_transport_facade as _bind_transport_facade,
+)
 
 __all__ = [
     "ALLOWED_HTTP_SCHEMES",
@@ -128,3 +132,5 @@ __all__ = [
     "urllib_request",
     "validate_secret_ref_setup",
 ]
+
+_bind_transport_facade(_sys.modules[__name__])

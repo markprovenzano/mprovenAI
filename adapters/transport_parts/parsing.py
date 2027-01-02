@@ -7,6 +7,7 @@ import re
 from collections.abc import Mapping
 from typing import Any
 
+from adapters.contract_parts.modality_metadata import extract_compact_model_metadata
 from adapters.contracts import REDACTED_SECRET_PLACEHOLDER, ModelInvocationRequest
 
 from .constants import _CODE_FENCE_RE, _SECRET_LIKE_RE, MAX_RAW_TEXT_CHARS, TOKENS_PER_MILLION
@@ -193,10 +194,6 @@ def _extract_discovered_model_ids(raw_body: str) -> list[str]:
 
 def _extract_discovered_model_metadata(raw_body: str) -> dict[str, dict[str, Any]]:
     """Extract compact per-model modality metadata from ``/models`` responses."""
-    from adapters.eval_parts.modality_metadata import (  # noqa: PLC0415
-        extract_compact_model_metadata,
-    )
-
     try:
         parsed = json.loads(raw_body)
     except json.JSONDecodeError:

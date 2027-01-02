@@ -8,6 +8,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
+from adapters.contract_parts.modality_metadata import is_non_chat_endpoint_error
 from adapters.quota_parts.compute_cloud_policy import (
     BILLING_EXHAUSTION_MARKERS,
     is_billing_exhaustion_error,
@@ -188,13 +189,7 @@ def _is_variant_fault(  # noqa: PLR0913
     dead_model: bool,
     rate_limited: bool,
 ) -> bool:
-    non_chat = False
-    if detail:
-        from adapters.model_check_parts.fault_classification import (  # noqa: PLC0415
-            is_non_chat_endpoint_error,
-        )
-
-        non_chat = is_non_chat_endpoint_error(detail)
+    non_chat = is_non_chat_endpoint_error(detail) if detail else False
     single_429 = (
         rate_limited or status_code == _HTTP_TOO_MANY_REQUESTS
     ) and is_single_model_rate_limit(detail)

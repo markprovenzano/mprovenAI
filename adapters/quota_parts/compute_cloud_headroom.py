@@ -6,7 +6,7 @@ import time
 from collections.abc import Mapping
 from typing import Any
 
-from adapters.model_check_parts.model_lineage import is_local_runtime_host
+from adapters.contract_parts.lineage import is_local_runtime_host
 from adapters.quota_parts.admission_types import slot_identity
 from adapters.quota_parts.compute_cloud_policy import clamp_ratio
 

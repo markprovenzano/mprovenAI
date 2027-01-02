@@ -2,12 +2,13 @@
 
 from __future__ import annotations
 
+import json
 import sqlite3
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from pathlib import Path
 from typing import Any
 
-from adapters.onboarding_parts.slots import match_local_model_tag
+from adapters.contract_parts.lineage import match_local_model_tag
 from adapters.quota_parts.compute_cloud_calibration import (
     ANALYTICS_DB_PATH_ENV,
     DEFAULT_REWARD_CALIBRATION_PATH,
@@ -26,6 +27,73 @@ from adapters.quota_parts.compute_cloud_calibration import (
 
 DEFAULT_FEEDBACK_PATH = Path("ledger/routing_feedback.json")
 DEFAULT_WAREHOUSE_PATH = Path("ledger/analytics/eval_warehouse.sqlite")
+DEFAULT_PROVIDER_MODELS_CACHE_PATH = Path("ledger/provider_models_cache.json")
+DEFAULT_PROVIDER_CACHE_TTL_SECONDS = 86_400
+
+
+def load_provider_models_cache(path: Path | None) -> dict[str, Any]:
+    """Read an existing redacted provider discovery cache, returning a clean empty envelope."""
+    empty: dict[str, Any] = {
+        "version": 1,
+        "ttl_seconds": DEFAULT_PROVIDER_CACHE_TTL_SECONDS,
+        "providers": {},
+    }
+    if path is None or not path.is_file():
+        return empty
+    try:
+        parsed = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError):
+        return empty
+    if not isinstance(parsed, Mapping):
+        return empty
+    providers = parsed.get("providers")
+    return {
+        "version": 1,
+        "ttl_seconds": int(parsed.get("ttl_seconds") or DEFAULT_PROVIDER_CACHE_TTL_SECONDS),
+        "providers": dict(providers) if isinstance(providers, Mapping) else {},
+    }
+
+
+def _merge_usage_rows(
+    merged: dict[str, dict[str, Any]], raw_models: Any, aliases: Mapping[str, str]
+) -> None:
+    if not isinstance(raw_models, Sequence) or isinstance(raw_models, str | bytes):
+        return
+    for entry in raw_models:
+        raw_mid = str(entry.get("model_id") or "").strip() if isinstance(entry, Mapping) else ""
+        if mid := aliases.get(raw_mid, raw_mid):
+            cur = merged.setdefault(mid, {})
+            cur.update({k: v for k, v in entry.items() if k not in cur or k == "requests"})
+
+
+def index_feedback_slots(
+    feedback: Mapping[str, Any] | None,
+    *,
+    models: Sequence[Mapping[str, Any]] | None = None,
+    alias_map: Mapping[str, str] | None = None,
+) -> dict[str, dict[str, Any]]:
+    """Merge slot outcomes with observed usage rows, resolving legacy slot aliases."""
+    if not isinstance(feedback, Mapping):
+        return {}
+    by_id = (
+        {
+            str(m["model_id"]).strip(): m
+            for m in models
+            if isinstance(m, Mapping) and str(m.get("model_id") or "").strip()
+        }
+        if models is not None
+        else None
+    )
+    aliases = resolve_slot_alias_map(by_id, alias_map)
+    merged: dict[str, dict[str, Any]] = {}
+    for k, v in (feedback.get("slot_outcomes") or {}).items():
+        if isinstance(v, Mapping) and (raw_sid := str(k).strip()):
+            sid = aliases.get(raw_sid, raw_sid)
+            if sid not in merged or raw_sid == sid:
+                merged[sid] = dict(v)
+    usage = feedback.get("observed_usage")
+    _merge_usage_rows(merged, usage.get("models") if isinstance(usage, Mapping) else None, aliases)
+    return merged
 
 
 def _table_columns(conn: sqlite3.Connection, table_name: str) -> set[str]:
@@ -315,14 +383,18 @@ def discovered_model_entries(
 __all__ = [
     "ANALYTICS_DB_PATH_ENV",
     "DEFAULT_FEEDBACK_PATH",
+    "DEFAULT_PROVIDER_CACHE_TTL_SECONDS",
+    "DEFAULT_PROVIDER_MODELS_CACHE_PATH",
     "DEFAULT_REWARD_CALIBRATION_PATH",
     "DEFAULT_WAREHOUSE_PATH",
     "REWARD_CALIBRATION_PATH_ENV",
     "discovered_model_entries",
     "discovered_models",
     "feedback_signals",
+    "index_feedback_slots",
     "load_calibrated_slot_weights",
     "load_json_mapping",
+    "load_provider_models_cache",
     "lookup_calibrated_signal",
     "lookup_warehouse_signal",
     "merge_empirical_slot_signals",

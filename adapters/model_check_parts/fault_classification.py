@@ -2,12 +2,16 @@
 
 from __future__ import annotations
 
-from collections.abc import Mapping, Sequence
-from pathlib import Path
+from collections.abc import Mapping
 from typing import Any
 
+from adapters.contract_parts.modality_metadata import (
+    is_access_gate_error,
+    is_non_chat_endpoint_error,
+    load_access_gate_error_patterns,
+    load_non_chat_endpoint_error_patterns,
+)
 from adapters.transport_parts.constants import HTTP_NOT_FOUND, HTTP_TOO_MANY_REQUESTS
-from mprovenAI.harness.catalog_hygiene import load_catalog_payload
 
 FAULT_INTERNAL_PARAM = "INTERNAL_PARAM"
 FAULT_INTERNAL_ROUTING = "INTERNAL_ROUTING"
@@ -48,128 +52,6 @@ _DEGRADED_PROVIDER_MARKERS: tuple[str, ...] = (
     "upstream error",
     "provider error",
 )
-_FALLBACK_ACCESS_GATE_PATTERNS: tuple[str, ...] = (
-    "requires terms acceptance",
-    "accept the terms",
-    "terms of service",
-    "terms of use",
-    "organization admin",
-    "org admin",
-    "access denied for model",
-    "not authorized to access this model",
-    "model access required",
-    "request access",
-    "accept terms",
-    "license agreement",
-)
-
-
-_FALLBACK_NON_CHAT_ENDPOINT_PATTERNS: tuple[str, ...] = (
-    "requires a non-empty 'tools' array",
-    "is not compatible with this api",
-    "does not support chat",
-    "not a chat model",
-    "audio/speech",
-    "only supports embeddings",
-    "only supports audio",
-    "use the embeddings endpoint",
-    "use the audio/transcriptions endpoint",
-    "model does not support chat completions",
-    "required properties at '/audio'",
-    "required properties at '/' are 'audio'",
-)
-
-
-def _load_profile_pattern_list(
-    key: str, fallback: tuple[str, ...], catalogs_dir: Path | None = None
-) -> tuple[str, ...]:
-    candidates: list[Path] = []
-    if catalogs_dir is not None:
-        candidates.append(catalogs_dir / "onboarding_profiles.json")
-    candidates.append(Path("catalogs/onboarding_profiles.json"))
-    for path in candidates:
-        payload, err = load_catalog_payload(path)
-        if err is None and isinstance(payload, Mapping):
-            raw = payload.get(key)
-            if isinstance(raw, list) and raw:
-                cleaned = tuple(str(item).strip().lower() for item in raw if str(item).strip())
-                if cleaned:
-                    return cleaned
-    return fallback
-
-
-def load_access_gate_error_patterns(catalogs_dir: Path | None = None) -> tuple[str, ...]:
-    """Load declarative ``access_gate_error_patterns`` from ``onboarding_profiles.json``."""
-    return _load_profile_pattern_list(
-        "access_gate_error_patterns", _FALLBACK_ACCESS_GATE_PATTERNS, catalogs_dir
-    )
-
-
-def _extract_resilience_patterns(payload: Any) -> list[str]:
-    entries = payload.get("resilience") if isinstance(payload, Mapping) else None
-    if not isinstance(entries, list):
-        return []
-    found: list[str] = []
-    for entry in entries:
-        pol = entry.get("runtime_exclusion_policy") if isinstance(entry, Mapping) else None
-        raw = pol.get("non_chat_api_error_patterns") if isinstance(pol, Mapping) else None
-        if isinstance(raw, list):
-            found.extend(str(item).strip().lower() for item in raw if str(item).strip())
-    return found
-
-
-def _load_resilience_exclusion_patterns(catalogs_dir: Path | None = None) -> tuple[str, ...]:
-    candidates = [
-        *([catalogs_dir / "resilience.json"] if catalogs_dir is not None else []),
-        Path("catalogs/resilience.json"),
-    ]
-    for path in candidates:
-        if not path.is_file():
-            continue
-        payload, err = load_catalog_payload(path)
-        if err is None and (found := _extract_resilience_patterns(payload)):
-            return tuple(dict.fromkeys(found))
-    return ()
-
-
-def load_non_chat_endpoint_error_patterns(catalogs_dir: Path | None = None) -> tuple[str, ...]:
-    """Load declarative runtime exclusion patterns from ``resilience.json`` and profiles."""
-    res_pats = _load_resilience_exclusion_patterns(catalogs_dir)
-    prof_pats = _load_profile_pattern_list("non_chat_endpoint_error_patterns", (), catalogs_dir)
-    merged = tuple(dict.fromkeys((*res_pats, *prof_pats)))
-    return merged or _FALLBACK_NON_CHAT_ENDPOINT_PATTERNS
-
-
-def is_access_gate_error(
-    text: str,
-    *,
-    patterns: Sequence[str] | None = None,
-    catalogs_dir: Path | None = None,
-) -> bool:
-    """Return True when ``text`` matches provider terms-acceptance or org-access-gate patterns."""
-    lowered = text.lower()
-    active = (
-        tuple(str(p).strip().lower() for p in patterns if str(p).strip())
-        if patterns is not None
-        else load_access_gate_error_patterns(catalogs_dir)
-    )
-    return any(marker in lowered for marker in active)
-
-
-def is_non_chat_endpoint_error(
-    text: str,
-    *,
-    patterns: Sequence[str] | None = None,
-    catalogs_dir: Path | None = None,
-) -> bool:
-    """Return True when ``text`` matches runtime non-chat modality mismatch error patterns."""
-    lowered = text.lower()
-    active = (
-        tuple(str(p).strip().lower() for p in patterns if str(p).strip())
-        if patterns is not None
-        else load_non_chat_endpoint_error_patterns(catalogs_dir)
-    )
-    return any(marker in lowered for marker in active)
 
 
 def is_provider_degraded(text: str) -> bool:
@@ -266,3 +148,24 @@ def classify_from_probes(
     if sibling is None:
         return _classify_without_sibling(orig_code, ctrl_code, ctrl_detail, safe_detail)
     return _classify_with_sibling(orig_code, ctrl_code, ctrl_detail, safe_detail, sibling)
+
+
+__all__ = [
+    "FAULT_FAILURE_IDS",
+    "FAULT_INTERNAL_ADAPTER",
+    "FAULT_INTERNAL_PARAM",
+    "FAULT_INTERNAL_ROUTING",
+    "FAULT_SKIPPED_BUDGET",
+    "FAULT_SKIPPED_BY_MODALITY",
+    "FAULT_SKIPPED_COOLING",
+    "FAULT_UPSTREAM_ACCESS_GATE",
+    "FAULT_UPSTREAM_DEPRECATED",
+    "FAULT_UPSTREAM_PROVIDER",
+    "INTERNAL_FAULT_CLASSES",
+    "classify_from_probes",
+    "is_access_gate_error",
+    "is_non_chat_endpoint_error",
+    "is_provider_degraded",
+    "load_access_gate_error_patterns",
+    "load_non_chat_endpoint_error_patterns",
+]

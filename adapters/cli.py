@@ -16,6 +16,7 @@ from pathlib import Path
 from typing import Any
 
 from adapters.dogfood_parts.cli import main as dogfood_main
+from adapters.drain import add_drain_parser, handle_drain
 from adapters.ingest_parts.cli import main as ingest_main
 from adapters.model_check_parts.cli import main as model_check_main
 from adapters.onboarding_parts.model_health import (
@@ -28,7 +29,6 @@ from adapters.onboarding_parts.model_onboard_cli import (
     handle_onboard_model,
 )
 from adapters.oss_scout import add_scout_oss_parser, handle_scout_oss
-from adapters.quota_engine.drain.planner import add_drain_parser, handle_drain
 from adapters.secret_parts.unlock_prompt import offer_bitwarden_unlock
 from adapters.trending_model_scout import (
     add_discover_trending_parser,

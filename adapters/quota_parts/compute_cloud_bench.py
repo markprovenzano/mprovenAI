@@ -6,14 +6,15 @@ from collections.abc import Mapping, Sequence
 from pathlib import Path
 from typing import Any
 
-from adapters.model_check_parts.model_lineage import (
+from adapters.contract_parts.lineage import (
     canonical_provider_key,
     derive_runtime_host,
     normalize_model_lineage,
 )
-from adapters.onboarding_parts.provider_cache import (
-    DEFAULT_PROVIDER_MODELS_CACHE_PATH,
-    load_provider_models_cache,
+from adapters.contract_parts.modality_metadata import is_chat_capable_model
+from adapters.quota_engine.compat_bridge import (
+    engine_slot_headroom_and_signal,
+    shared_quota_engine,
 )
 from adapters.quota_parts.compute_cloud_bench_view import (
     collect_cross_host_lineages,
@@ -32,10 +33,12 @@ from adapters.quota_parts.compute_cloud_policy import (
 )
 from adapters.quota_parts.compute_cloud_signals import (
     DEFAULT_FEEDBACK_PATH,
+    DEFAULT_PROVIDER_MODELS_CACHE_PATH,
     DEFAULT_WAREHOUSE_PATH,
     discovered_model_entries,
     feedback_signals,
     load_json_mapping,
+    load_provider_models_cache,
     lookup_warehouse_signal,
     sample_count,
     warehouse_signals,
@@ -52,8 +55,6 @@ def _chat_capable(
     catalogs_dir: Path | None,
     metadata: Mapping[str, Any] | None = None,
 ) -> bool:
-    from adapters.eval_parts.modality import is_chat_capable_model  # noqa: PLC0415
-
     return is_chat_capable_model(
         model_id, provider, model_metadata=metadata, catalogs_dir=catalogs_dir
     )
@@ -166,8 +167,6 @@ def _collect_provider_rows(  # noqa: PLR0913
     now: float | None,
     quota_engine: Any = None,
 ) -> dict[str, list[dict[str, Any]]]:
-    from adapters.quota_engine.compat_bridge import engine_slot_headroom_and_signal  # noqa: PLC0415
-
     by_provider: dict[str, list[dict[str, Any]]] = {}
     provider_entry: dict[str, Mapping[str, Any]] = {}
     provider_headroom: dict[str, float] = {}
@@ -288,8 +287,6 @@ def attach_compute_cloud_doctor_report(
     models_catalog: Mapping[str, Any] | None,
 ) -> dict[str, Any]:
     """Attach a read-only compute-cloud bench backed by ``UnifiedQuotaEngine``."""
-    from adapters.quota_engine.compat_bridge import shared_quota_engine  # noqa: PLC0415
-
     report["compute_cloud_bench"] = build_provider_model_bench(
         models_catalog=models_catalog,
         quota_engine=shared_quota_engine(),

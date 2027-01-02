@@ -6,7 +6,7 @@ import json
 from collections.abc import Mapping, Sequence
 from typing import Any
 
-from adapters.triage_parts.micro_reviewers import (
+from adapters.model_check_parts.skill_injection import (
     ADVERSARIAL_DEFECT_SPECIALIST,
     build_specialist_audit_prompt,
 )

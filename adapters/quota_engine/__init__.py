@@ -1,4 +1,4 @@
-"""Unified SQLite quota engine, declarative provider quota catalog, and sleep-window drainer.
+"""Unified SQLite quota engine and declarative provider quota catalog.
 
 Uses PEP 562 lazy attribute resolution so importing any submodule stays free of circular imports.
 """
@@ -26,26 +26,12 @@ _LAZY_EXPORTS: dict[str, str] = {
         "provider_has_account_wide_windows reset_shared_quota_engine "
         "shared_quota_engine sync_exchange_to_engine"
     ),
-    "adapters.quota_engine.drain.discovery": "collect_drain_discovery_candidates",
-    "adapters.quota_engine.drain.funnel": (
-        "DiscoveryFunnelState load_real_work_suite_ids load_screen_suite_id "
-        "query_drain_graduation_eligible"
-    ),
-    "adapters.quota_engine.drain.planner": (
-        "DEFAULT_DRAIN_REPORTS_DIR DrainJobRunner add_drain_parser build_drain_plan "
-        "handle_drain parse_drain_window run_drain_session"
-    ),
-    "adapters.quota_engine.drain.runner": (
-        "DEFAULT_DRAIN_TRACE_LOG build_default_drain_job_runner execute_drain_waves "
-        "project_drain_warehouse"
-    ),
     "adapters.quota_engine.engine": "QuotaAdmissionResult UnifiedQuotaEngine",
     "adapters.quota_engine.probes": (
-        "DEFAULT_LIVE_PROBE_TIMEOUT_SECONDS probe_provider_live_quota"
+        "DEFAULT_LIVE_PROBE_TIMEOUT_SECONDS is_drain_session_active probe_provider_live_quota"
     ),
     "adapters.quota_engine.report": (
-        "attach_quota_doctor_report build_quota_report_payload format_drain_plan "
-        "format_morning_brief_markdown format_quota_table"
+        "attach_quota_doctor_report build_quota_report_payload format_quota_table"
     ),
     "adapters.quota_engine.sqlite_store": (
         "DEFAULT_RUNTIME_STATE_DB_PATH RUNTIME_STATE_DB_ENV_VAR "

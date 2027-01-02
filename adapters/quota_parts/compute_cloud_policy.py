@@ -2,17 +2,19 @@
 
 from __future__ import annotations
 
-import re
-from collections.abc import Mapping
+from collections.abc import Collection, Mapping
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
-from adapters.quota_engine.classifier_rules import (
-    HTTP_PAYMENT_REQUIRED,
-    TIER_UNAVAILABLE_RE,
-    strip_urls,
+from adapters.contract_parts.http_headers import (
+    BILLING_EXHAUSTION_MARKERS,
+    is_billing_exhaustion_error,
+    is_rate_limit_or_free_quota_text,
+    is_single_model_client_incompatibility,
+    is_single_model_rate_limit,
 )
+from adapters.contract_parts.lineage import is_loopback_endpoint, is_model_loaded_in_vram
 from adapters.quota_parts.policy import DEFAULT_RESILIENCE_CATALOG_PATH
 from mprovenAI.harness.catalog_hygiene import load_catalog_payload
 
@@ -116,98 +118,55 @@ def latency_fit(latency_ms: float | None, budget_ms: float | None) -> float:
     return clamp_ratio(float(budget_ms) / float(latency_ms))
 
 
-_SINGLE_MODEL_429_MARKERS: tuple[str, ...] = (
-    "per-model rate limit",
-    "per model rate limit",
-    "model rate limit",
-    "model is temporarily rate-limited",
-    "model is currently rate-limited",
-    "model is currently rate limited",
-    "model is temporarily rate limited",
-    "upstream model rate limit",
-    "model capacity exceeded",
-    "this model is overloaded",
-    "model is overloaded",
-    "try another model",
-    "rate limit for this model",
-    "rate-limited for this model",
-)
-_SINGLE_MODEL_400_MARKERS: tuple[str, ...] = (
-    "does not support tools",
-    "tool calling is not supported",
-    "tools are not supported",
-    "not supported by this model",
-    "not supported for this model",
-    "unsupported modality",
-    "does not support vision",
-    "does not support images",
-    "does not support audio",
-    "does not support json_schema",
-    "does not support structured output",
-    "incompatible with this model",
-    "modality not supported",
-)
-_HARD_BILLING_MARKERS: tuple[str, ...] = (
-    "insufficient balance",
-    "no resource package",
-    "please recharge",
-    "billing_not_active",
-)
-_SOFT_BILLING_BOILERPLATE_MARKERS: tuple[str, ...] = (
-    "insufficient_quota",
-    "check your plan and billing",
-    "billing details",
-)
-BILLING_EXHAUSTION_MARKERS: tuple[str, ...] = (
-    *_HARD_BILLING_MARKERS,
-    *_SOFT_BILLING_BOILERPLATE_MARKERS,
-)
-_RATE_LIMIT_OR_FREE_QUOTA_RE = re.compile(
-    r"rate[\s_-]*limit|free[\s_-]*tier|requests per|tokens per|per minute|per day|"
-    r"\b(?:rpm|tpm|otpm|rpd|tpd)\b|retry in|limit\s*[:=]\s*[1-9]",
-    re.IGNORECASE,
-)
+def _opt_pos_float(val: Any) -> float | None:
+    if isinstance(val, bool) or not isinstance(val, int | float) or float(val) <= 0.0:
+        return None
+    return float(val)
 
 
-def is_rate_limit_or_free_quota_text(text: str) -> bool:
-    """Return True when non-URL prose contains explicit rate-limit or free-tier quota wording."""
-    return bool(text and _RATE_LIMIT_OR_FREE_QUOTA_RE.search(text))
-
-
-def is_billing_exhaustion_error(detail: str | None, *, status_code: int | None = None) -> bool:
-    """Return True when non-URL error prose signals billing or balance exhaustion."""
-    if not isinstance(detail, str) or not detail.strip():
-        return False
-    if status_code == HTTP_PAYMENT_REQUIRED:
-        return True
-    prose = strip_urls(detail).lower()
-    if TIER_UNAVAILABLE_RE.search(prose) or any(m in prose for m in _HARD_BILLING_MARKERS):
-        return True
-    if any(m in prose for m in _SOFT_BILLING_BOILERPLATE_MARKERS):
-        return not is_rate_limit_or_free_quota_text(prose)
-    return False
-
-
-def is_single_model_rate_limit(error_detail: str | None) -> bool:
-    """Return True when a 429 body explicitly indicates a single-model limit rather than a pool."""
-    if not isinstance(error_detail, str) or not error_detail.strip():
-        return False
-    lowered = error_detail.lower()
-    return any(marker in lowered for marker in _SINGLE_MODEL_429_MARKERS)
-
-
-def is_single_model_client_incompatibility(error_detail: str | None) -> bool:
-    """Return True when a 400/422 body signals single-model modality or tool incompatibility."""
-    if not isinstance(error_detail, str) or not error_detail.strip():
-        return False
-    lowered = error_detail.lower()
-    return any(marker in lowered for marker in _SINGLE_MODEL_400_MARKERS)
+def effective_expected_latency_ms(
+    slot_id: str,
+    stats: Mapping[str, Any] | None,
+    *,
+    model_entry: Mapping[str, Any] | None = None,
+    loaded_local_models: Collection[str] | None = None,
+    expected_batch_size: int = 1,
+) -> float:
+    """Compute VRAM-aware expected latency: warm_p50 when resident, plus amortized cold load."""
+    del slot_id
+    st = stats if isinstance(stats, Mapping) else {}
+    entry = model_entry if isinstance(model_entry, Mapping) else {}
+    warm = (
+        _opt_pos_float(st.get("warm_p50_ms"))
+        or _opt_pos_float(st.get("median_latency_ms"))
+        or _opt_pos_float(entry.get("latency_p95_ms"))
+        or 1000.0
+    )
+    ep = str(entry.get("endpoint_url") or "").strip()
+    is_local = (
+        str(entry.get("privacy_tier") or "").strip() == "local_only"
+        or bool(ep and is_loopback_endpoint(ep))
+        or st.get("warm_p50_ms") is not None
+        or st.get("cold_load_overhead_ms") is not None
+    )
+    if not is_local or loaded_local_models is None:
+        return round(warm, 1)
+    tag = str(st.get("upstream_model") or entry.get("upstream_model") or "").strip()
+    if tag and is_model_loaded_in_vram(tag, loaded_local_models):
+        return round(warm, 1)
+    overhead = _opt_pos_float(st.get("cold_load_overhead_ms"))
+    if overhead is None and (cold := _opt_pos_float(st.get("cold_load_p50_ms"))) is not None:
+        overhead = max(0.0, cold - warm)
+    if overhead is None or overhead <= 0.0:
+        return round(warm, 1)
+    return round(warm + overhead / float(max(1, int(expected_batch_size))), 1)
 
 
 __all__ = [
     "BILLING_EXHAUSTION_MARKERS",
     "ComputeCloudRoutingPolicy",
     "clamp_ratio",
+    "effective_expected_latency_ms",
     "is_billing_exhaustion_error",
     "is_rate_limit_or_free_quota_text",
     "is_single_model_client_incompatibility",

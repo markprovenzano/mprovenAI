@@ -8,8 +8,8 @@ from collections.abc import Collection, Mapping
 from typing import Any
 from urllib import parse as urllib_parse
 
-from adapters.onboarding_parts.slots import match_local_model_tag, normalize_host_endpoint
-from adapters.quota_parts.buckets import is_loopback_endpoint
+from adapters.contract_parts.lineage import is_loopback_endpoint, is_model_loaded_in_vram
+from adapters.onboarding_parts.slots import normalize_host_endpoint
 from adapters.transport import DEFAULT_USER_AGENT, HttpProbeCallable, urllib_http_get_probe
 
 DEFAULT_VRAM_PROBE_TIMEOUT_SECONDS = 2  # safety-invariant: bounded loopback /api/ps probe timeout
@@ -163,20 +163,6 @@ def is_co_resident_in_vram(
         if total > vram_capacity_bytes:
             return False
     return True
-
-
-def is_model_loaded_in_vram(
-    model_tag: str | None,
-    loaded_models: Collection[str] | None,
-) -> bool | None:
-    """Return True when ``model_tag`` is resident in VRAM, False when cold, None if unknown."""
-    if loaded_models is None:
-        return None
-    clean_tag = str(model_tag or "").strip()
-    if not clean_tag:
-        return None
-    candidates = [str(m).strip() for m in loaded_models if str(m).strip()]
-    return match_local_model_tag(clean_tag, candidates) is not None
 
 
 def loaded_models_from_runtimes(runtimes: Any) -> set[str] | None:

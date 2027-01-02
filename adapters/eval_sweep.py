@@ -58,10 +58,6 @@ from adapters.eval_parts import (
     summarize_sweep_results,
     write_routing_feedback_json,
 )
-from adapters.promote_parts.one_change import (
-    OneChangeExperimentConfig,
-    run_one_change_experiment,
-)
 
 __all__ = [
     "DEFAULT_EVAL_HARNESS_ID",
@@ -78,7 +74,6 @@ __all__ = [
     "VALID_SWEEP_SCOPES",
     "DoctorRunner",
     "GateLoopRunner",
-    "OneChangeExperimentConfig",
     "active_degraded_cooldown_keys",
     "build_eval_cases",
     "build_eval_sweep_arg_parser",
@@ -106,7 +101,6 @@ __all__ = [
     "plan_exploration_rotation",
     "record_degraded_cooldown",
     "run_eval_sweep",
-    "run_one_change_experiment",
     "save_explore_state",
     "schedule_sweep_jobs",
     "summarize_skill_lift_telemetry",

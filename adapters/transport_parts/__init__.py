@@ -42,6 +42,7 @@ from .endpoint_vars import (
 )
 from .headers import merge_http_headers
 from .http_client import urllib_http_get_probe, urllib_http_transport
+from .namespace import register_transport_default as _register_transport_default
 from .parsing import _extract_content_and_usage, _redact_raw_excerpt, _strip_json_fence
 from .status import classify_http_status_error
 from .urls import is_valid_http_endpoint, resolve_probe_paths
@@ -93,3 +94,13 @@ __all__ = [
     "urllib_http_get_probe",
     "urllib_http_transport",
 ]
+
+for _name, _obj in (
+    ("classify_http_status_error", classify_http_status_error),
+    ("is_valid_http_endpoint", is_valid_http_endpoint),
+    ("merge_http_headers", merge_http_headers),
+    ("resolve_probe_paths", resolve_probe_paths),
+    ("urllib_http_get_probe", urllib_http_get_probe),
+    ("urllib_http_transport", urllib_http_transport),
+):
+    _register_transport_default(_name, _obj)

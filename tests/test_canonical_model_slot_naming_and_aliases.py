@@ -14,6 +14,8 @@ from typing import Any
 
 from adapters.analytics_parts.normalize import load_model_slot_index, normalize_event
 from adapters.cli import run_unified_cli
+from adapters.drain.execution.modes import select_eligible_drain_models
+from adapters.drain.planning.planner import build_drain_plan
 from adapters.model_check_parts.routing_signals import (
     cooled_slot_ids,
     index_feedback_slots,
@@ -26,8 +28,6 @@ from adapters.onboarding_parts.model_onboard_synth import (
     synthesize_model_entry,
 )
 from adapters.quota_engine.catalog import load_provider_quotas_catalog
-from adapters.quota_engine.drain.modes import select_eligible_drain_models
-from adapters.quota_engine.drain.planner import build_drain_plan
 from adapters.quota_engine.engine import UnifiedQuotaEngine
 from adapters.quota_engine.sqlite_store import RuntimeStateStore
 from adapters.quota_parts.buckets import derive_bucket_key

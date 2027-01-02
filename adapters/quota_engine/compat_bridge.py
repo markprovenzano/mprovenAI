@@ -2,15 +2,13 @@
 
 from __future__ import annotations
 
-import argparse
 import json
 import threading
 from collections.abc import Mapping
 from datetime import datetime
-from pathlib import Path
 from typing import Any
 
-from adapters.model_check_parts.model_lineage import canonical_provider_key
+from adapters.contract_parts.lineage import canonical_provider_key
 from adapters.quota_engine.catalog import (
     ProviderQuotasCatalog,
     load_provider_quotas_catalog,
@@ -19,15 +17,9 @@ from adapters.quota_engine.catalog import (
 from adapters.quota_engine.classifier_rules import (
     clamp_request_max_tokens as clamp_outbound_max_tokens,
 )
-from adapters.quota_engine.drain.brief import (
-    add_drain_parser,
-    format_drain_plan,
-)
 from adapters.quota_engine.engine import UnifiedQuotaEngine
+from adapters.quota_engine.probes import resolve_slot_provider_and_model
 from adapters.quota_engine.scarcity import compute_scarcity_signal
-from mprovenAI.harness.catalog_hygiene import load_catalog_payload
-
-DEFAULT_MODELS_CATALOG_PATH = Path("catalogs/models.json")
 
 
 class _SharedEngineHolder:
@@ -217,8 +209,6 @@ def sync_tokens_to_engine(
     """Account parsed token usage into ``UnifiedQuotaEngine`` without double-counting requests."""
     if (tokens <= 0 and completion_tokens <= 0) or _is_local_slot(slot):
         return
-    from adapters.quota_engine.probes import resolve_slot_provider_and_model  # noqa: PLC0415
-
     active = engine or shared_quota_engine()
     resolved = active.catalog.resolve(*resolve_slot_provider_and_model(slot, upstream_model))
     active._increment_windows(  # noqa: SLF001
@@ -230,68 +220,7 @@ def sync_tokens_to_engine(
     )
 
 
-def handle_drain(args: argparse.Namespace, **overrides: Any) -> int:
-    """Execute ``python -m adapters.cli drain`` with zero catalog mutation."""
-    from adapters.quota_engine.drain.modes import build_default_drain_job_runner  # noqa: PLC0415
-    from adapters.quota_engine.drain.planner import run_drain_session  # noqa: PLC0415
-
-    models = overrides.pop("models_catalog", None)
-    if models is None:
-        loaded, _err = load_catalog_payload(DEFAULT_MODELS_CATALOG_PATH)
-        models = loaded if isinstance(loaded, Mapping) else {"models": []}
-    mode = str(getattr(args, "mode", "mixed") or "mixed")
-    dry_run = bool(getattr(args, "dry_run", False))
-    sec_backend = getattr(args, "secret_backend", None)
-    eval_hook, work_hook = overrides.pop("eval_hook", None), overrides.pop("work_hook", None)
-    active_runner = overrides.pop("job_runner", None) or (
-        None
-        if dry_run
-        else build_default_drain_job_runner(
-            mode=mode,
-            models_catalog=models,
-            preferred_secret_backend=sec_backend,
-            no_prompt=bool(getattr(args, "no_prompt", False)),
-            workspace_root=overrides.get("workspace_root"),
-            eval_hook=eval_hook,
-            work_hook=work_hook,
-        )
-    )
-    inc_disc = overrides.pop(
-        "include_discovered_candidates",
-        not bool(getattr(args, "no_discovery", False)),
-    )
-    max_lanes = overrides.pop(
-        "max_parallel_lanes",
-        getattr(args, "max_parallel_lanes", None),
-    )
-    result = run_drain_session(
-        overrides.pop("engine", None) or shared_quota_engine(),
-        models,
-        mode=mode,
-        for_duration=getattr(args, "for_duration", None),
-        until_clock=getattr(args, "until_clock", None),
-        until_reset=bool(getattr(args, "until_reset", False)),
-        wake_buffer_minutes=getattr(args, "wake_buffer_minutes", None),
-        use_post_reset_budget=bool(getattr(args, "use_post_reset_budget", False)),
-        ignore_proportional_pacing=bool(getattr(args, "ignore_proportional_pacing", False)),
-        max_cost_usd=getattr(args, "max_cost_usd", None),
-        dry_run=dry_run,
-        job_runner=active_runner,
-        max_parallel_lanes=max_lanes,
-        include_discovered_candidates=inc_disc,
-        preferred_secret_backend=sec_backend,
-        **overrides,
-    )
-    print(
-        json.dumps(result, indent=2, sort_keys=True)
-        if getattr(args, "json_output", False)
-        else format_drain_plan(result)
-    )
-    return 0
-
-
 __all__ = [
-    "add_drain_parser",
     "cached_provider_quotas_catalog",
     "clamp_outbound_max_tokens",
     "compute_scarcity_signal",
@@ -299,7 +228,6 @@ __all__ = [
     "engine_slot_headroom_and_signal",
     "extract_response_token_usage",
     "extract_response_total_tokens",
-    "handle_drain",
     "is_provider_per_model",
     "parse_quota_cell",
     "provider_has_account_wide_windows",

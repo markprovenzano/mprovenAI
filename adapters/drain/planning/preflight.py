@@ -12,12 +12,19 @@ from adapters.contracts import (
     EnvSecretResolver,
     SecretResolver,
 )
-from adapters.model_check_parts.model_lineage import canonical_provider_key
-from adapters.quota_engine.classifier_rules import neurons_to_max_tokens
-from adapters.quota_engine.drain.outcomes import (
+from adapters.drain.execution.outcomes import (
     DrainOutcome,
     did_run_invoke_provider,
     parse_drain_outcome,
+)
+from adapters.model_check_parts.model_lineage import canonical_provider_key
+from adapters.onboarding_parts.discovery import _diagnose_secret_backends, _probe_cloud_secret
+from adapters.onboarding_parts.namespace import live_onboarding
+from adapters.quota_engine.classifier_rules import neurons_to_max_tokens
+from adapters.transport_parts.endpoint_vars import (
+    extract_endpoint_var_names,
+    normalize_endpoint_secret_vars,
+    probe_endpoint_secret_vars,
 )
 from mprovenAI.harness.catalog_hygiene import load_catalog_payload
 
@@ -48,11 +55,6 @@ def _slot_provider(slot: Mapping[str, Any]) -> str:
 
 
 def _slot_requires_credentials(slot: Mapping[str, Any]) -> tuple[str | None, bool]:
-    from adapters.transport_parts.endpoint_vars import (  # noqa: PLC0415
-        extract_endpoint_var_names,
-        normalize_endpoint_secret_vars,
-    )
-
     sref = str(slot.get("secret_ref") or "").strip() or None
     ep = str(slot.get("endpoint_url") or "").strip()
     has_vars = bool(
@@ -139,13 +141,6 @@ def preflight_drain_cloud_credentials(  # noqa: PLR0913
     )
     if not needs_probe:
         return list(eligible_models), [], {}
-
-    from adapters.onboarding_parts.discovery import (  # noqa: PLC0415
-        _diagnose_secret_backends,
-        _probe_cloud_secret,
-    )
-    from adapters.onboarding_parts.namespace import live_onboarding  # noqa: PLC0415
-    from adapters.transport_parts.endpoint_vars import probe_endpoint_secret_vars  # noqa: PLC0415
 
     sec_cat = (
         secrets_catalog

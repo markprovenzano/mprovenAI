@@ -7,48 +7,13 @@ from collections.abc import Callable, Mapping, Sequence
 from typing import Any
 from urllib import parse as urllib_parse
 
+from adapters.contract_parts.lineage import match_local_model_tag
 from adapters.transport_parts.endpoint_vars import propagate_secret_ref_override_backend
 
 from .namespace import live_onboarding
 
 LOCAL_ENDPOINT_ENV = "MPROVENAI_LOCAL_ENDPOINT"
 LOCAL_MODEL_ENV = "MPROVENAI_LOCAL_MODEL"
-_LATEST_SUFFIX = ":latest"
-
-
-def _candidate_local_tags(req: str) -> list[str]:
-    """Return ordered exact and ``:latest``-normalized candidate model tags."""
-    if ":" not in req:
-        return [req, f"{req}{_LATEST_SUFFIX}"]
-    if req.lower().endswith(_LATEST_SUFFIX):
-        return [req, req[: -len(_LATEST_SUFFIX)]]
-    return [req]
-
-
-def _clean_discovered_tags(discovered_models: Sequence[str] | None) -> list[str]:
-    if not discovered_models:
-        return []
-    return [str(item).strip() for item in discovered_models if str(item).strip()]
-
-
-def match_local_model_tag(
-    requested: str | None,
-    discovered_models: Sequence[str] | None,
-) -> str | None:
-    """Resolve ``requested`` against ``discovered_models``, handling ``:latest`` tag differences."""
-    req = requested.strip() if isinstance(requested, str) else ""
-    tags = _clean_discovered_tags(discovered_models)
-    if not req or not tags:
-        return None
-    candidates = _candidate_local_tags(req)
-    for cand in candidates:
-        if cand in tags:
-            return cand
-    lower_map = {tag.lower(): tag for tag in tags}
-    for cand in candidates:
-        if cand.lower() in lower_map:
-            return lower_map[cand.lower()]
-    return None
 
 
 def resolve_local_env_overrides(

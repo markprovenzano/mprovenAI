@@ -5,8 +5,8 @@ from __future__ import annotations
 import time
 from collections.abc import Mapping
 
+from adapters.contract_parts.http_headers import capture_live_rate_limit_headers
 from adapters.contracts import AdapterTransportError
-from adapters.quota_parts.headers import capture_live_rate_limit_headers
 
 from .constants import DEFAULT_PROBE_TIMEOUT_SECONDS, HTTP_OK_MIN, HttpTransportResponse
 from .namespace import live_transport

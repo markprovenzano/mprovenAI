@@ -9,6 +9,7 @@ from datetime import datetime, timedelta
 from pathlib import Path
 from typing import Any
 
+from adapters.contract_parts.lineage import canonical_provider_key
 from adapters.quota_engine.catalog import (
     EffectiveModelQuota,
     ProviderQuotasCatalog,
@@ -174,8 +175,6 @@ class UnifiedQuotaEngine:
 
     def clear_provider_tier_unavailable(self, provider: str) -> dict[str, Any]:
         """Clear persisted ``tier_access`` / ``tier_unavailable`` flags for ``provider`` only."""
-        from adapters.model_check_parts.model_lineage import canonical_provider_key  # noqa: PLC0415
-
         raw = str(provider or "").strip().lower()
         canon = canonical_provider_key(raw) or raw
         targets = tuple(dict.fromkeys(p for p in (canon, raw) if p))

@@ -14,22 +14,23 @@ from typing import Any
 
 from adapters.analytics_parts.ddl import TABLE_DDL, VIEW_DDL
 from adapters.cli import build_unified_cli_parser, doctor_argv
-from adapters.eval_parts.modality import classify_model_modality, is_chat_capable_model
-from adapters.eval_parts.scoreboard import derive_actionable_recommendations
-from adapters.model_check_parts.doctor_summary import format_doctor_summary
-from adapters.onboarding_parts.model_onboard_warehouse import read_warehouse_dossier_rows
-from adapters.onboarding_parts.provider_cache import save_provider_models_cache
-from adapters.quota_engine import (
+from adapters.drain import (
     DiscoveryFunnelState,
     build_default_drain_job_runner,
     build_drain_plan,
     collect_drain_discovery_candidates,
     execute_drain_waves,
+    format_drain_plan,
+    format_morning_brief_markdown,
     run_drain_session,
 )
+from adapters.eval_parts.modality import classify_model_modality, is_chat_capable_model
+from adapters.eval_parts.scoreboard import derive_actionable_recommendations
+from adapters.model_check_parts.doctor_summary import format_doctor_summary
+from adapters.onboarding_parts.model_onboard_warehouse import read_warehouse_dossier_rows
+from adapters.onboarding_parts.provider_cache import save_provider_models_cache
 from adapters.quota_engine.catalog import load_provider_quotas_catalog
 from adapters.quota_engine.clock_resets import to_iso_utc
-from adapters.quota_engine.drain.modes import format_drain_plan, format_morning_brief_markdown
 from adapters.quota_engine.engine import UnifiedQuotaEngine
 from adapters.quota_engine.report import build_quota_report_payload, format_quota_table
 from adapters.quota_engine.sqlite_store import RuntimeStateStore, blank_window_row
@@ -50,10 +51,10 @@ _WIRING_FILES = (
     "adapters/quota_parts/integration.py",
     "adapters/quota_parts/slot_faults.py",
     "adapters/quota_parts/state.py",
-    "adapters/quota_engine/compat_bridge.py",
-    "adapters/quota_engine/drain/modes.py",
-    "adapters/quota_engine/drain/planner.py",
-    "adapters/quota_engine/drain/runner.py",
+    "adapters/drain/execution/modes.py",
+    "adapters/drain/execution/runner.py",
+    "adapters/drain/planning/planner.py",
+    "adapters/drain/reporting/cli.py",
     "adapters/transport_parts/invoke_flow.py",
     "adapters/onboarding_parts/watchlist_probe.py",
 )
@@ -352,10 +353,9 @@ class TestBillingHoldingPenDrainSubpackageAndWorktreeVenv(unittest.TestCase):
         qe_non_init = [
             p.name for p in Path("adapters/quota_engine").glob("*.py") if p.name != "__init__.py"
         ]
+        self.assertFalse(Path("adapters/quota_engine/drain").exists())
         drain_non_init = [
-            p.name
-            for p in Path("adapters/quota_engine/drain").glob("*.py")
-            if p.name != "__init__.py"
+            p.name for p in Path("adapters/drain").rglob("*.py") if p.name != "__init__.py"
         ]
         self.assertLessEqual(len(qe_non_init), 10)
         self.assertGreaterEqual(len(drain_non_init), 5)
@@ -393,7 +393,7 @@ class TestBillingHoldingPenDrainSubpackageAndWorktreeVenv(unittest.TestCase):
                 dst.parent.mkdir(parents=True, exist_ok=True)
                 shutil.copy2(Path(rel), dst)
             self.assertEqual(validate_live_wiring_contracts(root), [])
-            dp = root / "adapters/quota_engine/drain/planner.py"
+            dp = root / "adapters/drain/planning/planner.py"
             dp.write_text(
                 dp.read_text(encoding="utf-8") + "\ndef _single_pass_hack(): pass\n",
                 encoding="utf-8",

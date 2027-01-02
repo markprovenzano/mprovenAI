@@ -7,6 +7,12 @@ from collections.abc import Collection, Mapping, Sequence
 from datetime import datetime
 from typing import Any
 
+from adapters.drain.planning.pacing import (
+    _LONG_POLICIES,
+    lookup_model_sample_count,
+    pick_budget_window,
+    plan_cloud_lane_bucket,
+)
 from adapters.model_check_parts.model_lineage import (
     canonical_provider_key,
     evaluate_slot_pair_diversity,
@@ -17,12 +23,13 @@ from adapters.onboarding_parts.local_vram import (
     is_model_loaded_in_vram,
     probe_loaded_local_models,
 )
-from adapters.quota_engine.clock_resets import next_window_reset_utc, parse_iso_utc, utc_now
-from adapters.quota_engine.engine import UnifiedQuotaEngine
-
-_LONG_POLICIES: frozenset[str] = frozenset(
-    {"calendar_midnight_tz", "calendar_month_utc", "rolling_24h"}
+from adapters.quota_engine.clock_resets import (
+    next_window_reset_utc,
+    parse_iso_utc,
+    to_iso_utc,
+    utc_now,
 )
+from adapters.quota_engine.engine import UnifiedQuotaEngine
 
 
 def slot_canonical_provider(slot: Mapping[str, Any]) -> str:
@@ -54,21 +61,6 @@ def diverse_checker_for_slot(
         if local_fallback is None and slot_canonical_provider(cand) == "local_gpu":
             local_fallback = cid
     return local_fallback
-
-
-def pick_budget_window(quota: Any) -> tuple[str, Any, bool] | None:
-    """Pick the governing long (or tightest short) quota window for drain budgeting."""
-    windows = [("account", w) for w in quota.account_windows] + [
-        ("model", w) for w in quota.model_windows
-    ]
-    longs = [
-        (sc, w) for sc, w in windows if w.reset_policy in _LONG_POLICIES and w.limit is not None
-    ]
-    pool = longs or [(sc, w) for sc, w in windows if w.limit is not None]
-    if not pool:
-        return None
-    sc, spec = min(pool, key=lambda p: p[1].limit if p[1].limit is not None else 10**9)
-    return sc, spec, bool(longs)
 
 
 def _effective_window_limit(
@@ -215,12 +207,6 @@ def build_cloud_lane_item(
     format_countdown_fn: Any,
 ) -> tuple[str, dict[str, Any]] | None:
     """Build one Wave 1 or Wave 2 cloud drain item with pacing metadata."""
-    from adapters.quota_engine.clock_resets import to_iso_utc  # noqa: PLC0415
-    from adapters.quota_engine.drain.pacing import (  # noqa: PLC0415
-        lookup_model_sample_count,
-        plan_cloud_lane_bucket,
-    )
-
     sid, up = str(slot.get("model_id") or ""), str(slot.get("upstream_model") or "").strip()
     quota = engine.catalog.resolve(slot_canonical_provider(slot), up)
     current = ctx["started"]
@@ -310,6 +296,7 @@ def partition_drain_lanes(
 
 
 __all__ = [
+    "_LONG_POLICIES",
     "build_cloud_lane_item",
     "diverse_checker_for_slot",
     "group_items_by_lane",

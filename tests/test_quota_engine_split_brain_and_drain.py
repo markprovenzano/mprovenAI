@@ -17,6 +17,8 @@ from unittest.mock import patch
 
 from adapters.cli import build_unified_cli_parser
 from adapters.contracts import ModelInvocationRequest
+from adapters.drain import handle_drain
+from adapters.drain.execution.modes import _default_calibrate, _default_work
 from adapters.quota import (
     reset_shared_governor,
     resolve_quota_state_path,
@@ -26,12 +28,10 @@ from adapters.quota import (
 from adapters.quota_engine import (
     RuntimeStateStore,
     UnifiedQuotaEngine,
-    handle_drain,
     load_provider_quotas_catalog,
     reset_shared_quota_engine,
     shared_quota_engine,
 )
-from adapters.quota_engine.drain.modes import _default_calibrate, _default_work
 from adapters.quota_parts.admission import TelemetryAdmissionController
 from adapters.transport_parts.constants import HttpTransportResponse
 

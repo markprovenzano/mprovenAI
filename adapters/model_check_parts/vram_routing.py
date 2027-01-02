@@ -6,54 +6,10 @@ from collections.abc import Collection, Mapping, Sequence
 from pathlib import Path
 from typing import Any
 
-from adapters.onboarding_parts.local_vram import is_model_loaded_in_vram
-from adapters.quota_parts.buckets import is_loopback_endpoint
+from adapters.quota_parts.compute_cloud_policy import effective_expected_latency_ms
+from adapters.quota_parts.compute_cloud_signals import index_feedback_slots
 from mprovenAI.harness.catalog_hygiene import load_catalog_payload
 from mprovenAI.harness.code_checks import build_legacy_slot_alias_map
-
-
-def _opt_pos_float(val: Any) -> float | None:
-    if isinstance(val, bool) or not isinstance(val, int | float) or float(val) <= 0.0:
-        return None
-    return float(val)
-
-
-def effective_expected_latency_ms(
-    slot_id: str,
-    stats: Mapping[str, Any] | None,
-    *,
-    model_entry: Mapping[str, Any] | None = None,
-    loaded_local_models: Collection[str] | None = None,
-    expected_batch_size: int = 1,
-) -> float:
-    """Compute VRAM-aware expected latency: warm_p50 when resident, plus amortized cold load."""
-    del slot_id
-    st = stats if isinstance(stats, Mapping) else {}
-    entry = model_entry if isinstance(model_entry, Mapping) else {}
-    warm = (
-        _opt_pos_float(st.get("warm_p50_ms"))
-        or _opt_pos_float(st.get("median_latency_ms"))
-        or _opt_pos_float(entry.get("latency_p95_ms"))
-        or 1000.0
-    )
-    ep = str(entry.get("endpoint_url") or "").strip()
-    is_local = (
-        str(entry.get("privacy_tier") or "").strip() == "local_only"
-        or bool(ep and is_loopback_endpoint(ep))
-        or st.get("warm_p50_ms") is not None
-        or st.get("cold_load_overhead_ms") is not None
-    )
-    if not is_local or loaded_local_models is None:
-        return round(warm, 1)
-    tag = str(st.get("upstream_model") or entry.get("upstream_model") or "").strip()
-    if tag and is_model_loaded_in_vram(tag, loaded_local_models):
-        return round(warm, 1)
-    overhead = _opt_pos_float(st.get("cold_load_overhead_ms"))
-    if overhead is None and (cold := _opt_pos_float(st.get("cold_load_p50_ms"))) is not None:
-        overhead = max(0.0, cold - warm)
-    if overhead is None or overhead <= 0.0:
-        return round(warm, 1)
-    return round(warm + overhead / float(max(1, int(expected_batch_size))), 1)
 
 
 def _slot_quality(
@@ -135,7 +91,6 @@ def vram_penalties_for_reviewers(
     from adapters.eval_parts.checker_scoring import (  # noqa: PLC0415
         estimate_vram_eviction_penalty_ms,
     )
-    from adapters.model_check_parts.routing_signals import index_feedback_slots  # noqa: PLC0415
 
     slot_map, d_entry = index_feedback_slots(feedback), models_by_id[drafter_slot_id]
     d_ep = str(d_entry.get("endpoint_url") or "").strip() or None

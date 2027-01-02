@@ -8,6 +8,8 @@ compatible with ``mprovenAI.harness.harness.run_step``.
 Focused helpers live under ``adapters/contract_parts`` and stay re-exported here.
 """
 
+import sys as _sys
+
 from adapters.contract_parts import (
     DEFAULT_ENV_SECRET_PREFIX,
     DEFAULT_MODEL_CAPABILITIES_CATALOG_PATH,
@@ -41,6 +43,9 @@ from adapters.contract_parts import (
     parse_secret_ref,
     validate_model_onboarding_bundle,
     validate_secret_ref_setup,
+)
+from adapters.contract_parts.namespace import (
+    bind_contracts_facade as _bind_contracts_facade,
 )
 
 __all__ = [
@@ -77,3 +82,5 @@ __all__ = [
     "validate_model_onboarding_bundle",
     "validate_secret_ref_setup",
 ]
+
+_bind_contracts_facade(_sys.modules[__name__])
