@@ -60,14 +60,15 @@ def _unauth_reason(
     sref: str | None,
     backends: Sequence[Mapping[str, Any]],
     ready_map: Mapping[str, bool],
+    preferred_secret_backend: str | None = None,
 ) -> str:
-    if sref and sref.startswith("secret://"):
+    backend_id = str(preferred_secret_backend or "").strip()
+    if not backend_id and sref and sref.startswith("secret://"):
         backend_id = sref.removeprefix("secret://").split("/", 1)[0].strip()
-        if backend_id and backend_id in ready_map and not ready_map[backend_id]:
-            for diag in backends:
-                if str(diag.get("adapter_id") or "") == backend_id:
-                    return f"vault unauthenticated / {backend_id} not ready"
-            return f"vault unauthenticated ({backend_id})"
+    if backend_id and backend_id in ready_map and not ready_map[backend_id]:
+        if any(str(d.get("adapter_id") or "") == backend_id for d in backends):
+            return f"vault unauthenticated / {backend_id} not ready"
+        return f"vault unauthenticated ({backend_id})"
     if ready_map and not any(ready_map.values()):
         return "vault unauthenticated / no secret backend ready"
     return "credentials unset"
@@ -81,10 +82,8 @@ def _probe_single_cloud_slot(
     probe_vars_fn: Any,
 ) -> tuple[bool, str | None, dict[str, Any] | None]:
     sid, prov = str(slot.get("model_id") or "").strip(), _slot_provider(slot)
-    if prov == "local_gpu":
-        return True, None, None
     sref, requires_creds = _slot_requires_credentials(slot)
-    if not requires_creds:
+    if prov == "local_gpu" or not requires_creds:
         return True, None, None
     ep = str(slot.get("endpoint_url") or "").strip()
     ok, backend = (True, None) if sref is None else probe_cloud_fn(sref, False, probe_ctx)
@@ -93,18 +92,20 @@ def _probe_single_cloud_slot(
         backend = backend or var_b
     if ok:
         return True, backend, None
-    reason = _unauth_reason(sref, probe_ctx["secret_backends"], probe_ctx["ready_map"])
-    return (
-        False,
-        None,
-        {
-            "slot_id": sid,
-            "provider": prov,
-            "upstream_model": str(slot.get("upstream_model") or "").strip(),
-            "secret_ref": sref,
-            "reason": reason,
-        },
+    reason = _unauth_reason(
+        sref,
+        probe_ctx["secret_backends"],
+        probe_ctx["ready_map"],
+        preferred_secret_backend=probe_ctx.get("preferred_secret_backend"),
     )
+    row = {
+        "slot_id": sid,
+        "provider": prov,
+        "upstream_model": str(slot.get("upstream_model") or "").strip(),
+        "secret_ref": sref,
+        "reason": reason,
+    }
+    return False, None, row
 
 
 def preflight_drain_cloud_credentials(  # noqa: PLR0913
@@ -253,28 +254,92 @@ def append_plan_skipped_unauth_lines(lines: list[str], plan: Mapping[str, Any]) 
         )
 
 
+def did_drain_result_consume_call(out: str, res: Mapping[str, Any]) -> bool:
+    """Return True when a drain job outcome executed a real provider call."""
+    if out == "done":
+        return True
+    trials = max(0, int(res.get("trials_recorded") or 0))
+    if trials <= 0:
+        return False
+    if out in {"failed", "halted"}:
+        return True
+    return out == "checker_skipped" and bool(res.get("drafter_succeeded"))
+
+
+def _funnel_outcome_flags(
+    runs: list[Mapping[str, Any]], stage: str
+) -> tuple[bool, bool, bool, bool]:
+    checker_only = bool(runs)
+    has_clean_ok = has_infra = has_qfail = has_out = False
+    for run in runs:
+        has_out = has_out or int(run.get("output_tokens") or 0) > 0
+        if is_checker_fault_run(run):
+            continue
+        checker_only = False
+        if run.get("status") == "ok" and not run.get("infra_fault"):
+            has_clean_ok = True
+            has_qfail = has_qfail or run.get("benchmark_passed") is False
+        else:
+            has_infra = True
+    ok = has_clean_ok and not (stage == "screen" and has_infra and not has_qfail)
+    bench_ok = bool(runs) and not has_infra and not has_qfail and not checker_only
+    return ok, bench_ok, checker_only, (ok or (checker_only and has_out))
+
+
+def summarize_funnel_runs(runs: list[Mapping[str, Any]], stage: str) -> dict[str, Any]:
+    """Summarize screening or real-work sweep runs into a drain job result."""
+    ok, bench_ok, checker_only, drafter_ok = _funnel_outcome_flags(runs, stage)
+    payload: dict[str, Any] = {
+        "succeeded": ok,
+        "drafter_succeeded": drafter_ok,
+        "screen_passed": bench_ok,
+        "benchmark_passed": bench_ok,
+        "status_code": 200 if (ok or checker_only) else 503,
+        "total_tokens": sum(int(r.get("total_tokens") or 0) for r in runs),
+        "cost_usd": sum(float(r.get("estimated_cost_usd") or 0.0) for r in runs),
+        "task_kind": "calibrate",
+        "funnel_stage": stage,
+        "trials_recorded": len(runs),
+        "already_recorded": True,
+    }
+    if checker_only:
+        payload.update({"checker_only_fault": True, "fault_role": "checker"})
+    return payload
+
+
+def append_brief_checker_skipped_line(lines: list[str], metrics: Mapping[str, Any]) -> None:
+    """Append checker-skipped models bullet to Morning Brief when non-empty."""
+    skipped = [
+        str(m).strip() for m in (metrics.get("checker_skipped_models") or ()) if str(m).strip()
+    ]
+    if skipped:
+        lines.append(f"- **Checker-Skipped Models**: `{', '.join(skipped)}`")
+
+
 def append_brief_skipped_unauth_section(lines: list[str], plan: Mapping[str, Any]) -> None:
     """Append pre-flight unauthenticated cloud slots to Morning Brief Markdown."""
     skipped = [
-        item
-        for item in (plan.get("skipped_unauthenticated_slots") or ())
-        if isinstance(item, Mapping)
+        i for i in (plan.get("skipped_unauthenticated_slots") or ()) if isinstance(i, Mapping)
     ]
     if not skipped:
         return
     lines.extend(["", "## Skipped (Credentials Unset / Vault Unauthenticated)", ""])
-    for item in skipped:
-        sid, prov = item.get("slot_id"), item.get("provider")
-        up, reason = item.get("upstream_model"), item.get("reason") or "credentials unset"
-        lines.append(f"- `{sid}` (`{prov}` | `{up}`): {reason}")
+    lines.extend(
+        f"- `{i.get('slot_id')}` (`{i.get('provider')}` | `{i.get('upstream_model')}`): "
+        f"{i.get('reason') or 'credentials unset'}"
+        for i in skipped
+    )
 
 
 __all__ = [
     "PREFLIGHT_OPT_KEYS",
+    "append_brief_checker_skipped_line",
     "append_brief_skipped_unauth_section",
     "append_plan_skipped_unauth_lines",
+    "did_drain_result_consume_call",
     "is_checker_fault_run",
     "is_checker_only_drain_result",
     "preflight_drain_cloud_credentials",
     "summarize_calibrate_runs",
+    "summarize_funnel_runs",
 ]

@@ -33,18 +33,23 @@ from adapters.quota_engine.drain.scheduler import _Sched, _WaveCtx
 from adapters.quota_engine.engine import UnifiedQuotaEngine
 
 
-def _update_wave_streak(
+def _update_wave_streak(  # noqa: PLR0913
     streaks: dict[str, int],
     key: str,
     res: Mapping[str, Any],
     *,
     max_err: int,
     checker_only: bool,
+    checker_streaks: dict[str, int] | None = None,
 ) -> str:
     if checker_only:
         if bool(res.get("drafter_succeeded", True)):
             streaks[key] = 0
+        if checker_streaks is not None:
+            checker_streaks[key] = checker_streaks.get(key, 0) + 1
         return "checker_skipped"
+    if checker_streaks is not None:
+        checker_streaks[key] = 0
     if bool(res.get("succeeded", True)):
         streaks[key] = 0
         return "done"
@@ -63,11 +68,14 @@ def run_drain_wave_item(  # noqa: PLR0913
     streaks: dict[str, int],
     max_err: int,
     lock: threading.Lock | None = None,
+    checker_streaks: dict[str, int] | None = None,
 ) -> tuple[str, float, Mapping[str, Any]]:
     """Execute one planned drain wave item honoring reset guards, admission, and error caps."""
     key, guard = f"{item['provider']}:{item['upstream_model']}", lock or threading.Lock()
     with guard:
-        if streaks.get(key, 0) >= max_err:
+        if streaks.get(key, 0) >= max_err or (
+            checker_streaks is not None and checker_streaks.get(key, 0) >= max_err
+        ):
             return "skip", 0.0, {}
     rdt = parse_iso_utc(item.get("reset_at_utc"))
     if not post_reset and rdt is not None and current >= rdt:
@@ -98,7 +106,14 @@ def run_drain_wave_item(  # noqa: PLR0913
         )
     cost = float(res.get("cost_usd") or 0.0)
     with guard:
-        status = _update_wave_streak(streaks, key, res, max_err=max_err, checker_only=checker_only)
+        status = _update_wave_streak(
+            streaks,
+            key,
+            res,
+            max_err=max_err,
+            checker_only=checker_only,
+            checker_streaks=checker_streaks,
+        )
     return status, cost, res
 
 

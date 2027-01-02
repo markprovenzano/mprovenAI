@@ -17,6 +17,7 @@ from adapters.quota_engine.drain.pacing import (
     load_bootstrap_sample_floor,
     rpm_only_pacing,
 )
+from adapters.quota_engine.drain.preflight import did_drain_result_consume_call
 from adapters.quota_engine.engine import UnifiedQuotaEngine
 
 
@@ -154,7 +155,7 @@ class SessionBudgetLedger:
             key, trials = str(bkey), max(0, int(res.get("trials_recorded") or 0))
             with self.lock:
                 self.inflight[key] = max(0, self.inflight.get(key, 0) - 1)
-                if out == "done" or (trials > 0 and out in {"failed", "halted"}):
+                if did_drain_result_consume_call(out, res):
                     self.used[key] = self.used.get(key, 0) + max(1, trials)
 
     def transition_if_reset(

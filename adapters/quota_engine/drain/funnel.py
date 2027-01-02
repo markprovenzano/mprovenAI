@@ -8,6 +8,12 @@ from pathlib import Path
 from typing import Any
 
 from adapters.quota_engine.drain.brief import append_brief_discovery_sections
+from adapters.quota_engine.drain.preflight import (
+    did_drain_result_consume_call,
+)
+from adapters.quota_engine.drain.preflight import (
+    summarize_funnel_runs as _summarize_funnel_runs,
+)
 from mprovenAI.harness.catalog_hygiene import load_catalog_payload
 
 _REAL_WORK_GRADERS: frozenset[str] = frozenset(
@@ -117,49 +123,6 @@ class DiscoveryFunnelState:
             "discovered_candidates_screen_passed": sorted(self.screen_passed),
             "discovered_candidates_fast_failed": sorted(self.fast_failed),
         }
-
-
-def _funnel_outcome_flags(
-    runs: list[Mapping[str, Any]], stage: str
-) -> tuple[bool, bool, bool, bool]:
-    from adapters.quota_engine.drain.preflight import is_checker_fault_run  # noqa: PLC0415
-
-    checker_only = bool(runs)
-    has_clean_ok = has_infra = has_qfail = has_out = False
-    for run in runs:
-        has_out = has_out or int(run.get("output_tokens") or 0) > 0
-        if is_checker_fault_run(run):
-            continue
-        checker_only = False
-        if run.get("status") == "ok" and not run.get("infra_fault"):
-            has_clean_ok = True
-            has_qfail = has_qfail or run.get("benchmark_passed") is False
-        else:
-            has_infra = True
-    ok = has_clean_ok and not (stage == "screen" and has_infra and not has_qfail)
-    bench_ok = bool(runs) and not has_infra and not has_qfail and not checker_only
-    return ok, bench_ok, checker_only, (ok or (checker_only and has_out))
-
-
-def _summarize_funnel_runs(runs: list[Mapping[str, Any]], stage: str) -> dict[str, Any]:
-    """Summarize screening or real-work sweep runs into a drain job result."""
-    ok, bench_ok, checker_only, drafter_ok = _funnel_outcome_flags(runs, stage)
-    payload: dict[str, Any] = {
-        "succeeded": ok,
-        "drafter_succeeded": drafter_ok,
-        "screen_passed": bench_ok,
-        "benchmark_passed": bench_ok,
-        "status_code": 200 if (ok or checker_only) else 503,
-        "total_tokens": sum(int(r.get("total_tokens") or 0) for r in runs),
-        "cost_usd": sum(float(r.get("estimated_cost_usd") or 0.0) for r in runs),
-        "task_kind": "calibrate",
-        "funnel_stage": stage,
-        "trials_recorded": len(runs),
-        "already_recorded": True,
-    }
-    if checker_only:
-        payload.update({"checker_only_fault": True, "fault_role": "checker"})
-    return payload
 
 
 def run_discovered_calibrate_funnel(  # noqa: PLR0913
@@ -277,6 +240,8 @@ class DrainWaveState:
     prev_local_ts: Any = None
     halted: list[str] = field(default_factory=list)
     streaks: dict[str, int] = field(default_factory=dict)
+    checker_streaks: dict[str, int] = field(default_factory=dict)
+    checker_skipped_models: list[str] = field(default_factory=list)
     by_prov: dict[str, int] = field(default_factory=dict)
     by_model: dict[str, int] = field(default_factory=dict)
     resets: set[str] = field(default_factory=set)
@@ -284,7 +249,7 @@ class DrainWaveState:
     lane_cursors: dict[str, int] = field(default_factory=dict)
     funnel: DiscoveryFunnelState = field(default_factory=DiscoveryFunnelState)
 
-    def note(
+    def note(  # noqa: PLR0913
         self,
         item: Mapping[str, Any],
         out: str,
@@ -292,6 +257,7 @@ class DrainWaveState:
         res: Mapping[str, Any],
         *,
         rw_suite_count: int = 0,
+        max_err: int = 3,
     ) -> None:
         mkey, prov = f"{item['provider']}:{item['upstream_model']}", str(item["provider"])
         trials = max(0, int(res.get("trials_recorded") or 0))
@@ -299,7 +265,13 @@ class DrainWaveState:
             self.done += 1
         elif out == "halted":
             self.halted.append(mkey)
-        if out == "done" or (trials > 0 and out in {"failed", "halted"}):
+        elif (
+            out == "checker_skipped"
+            and self.checker_streaks.get(mkey, 0) >= max_err
+            and mkey not in self.checker_skipped_models
+        ):
+            self.checker_skipped_models.append(mkey)
+        if did_drain_result_consume_call(out, res):
             calls = max(1, trials)
             self.spent += max(cost, float(res.get("cost_usd") or 0.0))
             self.by_prov[prov] = self.by_prov.get(prov, 0) + calls
@@ -318,6 +290,7 @@ class DrainWaveState:
             "jobs_completed": self.done,
             "post_reset_skipped": self.skipped,
             "infra_halted_models": self.halted,
+            "checker_skipped_models": list(self.checker_skipped_models),
             "estimated_cost_usd": round(self.spent, 6),
             "calls_by_provider": self.by_prov,
             "calls_by_model": self.by_model,

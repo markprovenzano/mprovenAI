@@ -5,7 +5,7 @@ from __future__ import annotations
 import json
 import tempfile
 import unittest
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
@@ -23,97 +23,60 @@ from adapters.eval_parts.scoreboard import (
 )
 from adapters.model_check_parts.gate_loop import run_drafter_checker_gate_loop
 from adapters.quota_engine.catalog import load_provider_quotas_catalog
+from adapters.quota_engine.drain.brief import format_morning_brief_markdown
 from adapters.quota_engine.drain.runner import execute_drain_waves
 from adapters.quota_engine.engine import UnifiedQuotaEngine
 from adapters.quota_engine.sqlite_store import RuntimeStateStore
 from adapters.secret_parts.bitwarden import BitwardenCommandResult, BitwardenSecretResolver
 from adapters.transport import HttpTransportResponse
-
-
-def _slot(slot_id: str, **overrides: Any) -> dict[str, Any]:
-    base: dict[str, Any] = {
-        "model_id": slot_id,
-        "provider": "synth_cloud_a",
-        "adapter_type": "openai_compatible",
-        "endpoint_url": "https://synth-a.invalid/v1",
-        "upstream_model": "synth-org/synth-beta-70b",
-        "api_path": "/chat/completions",
-        "health_paths": ["/models"],
-        "auth_header": "Authorization",
-        "auth_scheme": "Bearer",
-        "secret_ref": "secret://bitwarden/workspace/synth_a_key",
-        "fallback_chain": [],
-        "context_window": 32768,
-        "max_output_tokens": 512,
-        "cost_per_1m_input": 0.0,
-        "cost_per_1m_output": 0.0,
-        "latency_p95_ms": 800,
-        "tier": "balanced",
-        "privacy_tier": "cloud_zero_retention",
-        "rpm_limit": 30,
-        "tpm_limit": 100000,
-        "timeout_seconds": 30,
-        "status": "active",
-    }
-    base.update(overrides)
-    return base
-
-
-def _local_slot(slot_id: str, upstream: str) -> dict[str, Any]:
-    return _slot(
-        slot_id,
-        provider="local_gpu",
-        adapter_type="ollama",
-        endpoint_url="http://localhost:11434/v1",
-        upstream_model=upstream,
-        secret_ref=None,
-        privacy_tier="local_only",
-    )
+from tests.test_lineage_aware_checker_selection import (
+    _local_slot,
+    _slot,
+    _synth_quota_catalog,
+)
 
 
 def _ok_chat(text: str = '{"summary":"ok","status":"ready","next_action":"proceed"}') -> Any:
-    return HttpTransportResponse(
-        status_code=200,
-        body=json.dumps(
-            {
-                "choices": [{"message": {"content": text}}],
-                "usage": {"prompt_tokens": 24, "completion_tokens": 18},
-            }
-        ),
-        headers={"Content-Type": "application/json"},
-        latency_ms=42,
-    )
-
-
-def _synth_quota_catalog() -> dict[str, Any]:
-    return {
-        "schema_maturity": "provisional",
-        "scarcity_policy": {
-            "scarce_rpd_ceiling": 100,
-            "utilization_ramp_hours_before_reset": 4.0,
-            "interactive_reserve_ratio": 0.2,
-            "default_upstream_burst_cooldown_seconds": 120,
-        },
-        "offline_drain_policy": {
-            "default_wake_buffer_minutes": 15,
-            "default_max_cost_usd": 0.0,
-            "allow_post_reset_budget_by_default": False,
-            "default_modes": ["calibrate", "work", "mixed"],
-            "max_consecutive_infra_errors_per_model": 3,
-        },
-        "providers": [
-            {
-                "provider_id": "local_gpu",
-                "tier": "local_unlimited",
-                "limit_scope": "unlimited",
-                "count_failed_requests_against_quota": False,
-                "reset_timezone": "UTC",
-                "account_windows": [],
-                "model_default_windows": [],
-                "status": "active",
-            }
-        ],
+    body = {
+        "choices": [{"message": {"content": text}}],
+        "usage": {"prompt_tokens": 24, "completion_tokens": 18},
     }
+    return HttpTransportResponse(200, json.dumps(body), {"Content-Type": "application/json"}, 42)
+
+
+def _drain_fixture(  # noqa: PLR0913
+    case: unittest.TestCase,
+    *,
+    session_id: str,
+    max_err: int,
+    max_cost: float = 0.0,
+    cloud_wave: list[dict[str, Any]] | None = None,
+    local_lanes: list[dict[str, Any]] | None = None,
+    clock: Callable[[], datetime] | None = None,
+) -> tuple[datetime, UnifiedQuotaEngine, dict[str, Any], dict[str, Any]]:
+    now = datetime(2026, 12, 31, 1, 0, 0, tzinfo=UTC)
+    store = RuntimeStateStore(db_path=":memory:")
+    case.addCleanup(store.close)
+    engine = UnifiedQuotaEngine(
+        catalog=load_provider_quotas_catalog(payload=_synth_quota_catalog()),
+        store=store,
+        clock=clock or (lambda: now),
+    )
+    end_iso = (now + timedelta(hours=1)).isoformat().replace("+00:00", "Z")
+    plan: dict[str, Any] = {
+        "mode": "calibrate",
+        "started_at_utc": now.isoformat().replace("+00:00", "Z"),
+        "ends_at_utc": end_iso,
+        "effective_stop_utc": end_iso,
+        "wake_buffer_minutes": 0,
+        "use_post_reset_budget": False,
+        "max_cost_usd": max_cost,
+        "max_consecutive_infra_errors_per_model": max_err,
+        "expiring_first_wave": [],
+        "standard_cloud_wave": cloud_wave or [],
+        "local_lanes": local_lanes or [],
+    }
+    return now, engine, plan, {"session_id": session_id, "status": "running", "budget_plan": plan}
 
 
 class TestProof1CheckerFaultIsolation(unittest.TestCase):
@@ -147,7 +110,6 @@ class TestProof1CheckerFaultIsolation(unittest.TestCase):
         self.assertGreater(report["drafter"]["output_tokens"], 0)
         self.assertEqual(report["mismatch_checker"]["status"], "error")
         self.assertEqual(report["mismatch_checker"]["latency_ms"], 0)
-
         job = {
             "pass_index": 1,
             "tested_role": "drafter",
@@ -157,27 +119,25 @@ class TestProof1CheckerFaultIsolation(unittest.TestCase):
             "case": {"case_id": "synth_case_1", "step_name": "eval_synth_case_1"},
         }
         metric = extract_run_metric(job, report, local_slots={"synth_local_drafter"})
-        self.assertEqual(metric["fault_owner"], "checker")
-        self.assertEqual(metric["fault_role"], "checker")
-        self.assertTrue(metric["checker_infra"])
+        self.assertEqual((metric["fault_owner"], metric["fault_role"]), ("checker", "checker"))
+        self.assertTrue(metric["checker_infra"] and metric["checker_failure_ids"])
         self.assertIsNone(metric["reward_signal"])
         self.assertFalse(metric["dead_model"])
-        self.assertTrue(metric["checker_failure_ids"])
-
         summary = summarize_sweep_results([metric])
         stats = summary["by_slot"]["synth_local_drafter"]
         quarantined, q_reason = slot_quarantine_state(stats, slot_id="synth_local_drafter")
         self.assertFalse(quarantined, msg=f"unexpected quarantine: {q_reason}")
         self.assertEqual(stats["dead_model_hits"], 0)
         self.assertGreaterEqual(stats["avg_reward"], 0.0)
-        fb = build_routing_feedback_snapshot(summary)
-        self.assertNotIn("synth_local_drafter", fb["quarantined_slots"])
+        self.assertNotIn(
+            "synth_local_drafter", build_routing_feedback_snapshot(summary)["quarantined_slots"]
+        )
         board = format_actionable_scoreboard({"summary": summary, "runs": [metric]})
         self.assertNotIn("[QUARANTINED]", board)
         self.assertNotIn("-1.00", board)
-        recs = derive_actionable_recommendations(summary)
-        self.assertFalse(any("[QUARANTINED]" in line for line in recs))
-
+        self.assertFalse(
+            any("[QUARANTINED]" in line for line in derive_actionable_recommendations(summary))
+        )
         legacy_trace = {
             "harness_id": "dev",
             "step_name": "eval_baseline_structured_handoff",
@@ -203,10 +163,10 @@ class TestProof1CheckerFaultIsolation(unittest.TestCase):
             },
         }
         legacy_row = trajectory_to_run_record(legacy_trace)
-        self.assertEqual(legacy_row["fault_owner"], "checker")
-        self.assertEqual(legacy_row["fault_role"], "checker")
-        self.assertTrue(legacy_row["checker_infra"])
-        self.assertFalse(legacy_row["dead_model"])
+        self.assertEqual(
+            (legacy_row["fault_owner"], legacy_row["fault_role"]), ("checker", "checker")
+        )
+        self.assertTrue(legacy_row["checker_infra"] and not legacy_row["dead_model"])
         self.assertIsNone(legacy_row["reward_signal"])
         with tempfile.TemporaryDirectory() as tmp:
             trace_file = Path(tmp) / "legacy.jsonl"
@@ -223,34 +183,17 @@ class TestProof1CheckerFaultIsolation(unittest.TestCase):
             )
 
     def test_drain_lane_does_not_infra_halt_drafter_on_repeated_checker_faults(self) -> None:
-        now = datetime(2026, 12, 31, 1, 0, 0, tzinfo=UTC)
-        cat = load_provider_quotas_catalog(payload=_synth_quota_catalog())
-        store = RuntimeStateStore(db_path=":memory:")
-        self.addCleanup(store.close)
-        engine = UnifiedQuotaEngine(catalog=cat, store=store, clock=lambda: now)
-        plan: dict[str, Any] = {
-            "mode": "calibrate",
-            "started_at_utc": now.isoformat().replace("+00:00", "Z"),
-            "ends_at_utc": (now + timedelta(hours=1)).isoformat().replace("+00:00", "Z"),
-            "effective_stop_utc": (now + timedelta(hours=1)).isoformat().replace("+00:00", "Z"),
-            "wake_buffer_minutes": 0,
-            "use_post_reset_budget": False,
-            "max_cost_usd": 0.0,
-            "max_consecutive_infra_errors_per_model": 2,
-            "expiring_first_wave": [],
-            "standard_cloud_wave": [],
-            "local_lanes": [
-                {
-                    "slot_id": "synth_local_drafter",
-                    "provider": "local_gpu",
-                    "upstream_model": "synth-alpha:8b",
-                    "endpoint_url": "http://localhost:11434/v1",
-                    "lane_key": "local_gpu",
-                    "checker_slot_id": "synth_cloud_checker",
-                }
-            ],
+        lane = {
+            "slot_id": "synth_local_drafter",
+            "provider": "local_gpu",
+            "upstream_model": "synth-alpha:8b",
+            "endpoint_url": "http://localhost:11434/v1",
+            "lane_key": "local_gpu",
+            "checker_slot_id": "synth_cloud_checker",
         }
-        session = {"session_id": "drain_iso", "status": "running", "budget_plan": plan}
+        _now, engine, plan, session = _drain_fixture(
+            self, session_id="drain_iso", max_err=2, local_lanes=[lane]
+        )
         calls = 0
 
         def checker_failing_runner(_item: Mapping[str, Any]) -> Mapping[str, Any]:
@@ -275,8 +218,112 @@ class TestProof1CheckerFaultIsolation(unittest.TestCase):
             max_iterations=4,
             warehouse_projector=lambda: {"rows_ingested": 0},
         )
-        self.assertEqual(calls, 4)
+        self.assertEqual(calls, 2)
         self.assertEqual(metrics["infra_halted_models"], [])
+        self.assertEqual(metrics["checker_skipped_models"], ["local_gpu:synth-alpha:8b"])
+
+    def test_time_bounded_drain_stops_spinning_on_persistent_checker_unavailable(self) -> None:
+        base = datetime(2026, 12, 31, 1, 0, 0, tzinfo=UTC)
+        tick = 0
+
+        def _clock() -> datetime:
+            nonlocal tick
+            tick += 1
+            return base + timedelta(seconds=tick)
+
+        lane = {
+            "slot_id": "synth_local_drafter",
+            "provider": "local_gpu",
+            "upstream_model": "synth-alpha:8b",
+            "endpoint_url": "http://localhost:11434/v1",
+            "lane_key": "local_gpu",
+            "checker_slot_id": None,
+        }
+        _now, engine, plan, session = _drain_fixture(
+            self, session_id="drain_spin", max_err=3, local_lanes=[lane], clock=_clock
+        )
+        calls, spin_guard_limit = 0, 10
+
+        def _unavail_runner(_item: Mapping[str, Any]) -> Mapping[str, Any]:
+            nonlocal calls
+            calls += 1
+            if calls > spin_guard_limit:
+                raise AssertionError("spin loop on persistent checker_unavailable")
+            return {
+                "succeeded": False,
+                "drafter_succeeded": False,
+                "fault_role": "checker",
+                "checker_only_fault": True,
+                "checker_failure_ids": ["checker_unavailable"],
+                "status_code": 200,
+                "trials_recorded": 1,
+                "already_recorded": True,
+            }
+
+        metrics = execute_drain_waves(
+            engine, plan, session, job_runner=_unavail_runner, clock=_clock, max_iterations=None
+        )
+        self.assertEqual(calls, 3)
+        self.assertEqual(metrics["infra_halted_models"], [])
+        self.assertEqual(metrics["calls_by_model"], {})
+        self.assertEqual(metrics["checker_skipped_models"], ["local_gpu:synth-alpha:8b"])
+        brief = format_morning_brief_markdown({**session, "metrics": metrics})
+        self.assertIn("Checker-Skipped Models", brief)
+        self.assertIn("local_gpu:synth-alpha:8b", brief)
+
+    def test_paced_budget_and_cost_settle_on_checker_skipped_when_drafter_succeeded(self) -> None:
+        now = datetime(2026, 12, 31, 1, 0, 0, tzinfo=UTC)
+        cloud_lane = {
+            "slot_id": "synth_cloud_paced",
+            "provider": "synth_cloud_a",
+            "upstream_model": "synth-beta-70b",
+            "lane_key": "synth_cloud_a:synth-beta-70b",
+            "checker_slot_id": "synth_cloud_checker",
+            "pacing_layer": "activation_bootstrap",
+            "session_budget_cap": 2,
+            "budget_scope_key": "synth_cloud_a:synth-beta-70b:activation_bootstrap",
+            "remaining_requests": 50,
+            "limit_requests": 50,
+            "reset_at_utc": (now + timedelta(hours=12)).isoformat().replace("+00:00", "Z"),
+        }
+        _now, engine, plan, session = _drain_fixture(
+            self, session_id="drain_cap", max_err=5, max_cost=1.0, cloud_wave=[cloud_lane]
+        )
+        calls, proj_runs = 0, 0
+
+        def _checker_fault_runner(_item: Mapping[str, Any]) -> Mapping[str, Any]:
+            nonlocal calls
+            calls += 1
+            return {
+                "succeeded": False,
+                "drafter_succeeded": True,
+                "fault_role": "checker",
+                "checker_only_fault": True,
+                "checker_failure_ids": ["provider_timeout"],
+                "status_code": 200,
+                "trials_recorded": 1,
+                "cost_usd": 0.005,
+                "already_recorded": True,
+            }
+
+        def _projector() -> Mapping[str, Any]:
+            nonlocal proj_runs
+            proj_runs += 1
+            return {"rows_ingested": 2}
+
+        metrics = execute_drain_waves(
+            engine,
+            plan,
+            session,
+            job_runner=_checker_fault_runner,
+            max_iterations=10,
+            warehouse_projector=_projector,
+        )
+        self.assertEqual(calls, 2)
+        self.assertEqual(metrics["calls_by_model"], {"synth_cloud_a:synth-beta-70b": 2})
+        self.assertAlmostEqual(metrics["estimated_cost_usd"], 0.01, places=6)
+        self.assertEqual((proj_runs, metrics["warehouse_trials_projected"]), (1, 2))
+        self.assertEqual((metrics["jobs_completed"], metrics["infra_halted_models"]), (0, []))
 
 
 if __name__ == "__main__":

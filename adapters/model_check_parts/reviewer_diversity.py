@@ -5,7 +5,76 @@ from __future__ import annotations
 from collections.abc import Mapping, Sequence
 from typing import Any
 
-from .model_lineage import canonical_model_family, resolve_slot_family, resolve_slot_lineage
+from .model_lineage import (
+    ModelLineagePolicy,
+    canonical_model_family,
+    canonical_provider_key,
+    resolve_slot_family,
+    resolve_slot_lineage,
+)
+
+
+def is_distinct_family_local_fallback(  # noqa: PLR0913
+    drafter_entry: Mapping[str, Any] | None,
+    checker_entry: Mapping[str, Any] | None,
+    *,
+    drafter_slot_id: str | None = None,
+    checker_slot_id: str | None = None,
+    drafter_upstream: str | None = None,
+    checker_upstream: str | None = None,
+    drafter_endpoint: str | None = None,
+    checker_endpoint: str | None = None,
+    policy: ModelLineagePolicy | None = None,
+) -> bool:
+    """Return True strictly for distinct-slot, distinct-family/lineage local_gpu pairs."""
+    d_map = drafter_entry if isinstance(drafter_entry, Mapping) else {}
+    c_map = checker_entry if isinstance(checker_entry, Mapping) else {}
+    d_sid = (drafter_slot_id or str(d_map.get("model_id") or "")).strip()
+    c_sid = (checker_slot_id or str(c_map.get("model_id") or "")).strip()
+    if not (d_sid and c_sid and d_sid != c_sid):
+        return False
+    d_ep = (drafter_endpoint or str(d_map.get("endpoint_url") or "")).strip() or None
+    c_ep = (checker_endpoint or str(c_map.get("endpoint_url") or "")).strip() or None
+    d_prov = canonical_provider_key(
+        str(d_map.get("provider") or ""), slot_id=d_sid, endpoint_url=d_ep, policy=policy
+    )
+    c_prov = canonical_provider_key(
+        str(c_map.get("provider") or ""), slot_id=c_sid, endpoint_url=c_ep, policy=policy
+    )
+    if (d_prov, c_prov) != ("local_gpu", "local_gpu"):
+        return False
+    d_lin = resolve_slot_lineage(d_map, upstream_override=drafter_upstream, policy=policy)
+    c_lin = resolve_slot_lineage(c_map, upstream_override=checker_upstream, policy=policy)
+    d_fam = resolve_slot_family(d_map, upstream_override=drafter_upstream, policy=policy)
+    c_fam = resolve_slot_family(c_map, upstream_override=checker_upstream, policy=policy)
+    return bool(d_lin and c_lin and d_fam and c_fam and d_lin != c_lin and d_fam != c_fam)
+
+
+def explicit_local_checker_fallback(  # noqa: PLR0913
+    drafter_id: str,
+    checker_id: str,
+    models_by_id: Mapping[str, Mapping[str, Any]] | None,
+    *,
+    drafter_upstream: str | None = None,
+    slot_upstreams: Mapping[str, str] | None = None,
+    slot_endpoints: Mapping[str, str] | None = None,
+) -> bool:
+    """Return True when an explicit pair is a distinct-family local_gpu fallback."""
+    by_id = models_by_id or {}
+    if drafter_id not in by_id or checker_id not in by_id:
+        return False
+    ups = slot_upstreams if isinstance(slot_upstreams, Mapping) else {}
+    eps = slot_endpoints if isinstance(slot_endpoints, Mapping) else {}
+    return is_distinct_family_local_fallback(
+        by_id[drafter_id],
+        by_id[checker_id],
+        drafter_slot_id=drafter_id,
+        checker_slot_id=checker_id,
+        drafter_upstream=drafter_upstream or ups.get(drafter_id),
+        checker_upstream=ups.get(checker_id),
+        drafter_endpoint=eps.get(drafter_id),
+        checker_endpoint=eps.get(checker_id),
+    )
 
 
 def _strict_diversity_passes(
@@ -211,4 +280,9 @@ def pick_diverse_reviewers(  # noqa: PLR0913
     return selected
 
 
-__all__ = ["diversity_passes", "pick_diverse_reviewers"]
+__all__ = [
+    "diversity_passes",
+    "explicit_local_checker_fallback",
+    "is_distinct_family_local_fallback",
+    "pick_diverse_reviewers",
+]

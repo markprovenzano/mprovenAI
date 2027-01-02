@@ -8,11 +8,11 @@ from pathlib import Path
 from typing import Any
 
 from adapters.model_check_parts.model_lineage import (
-    canonical_provider_key,
     evaluate_slot_pair_diversity,
     is_same_model_family,
     is_same_model_lineage,
 )
+from adapters.model_check_parts.reviewer_diversity import is_distinct_family_local_fallback
 from adapters.quota_engine.clock_resets import parse_iso_utc
 from adapters.quota_engine.drain.brief import (
     format_drain_plan,
@@ -24,6 +24,14 @@ from adapters.quota_engine.drain.preflight import summarize_calibrate_runs
 
 DrainJobRunner = Callable[[Mapping[str, Any]], Mapping[str, Any]]
 DEFAULT_DRAIN_TRACE_LOG = Path("ledger/eval_traces.jsonl")
+_WORK_RUNTIME_KEYS: tuple[str, ...] = (
+    "http_transport",
+    "probe_transport",
+    "secret_resolver",
+    "secrets_catalog",
+    "env_getter",
+)
+_CAL_RUNTIME_KEYS: tuple[str, ...] = (*_WORK_RUNTIME_KEYS, "benchmarks_catalog")
 
 
 def is_drain_session_active(session: Mapping[str, Any] | None, current: datetime) -> bool:
@@ -84,12 +92,15 @@ def _verified_checker(
         return None
     if not evaluate_slot_pair_diversity(drafter, checker):
         return cid
-    c_prov = canonical_provider_key(
-        str(checker.get("provider") or ""),
-        slot_id=cid,
-        endpoint_url=str(checker.get("endpoint_url") or "").strip() or None,
-    )
-    return cid if c_prov == "local_gpu" else None
+    if is_distinct_family_local_fallback(
+        drafter, checker, drafter_slot_id=sid, checker_slot_id=cid
+    ):
+        return cid
+    return None
+
+
+def _pick_runtime_opts(opts: Mapping[str, Any] | None, keys: Sequence[str]) -> dict[str, Any]:
+    return {k: opts[k] for k in keys if opts and opts.get(k) is not None}
 
 
 def _default_calibrate(  # noqa: PLR0913
@@ -100,6 +111,7 @@ def _default_calibrate(  # noqa: PLR0913
     trace_log: Path | str | None,
     *,
     workspace_root: Path | None = None,
+    runtime_opts: Mapping[str, Any] | None = None,
 ) -> dict[str, Any]:
     if isinstance(raw := item.get("is_discovered_candidate"), bool) and raw:
         return run_discovered_calibrate_funnel(
@@ -129,6 +141,7 @@ def _default_calibrate(  # noqa: PLR0913
         preferred_secret_backend=backend,
         trajectory_log_path=trace_log or DEFAULT_DRAIN_TRACE_LOG,
         models_catalog=models,
+        **_pick_runtime_opts(runtime_opts, _CAL_RUNTIME_KEYS),
     )
     raw_runs = rep.get("runs") if isinstance(rep, Mapping) else None
     runs = [r for r in (raw_runs or ()) if isinstance(r, Mapping)]
@@ -136,7 +149,12 @@ def _default_calibrate(  # noqa: PLR0913
 
 
 def _default_work(
-    item: Mapping[str, Any], cid: str | None, models: Any, backend: str | None
+    item: Mapping[str, Any],
+    cid: str | None,
+    models: Any,
+    backend: str | None,
+    *,
+    runtime_opts: Mapping[str, Any] | None = None,
 ) -> dict[str, Any]:
     from adapters.model_check_parts.gate_loop import run_drafter_checker_gate_loop  # noqa: PLC0415
     from adapters.model_check_parts.trajectory_builder import (  # noqa: PLC0415
@@ -144,14 +162,30 @@ def _default_work(
         is_checker_only_fault,
     )
 
+    by_id = {str(m["model_id"]).strip(): m for m in _models_seq(models)}
+    sid = str(item.get("slot_id") or "").strip()
+    local_fb = bool(
+        cid
+        and sid in by_id
+        and cid in by_id
+        and is_distinct_family_local_fallback(
+            by_id[sid],
+            by_id[cid],
+            drafter_slot_id=sid,
+            checker_slot_id=cid,
+            drafter_upstream=str(item.get("upstream_model_override") or "").strip() or None,
+        )
+    )
     rep = run_drafter_checker_gate_loop(
         "Audit workspace alignment and identify one concise read-only verification insight.",
         f"Offline drain work slot={item['slot_id']} mode=work read_only=true",
-        drafter_slot_id=str(item["slot_id"]),
+        drafter_slot_id=sid,
         checker_slot_id=cid,
         models_catalog=models,
         preferred_secret_backend=backend,
         expect_audit_verdict=True,
+        allow_same_family=local_fb,
+        **_pick_runtime_opts(runtime_opts, _WORK_RUNTIME_KEYS),
     )
     ok = str(rep.get("status") or "") == "ok"
     dr = _as_map(rep.get("drafter"))
@@ -184,11 +218,13 @@ def build_default_drain_job_runner(  # noqa: PLR0913
     workspace_root: Path | str | None = None,
     eval_hook: Callable[..., Mapping[str, Any]] | None = None,
     work_hook: Callable[..., Mapping[str, Any]] | None = None,
+    **runtime_opts: Any,
 ) -> DrainJobRunner:
     """Build a mode-aware drain job runner enforcing per-job ``distinct_model_family_gate``."""
     by_id = {str(m["model_id"]).strip(): m for m in _models_seq(models_catalog)}
     clean_mode = str(mode or "mixed").strip().lower()
     ws_root = Path(workspace_root) if workspace_root is not None else None
+    opts = dict(runtime_opts)
 
     def _run(item: Mapping[str, Any]) -> Mapping[str, Any]:
         cid = _verified_checker(item, by_id)
@@ -213,12 +249,13 @@ def build_default_drain_job_runner(  # noqa: PLR0913
                 preferred_secret_backend,
                 trajectory_log_path,
                 workspace_root=ws_root,
+                runtime_opts=opts,
             )
         if work_hook is not None:
             res = dict(work_hook(item, **hkw))
             res.setdefault("task_kind", "work")
             return res
-        return _default_work(item, cid, models_catalog, preferred_secret_backend)
+        return _default_work(item, cid, models_catalog, preferred_secret_backend, runtime_opts=opts)
 
     return _run
 

@@ -9,6 +9,7 @@ from typing import Any
 
 from adapters.quota_engine.clock_resets import next_window_reset_utc, parse_iso_utc
 from adapters.quota_engine.drain.preflight import (
+    append_brief_checker_skipped_line,
     append_brief_skipped_unauth_section,
     append_plan_skipped_unauth_lines,
 )
@@ -147,6 +148,7 @@ def format_morning_brief_markdown(summary: Mapping[str, Any]) -> str:
         f"**Estimated Cost (USD)**: `${float(metrics.get('estimated_cost_usd') or 0.0):.4f}`",
         f"- **Catalogs Mutated**: `{bool(redacted.get('catalogs_mutated'))}`",
     ]
+    append_brief_checker_skipped_line(lines, metrics)
     if by_prov or by_model:
         lines.extend(["", "## Calls Consumed", ""])
         lines.extend(f"- Provider `{p}`: `{c}` call(s)" for p, c in sorted(by_prov.items()))

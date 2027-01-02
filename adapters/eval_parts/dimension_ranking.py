@@ -10,6 +10,7 @@ from adapters.model_check_parts.model_lineage import (
     canonical_provider_key,
     is_same_model_family,
 )
+from adapters.model_check_parts.reviewer_diversity import explicit_local_checker_fallback
 
 from .coverage import CoverageSnapshot
 from .runtime_policy import CoverageTargetingPolicy, load_coverage_targeting_policy
@@ -41,19 +42,21 @@ def feedback_cold_overhead_ms(
     return float(statistics.median(obs)) if obs else max(0.0, fallback_ms)
 
 
+_CASE_DIM_KEYS: dict[str, tuple[str, str]] = {
+    "role": ("roles", "role_id"),
+    "skill": ("skills", "skill_id"),
+    "tool": ("tools", "tool_id"),
+    "input_format": ("input_formats", "input_format_id"),
+    "output_format": ("output_formats", "output_format_id"),
+}
+
+
 def case_dimension_and_id(case: Mapping[str, Any]) -> tuple[str, str]:
     """Return ``(dimension_name, item_id)`` for one role, skill, tool, or format case."""
-    kind = str(case.get("kind") or "").strip()
-    if kind == "role" and (rid := str(case.get("role_id") or "").strip()):
-        return "roles", rid
-    if kind == "skill" and (sid := str(case.get("skill_id") or "").strip()):
-        return "skills", sid
-    if kind == "tool" and (tid := str(case.get("tool_id") or "").strip()):
-        return "tools", tid
-    if kind == "input_format" and (fid := str(case.get("input_format_id") or "").strip()):
-        return "input_formats", fid
-    if kind == "output_format" and (fid := str(case.get("output_format_id") or "").strip()):
-        return "output_formats", fid
+    if pair := _CASE_DIM_KEYS.get(str(case.get("kind") or "").strip()):
+        dim, field = pair
+        if item_id := str(case.get(field) or "").strip():
+            return dim, item_id
     return "other", str(case.get("case_id") or "").strip()
 
 
@@ -133,24 +136,6 @@ def _fallback_without_catalog(
     return (valid[offset % len(valid)], False) if valid else ("", False)
 
 
-def _pick_local_distinct_checker(
-    drafter_slot_id: str,
-    local_distinct: Sequence[Mapping[str, Any]],
-    models_by_id: Mapping[str, Mapping[str, Any]],
-    slot_endpoints: Mapping[str, str] | None,
-    offset: int,
-) -> tuple[str, bool]:
-    d_entry = models_by_id.get(drafter_slot_id, {"model_id": drafter_slot_id})
-    d_prov = canonical_provider_key(
-        str(d_entry.get("provider") or ""),
-        slot_id=drafter_slot_id,
-        endpoint_url=(slot_endpoints or {}).get(drafter_slot_id)
-        or str(d_entry.get("endpoint_url") or "")
-        or None,
-    )
-    return str(local_distinct[offset % len(local_distinct)]["slot_id"]), d_prov == "local_gpu"
-
-
 def _select_from_ranked(
     drafter_slot_id: str,
     ranked: Sequence[Mapping[str, Any]],
@@ -159,15 +144,16 @@ def _select_from_ranked(
     offset: int,
 ) -> tuple[str, bool]:
     healthy = [r for r in ranked if not r["blocked"] and not r["same_lineage"]]
-    cross_prov = [r for r in healthy if r["distinct_provider"]]
-    if cross_prov:
+    if cross_prov := [r for r in healthy if r["distinct_provider"]]:
         return str(cross_prov[offset % len(cross_prov)]["slot_id"]), False
-    local_distinct = [r for r in healthy if r["is_local"]]
-    if local_distinct:
-        return _pick_local_distinct_checker(
-            drafter_slot_id, local_distinct, models_by_id, slot_endpoints, offset
-        )
-    return "", False
+    if not (local_distinct := [r for r in healthy if r["is_local"]]):
+        return "", False
+    d_entry = models_by_id.get(drafter_slot_id, {"model_id": drafter_slot_id})
+    d_ep = (slot_endpoints or {}).get(drafter_slot_id) or str(d_entry.get("endpoint_url") or "")
+    d_prov = canonical_provider_key(
+        str(d_entry.get("provider") or ""), slot_id=drafter_slot_id, endpoint_url=d_ep or None
+    )
+    return str(local_distinct[offset % len(local_distinct)]["slot_id"]), d_prov == "local_gpu"
 
 
 def select_ready_diverse_checker(  # noqa: PLR0913
@@ -229,6 +215,15 @@ def _ordered_checker_pools(
     return [ready]
 
 
+def _disc_kw(discovery: Mapping[str, Any]) -> dict[str, Any]:
+    return {
+        "slot_upstreams": discovery.get("slot_upstream_models"),
+        "slot_endpoints": discovery.get("resolved_local_endpoints"),
+        "loaded_local_models": discovery.get("loaded_local_models"),
+        "local_slot_ids": discovery.get("all_ready_local_slots") or discovery.get("local_slots"),
+    }
+
+
 def pick_sweep_checker(  # noqa: PLR0913
     drafter_id: str,
     *,
@@ -242,8 +237,17 @@ def pick_sweep_checker(  # noqa: PLR0913
     quota_state: Mapping[str, Any] | None = None,
 ) -> tuple[str, bool]:
     """Select one ready distinct-lineage checker slot for a scheduled sweep job."""
-    if explicit and explicit.strip():
-        return explicit.strip(), False
+    if explicit and (clean := explicit.strip()):
+        return clean, explicit_local_checker_fallback(
+            drafter_id,
+            clean,
+            models_by_id,
+            drafter_upstream=drafter_upstream,
+            slot_upstreams=discovery.get("slot_upstream_models"),
+            slot_endpoints=discovery.get("resolved_local_endpoints"),
+        )
+    dkw = _disc_kw(discovery)
+    quar = discovery.get("quarantined_slots") or ()
     for pool in _ordered_checker_pools(drafter_id, discovery, rotate=rotate):
         picked, local_fb = select_ready_diverse_checker(
             drafter_id,
@@ -251,17 +255,42 @@ def pick_sweep_checker(  # noqa: PLR0913
             models_by_id or {},
             offset=offset,
             drafter_upstream=drafter_upstream,
-            slot_upstreams=discovery.get("slot_upstream_models"),
-            slot_endpoints=discovery.get("resolved_local_endpoints"),
-            loaded_local_models=discovery.get("loaded_local_models"),
-            local_slot_ids=discovery.get("all_ready_local_slots") or discovery.get("local_slots"),
-            excluded_slots=discovery.get("quarantined_slots") or (),
+            excluded_slots=quar,
             feedback=feedback,
             quota_state=quota_state,
+            **dkw,
         )
         if picked:
             return picked, local_fb
     return "", False
+
+
+def _replacement_checker_with_fallback(
+    job: Mapping[str, Any],
+    excluded: set[str],
+    discovery: Mapping[str, Any],
+    *,
+    models_catalog: Any = None,
+    feedback: Mapping[str, Any] | None = None,
+) -> tuple[str, bool]:
+    from .local_schedule import _catalog_index  # noqa: PLC0415
+
+    if (current := str(job.get("checker_slot_id") or "").strip()) and current not in excluded:
+        return current, bool(job.get("local_checker_fallback"))
+    ready = discovery.get("all_ready_slots") or discovery.get("selected_slots")
+    if not isinstance(ready, Sequence) or isinstance(ready, str | bytes):
+        return "", False
+    by_id = _catalog_index(models_catalog) if models_catalog is not None else {}
+    return select_ready_diverse_checker(
+        str(job["slot_id"]),
+        [str(s) for s in ready if str(s).strip()],
+        by_id,
+        offset=max(0, int(job.get("pass_index") or 1) - 1),
+        drafter_upstream=str(job.get("upstream_model_override") or "").strip() or None,
+        excluded_slots={*excluded, *(discovery.get("quarantined_slots") or ())},
+        feedback=feedback,
+        **_disc_kw(discovery),
+    )
 
 
 def replacement_checker(
@@ -273,29 +302,9 @@ def replacement_checker(
     feedback: Mapping[str, Any] | None = None,
 ) -> str:
     """Return the scheduled checker, or the next ready distinct-lineage peer once excluded."""
-    from .local_schedule import _catalog_index  # noqa: PLC0415
-
-    current = str(job.get("checker_slot_id") or "").strip()
-    if current and current not in excluded:
-        return current
-    ready = discovery.get("all_ready_slots") or discovery.get("selected_slots")
-    if not isinstance(ready, Sequence) or isinstance(ready, str | bytes):
-        return ""
-    by_id = _catalog_index(models_catalog) if models_catalog is not None else {}
-    picked, _local_fb = select_ready_diverse_checker(
-        str(job["slot_id"]),
-        [str(s) for s in ready if str(s).strip()],
-        by_id,
-        offset=max(0, int(job.get("pass_index") or 1) - 1),
-        drafter_upstream=str(job.get("upstream_model_override") or "").strip() or None,
-        slot_upstreams=discovery.get("slot_upstream_models"),
-        slot_endpoints=discovery.get("resolved_local_endpoints"),
-        loaded_local_models=discovery.get("loaded_local_models"),
-        local_slot_ids=discovery.get("all_ready_local_slots") or discovery.get("local_slots"),
-        excluded_slots={*excluded, *(discovery.get("quarantined_slots") or ())},
-        feedback=feedback,
-    )
-    return picked
+    return _replacement_checker_with_fallback(
+        job, excluded, discovery, models_catalog=models_catalog, feedback=feedback
+    )[0]
 
 
 def prepare_sweep_job(
@@ -304,15 +313,15 @@ def prepare_sweep_job(
     """Resolve active job dict plus ``(slot_id, checker_id)``, honoring rotation and skips."""
     updated = dict(job)
     if ctx.get("rotate_checker"):
-        updated["checker_slot_id"] = replacement_checker(
+        picked, local_fb = _replacement_checker_with_fallback(
             updated,
             excluded,
             ctx.get("discovery") or {},
             models_catalog=ctx.get("models_catalog"),
             feedback=ctx.get("routing_feedback"),
         )
-    slot_id = str(updated["slot_id"])
-    checker_id = str(updated.get("checker_slot_id") or "").strip()
+        updated["checker_slot_id"], updated["local_checker_fallback"] = picked, local_fb
+    slot_id, checker_id = str(updated["slot_id"]), str(updated.get("checker_slot_id") or "").strip()
     if not checker_id and ctx.get("custom_gate_loop_runner"):
         ready = (ctx.get("discovery") or {}).get("all_ready_slots") or ()
         if not any(str(s).strip() and str(s).strip() != slot_id for s in ready):

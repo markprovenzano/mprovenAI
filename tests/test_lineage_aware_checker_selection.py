@@ -7,6 +7,7 @@ from typing import Any
 
 from adapters.eval_parts.cases import schedule_sweep_jobs
 from adapters.eval_parts.digest import summarize_sweep_results
+from adapters.eval_parts.dimension_ranking import prepare_sweep_job
 from adapters.eval_parts.job_budget_health import replacement_checker
 from adapters.eval_parts.jobs import run_scheduled_jobs
 from adapters.eval_parts.quarantine import slot_quarantine_state
@@ -51,6 +52,54 @@ def _local_slot(slot_id: str, upstream: str) -> dict[str, Any]:
         secret_ref=None,
         privacy_tier="local_only",
     )
+
+
+def _synth_quota_catalog() -> dict[str, Any]:
+    rpd = {
+        "window_name": "rpd",
+        "metric": "requests",
+        "limit": 200,
+        "reset_policy": "calendar_midnight_tz",
+        "timezone": "UTC",
+    }
+    base = {
+        "count_failed_requests_against_quota": False,
+        "reset_timezone": "UTC",
+        "account_windows": [],
+        "status": "active",
+    }
+    return {
+        "schema_maturity": "provisional",
+        "scarcity_policy": {
+            "scarce_rpd_ceiling": 100,
+            "utilization_ramp_hours_before_reset": 4.0,
+            "interactive_reserve_ratio": 0.2,
+            "default_upstream_burst_cooldown_seconds": 120,
+        },
+        "offline_drain_policy": {
+            "default_wake_buffer_minutes": 15,
+            "default_max_cost_usd": 0.0,
+            "allow_post_reset_budget_by_default": False,
+            "default_modes": ["calibrate", "work", "mixed"],
+            "max_consecutive_infra_errors_per_model": 3,
+        },
+        "providers": [
+            {
+                **base,
+                "provider_id": "synth_cloud_a",
+                "tier": "free",
+                "limit_scope": "per_model",
+                "model_default_windows": [rpd],
+            },
+            {
+                **base,
+                "provider_id": "local_gpu",
+                "tier": "local_unlimited",
+                "limit_scope": "unlimited",
+                "model_default_windows": [],
+            },
+        ],
+    }
 
 
 class TestProof2LineageAwareReadyOnlyCheckerSelection(unittest.TestCase):
@@ -185,6 +234,39 @@ class TestProof2LineageAwareReadyOnlyCheckerSelection(unittest.TestCase):
         self.assertFalse(
             slot_quarantine_state(summarize_sweep_results(runs)["by_slot"]["synth_local_oss"])[0]
         )
+
+    def test_prepare_sweep_job_rotation_sets_local_checker_fallback_flag(self) -> None:
+        local_oss = _local_slot("synth_local_oss", "synth-gpt-oss:20b")
+        cloud_ready = _slot(
+            "synth_cloud_distinct",
+            provider="synth_cloud_c",
+            upstream_model="synth-org/synth-delta-70b",
+        )
+        local_distinct = _local_slot("synth_local_distinct", "synth-epsilon:14b")
+        models = {"models": [local_oss, cloud_ready, local_distinct]}
+        ups = {
+            "synth_local_oss": "synth-gpt-oss:20b",
+            "synth_cloud_distinct": "synth-org/synth-delta-70b",
+            "synth_local_distinct": "synth-epsilon:14b",
+        }
+        disc = {
+            "selected_slots": ["synth_local_oss", "synth_cloud_distinct"],
+            "all_ready_slots": ["synth_local_oss", "synth_cloud_distinct", "synth_local_distinct"],
+            "all_ready_local_slots": ["synth_local_oss", "synth_local_distinct"],
+            "local_slots": ["synth_local_oss", "synth_local_distinct"],
+            "slot_upstream_models": ups,
+        }
+        job = {
+            "slot_id": "synth_local_oss",
+            "checker_slot_id": "synth_cloud_distinct",
+            "local_checker_fallback": False,
+            "pass_index": 1,
+        }
+        ctx = {"rotate_checker": True, "discovery": disc, "models_catalog": models}
+        updated, slot_id, checker_id = prepare_sweep_job(job, {"synth_cloud_distinct"}, ctx)
+        self.assertEqual(slot_id, "synth_local_oss")
+        self.assertEqual(checker_id, "synth_local_distinct")
+        self.assertTrue(updated.get("local_checker_fallback"))
 
 
 if __name__ == "__main__":
